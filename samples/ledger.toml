@@ -814,3 +814,159 @@ retrieved = "2026-11-28"
 license = "Apache-2.0"
 license-url = "https://github.com/bimspot/bcf-toolkit/blob/073b86b40007fcb4bd1c7aee824acf219eb6d407/LICENSE"
 attribution = "bimspot/bcf-toolkit の Apache-2.0 公開試験ファイル。Apache License 2.0 の本文は licenses/bcf-toolkit-Apache-2.0.txt。取得したバイト列を保持した。"
+
+[[samples]]
+path = "tiff/devseed-uint8-rgb-deflate-cog.tif"
+sha256 = "f3f6ad4aba00717298789214808f79d3c1f9166ab64c5056693b4d3c39a2fcd9"
+bytes = 41454
+title = "uint8_rgb_deflate_block64_cog.tif（RGB 8 bit・タイル分割 DEFLATE・2 IFD の COG、EPSG:4326、PixelIsArea）"
+publisher = "Development Seed（geotiff-test-data）"
+url = "https://raw.githubusercontent.com/developmentseed/geotiff-test-data/79d1c42e83e336e5922e8c71f37cec2955cc7aa8/rasterio_generated/fixtures/uint8_rgb_deflate_block64_cog.tif"
+retrieved = "2026-11-28"
+license = "MIT"
+license-url = "https://github.com/developmentseed/geotiff-test-data/blob/79d1c42e83e336e5922e8c71f37cec2955cc7aa8/LICENSE"
+attribution = "Copyright (c) 2026 Development Seed. geotiff-test-data の rasterio_generated/fixtures/uint8_rgb_deflate_block64_cog.tif。MIT License の本文は licenses/developmentseed-geotiff-test-data-MIT.txt。取得したバイト列を保持した"
+
+[[samples]]
+path = "tiff/devseed-pixel-as-point.tif"
+sha256 = "57dc9cb51dbb3a651a0063552a516c0ace2f80fce6a58e2c5519ef54f1fd979d"
+bytes = 670
+title = "pixel_as_point.tif（1 バンド uint8・タイル分割 DEFLATE・PixelIsPoint・GDAL_NODATA=0、EPSG:4326）"
+publisher = "Development Seed（geotiff-test-data）"
+url = "https://raw.githubusercontent.com/developmentseed/geotiff-test-data/79d1c42e83e336e5922e8c71f37cec2955cc7aa8/rasterio_generated/fixtures/pixel_as_point.tif"
+retrieved = "2026-11-28"
+license = "MIT"
+license-url = "https://github.com/developmentseed/geotiff-test-data/blob/79d1c42e83e336e5922e8c71f37cec2955cc7aa8/LICENSE"
+attribution = "Copyright (c) 2026 Development Seed. geotiff-test-data の rasterio_generated/fixtures/pixel_as_point.tif。MIT License の本文は licenses/developmentseed-geotiff-test-data-MIT.txt。取得したバイト列を保持した"
+
+[[samples]]
+path = "tiff/devseed-uint16-lzw-pred2.tif"
+sha256 = "30c3fe7c302de5b7a6c95967ee1286bda7ca14dc47290c4a8aadd6a906cf5715"
+bytes = 6986
+title = "uint16_1band_lzw_block128_predictor2.tif（1 バンド uint16・タイル分割 LZW・Predictor=2・2 IFD、EPSG:4326、リトルエンディアン）"
+publisher = "Development Seed（geotiff-test-data）"
+url = "https://raw.githubusercontent.com/developmentseed/geotiff-test-data/79d1c42e83e336e5922e8c71f37cec2955cc7aa8/rasterio_generated/fixtures/uint16_1band_lzw_block128_predictor2.tif"
+retrieved = "2026-11-28"
+license = "MIT"
+license-url = "https://github.com/developmentseed/geotiff-test-data/blob/79d1c42e83e336e5922e8c71f37cec2955cc7aa8/LICENSE"
+attribution = "Copyright (c) 2026 Development Seed. geotiff-test-data の rasterio_generated/fixtures/uint16_1band_lzw_block128_predictor2.tif。MIT License の本文は licenses/developmentseed-geotiff-test-data-MIT.txt。取得したバイト列を保持した"
+
+[[samples]]
+path = "tiff/devseed-uint16-lzw-pred2-be.tif"
+sha256 = "8874b4cd4440398a63597359bbc2a883324519ef714427d134c947c5f4cae47b"
+bytes = 6687
+title = "uint16_1band_lzw_block128_predictor2_big_endian.tif（1 バンド uint16・タイル分割 LZW・Predictor=2、EPSG:4326、ビッグエンディアン）"
+publisher = "Development Seed（geotiff-test-data）"
+url = "https://raw.githubusercontent.com/developmentseed/geotiff-test-data/79d1c42e83e336e5922e8c71f37cec2955cc7aa8/rasterio_generated/fixtures/uint16_1band_lzw_block128_predictor2_big_endian.tif"
+retrieved = "2026-11-28"
+license = "MIT"
+license-url = "https://github.com/developmentseed/geotiff-test-data/blob/79d1c42e83e336e5922e8c71f37cec2955cc7aa8/LICENSE"
+attribution = "Copyright (c) 2026 Development Seed. geotiff-test-data の rasterio_generated/fixtures/uint16_1band_lzw_block128_predictor2_big_endian.tif。MIT License の本文は licenses/developmentseed-geotiff-test-data-MIT.txt。取得したバイト列を保持した"
+
+[[samples]]
+path = "tiff/devseed-uint8-alpha-deflate-cog.tif"
+sha256 = "88f37901c5b5640efd39522a7a1649ca52b9dc37f54e8985e43825e4b220160d"
+bytes = 4320
+title = "uint8_1band_and_alpha_deflate_block64_cog.tif（グレースケール＋アルファ 8 bit・タイル分割 DEFLATE・3 IFD の COG、EPSG:4326）"
+publisher = "Development Seed（geotiff-test-data）"
+url = "https://raw.githubusercontent.com/developmentseed/geotiff-test-data/79d1c42e83e336e5922e8c71f37cec2955cc7aa8/rasterio_generated/fixtures/uint8_1band_and_alpha_deflate_block64_cog.tif"
+retrieved = "2026-11-28"
+license = "MIT"
+license-url = "https://github.com/developmentseed/geotiff-test-data/blob/79d1c42e83e336e5922e8c71f37cec2955cc7aa8/LICENSE"
+attribution = "Copyright (c) 2026 Development Seed. geotiff-test-data の rasterio_generated/fixtures/uint8_1band_and_alpha_deflate_block64_cog.tif。MIT License の本文は licenses/developmentseed-geotiff-test-data-MIT.txt。取得したバイト列を保持した"
+
+[[samples]]
+path = "geojson/rasterio-issue1446.geojson"
+sha256 = "09a8e6e5a5f1542051c7fc642a596ec092bd0572ed5a0d07b2c1df6e0e001a6f"
+bytes = 5705
+title = "issue1446.geojson（複数の LineString・fid と uuid 属性・旧版 crs メンバーを含む FeatureCollection）"
+publisher = "Mapbox（rasterio）"
+url = "https://raw.githubusercontent.com/rasterio/rasterio/2f0b8e2400358f12132d0674000a6d216a292bfd/tests/data/issue1446.geojson"
+retrieved = "2026-11-28"
+license = "BSD-3-Clause"
+license-url = "https://github.com/rasterio/rasterio/blob/2f0b8e2400358f12132d0674000a6d216a292bfd/LICENSE.txt"
+attribution = "Copyright (c) 2013-2021, Mapbox. rasterio の tests/data/issue1446.geojson。BSD-3-Clause の全文は licenses/rasterio-BSD-3-Clause.txt。取得したバイト列を保持した"
+
+[[samples]]
+path = "geojson/turf-multipoly-with-hole.geojson"
+sha256 = "8ac9e3fd543b77fcf3339f338d71554d427b43a4997da1ae499daa75e428aa2f"
+bytes = 1221
+title = "multipoly-with-hole.geojson（bbox と穴あき MultiPolygon を含む Feature）"
+publisher = "Morgan Herlocker（Turf.js）"
+url = "https://raw.githubusercontent.com/Turfjs/turf/938a6c6318b444636e086985c0d29cec19f5329b/packages/turf-boolean-point-in-polygon/test/in/multipoly-with-hole.geojson"
+retrieved = "2026-11-28"
+license = "MIT"
+license-url = "https://github.com/Turfjs/turf/blob/938a6c6318b444636e086985c0d29cec19f5329b/LICENSE"
+attribution = "Copyright (c) 2019 Morgan Herlocker. Turf.js の packages/turf-boolean-point-in-polygon/test/in/multipoly-with-hole.geojson。MIT License の本文は licenses/turf-MIT.txt。取得したバイト列を保持した"
+
+[[samples]]
+path = "geojson/turf-multiline.geojson"
+sha256 = "87e0171d28b2ecc641756ebec6db2f84e819790124a9756838e10e97b6cef728"
+bytes = 348
+title = "multiline.geojson（MultiLineString の Feature）"
+publisher = "Morgan Herlocker（Turf.js）"
+url = "https://raw.githubusercontent.com/Turfjs/turf/938a6c6318b444636e086985c0d29cec19f5329b/packages/turf-clean-coords/test/in/multiline.geojson"
+retrieved = "2026-11-28"
+license = "MIT"
+license-url = "https://github.com/Turfjs/turf/blob/938a6c6318b444636e086985c0d29cec19f5329b/LICENSE"
+attribution = "Copyright (c) 2019 Morgan Herlocker. Turf.js の packages/turf-clean-coords/test/in/multiline.geojson。MIT License の本文は licenses/turf-MIT.txt。取得したバイト列を保持した"
+
+[[samples]]
+path = "geojson/turf-multipoint.geojson"
+sha256 = "23c9183d7937650026b33c0a297ea116f70bf334a1485155ed63e0c4e42d39aa"
+bytes = 237
+title = "multipoint.geojson（MultiPoint の Feature）"
+publisher = "Morgan Herlocker（Turf.js）"
+url = "https://raw.githubusercontent.com/Turfjs/turf/938a6c6318b444636e086985c0d29cec19f5329b/packages/turf-clean-coords/test/in/multipoint.geojson"
+retrieved = "2026-11-28"
+license = "MIT"
+license-url = "https://github.com/Turfjs/turf/blob/938a6c6318b444636e086985c0d29cec19f5329b/LICENSE"
+attribution = "Copyright (c) 2019 Morgan Herlocker. Turf.js の packages/turf-clean-coords/test/in/multipoint.geojson。MIT License の本文は licenses/turf-MIT.txt。取得したバイト列を保持した"
+
+[[samples]]
+path = "geojson/georust-point-3d.geojson"
+sha256 = "a6aefdbd8dc2e0fe2789fb86a692e9f524f6987f7e543cbfe03329d42313a208"
+bytes = 55
+title = "good-point-3d.geojson（3 次元座標を持つ単体 Point）"
+publisher = "GeoRust contributors（georust/geojson）"
+url = "https://raw.githubusercontent.com/georust/geojson/6dafb826edb96b1d3d190587a7c8b8f6f32a9e2d/tests/fixtures/canonical/good-point-3d.geojson"
+retrieved = "2026-11-28"
+license = "MIT"
+license-url = "https://github.com/georust/geojson/blob/6dafb826edb96b1d3d190587a7c8b8f6f32a9e2d/LICENSE-MIT"
+attribution = "Copyright (c) 2010 The Rust Project Developers. georust/geojson の tests/fixtures/canonical/good-point-3d.geojson。MIT License の本文は licenses/georust-geojson-MIT.txt。取得したバイト列を保持した"
+
+[[samples]]
+path = "landxml/kotin-spirals.xml"
+sha256 = "90ef23cb7a949d50fee6be65a75855ea7153af10ebfb9149d6edb11091591d08"
+bytes = 2516
+title = "spirals.xml（クロソイド・ブロス・コサイン・サイン半波・3 次放物線の緩和曲線を含む LandXML 1.2）"
+publisher = "iskandern（KoTIN）"
+url = "https://raw.githubusercontent.com/iskandern/KoTIN/bf467112649a337af1348714a254325e78196ab0/app/src/jvmTest/resources/landxml/spirals.xml"
+retrieved = "2026-11-28"
+license = "Apache-2.0"
+license-url = "https://github.com/iskandern/KoTIN/blob/bf467112649a337af1348714a254325e78196ab0/LICENSE"
+attribution = "iskandern（KoTIN）の app/src/jvmTest/resources/landxml/spirals.xml。Apache License 2.0 の本文は licenses/kotin-Apache-2.0.txt。取得したバイト列を保持した"
+
+[[samples]]
+path = "landxml/kotin-profile.xml"
+sha256 = "3f4ff5b8d62cb8863e318240d11d451d82af48fffdc372e4827883db72910dd0"
+bytes = 4153
+title = "profile.xml（放物線・非対称放物線・円曲線・測点方程式・地盤縦断を含む LandXML 1.2）"
+publisher = "iskandern（KoTIN）"
+url = "https://raw.githubusercontent.com/iskandern/KoTIN/bf467112649a337af1348714a254325e78196ab0/app/src/jvmTest/resources/landxml/profile.xml"
+retrieved = "2026-11-28"
+license = "Apache-2.0"
+license-url = "https://github.com/iskandern/KoTIN/blob/bf467112649a337af1348714a254325e78196ab0/LICENSE"
+attribution = "iskandern（KoTIN）の app/src/jvmTest/resources/landxml/profile.xml。Apache License 2.0 の本文は licenses/kotin-Apache-2.0.txt。取得したバイト列を保持した"
+
+[[samples]]
+path = "landxml/kotin-crosssects.xml"
+sha256 = "4b592b3227fa2a876fb027166eaf5dacf74ceb69458f7ddff18a11d97bb484c1"
+bytes = 3738
+title = "crosssects.xml（直線・円弧・測点方程式・地盤横断・計画横断を含む LandXML 1.2）"
+publisher = "iskandern（KoTIN）"
+url = "https://raw.githubusercontent.com/iskandern/KoTIN/bf467112649a337af1348714a254325e78196ab0/app/src/jvmTest/resources/landxml/crosssects.xml"
+retrieved = "2026-11-28"
+license = "Apache-2.0"
+license-url = "https://github.com/iskandern/KoTIN/blob/bf467112649a337af1348714a254325e78196ab0/LICENSE"
+attribution = "iskandern（KoTIN）の app/src/jvmTest/resources/landxml/crosssects.xml。Apache License 2.0 の本文は licenses/kotin-Apache-2.0.txt。取得したバイト列を保持した"

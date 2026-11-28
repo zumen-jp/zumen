@@ -52,3 +52,15 @@ node xtask/verify/landxml/compare_superelevation.mjs
 cargo build --locked -p zumen-landxml --example tin_probe
 python xtask/verify/landxml/compare_public_tin.py target/debug/examples/tin_probe /path/to/01_hojo-seichi.xml /path/to/02_douro-keihan.xml
 ```
+
+## 公開サンプルと全領域の独立照合
+
+`check_full.py` は、`samples/landxml/` の公開 LandXML 1.2 サンプル 3 件（Apache-2.0 の KoTIN テスト入力: 緩和曲線・縦断・横断）、J-LandXML 固有要素（片勾配の基本型すりつけ・`SlopeList`・`fhOffset`・`Roadways`・`differTP`）の解析照合、および任意で渡す外部原本（農林水産省 `01_hojo-seichi.xml`・`02_douro-keihan.xml` や利用者ローカルの J-LandXML）を、独立した XML 解析・SciPy 数値積分と `zumen serve --stdio` で突き合わせます（#955）。
+
+```sh
+cargo build --locked -p zumen-cli --bin zumen
+python -m unittest discover -s xtask/verify/landxml -p "test_*.py"
+python xtask/verify/landxml/check_full.py --cli target/debug/zumen /path/to/01_hojo-seichi.xml /path/to/02_douro-keihan.xml
+```
+
+外部原本を省略すると、`samples/landxml/` の 3 サンプルと J-LandXML 固有要素の解析照合だけを実行します。農林水産省の `02_douro-keihan.xml`（V-nasClair 書き出し）を渡すと、`CoordinateSystem`（JGD2024 1 系・T.P.）・3 路線（`支線道路2Ⅱ型`・`4Ⅱ型`・`6Ⅱ型`）・`AlignPIs` 6 点・`CgPoints` 20 点・`ProfAlign` 3 路線・`ProfSurf` 3 路線・`SuperelevationConfig`・横断 135 測点（909 本・3,497 点）・`Roadways` 3 件（`DesignSpeed=20`）・TIN 4 地表面（900 頂点・1,493 面）を一括照合します。Civil 3D や iLEX など商用ソフトとの対話照合は別工程です。

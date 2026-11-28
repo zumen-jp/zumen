@@ -259,6 +259,28 @@ pub(crate) fn parse_csv_data(
                         parse_header_crs(crs_col, &at, &mut data, cx);
                     }
                 }
+                "G99" => {
+                    if in_coord_block {
+                        cx.leave();
+                        active_depths = active_depths.saturating_sub(1);
+                        in_coord_block = false;
+                    }
+                    if let Some(prev) = parcel.take() {
+                        cx.leave();
+                        active_depths = active_depths.saturating_sub(1);
+                        finish_parcel(prev, &mut data, cx)?;
+                    }
+                    if let Some(iv) = interval.take() {
+                        cx.leave();
+                        active_depths = active_depths.saturating_sub(1);
+                        flush_interval(iv, &mut route, &mut data, cx)?;
+                    }
+                    if let Some(prev_route) = route.take() {
+                        cx.leave();
+                        active_depths = active_depths.saturating_sub(1);
+                        finish_route(prev_route, &mut data, cx)?;
+                    }
+                }
                 "Z00" => {}
                 "A00" => {
                     if !in_coord_block {

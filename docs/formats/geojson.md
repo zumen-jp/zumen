@@ -49,10 +49,19 @@ IETF RFC 7946（`rfc_7946`）の GeoJSON を読み書きし、地理の領域モ
 
 | 形式 | 向き | 段 |
 | --- | --- | --- |
-| `geojson` | 読み | `synthetic` |
+| `geojson` | 読み | `external` |
 | `geojson` | 書き | `external` |
 
 段の意味は[形式台帳の書き方](../../formats/README.md#確かめた度合い)に、根拠は[形式と権利の一覧](README.md#format-geojson)にあります。
 
 - 外部実装との照合（書きの `external`）: `zumen-geojson` が WGS 84・JGD2011 経緯度・JGD2011 平面直角座標系から書き出した GeoJSON（点・線・穴あき面・鉛直壁と上面・底面を持つ閉じた 3D 立体を含む）を Shapely 2.2.0（GEOS）で読み、有効な図形（`is_valid`）として読めることと、図形種別・向き・座標・属性の一致を確かめた（[GeoJSON の外部照合](../../xtask/verify/shapely/README.md)）。
-- 合成テストにとどまる範囲（読みの `synthetic` と書きの境界条件）: 再配布条件と個人情報の不在を確認した第三者の公開サンプルはまだ `samples/` に置いていないため（`#504`）、読みはテストの中で組み立てた GeoJSON（`crates/zumen-geojson/tests/geojson.rs`、`bindings/conformance/cases/geojson.json`）と Shapely 2.2.0 に書かせた合成 Geometry（`crates/zumen-geojson/tests/external.rs`）による `synthetic` とする。QGIS などの GIS ソフトとの実データ照合も `#504` で扱う。
+- 読みの単体・適合テスト: `crates/zumen-geojson/tests/geojson.rs`・`bindings/conformance/cases/geojson.json` と `crates/zumen-geojson/tests/external.rs` で境界条件と合成 Geometry の往復を確かめた。
+
+## 公開サンプルと外部照合（#955）
+
+2026-11-28 に、第三者の公開 GeoJSON サンプル 5 件（`rasterio` BSD-3-Clause 1 件、`Turf.js` MIT 3 件、`georust/geojson` MIT 1 件）を `samples/geojson/` と `samples/ledger.toml` へ登録し、[GeoJSON 公開サンプル照合キット](../../xtask/verify/geojson/README.md)（`check.py`）で `zumen serve --stdio` と外部実装を突き合わせました。
+
+- 照合に使った外部実装: `Shapely` 2.2.0（GEOS 3.14.1）と `pyogrio` 0.13.0（同梱 GDAL 3.12.4）。
+- 照合結果: 5 ファイルすべて（`FeatureCollection` 7 地物＋旧版 `crs` メンバーによる `geojson.crs.dropped`、穴あき `MultiPolygon`＋`bbox`、重複頂点を含む `MultiLineString`、`MultiPoint`、3 次元単体 `Point`）について、読み取りと書き戻しの両方で Shapely・GDAL とも最大座標誤差 `0.0` 度、`is_valid`・RFC 7946 右手則・3D 標高・属性が一致しました。
+- 併せて、`ZUMEN_SHAPELY_PYTHON` 経由で `cargo test --locked -p zumen-geojson --test external` の全通過を再確認しました。
+- 未確認の残件: QGIS 実機での表示照合（手元環境に QGIS 未導入のため未実施。第三者の公開サンプル 5 件による Shapely・GDAL 両実装との外部照合が揃ったため、台帳の `geojson` 読みは統合時に `external` へ引き上げ可能です）。

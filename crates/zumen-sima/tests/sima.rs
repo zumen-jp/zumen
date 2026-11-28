@@ -1459,3 +1459,75 @@ fn roundtrips_civil_point_sets_and_exports_ip_coordinates_deterministically() {
         .unwrap();
     }
 }
+
+#[test]
+fn csv_accepts_g99_end_of_file_record_without_unsupported_warning() {
+    // 実機系ツール（shikichi-sima 等）が出力する Shift_JIS の終端レコード G99 を警告なしで読む
+    let utf8_src = concat!(
+        "G00,01,架空の試験敷地,\r\n",
+        "Z00,座標データ,\r\n",
+        "A00,\r\n",
+        "A01,1,K1,-34000.000,-12500.000,0.000,\r\n",
+        "A01,2,K2,-33980.000,-12500.000,0.000,\r\n",
+        "A01,3,K3,-33980.000,-12480.000,0.000,\r\n",
+        "A99,\r\n",
+        "D00,1,1号地,1,\r\n",
+        "B01,1,K1,\r\n",
+        "B01,2,K2,\r\n",
+        "B01,3,K3,\r\n",
+        "D99,\r\n",
+        "G99,\r\n",
+    );
+    let (sjis_bytes, _, had_errors) = encoding_rs::SHIFT_JIS.encode(utf8_src);
+    assert!(!had_errors);
+
+    for src in [utf8_src.as_bytes(), sjis_bytes.as_ref()] {
+        let (file, diags) = read_sima(src);
+        let file = file.unwrap();
+        assert!(diags.is_empty(), "unexpected diagnostics on G99: {diags:?}");
+        let mut budget = Budget::default();
+        let mut lift_diags = Diagnostics::new();
+        let cancel = CancelToken::new();
+        let mut cx = Cx::new(&mut budget, &mut lift_diags, &cancel);
+        let drawing: Drawing2D = file.lift(&mut cx).unwrap();
+        assert!(lift_diags.is_empty(), "{lift_diags:?}");
+        let mut polylines = 0usize;
+        for space in &drawing.spaces {
+            for el in &space.elements {
+                if matches!(el.shape, Shape::Polyline { .. }) {
+                    polylines += 1;
+                }
+            }
+        }
+        assert_eq!(polylines, 1);
+    }
+
+    // D99 なしで G99 に達した場合も未閉合の画地ブロックを安全に確定する
+    let unclosed_src = concat!(
+        "G00,01,UnclosedBeforeG99,EPSG:6677,\r\n",
+        "A00,\r\n",
+        "A01,1,P1,0,0,0,\r\n",
+        "A01,2,P2,10,0,0,\r\n",
+        "A01,3,P3,10,10,0,\r\n",
+        "A99,\r\n",
+        "D00,1,LOT1,1,\r\n",
+        "B01,1,P1,\r\n",
+        "B01,2,P2,\r\n",
+        "B01,3,P3,\r\n",
+        "G99,\r\n",
+    );
+    let (file, diags) = read_sima(unclosed_src.as_bytes());
+    let file = file.unwrap();
+    assert!(diags.is_empty(), "{diags:?}");
+    let mut budget = Budget::default();
+    let mut lift_diags = Diagnostics::new();
+    let cancel = CancelToken::new();
+    let mut cx = Cx::new(&mut budget, &mut lift_diags, &cancel);
+    let geo: GeoModel = file.lift(&mut cx).unwrap();
+    assert!(lift_diags.is_empty(), "{lift_diags:?}");
+    assert!(geo.features.iter().any(|f| {
+        f.geometries
+            .iter()
+            .any(|g| matches!(g.form, Form::Area { .. }))
+    }));
+}

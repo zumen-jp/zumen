@@ -105,7 +105,7 @@ UTF-16 は自作の XML と J-LandXML で、原本範囲・未変更の書き出
 
 | 形式 | 向き | 段 |
 | --- | --- | --- |
-| `landxml` | 読み | `synthetic` |
+| `landxml` | 読み | `external` |
 
 段の意味は[形式台帳の書き方](../../formats/README.md#確かめた度合い)に、根拠は[形式と権利の一覧](README.md#format-landxml)にあります。適合テストでは自作の入力を使い、公開原本での照合結果は下に記します。
 
@@ -122,6 +122,14 @@ UTF-16 は自作の XML と J-LandXML で、原本範囲・未変更の書き出
 農林水産省が公開する 2 原本を、Rust の土木モデルと Python 3.14.8 の ElementTree で別々に読みました。ほ場整備整地工では 1 地表面の 8 頂点・6 面、道路工・畦畔では 4 地表面の 900 頂点・1,493 面が一致しました。北・東・標高をメートルの倍精度浮動小数として全ビットで照らし、各面の 3 頂点を順番も含めて比較しました。外部 CAD での表示と土量は #504 で追います。[原本と再現手順](../../xtask/verify/landxml/README.md#公開原本の-tin)
 
 `13865477` の Windows ネイティブと `wasm32-wasip1`（Node.js 24.22.2）に同じ公開原本を渡し、診断を含む `open` と `civil` の応答がそれぞれバイト単位で一致しました。[照合結果](https://github.com/zumen-jp/zumen/issues/504#issuecomment-6982136024)
+
+2026-11-28 に、Apache-2.0 の公開 LandXML 1.2 サンプル 3 件（`iskandern/KoTIN` コミット `bf467112649a337af1348714a254325e78196ab0` の `spirals.xml`・`profile.xml`・`crosssects.xml`）を `samples/landxml/` と `samples/ledger.toml` へ登録し、[全領域の独立照合キット](../../xtask/verify/landxml/README.md#公開サンプルと全領域の独立照合)（`check_full.py`、Python 3.14.8・SciPy 1.18.1）で `zumen serve --stdio` を照合しました（#955）。
+
+- 農林水産省の 2 原本（`01_hojo-seichi.xml` と、V-nasClair 書き出しの `02_douro-keihan.xml`）を TIN だけでなく全領域で照合しました。`02_douro-keihan.xml` では `CoordinateSystem`（JGD2024 第 I 系 EPSG:6669・T.P.）・3 路線（`支線道路2Ⅱ型`・`4Ⅱ型`・`6Ⅱ型`、平面・縦断の最大誤差 `0.0` m）・`AlignPIs` 6 点・`CgPoints` 20 点・`ProfSurf` 75 点・`SuperelevationConfig`・横断 135 測点（909 本・3,497 点）・`Roadways` 3 件（`DesignSpeed=20`）・TIN 4 地表面（900 頂点・1,493 面）が独立 XML 解析と一致しました。
+- `samples/landxml/kotin-spirals.xml` では、クロソイド・ブロス・コサインの 3 路線（計 17 標本点）が SciPy 数値積分および XML 添付の `<End>` 座標と `8.5e-7` m 以内で一致しました。仕様外の綴り `spiType="sinusoid"` は `civil.curve.unsupported` を返し、3 次放物線（`cubicParabola`）は X 軸長基準と弧長基準の流儀差により終点で `0.008616` m の差が生じることを確認しました。
+- `samples/landxml/kotin-profile.xml`（縦断 40 標本点、標高・勾配誤差 `0.0`、`UnsymParaCurve`・`CircCurve`・2 本目 `ProfAlign` の未対応診断）と `samples/landxml/kotin-crosssects.xml`（6 測点・8 線・20 点、`Slope Distance` の未対応診断）は、本仕様どおりの内部測点基準（`sta - staStart`）と一致しました。なお、外部測点（`staAhead` 側）で測点を記述する他ソフト方言との差は未変更です。
+- J-LandXML 固有要素（基本型片勾配すりつけ 7 区間・`SlopeList` 2 区間・`fhOffset` 相対高さ・`differTP`・`Roadways`）も独立計算と一致しました。
+- 未確認の残件: Autodesk Civil 3D・iLEX・V-nasClair 等の商用実機ソフトとの対話照合（手元環境に未導入のため未実施。農林水産省原本および KoTIN の添付座標値照合による `external` 昇格の是非は統合時に判断します）。
 
 ## Rust のモデルの移行
 

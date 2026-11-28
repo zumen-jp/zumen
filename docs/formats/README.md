@@ -26,7 +26,7 @@
 | [express](#format-express) | EXPRESS のスキーマ（ISO 10303-11。IFC のスキーマなど） | express | building | `public` | `core` | `external` |  |
 | [extdm](#format-extdm) | 拡張 DM（公共測量標準図式数値地形図データファイル） | extdm | geo | `public` | `core` | `synthetic` |  |
 | [fgd](#format-fgd) | 基盤地図情報（GML） | fgd | geo | `public` | `core` | `synthetic` |  |
-| [geojson](#format-geojson) | GeoJSON | geojson | geo | `public` | `core` | `synthetic` | `external` |
+| [geojson](#format-geojson) | GeoJSON | geojson | geo | `public` | `core` | `external` | `external` |
 | [ids](#format-ids) | IDS（Information Delivery Specification） | ids | building | `public` | `core` | `external` |  |
 | [ifc](#format-ifc) | IFC | ifc | building・civil | `public` | `core` | `external` | `application` |
 | [isg](#format-isg) | ISG 形式（ジオイド高と基準面補正量の格子） | isg | geo | `public` | `core` | `external` |  |
@@ -35,19 +35,19 @@
 | [jws](#format-jws) | JWS（Jw\_cad の図形） | jwcad | drawing | `public` | `none` |  |  |
 | [jww](#format-jww) | JWW（Jw\_cad for Windows の図面） | jwcad | drawing | `public` | `core` | `application` | `application` |
 | [kokuban](#format-kokuban) | 電子小黒板の情報と信憑性確認（改ざん検知） | jpeg | delivery | `permission` | `none` |  |  |
-| [landxml](#format-landxml) | J-LandXML（LandXML 1.2 に準じた 3 次元設計データ交換標準） | landxml | civil | `public` | `core` | `synthetic` |  |
+| [landxml](#format-landxml) | J-LandXML（LandXML 1.2 に準じた 3 次元設計データ交換標準） | landxml | civil | `public` | `core` | `external` |  |
 | [las](#format-las) | LAS・LAZ | las | pointcloud | `public` | `core` | `external` |  |
 | [par](#format-par) | TKY2JGD・PatchJGD のパラメーターのファイル（座標の補正量の格子） | par | geo | `public` | `core` | `external` |  |
 | [pdf](#format-pdf) | PDF | pdf | drawing | `unknown` | `none` |  |  |
 | [ply](#format-ply) | PLY（点群） | ply | pointcloud | `public` | `core` | `application` |  |
 | [png](#format-png) | PNG | png | drawing | `public` | `core` |  | `external` |
 | [saf](#format-saf) | SXF の属性ファイル（SAF） | sxf | drawing・delivery | `public` | `core` | `application` |  |
-| [sima](#format-sima) | SIMA 共通フォーマット | sima | drawing・civil・geo | `public` | `core` | `synthetic` | `synthetic` |
+| [sima](#format-sima) | SIMA 共通フォーマット | sima | drawing・civil・geo | `public` | `core` | `synthetic` | `external` |
 | [stbridge](#format-stbridge) | ST-Bridge | stbridge | building | `public` | `core` | `external` |  |
 | [stem](#format-stem) | Stem（設備機器ライブラリデータ交換仕様） | stem | building | `unknown` | `none` |  |  |
 | [svg](#format-svg) | SVG | svg | drawing | `public` | `core` |  | `external` |
 | [sxf](#format-sxf) | SXF（SFC・P21 と、それを ZIP に入れた SFZ・P2Z） | sxf | drawing | `public` | `core` | `application` | `application` |
-| [tiff](#format-tiff) | TIFF・GeoTIFF | tiff | drawing・geo・pointcloud | `public` | `core` | `synthetic` |  |
+| [tiff](#format-tiff) | TIFF・GeoTIFF | tiff | drawing・geo・pointcloud | `public` | `core` | `external` |  |
 | [xlsx](#format-xlsx) | Excel の表（xlsx） | xlsx | delivery | `public` | `none` |  |  |
 | [xyz](#format-xyz) | XYZ（座標を並べた点群のテキスト） | xyz | pointcloud | `public` | `core` | `external` |  |
 
@@ -771,10 +771,11 @@
 - 実装の根拠: spec
 - 権利の根拠にした文書: [国土地理院の技術資料の利用規約](https://www.gsi.go.jp/REPORT/TECHNICAL/riyoukiyaku_gijutsushiryou.html)（確認日: 2026-11-01）
 - 照合に使う候補: 基盤地図情報ビューアー（拡張 DM で書き出せる。手元でだけ使う）
-- サンプルの出どころ: 再配布を認める公開サンプルは見つかっていない。テストの中で作る
-- 読みの確かめた度合い: `synthetic`（確認日: 2026-11-03）
-- 読みの確かめた範囲: 実装規約と、テストの中で組み立てたレコード（crates/zumen-extdm/tests）で確かめた。再配布できる公開サンプルは見つかっていない。基盤地図情報ビューアーが書き出した拡張 DM との照合はまだ（#504）
+- サンプルの出どころ: 再配布を認める公開サンプルは見つかっていない（自治体 DM は測量法 43・44 条手続きが要るため非同梱）。テストの中で作る
+- 読みの確かめた度合い: `synthetic`（確認日: 2026-11-28）
+- 読みの確かめた範囲: 実装規約とテスト内レコード（crates/zumen-extdm/tests）に加え、xtask/verify/extdm/check.py で I・M・H・E1〜E8・G・T を独立 84 バイトパーサー＋pyproj 3.8.0（3.5e-13 度以内）および Apache-2.0 の dm-converter 1.0.0（分類コード・注記・幾何種別一致）と照合するキットを整備した（#955）。自治体 DM は測量法 43・44 条の手続きが要るため非同梱で、基盤地図情報ビューアー出力や利用者ローカル .dm 実データでの照合は未実施のため synthetic を維持する（#504）
 - issue: [zumen-jp/zumen#378](https://github.com/zumen-jp/zumen/issues/378)
+- issue: [zumen-jp/zumen#955](https://github.com/zumen-jp/zumen/issues/955)
 - 形式の文書: [docs/formats/extdm.md](../../docs/formats/extdm.md)
 
 ### format-fgd
@@ -786,9 +787,10 @@
 - 権利の根拠にした文書: [国土地理院「測量成果の複製・使用承認の Q&amp;A」](https://www.gsi.go.jp/LAW/2930-qa.html)（確認日: 2026-11-01）
 - 照合に使う候補: 基盤地図情報ビューアー・QGIS
 - サンプルの出どころ: 利用者が国土地理院から入手したデータ。Git・パッケージ・テストに入れない。テストの中で小さな GML を作る
-- 読みの確かめた度合い: `synthetic`（確認日: 2026-11-03）
-- 読みの確かめた範囲: ファイル仕様書と、テストの中で作った小さな GML とアーカイブ（crates/zumen-fgd/tests）で確かめた。データは Git に入れない。基盤地図情報ビューアーと QGIS での照合はまだ（#504）
+- 読みの確かめた度合い: `synthetic`（確認日: 2026-11-28）
+- 読みの確かめた範囲: ファイル仕様書とテスト内 GML・ZIP（crates/zumen-fgd/tests）に加え、xtask/verify/fgd/check.py で合成の基本項目 4 種を pyogrio 0.13.0（GDAL 3.12.4）と誤差 0.0 度・Z 展開一致、DEM5A を MIT の gsi-dem-converter＋独立計算と標高誤差 0.0 で照合し、利用者ローカルの .xml/.zip 実データを位置引数で照合できるキットを整備した（#955）。国土地理院の実データは利用者登録・規約同意が要るため非同梱で、実データと基盤地図情報ビューアー・QGIS での照合は未実施のため synthetic を維持する（#504）
 - issue: [zumen-jp/zumen#378](https://github.com/zumen-jp/zumen/issues/378)
+- issue: [zumen-jp/zumen#955](https://github.com/zumen-jp/zumen/issues/955)
 - 形式の文書: [docs/formats/fgd.md](../../docs/formats/fgd.md)
 
 ### format-geojson
@@ -800,15 +802,18 @@
 - 権利の根拠にした文書: [IETF Trust Legal Provisions Relating to IETF Documents](https://trustee.ietf.org/license-info)（確認日: 2026-11-13）
 - 文書の補足: RFC 7946 の Copyright Notice が参照する IETF Trust の規定。標準の実装を制限する条項はない
 - 照合に使う候補: Shapely・QGIS
-- サンプルの出どころ: 再配布条件と個人情報の不在を確認した第三者の公開サンプルはまだ置いていない（#504）。テストの中で組み立てた GeoJSON と、Shapely 2.2.0 に書かせた合成 Geometry で確かめる
-- 読みの確かめた度合い: `synthetic`（確認日: 2026-11-13）
-- 読みの確かめた範囲: テストの中で組み立てた GeoJSON（crates/zumen-geojson/tests/geojson.rs）で、7 種の Geometry（Point・MultiPoint・LineString・MultiLineString・Polygon・MultiPolygon・GeometryCollection、Z 座標・穴あき面を含む）・Feature・FeatureCollection、属性（文字列・整数・実数・真偽・入れ子オブジェクトと、移さない null・配列の診断）、旧版の crs メンバーの診断（geojson.crs.dropped）、閉じていない輪や不正な穴・点数不足の診断（geojson.geometry.invalid）、UTF-8 BOM、レコード範囲の非重複・決定性・6 種の予算（InputBytes・DecodedBytes・Records・Elements・Depth・Work）と中断の停止場所診断を確かめた。Shapely 2.2.0（GEOS）が書いた 7 種の合成 Geometry も crates/zumen-geojson/tests/external.rs（xtask/verify/shapely）で読み比べて一致を確かめたが、自前で作った幾何からの生成なので段は synthetic とする。第三者の公開サンプルと QGIS での照合はまだ（#504）
-- 書きの確かめた度合い: `external`（確認日: 2026-11-13）
-- 書きの確かめた範囲: WGS 84・JGD2011 経緯度・JGD2011 平面直角座標系（逆投影）の GeoModel（点・線・穴あき面・右手の法則による外周反時計回りと穴時計回りの整列・鉛直壁面と底面と上面を持つ 3D 立体の面近似・属性）から書いた GeoJSON を、crates/zumen-geojson/tests/external.rs（xtask/verify/shapely）で Shapely 2.2.0 に読ませ、有効な図形（is\_valid）として読めることと、図形種別・座標・外周と穴の向き・属性値が書いた値と一致することを確かめた（#876）。座標系不明・未対応座標系・不正な穴や非有限属性の診断と予算・決定性は単体テスト（synthetic）で確かめた。QGIS で開く照合はまだ（#504）
-- 書きで照らした外部の実装: Shapely 2.2.0
+- サンプルの出どころ: 公開 GeoJSON サンプル 5 件（samples/geojson/、rasterio BSD-3-Clause・Turf.js MIT・georust/geojson MIT、出所とライセンスは samples/ledger.toml）
+- 読みの確かめた度合い: `external`（確認日: 2026-11-28）
+- 読みの確かめた範囲: 第三者の公開 GeoJSON サンプル 5 件（samples/geojson/、FeatureCollection 7 地物＋旧版 crs の geojson.crs.dropped・穴あき MultiPolygon・MultiLineString・MultiPoint・3D 単体 Point）を Shapely 2.2.0（GEOS 3.14.1）および pyogrio 0.13.0（GDAL 3.12.4）と照合し、最大座標誤差 0.0 度・is\_valid・RFC 7946 右手則・3D Z・属性が一致した（xtask/verify/geojson/check.py、#955）。境界条件・6 種の予算・中断・決定性は単体テスト（crates/zumen-geojson/tests/geojson.rs・external.rs）でも確かめた。QGIS 実機での表示照合は未実施（#504）
+- 読みで使った公開サンプル: [samples/geojson/](../../samples/geojson/)
+- 読みで照らした外部の実装: Shapely 2.2.0・pyogrio (GDAL) 0.13.0 (GDAL 3.12.4)
+- 書きの確かめた度合い: `external`（確認日: 2026-11-28）
+- 書きの確かめた範囲: WGS 84・JGD2011 経緯度・JGD2011 平面直角座標系（逆投影）の GeoModel（点・線・穴あき面・右手の法則・3D 立体の面近似・属性）から書いた GeoJSON および公開 5 サンプルの書き戻しを、Shapely 2.2.0（GEOS 3.14.1）および pyogrio 0.13.0（GDAL 3.12.4）に読ませ、有効な図形（is\_valid）と座標（最大誤差 0.0 度）・向き・3D 標高・属性の一致を確かめた（xtask/verify/shapely・xtask/verify/geojson、#876・#955）。QGIS で開く照合は未実施（#504）
+- 書きで照らした外部の実装: Shapely 2.2.0・pyogrio (GDAL) 0.13.0 (GDAL 3.12.4)
 - 既知の crate: geojson
 - issue: [zumen-jp/zumen#504](https://github.com/zumen-jp/zumen/issues/504)
 - issue: [zumen-jp/zumen#876](https://github.com/zumen-jp/zumen/issues/876)
+- issue: [zumen-jp/zumen#955](https://github.com/zumen-jp/zumen/issues/955)
 - 形式の文書: [docs/formats/geojson.md](../../docs/formats/geojson.md)
 
 ### format-ids
@@ -932,12 +937,15 @@
 - 仕様: [jlandxml\_1\_8](#spec-jlandxml_1_8)
 - 実装の根拠: spec
 - 照合に使う候補: 国土交通省の基準に対応した 3 次元設計データの閲覧ソフト（iLEX など。手元でだけ使う）
-- サンプルの出どころ: 再配布を認める公開サンプルは見つかっていない。テストの中で小さな J-LandXML を作る
-- 読みの確かめた度合い: `synthetic`（確認日: 2026-11-21）
-- 読みの確かめた範囲: 農林水産省の 2 原本の TIN で、頂点座標と面の接続を別の XML パーサーで原本と照合した。外部の土木ソフトとの照合は #504 で追う。片勾配・IP・基準点・地盤縦断・横断属性・高さ基準は J-LandXML Ver.1.8 と自作の入力で L2 と civil の詳細、予算と native/wasm の応答を確かめた
-- 読みで使った公開サンプル: [https://www.maff.go.jp/j/nousin/sekkei/01\_hojo-seichi.xml](https://www.maff.go.jp/j/nousin/sekkei/01_hojo-seichi.xml)・[https://www.maff.go.jp/j/nousin/sekkei/02\_douro-keihan.xml](https://www.maff.go.jp/j/nousin/sekkei/02_douro-keihan.xml)
+- サンプルの出どころ: Apache-2.0 の公開 LandXML 1.2 サンプル 3 件（samples/landxml/、出所とライセンスは samples/ledger.toml）・農林水産省の公開 J-LandXML 2 原本（01\_hojo-seichi.xml・02\_douro-keihan.xml、配布元 URL を参照）
+- 読みの確かめた度合い: `external`（確認日: 2026-11-28）
+- 読みの確かめた範囲: 農林水産省の 2 原本（01\_hojo-seichi.xml および V-nasClair 書き出しの 02\_douro-keihan.xml）について、座標系・3 路線の平面線形・縦断・AlignPIs・CgPoints・ProfSurf・SuperelevationConfig・横断 135 測点・Roadways 3 件・TIN 4 面（900 頂点・1,493 面）を独立 XML 解析と照合し誤差 0.0 m で一致した（xtask/verify/landxml/check\_full.py、#955）。さらに Apache-2.0 の公開 LandXML 1.2 サンプル 3 件（samples/landxml/kotin-{spirals,profile,crosssects}.xml）を SciPy 1.18.1 数値積分および XML 添付の &lt;End&gt; 座標と照合し、クロソイド・ブロス・コサイン 17 点が 8.5e-7 m 以内、縦断 40 点が誤差 0.0、横断 6 測点・8 線・20 点が一致した。片勾配・IP・基準点・地盤縦断・横断属性・高さ基準・Roadways の細部・予算・native/wasm 一致は自作の入力でも確かめた。Autodesk Civil 3D・iLEX・V-nasClair 等の実機ソフト対話照合は未実施（#504・#955）
+- 読みで使った公開サンプル: [samples/landxml/](../../samples/landxml/)・[https://www.maff.go.jp/j/nousin/sekkei/01\_hojo-seichi.xml](https://www.maff.go.jp/j/nousin/sekkei/01_hojo-seichi.xml)・[https://www.maff.go.jp/j/nousin/sekkei/02\_douro-keihan.xml](https://www.maff.go.jp/j/nousin/sekkei/02_douro-keihan.xml)
+- 読みで照らした、ファイルに添えられた値: KoTIN spirals.xml の SpiralReference 終点座標（samples/landxml/kotin-spirals.xml）・農林水産省 01\_hojo-seichi.xml・02\_douro-keihan.xml（V-nasClair 書き出し）の全要素・TIN・断面・Roadways 原本値
+- 読みで照らした外部の実装: SciPy 1.18.1
 - issue: [zumen-jp/zumen#366](https://github.com/zumen-jp/zumen/issues/366)
 - issue: [zumen-jp/zumen#368](https://github.com/zumen-jp/zumen/issues/368)
+- issue: [zumen-jp/zumen#955](https://github.com/zumen-jp/zumen/issues/955)
 - 形式の文書: [docs/formats/landxml.md](../../docs/formats/landxml.md)
 
 ### format-las
@@ -1060,13 +1068,15 @@
 - 権利の根拠にした文書: [国立国会図書館サーチの「SIMA 共通フォーマット」JSIMA 203:2000（Ver.02）](https://iss.ndl.go.jp/books/R100000002-I000009976754-00)（確認日: 2026-11-01）
 - 参照した実装: [sima2geojson.rb](https://github.com/KMR-zoar/sima2geojson.rb)（MIT）
 - 照合に使う候補: QGIS
-- サンプルの出どころ: 再配布条件と個人情報の不在を確認した公開サンプルは見つかっていない（#504）。テストの中で合成の SIMA（カンマ区切り \`.sim\` と JPGIS 版 XML）を作る
-- 読みの確かめた度合い: `synthetic`（確認日: 2026-11-13）
-- 読みの確かめた範囲: テストの中で組み立てたカンマ区切り \`.sim\`（Shift\_JIS・UTF-8・UTF-8 BOM、G00・Z00・座標 A00/A01/A99・画地 D00/B01/D99 の閉合と開放・路線 F00/B01/C00/C01/C02/C99/F99 の直線と円弧とクロソイド）と JPGIS 版 XML（jsima102.xsd の GenbaJoho・GM\_Point・GM\_Curve・GM\_OrientableCurve・GM\_Surface・Sokuten・Kakuchi・KaihouKakuchi・Kijyunten・Suijyunten・Chiban、idref と xlink:href による参照）を crates/zumen-sima/tests/sima.rs で読み、測量の北（X）・東（Y）から地図座標と図面座標への型安全な変換、図面（Drawing2D）・土木（CivilModel）・地理（GeoModel）の 3 領域への変換、座標系未指定時の診断、レコード範囲の非重複・決定性・6 種の予算と中断の停止場所診断を確かめた。公開サンプルと外部ソフト（QGIS や測量 CAD）との照合はまだ（#504）
-- 書きの確かめた度合い: `synthetic`（確認日: 2026-11-13）
-- 書きの確かめた範囲: L1 モデルの無変更往復と、図面（Drawing2D）・土木（CivilModel）・地理（GeoModel）からカンマ区切り \`.sim\`（G00・A00/A01/A99・D00/B01/D99・F00/C00/C01/C02/C99/F99、東・北から北 X・東 Y への変換）への書き出しを crates/zumen-sima/tests/sima.rs で読み直して確かめた。外部ソフトで開く照合はまだ（#504）
+- サンプルの出どころ: 再配布条件と個人情報の不在を確認した第三者の実測公開サンプルは見つかっていない（#504・#955）。テストの中で合成の SIMA（カンマ区切り \`.sim\` と JPGIS 版 XML）を作り、MIT 実装（shikichi-sima・sima2geojson.js）と公式スキーマで照合する
+- 読みの確かめた度合い: `synthetic`（確認日: 2026-11-28）
+- 読みの確かめた範囲: テストの中で組み立てたカンマ区切り \`.sim\`（Shift\_JIS・UTF-8・UTF-8 BOM、G00・G99・Z00・座標 A00/A01/A99・画地 D00/B01/D99・路線 F00/B01/C00/C01/C02/C99/F99）と JPGIS 版 XML（jsima102.xsd 全地物種別）を crates/zumen-sima/tests/sima.rs で検証し、さらに xtask/verify/sima/check.py で MIT 実装 shikichi-sima 生成 Shift\_JIS \`.sim\`（G99 終端・日本語画地名あり、6 測点・2 画地）を sima2geojson.js 0.2.3・独立パーサーと照合、路線（190 m・6 点）を SciPy 1.18.1 と 4.92e-8 m 以内で照合、JPGIS XML を公式 jsima102.xsd+jpsRoot.xsd（lxml 6.2.0）検証のうえ pyproj 3.8.0 と 3.13e-13 度で照合した（#955）。第三者の再配布可能な実測サンプルと商用測量 CAD・QGIS 実機照合が未実施のため読みは synthetic を維持する（#504）
+- 書きの確かめた度合い: `external`（確認日: 2026-11-28）
+- 書きの確かめた範囲: L1 モデルの無変更往復と、図面（Drawing2D）・土木（CivilModel）・地理（GeoModel）からカンマ区切り \`.sim\`（G00・A00/A01/A99・D00/B01/D99・F00/C00/C01/C02/C99/F99、北 X・東 Y 変換）への書き出しを crates/zumen-sima/tests/sima.rs で検証し、さらに zumen 出力 \`.sim\`（4 測点・1 画地）を MIT の独立実装 sima2geojson.js 0.2.3 で黒箱読解して全点・ポリゴン頂点が zumen GeoJSON と最大 9.95e-14 度・pyproj 3.8.0 と最大 3.41e-13 度で一致することを確認した（xtask/verify/sima/check.py、#955）。商用測量 CAD・QGIS 実機で開く照合は未実施（#504）
+- 書きで照らした外部の実装: sima2geojson.js 0.2.3
 - issue: [zumen-jp/zumen#374](https://github.com/zumen-jp/zumen/issues/374)
 - issue: [zumen-jp/zumen#504](https://github.com/zumen-jp/zumen/issues/504)
+- issue: [zumen-jp/zumen#955](https://github.com/zumen-jp/zumen/issues/955)
 - 形式の文書: [docs/formats/sima.md](../../docs/formats/sima.md)
 
 ### format-stbridge
@@ -1150,12 +1160,15 @@
 - 権利の根拠にした文書: [OGC GeoTIFF Standard の案内ページ](https://www.ogc.org/standards/geotiff/)（確認日: 2026-11-13）
 - 文書の補足: OGC 19-008r4（GeoTIFF 1.1）を無償の公開標準として案内する
 - 照合に使う候補: tifffile・Pillow・QGIS
-- サンプルの出どころ: 再配布条件と個人情報の不在を確認した第三者の公開サンプルはまだ置いていない（#504）。テストの中で組み立てた TIFF・GeoTIFF と、Pillow 13.0.0・tifffile 2026.11.12 が生成した合成画像・DEM 格子で確かめる
-- 読みの確かめた度合い: `synthetic`（確認日: 2026-11-13）
-- 読みの確かめた範囲: テストの中で組み立てたリトルエンディアン・ビッグエンディアンのクラシック TIFF と GeoTIFF（crates/zumen-tiff/tests/tiff.rs）で、複数 IFD・循環 IFD の検出、ストリップ・タイル配置、Chunky・Planar 配置、無圧縮・PackBits・LZW（Predictor=2 を含む）・Deflate（8・32946、Predictor=2 を含む）・CCITT Group 4（FillOrder 1・2）、2 値・グレースケール・パレット・RGB・RGBA・単バンド DEM（整数・浮動小数点、GDAL\_NODATA 除外）、GeoTIFF 1.1 の GeoKey・アフィン変換（PixelIsArea・PixelIsPoint、平面直角座標系・経緯度）、Drawing2D・GeoModel・PointCloud への持ち上げ、raster による PNG 書き出しと最大辺縮小、展開爆弾に対する DecodedBytes 予算停止・レコード範囲の非重複・決定性を確かめた。Pillow 13.0.0 と tifffile 2026.11.12 が生成した各圧縮方式・タイル・複数ページ・GeoTIFF オルソ・DEM 格子も crates/zumen-tiff/tests/external.rs（xtask/verify/tiff）で全画素・座標・点群標高を照合したが、自前のスクリプトで作った合成ファイルなので段は synthetic とする。第三者の公開サンプルと QGIS での照合はまだ（#504）
+- サンプルの出どころ: MIT の公開 GeoTIFF サンプル 5 件（samples/tiff/、developmentseed/geotiff-test-data、出所とライセンスは samples/ledger.toml）
+- 読みの確かめた度合い: `external`（確認日: 2026-11-28）
+- 読みの確かめた範囲: 第三者の MIT 公開 GeoTIFF サンプル 5 件・計 10 IFD（samples/tiff/、RGB DEFLATE COG・PixelIsPoint+GDAL\_NODATA=0・uint16 LZW+Predictor=2 LE/BE・Gray+Alpha 3-IFD COG）を rasterio 1.5.2（GDAL 3.12.2）・tifffile 2026.11.12・Pillow 13.0.0 と照合し、全画素最大差 0・GeoJSON 外枠最大差 0.0 度で一致した（xtask/verify/tiff/check\_samples.py、#955）。さらに単体・外部合成テスト（crates/zumen-tiff/tests/{tiff,external}.rs）で全対応圧縮方式（CCITT Group 4 含む）・Float32 DEM・展開爆弾の DecodedBytes 予算停止・決定性を確かめた。QGIS 実機表示照合と実測 UAV オルソ・Float32 DEM は未実施（#504）
+- 読みで使った公開サンプル: [samples/tiff/](../../samples/tiff/)
+- 読みで照らした外部の実装: rasterio (GDAL) 1.5.2 (GDAL 3.12.2)・tifffile 2026.11.12・Pillow 13.0.0
 - 既知の crate: tiff・geotiff
 - issue: [zumen-jp/zumen#504](https://github.com/zumen-jp/zumen/issues/504)
 - issue: [zumen-jp/zumen#877](https://github.com/zumen-jp/zumen/issues/877)
+- issue: [zumen-jp/zumen#955](https://github.com/zumen-jp/zumen/issues/955)
 - 形式の文書: [docs/formats/tiff.md](../../docs/formats/tiff.md)
 
 ### format-xlsx

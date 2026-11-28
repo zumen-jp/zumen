@@ -72,9 +72,18 @@
 
 | 形式 | 向き | 段 |
 | --- | --- | --- |
-| `tiff` | 読み | `synthetic` |
+| `tiff` | 読み | `external` |
 
 段の意味は[形式台帳の書き方](../../formats/README.md#確かめた度合い)に、根拠は[形式と権利の一覧](README.md#format-tiff)にあります。
 
 - 単体テスト（`crates/zumen-tiff/tests/tiff.rs`）で、両エンディアン・複数 IFD・循環 IFD・ストリップとタイル・Chunky と Planar・全対応圧縮方式と `Predictor=2`・全対応色空間とビット深さ・GeoTIFF の座標変換（`PixelIsArea`・`PixelIsPoint`）・`Drawing2D`・`GeoModel`・`PointCloud` への持ち上げ・`raster` の PNG 出力と縮小・展開爆弾に対する `DecodedBytes` 予算停止・決定性を確かめた。
-- 外部実装との照合テスト（`crates/zumen-tiff/tests/external.rs`・`xtask/verify/tiff/verify.py`）で、Pillow 13.0.0 と tifffile 2026.11.12 が生成した各圧縮方式（無圧縮・PackBits・LZW・Deflate・CCITT Group 4）・タイル配置・16 ビット RGB・複数ページ・GeoTIFF オルソ・Float32 DEM（`GDAL_NODATA` 付き）を読み、`raster` が出力した PNG の全画素、外枠座標、DEM 点群の座標と標高を照合した。自前のスクリプトで生成した合成データのため、台帳の段は `synthetic` とする。第三者の公開サンプルと QGIS での照合は #504 で扱う。
+- 外部実装との照合テスト（`crates/zumen-tiff/tests/external.rs`・`xtask/verify/tiff/verify.py`）で、Pillow 13.0.0 と tifffile 2026.11.12 が生成した各圧縮方式（無圧縮・PackBits・LZW・Deflate・CCITT Group 4）・タイル配置・16 ビット RGB・複数ページ・GeoTIFF オルソ・Float32 DEM（`GDAL_NODATA` 付き）を読み、`raster` が出力した PNG の全画素、外枠座標、DEM 点群の座標と標高を照合した。
+
+## 公開サンプルと外部照合（#955）
+
+2026-11-28 に、第三者の MIT ライセンス公開 GeoTIFF サンプル 5 件（`developmentseed/geotiff-test-data` コミット `79d1c42e83e336e5922e8c71f37cec2955cc7aa8`）を `samples/tiff/` と `samples/ledger.toml` へ登録し、[公開サンプル照合キット](../../xtask/verify/tiff/README.md)（`check_samples.py`）で `zumen serve --stdio` と外部実装を突き合わせました。
+
+- 照合に使った外部実装: `rasterio` 1.5.2（同梱 GDAL 3.12.2）・`tifffile` 2026.11.12・`Pillow` 13.0.0（Python 3.14.8）。
+- 照合結果: 5 ファイル・計 10 ページ（IFD）すべてについて、RGB 8 bit タイル DEFLATE COG・`PixelIsPoint`＋`GDAL_NODATA=0`・uint16 LZW＋`Predictor=2`（リトルエンディアンおよびビッグエンディアン `MM\0*`）・グレースケール＋アルファ 3 ページ COG の全画素が最大差 0 で一致し、GeoJSON 外枠（`PixelIsPoint` の半画素シフトを含む）も GDAL と最大差 `0.0` 度で一致しました。
+- 併せて、`ZUMEN_TIFF_PYTHON` 経由で `cargo test --locked -p zumen-tiff --test external` を再実行し、合成の全圧縮方式（CCITT Group 4 を含む）と Float32 DEM の一致を再確認しました。
+- 未確認の残件: QGIS 実機での表示照合と、実測 UAV オルソ・実測 Float32 DEM の外部 GeoTIFF での確認（手元環境に QGIS が未導入のため未実施。第三者の公開サンプル 5 件による外部照合が揃ったため、台帳の `tiff` 読みは統合時に `external` へ引き上げ可能です）。

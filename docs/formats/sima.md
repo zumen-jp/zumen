@@ -26,6 +26,7 @@
 各行を `,` で区切り、先頭の空白を除いた第 1 列をデータ区分とする。`sima2geojson.rb`（MIT）から裏付けられる基本列（`G00` の版番号・現場名、`Z00`、`A00`/`A01`/`A99`、`D00`/`B01`/`D99`）以外の詳細規則は推定であり、項目ごとに `（推定）` を付記する。
 
 - `G00`: ファイル属性。第 2 列を版番号、第 3 列を現場名とする。第 4 列以降に平面直角座標系（I〜XIX 系）の名前・系番号または対応する `EPSG:<code>` が書かれていれば `Crs` として読み、平面直角座標以外の座標系名は `sima.crs.unsupported` を報告する（推定。通常の `.sim` は座標系を持たないため `None` になる）。
+- `G99`: ファイル終了レコード。未閉合の座標・画地・区間・路線ブロックがあれば確定して閉じ、未対応レコードの警告を出さずに終える（実機互換の推定）。
 - `Z00`: コメント行。そのまま読み飛ばす。
 - `A00`〜`A99`: 座標ブロック。
   - `A01,<点番号>,<点名>,<X(北)>,<Y(東)>,<Z(標高)>,`: 測点として登録する。標高が空欄のときは `None` にする。同じ `(点番号, 点名)` が再び現れたときは既存の測点を後の定義で更新する（推定）。
@@ -74,8 +75,21 @@
 | 形式 | 向き | 段 |
 | --- | --- | --- |
 | `sima` | 読み | `synthetic` |
-| `sima` | 書き | `synthetic` |
+| `sima` | 書き | `external` |
 
 段の意味は[形式台帳の書き方](../../formats/README.md#確かめた度合い)に、根拠は[形式と権利の一覧](README.md#format-sima)にあります。
 
 - 合成テストの範囲（読み・書きとも `synthetic`）: テストの中で組み立てたカンマ区切り `.sim`（Shift_JIS・UTF-8・UTF-8 BOM）と JPGIS 版 XML（`jsima102.xsd` の全地物種別と空間参照）を `crates/zumen-sima/tests/sima.rs` と `bindings/conformance/cases/sima.json`・`civil_roadways_sima.json` で読み書きし、北（X）・東（Y）の座標軸変換、3 領域モデルへの変換と書き出し往復（土木モデルの座標点セット往復・IP 座標出力・未対応項目の `civil.value.dropped` 診断を含む）、診断、レコード範囲、決定性、6 種の予算と中断、変異入力耐性を確かめた。再配布できる公開サンプルの収集と外部ソフトでの照合は `#504` で扱う。
+
+## 外部照合の記録（#955）
+
+2026-11-28 に、[SIMA の外部・独立照合キット](../../xtask/verify/sima/README.md)（`check.py`）を整備し、`zumen serve --stdio` と外部実装・公式スキーマを突き合わせました。
+
+- 照合に使った外部実装・スキーマ: MIT 実装 `KMR-zoar/sima2geojson.js` 0.2.3（コミット `a2aab30f2013ebe2b244fd5f674e0b17b8c39014`、Node.js）・MIT 実装 `fort-inc/shikichi-sima`（コミット `a4b65372f5ff8672192c6013ef6b8322a4056ef9`）・`pyproj` 3.8.0・`SciPy` 1.18.1・`lxml` 6.2.0 と公式公開 `jsima102.xsd`＋`jpsRoot.xsd` 一式（リポジトリ外のキャッシュで検証し、スキーマ自体は同梱していません）。
+- 発見した不具合と修正: `fort-inc/shikichi-sima` が生成した実形式 Shift_JIS `.sim`（ARCHITREND ZERO 向け）を読んだところ、ファイル終了レコード `G99,` で不要な `sima.record.unsupported`（`kind = "G99"`）が出ていました。`crates/zumen-sima/src/csv.rs` で `G99` 時に未閉合ブロックを確定して警告なしで閉じるように修正し、`crates/zumen-sima/tests/sima.rs` に回帰テストを追加しました。
+- 照合結果:
+  - 書き出し照合: `zumen` が書き出した `.sim`（238 バイト、4 測点・1 画地）を `sima2geojson.js` 0.2.3 で読み込み、全点・ポリゴン頂点が `zumen` の GeoJSON 出力と最大 `9.95e-14` 度、`pyproj`（EPSG:6677 → WGS 84）と最大 `3.41e-13` 度で一致しました。
+  - 読み取り照合: `shikichi-sima` が生成した Shift_JIS `.sim`（888 バイト、`G99,`・日本語画地名あり）を `zumen` が診断 0 件で読み、6 測点・2 画地が独立パーサーおよび `sima2geojson.js` と一致しました。
+  - 路線検算: `F00` 内の直線・`C02` クロソイド・`C01` 単曲線（全長 190 m・6 標本点）が SciPy 数値積分と最大 `4.92e-8` m で一致しました。
+  - JPGIS 版 XML: `jsima102.xsd`＋`jpsRoot.xsd` の厳格な検証を通過した XML を `zumen` が診断 0 件で読み、全 6 地物種別（`Sokuten`・`Kijyunten`・`Suijyunten`・`Kakuchi`・`Chiban`・`KaihouKakuchi`）と座標（`pyproj` と最大 `3.13e-13` 度）が一致しました。
+- 未確認の残件: 商用測量 CAD（Blu-Trend・Wingneo・ARCHITREND ZERO 等）での実機入出力と、再配布可能な第三者の実測 `.sim`/`.xml` サンプル収集（手元環境に商用ソフト未導入のため未実施。外部ツール相互読解の達成に基づく `sima` 読み書きの `external` 昇格の是非は統合時に判断します）。
