@@ -1,0 +1,473 @@
+{
+  "edition": "2021-03",
+  "format": "0.1",
+  "id": "mlit-delivery-eizen-const",
+  "license": "CC-BY-4.0",
+  "revision": 1,
+  "rules": [
+    {
+      "characters": "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_",
+      "check": "delivery-name",
+      "except": ["ICON/", "BORING/"],
+      "extension": 23,
+      "folder": 8,
+      "id": "name",
+      "level": "warning",
+      "source": {
+        "document": "main",
+        "section": "7"
+      },
+      "stem": 8
+    },
+    {
+      "check": "delivery-name",
+      "depth": 2,
+      "except": ["ICON/", "BORING/", "DRAWINGF/ORG/", "MAINT/ORG/", "PLAN/ORG/", "SCHEDULE/ORG/", "MEET/ORG/", "MATERIAL/ORG/", "PROCESS/ORG/", "INSPECT/ORG/", "SALVAGE/ORG/", "OTHRS/ORG/"],
+      "id": "depth",
+      "level": "warning",
+      "source": {
+        "document": "main",
+        "section": "3"
+      }
+    },
+    {
+      "check": "delivery-name",
+      "depth": 3,
+      "folders": ["DRAWINGF/ORG/", "MAINT/ORG/", "PLAN/ORG/", "SCHEDULE/ORG/", "MEET/ORG/", "MATERIAL/ORG/", "PROCESS/ORG/", "INSPECT/ORG/", "SALVAGE/ORG/", "OTHRS/ORG/"],
+      "id": "depth-org",
+      "level": "warning",
+      "source": {
+        "document": "main",
+        "section": "3"
+      }
+    },
+    {
+      "check": "delivery-required",
+      "id": "index",
+      "level": "error",
+      "names": ["INDEX_C.XML", "IDXC_B04.DTD"],
+      "source": {
+        "document": "main",
+        "item": "図 3-1",
+        "section": "3"
+      }
+    },
+    {
+      "check": "delivery-required",
+      "id": "drawingf",
+      "level": "error",
+      "names": ["DRAWINGF/DRAWINGF.XML", "DRAWINGF/DRAW_B04.DTD"],
+      "source": {
+        "document": "main",
+        "item": "図 3-1",
+        "section": "3"
+      },
+      "when": "DRAWINGF/"
+    },
+    {
+      "check": "delivery-required",
+      "id": "maint",
+      "level": "error",
+      "names": ["MAINT/MAINT.XML", "MAINT/MNT_B04.DTD"],
+      "source": {
+        "document": "main",
+        "item": "図 3-1",
+        "section": "3"
+      },
+      "when": "MAINT/"
+    },
+    {
+      "check": "delivery-required",
+      "id": "plan",
+      "level": "error",
+      "names": ["PLAN/PLAN.XML", "PLAN/PLAN_B04.DTD"],
+      "source": {
+        "document": "main",
+        "item": "図 3-1",
+        "section": "3"
+      },
+      "when": "PLAN/"
+    },
+    {
+      "check": "delivery-required",
+      "id": "schedule",
+      "level": "error",
+      "names": ["SCHEDULE/SCHEDULE.XML", "SCHEDULE/SCHD_B04.DTD"],
+      "source": {
+        "document": "main",
+        "item": "図 3-1",
+        "section": "3"
+      },
+      "when": "SCHEDULE/"
+    },
+    {
+      "check": "delivery-required",
+      "id": "meet",
+      "level": "error",
+      "names": ["MEET/MEET.XML", "MEET/MEET_B04.DTD"],
+      "source": {
+        "document": "main",
+        "item": "図 3-1",
+        "section": "3"
+      },
+      "when": "MEET/"
+    },
+    {
+      "check": "delivery-required",
+      "id": "material",
+      "level": "error",
+      "names": ["MATERIAL/MATERIAL.XML", "MATERIAL/MTRL_B04.DTD"],
+      "source": {
+        "document": "main",
+        "item": "図 3-1",
+        "section": "3"
+      },
+      "when": "MATERIAL/"
+    },
+    {
+      "check": "delivery-required",
+      "id": "process",
+      "level": "error",
+      "names": ["PROCESS/PROCESS.XML", "PROCESS/PROC_B04.DTD"],
+      "source": {
+        "document": "main",
+        "item": "図 3-1",
+        "section": "3"
+      },
+      "when": "PROCESS/"
+    },
+    {
+      "check": "delivery-required",
+      "id": "inspect",
+      "level": "error",
+      "names": ["INSPECT/INSPECT.XML", "INSPECT/INSP_B04.DTD"],
+      "source": {
+        "document": "main",
+        "item": "図 3-1",
+        "section": "3"
+      },
+      "when": "INSPECT/"
+    },
+    {
+      "check": "delivery-required",
+      "id": "salvage",
+      "level": "error",
+      "names": ["SALVAGE/SALVAGE.XML", "SALVAGE/SLVG_B04.DTD"],
+      "source": {
+        "document": "main",
+        "item": "図 3-1",
+        "section": "3"
+      },
+      "when": "SALVAGE/"
+    },
+    {
+      "check": "delivery-required",
+      "id": "others",
+      "level": "error",
+      "names": ["OTHRS/OTHRS.XML", "OTHRS/OTHR_B04.DTD"],
+      "source": {
+        "document": "main",
+        "item": "図 3-1",
+        "section": "3"
+      },
+      "when": "OTHRS/"
+    },
+    {
+      "check": "delivery-link",
+      "elements": ["図面ファイル名", "図面オリジナルファイル名", "資料ファイル名", "資料オリジナルファイル名"],
+      "folders": ["DRAWINGF/", "MAINT/", "PLAN/", "SCHEDULE/", "MEET/", "MATERIAL/", "PROCESS/", "INSPECT/", "SALVAGE/", "OTHRS/"],
+      "id": "link",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "item": "表 4-2・表 4-3",
+        "section": "4"
+      }
+    },
+    {
+      "check": "delivery-unreferenced",
+      "except": ["DRAWINGF/DRAW_B04.DTD", "DRAWINGF/DRAWINGF.XSL", "DRAWINGF/LAYERL_S.PDF", "DRAWINGF/ORG/LAYERL_O.", "MAINT/MNT_B04.DTD", "MAINT/MAINT.XSL", "PLAN/PLAN_B04.DTD", "PLAN/PLAN.XSL", "SCHEDULE/SCHD_B04.DTD", "SCHEDULE/SCHEDULE.XSL", "MEET/MEET_B04.DTD", "MEET/MEET.XSL", "MATERIAL/MTRL_B04.DTD", "MATERIAL/MATERIAL.XSL", "PROCESS/PROC_B04.DTD", "PROCESS/PROCESS.XSL", "INSPECT/INSP_B04.DTD", "INSPECT/INSPECT.XSL", "SALVAGE/SLVG_B04.DTD", "SALVAGE/SALVAGE.XSL", "OTHRS/OTHR_B04.DTD", "OTHRS/OTHRS.XSL"],
+      "folders": ["DRAWINGF/", "MAINT/", "PLAN/", "SCHEDULE/", "MEET/", "MATERIAL/", "PROCESS/", "INSPECT/", "SALVAGE/", "OTHRS/"],
+      "id": "unreferenced",
+      "level": "warning",
+      "source": {
+        "basis": "chosen",
+        "document": "main",
+        "item": "表 4-2・表 4-3",
+        "section": "4"
+      }
+    },
+    {
+      "check": "delivery-characters",
+      "folders": ["INDEX_C.XML", "DRAWINGF/", "MAINT/", "PLAN/", "SCHEDULE/", "MEET/", "MATERIAL/", "PROCESS/", "INSPECT/", "SALVAGE/", "OTHRS/"],
+      "fullwidth-alphanumerics": false,
+      "id": "characters",
+      "level": "warning",
+      "source": {
+        "document": "main",
+        "section": "9-2"
+      }
+    },
+    {
+      "check": "delivery-doctype",
+      "folders": ["INDEX_C.XML"],
+      "id": "doctype-index",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "section": "7"
+      },
+      "values": ["IDXC_B04.DTD"]
+    },
+    {
+      "check": "delivery-doctype",
+      "folders": ["DRAWINGF/DRAWINGF.XML"],
+      "id": "doctype-drawingf",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "section": "7"
+      },
+      "values": ["DRAW_B04.DTD"]
+    },
+    {
+      "check": "delivery-doctype",
+      "folders": ["MAINT/MAINT.XML"],
+      "id": "doctype-maint",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "section": "7"
+      },
+      "values": ["MNT_B04.DTD"]
+    },
+    {
+      "check": "delivery-doctype",
+      "folders": ["PLAN/PLAN.XML"],
+      "id": "doctype-plan",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "section": "7"
+      },
+      "values": ["PLAN_B04.DTD"]
+    },
+    {
+      "check": "delivery-doctype",
+      "folders": ["SCHEDULE/SCHEDULE.XML"],
+      "id": "doctype-schedule",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "section": "7"
+      },
+      "values": ["SCHD_B04.DTD"]
+    },
+    {
+      "check": "delivery-doctype",
+      "folders": ["MEET/MEET.XML"],
+      "id": "doctype-meet",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "section": "7"
+      },
+      "values": ["MEET_B04.DTD"]
+    },
+    {
+      "check": "delivery-doctype",
+      "folders": ["MATERIAL/MATERIAL.XML"],
+      "id": "doctype-material",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "section": "7"
+      },
+      "values": ["MTRL_B04.DTD"]
+    },
+    {
+      "check": "delivery-doctype",
+      "folders": ["PROCESS/PROCESS.XML"],
+      "id": "doctype-process",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "section": "7"
+      },
+      "values": ["PROC_B04.DTD"]
+    },
+    {
+      "check": "delivery-doctype",
+      "folders": ["INSPECT/INSPECT.XML"],
+      "id": "doctype-inspect",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "section": "7"
+      },
+      "values": ["INSP_B04.DTD"]
+    },
+    {
+      "check": "delivery-doctype",
+      "folders": ["SALVAGE/SALVAGE.XML"],
+      "id": "doctype-salvage",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "section": "7"
+      },
+      "values": ["SLVG_B04.DTD"]
+    },
+    {
+      "check": "delivery-doctype",
+      "folders": ["OTHRS/OTHRS.XML"],
+      "id": "doctype-others",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "section": "7"
+      },
+      "values": ["OTHR_B04.DTD"]
+    },
+    {
+      "check": "delivery-standard",
+      "element": "電子成果品の有無",
+      "folders": ["DRAWINGF/DRAWINGF.XML"],
+      "id": "drawingf-electronic-flag",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "item": "表 4-2",
+        "section": "4-2"
+      },
+      "values": ["0", "1"]
+    },
+    {
+      "check": "delivery-standard",
+      "element": "資料大分類",
+      "folders": ["MAINT/MAINT.XML"],
+      "id": "category-maint",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "item": "表 4-4",
+        "section": "4-3"
+      },
+      "values": ["保全に関する資料"]
+    },
+    {
+      "check": "delivery-standard",
+      "element": "資料大分類",
+      "folders": ["PLAN/PLAN.XML"],
+      "id": "category-plan",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "item": "表 4-4",
+        "section": "4-3"
+      },
+      "values": ["施工計画書"]
+    },
+    {
+      "check": "delivery-standard",
+      "element": "資料大分類",
+      "folders": ["SCHEDULE/SCHEDULE.XML"],
+      "id": "category-schedule",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "item": "表 4-4",
+        "section": "4-3"
+      },
+      "values": ["工程表"]
+    },
+    {
+      "check": "delivery-standard",
+      "element": "資料大分類",
+      "folders": ["MEET/MEET.XML"],
+      "id": "category-meet",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "item": "表 4-4",
+        "section": "4-3"
+      },
+      "values": ["打合せ簿"]
+    },
+    {
+      "check": "delivery-standard",
+      "element": "資料大分類",
+      "folders": ["MATERIAL/MATERIAL.XML"],
+      "id": "category-material",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "item": "表 4-4",
+        "section": "4-3"
+      },
+      "values": ["機材関係資料"]
+    },
+    {
+      "check": "delivery-standard",
+      "element": "資料大分類",
+      "folders": ["PROCESS/PROCESS.XML"],
+      "id": "category-process",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "item": "表 4-4",
+        "section": "4-3"
+      },
+      "values": ["施工関係資料"]
+    },
+    {
+      "check": "delivery-standard",
+      "element": "資料大分類",
+      "folders": ["INSPECT/INSPECT.XML"],
+      "id": "category-inspect",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "item": "表 4-4",
+        "section": "4-3"
+      },
+      "values": ["検査関係資料"]
+    },
+    {
+      "check": "delivery-standard",
+      "element": "資料大分類",
+      "folders": ["SALVAGE/SALVAGE.XML"],
+      "id": "category-salvage",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "item": "表 4-4",
+        "section": "4-3"
+      },
+      "values": ["発生材関係資料"]
+    },
+    {
+      "check": "delivery-standard",
+      "element": "資料大分類",
+      "folders": ["OTHRS/OTHRS.XML"],
+      "id": "category-others",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "item": "表 4-4",
+        "section": "4-3"
+      },
+      "values": ["その他資料"]
+    }
+  ],
+  "sources": {
+    "main": {
+      "checked": "2026-11-28",
+      "publisher": "国土交通省大臣官房官庁営繕部",
+      "title": "営繕工事電子納品要領",
+      "url": "https://www.mlit.go.jp/common/001396114.pdf",
+      "version": "令和 3 年改定（令和 3 年 3 月 26 日 国営施第 19 号）"
+    }
+  },
+  "title": "営繕工事電子納品要領"
+}

@@ -1,0 +1,185 @@
+{
+  "edition": "2021-03",
+  "format": "0.1",
+  "id": "mlit-delivery-eizen-design",
+  "license": "CC-BY-4.0",
+  "revision": 1,
+  "rules": [
+    {
+      "characters": "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_",
+      "check": "delivery-name",
+      "except": ["ICON/", "BORING/"],
+      "extension": 23,
+      "folder": 7,
+      "id": "name",
+      "level": "warning",
+      "source": {
+        "document": "main",
+        "section": "7"
+      },
+      "stem": 8
+    },
+    {
+      "check": "delivery-name",
+      "depth": 2,
+      "except": ["ICON/", "BORING/", "DRAWING/ORG/", "REPORT/ORG/"],
+      "id": "depth",
+      "level": "warning",
+      "source": {
+        "document": "main",
+        "section": "3"
+      }
+    },
+    {
+      "check": "delivery-name",
+      "depth": 3,
+      "folders": ["DRAWING/ORG/", "REPORT/ORG/"],
+      "id": "depth-org",
+      "level": "warning",
+      "source": {
+        "document": "main",
+        "section": "3"
+      }
+    },
+    {
+      "check": "delivery-required",
+      "id": "index",
+      "level": "error",
+      "names": ["INDEX_D.XML", "IDXD_B04.DTD"],
+      "source": {
+        "document": "main",
+        "item": "図 3-1",
+        "section": "3"
+      }
+    },
+    {
+      "check": "delivery-required",
+      "id": "drawing",
+      "level": "error",
+      "names": ["DRAWING/DRAWING.XML", "DRAWING/DRAW_B04.DTD"],
+      "source": {
+        "document": "main",
+        "item": "図 3-1",
+        "section": "3"
+      },
+      "when": "DRAWING/"
+    },
+    {
+      "check": "delivery-required",
+      "id": "report",
+      "level": "error",
+      "names": ["REPORT/REPORT.XML", "REPORT/REP_B04.DTD"],
+      "source": {
+        "document": "main",
+        "item": "図 3-1",
+        "section": "3"
+      },
+      "when": "REPORT/"
+    },
+    {
+      "check": "delivery-link",
+      "elements": ["図面ファイル名", "図面オリジナルファイル名", "資料ファイル名", "資料オリジナルファイル名"],
+      "folders": ["DRAWING/", "REPORT/"],
+      "id": "link",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "item": "表 4-2・表 4-3",
+        "section": "4"
+      }
+    },
+    {
+      "check": "delivery-unreferenced",
+      "except": ["DRAWING/DRAW_B04.DTD", "DRAWING/DRAWING.XSL", "DRAWING/LAYERL_S.PDF", "DRAWING/ORG/LAYERL_O.", "REPORT/REP_B04.DTD", "REPORT/REPORT.XSL"],
+      "folders": ["DRAWING/", "REPORT/"],
+      "id": "unreferenced",
+      "level": "warning",
+      "source": {
+        "basis": "chosen",
+        "document": "main",
+        "item": "表 4-2・表 4-3",
+        "section": "4"
+      }
+    },
+    {
+      "check": "delivery-characters",
+      "folders": ["INDEX_D.XML", "DRAWING/", "REPORT/"],
+      "fullwidth-alphanumerics": false,
+      "id": "characters",
+      "level": "warning",
+      "source": {
+        "document": "main",
+        "section": "9-2"
+      }
+    },
+    {
+      "check": "delivery-doctype",
+      "folders": ["INDEX_D.XML"],
+      "id": "doctype-index",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "section": "7"
+      },
+      "values": ["IDXD_B04.DTD"]
+    },
+    {
+      "check": "delivery-doctype",
+      "folders": ["DRAWING/DRAWING.XML"],
+      "id": "doctype-drawing",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "section": "7"
+      },
+      "values": ["DRAW_B04.DTD"]
+    },
+    {
+      "check": "delivery-doctype",
+      "folders": ["REPORT/REPORT.XML"],
+      "id": "doctype-report",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "section": "7"
+      },
+      "values": ["REP_B04.DTD"]
+    },
+    {
+      "check": "delivery-standard",
+      "element": "電子成果品の有無",
+      "folders": ["DRAWING/DRAWING.XML"],
+      "id": "drawing-electronic-flag",
+      "level": "error",
+      "source": {
+        "document": "main",
+        "item": "表 4-2",
+        "section": "4-2"
+      },
+      "values": ["0", "1"]
+    },
+    {
+      "check": "delivery-standard",
+      "element": "資料大分類",
+      "folders": ["REPORT/REPORT.XML"],
+      "id": "category-report",
+      "level": "warning",
+      "source": {
+        "document": "main",
+        "item": "表 4-4",
+        "section": "4-3"
+      },
+      "values": ["基本設計", "実施設計", "積算", "敷地調査"]
+    }
+  ],
+  "sources": {
+    "main": {
+      "checked": "2026-11-28",
+      "publisher": "国土交通省大臣官房官庁営繕部",
+      "title": "建築設計業務等電子納品要領",
+      "url": "https://www.mlit.go.jp/common/001396115.pdf",
+      "version": "令和 3 年改定（令和 3 年 3 月 26 日 国営施第 19 号）"
+    }
+  },
+  "title": "建築設計業務等電子納品要領"
+}

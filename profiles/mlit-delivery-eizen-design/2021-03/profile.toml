@@ -1,0 +1,165 @@
+# 建築設計業務等電子納品要領（令和 3 年改定）の、成果品の照合のプロファイル（#954）。
+# 要領の本文・表・付属資料 1 から、照合に要る値（フォルダー・管理ファイル・DTD の名前、名前の文字と長さ、
+# 管理項目の固定値）だけを持つ。要領の本文・DTD・XML 記入例は写さない。値の出典は各項の source に書く。
+# ICON・BORING の中身は別の要領に従う（§3）ので、ここでは照らさない。
+# INDEX_D.XML には「適用要領基準」の要素がない（表 4-1・付属資料 1）ため、適用要領基準の照合は行わない。
+# この元から、`cargo xtask codegen` が profile.json を作る。
+
+format = "0.1"
+id = "mlit-delivery-eizen-design"
+edition = "2021-03"
+revision = 1
+title = "建築設計業務等電子納品要領"
+license = "CC-BY-4.0"
+
+[sources.main]
+title = "建築設計業務等電子納品要領"
+publisher = "国土交通省大臣官房官庁営繕部"
+version = "令和 3 年改定（令和 3 年 3 月 26 日 国営施第 19 号）"
+url = "https://www.mlit.go.jp/common/001396115.pdf"
+checked = "2026-11-28"
+
+# 名前は半角英数大文字とアンダースコア（§3・§7）。拡張子と「.」を除くファイル名は 8 文字以内、
+# オリジナルファイルの拡張子は 23 文字以内（§7）。フォルダー名の 7 文字は、規定フォルダー名の最長
+# （DRAWING）から選んだ値。ICON・BORING は別要領のため除く。
+[[rules]]
+id = "name"
+check = "delivery-name"
+level = "warning"
+source = { document = "main", section = "7" }
+except = ["ICON/", "BORING/"]
+characters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+stem = 8
+extension = 23
+folder = 7
+
+# 各フォルダーに直接対象ファイルを格納し、階層分けは行わない（§3、ICON・BORING を除く）。
+# ORG 以外のフォルダーは直下のみ（深さ 2 まで）。
+[[rules]]
+id = "depth"
+check = "delivery-name"
+level = "warning"
+source = { document = "main", section = "3" }
+except = ["ICON/", "BORING/", "DRAWING/ORG/", "REPORT/ORG/"]
+depth = 2
+
+# ORG フォルダーの下にさらに階層を作らない（§3、深さ 3 まで）。
+[[rules]]
+id = "depth-org"
+check = "delivery-name"
+level = "warning"
+source = { document = "main", section = "3" }
+folders = ["DRAWING/ORG/", "REPORT/ORG/"]
+depth = 3
+
+# ルート直下には業務管理ファイルと DTD を置く（§3・§7・図 3-1）。XSL の格納は任意。
+[[rules]]
+id = "index"
+check = "delivery-required"
+level = "error"
+source = { document = "main", section = "3", item = "図 3-1" }
+names = ["INDEX_D.XML", "IDXD_B04.DTD"]
+
+# 格納する電子データファイルがないフォルダーは作成しなくてもよい（§3）。作成した各フォルダーには
+# 管理ファイルと DTD を格納する（§3・§7）。LAYERL_S.PDF は CAD 未使用の図面もあるため必須に含めない。
+[[rules]]
+id = "drawing"
+check = "delivery-required"
+level = "error"
+source = { document = "main", section = "3", item = "図 3-1" }
+when = "DRAWING/"
+names = ["DRAWING/DRAWING.XML", "DRAWING/DRAW_B04.DTD"]
+
+[[rules]]
+id = "report"
+check = "delivery-required"
+level = "error"
+source = { document = "main", section = "3", item = "図 3-1" }
+when = "REPORT/"
+names = ["REPORT/REPORT.XML", "REPORT/REP_B04.DTD"]
+
+# 図面管理項目（表 4-2）と業務関係資料管理項目（表 4-3）で実ファイル名を記入する要素。
+[[rules]]
+id = "link"
+check = "delivery-link"
+level = "error"
+source = { document = "main", section = "4", item = "表 4-2・表 4-3" }
+folders = ["DRAWING/", "REPORT/"]
+elements = [
+  "図面ファイル名",
+  "図面オリジナルファイル名",
+  "資料ファイル名",
+  "資料オリジナルファイル名",
+]
+
+# 図面・資料とそのオリジナルファイルは管理ファイルに名前を書く（表 4-2・表 4-3）。
+# 各フォルダーの規定 DTD・任意 XSL（§7）とレイヤリスト（LAYERL_S.PDF・LAYERL_O.*）は管理項目で指さないため除く。
+[[rules]]
+id = "unreferenced"
+check = "delivery-unreferenced"
+level = "warning"
+source = { document = "main", section = "4", item = "表 4-2・表 4-3", basis = "chosen" }
+folders = ["DRAWING/", "REPORT/"]
+except = [
+  "DRAWING/DRAW_B04.DTD",
+  "DRAWING/DRAWING.XSL",
+  "DRAWING/LAYERL_S.PDF",
+  "DRAWING/ORG/LAYERL_O.",
+  "REPORT/REP_B04.DTD",
+  "REPORT/REPORT.XSL",
+]
+
+# 半角は JIS X 0201 のラテン文字用図形文字、全角は JIS X 0208 の数字とラテン文字を除く文字（§9-2）。
+[[rules]]
+id = "characters"
+check = "delivery-characters"
+level = "warning"
+source = { document = "main", section = "9-2" }
+folders = ["INDEX_D.XML", "DRAWING/", "REPORT/"]
+fullwidth-alphanumerics = false
+
+# 管理ファイルの DTD（§7・付属資料 1）。
+[[rules]]
+id = "doctype-index"
+check = "delivery-doctype"
+level = "error"
+source = { document = "main", section = "7" }
+folders = ["INDEX_D.XML"]
+values = ["IDXD_B04.DTD"]
+
+[[rules]]
+id = "doctype-drawing"
+check = "delivery-doctype"
+level = "error"
+source = { document = "main", section = "7" }
+folders = ["DRAWING/DRAWING.XML"]
+values = ["DRAW_B04.DTD"]
+
+[[rules]]
+id = "doctype-report"
+check = "delivery-doctype"
+level = "error"
+source = { document = "main", section = "7" }
+folders = ["REPORT/REPORT.XML"]
+values = ["REP_B04.DTD"]
+
+# 図面管理項目の「電子成果品の有無」は電子納品が 1、紙による納品が 0（§4-2 表 4-2・解説 (5)）。
+[[rules]]
+id = "drawing-electronic-flag"
+check = "delivery-standard"
+level = "error"
+source = { document = "main", section = "4-2", item = "表 4-2" }
+folders = ["DRAWING/DRAWING.XML"]
+element = "電子成果品の有無"
+values = ["0", "1"]
+
+# 業務関係資料の資料大分類（§4-3 表 4-4）。該当する分類がない場合は調査職員と協議する（§4-3 解説 (2)）
+# ため、表 4-4 にない値は warning とする。
+[[rules]]
+id = "category-report"
+check = "delivery-standard"
+level = "warning"
+source = { document = "main", section = "4-3", item = "表 4-4" }
+folders = ["REPORT/REPORT.XML"]
+element = "資料大分類"
+values = ["基本設計", "実施設計", "積算", "敷地調査"]

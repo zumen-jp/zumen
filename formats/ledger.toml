@@ -387,11 +387,11 @@ checked = "2026-11-01"
 [specs.ed_eizen_r3]
 title = "営繕工事電子納品要領・建築設計業務等電子納品要領"
 publisher = "国土交通省大臣官房官庁営繕部"
-version = "令和 3 年改定"
+version = "令和 3 年改定（令和 3 年 3 月 26 日 国営施第 19 号）"
 access = "public"
 url = "https://www.mlit.go.jp/gobuild/gobuild_tk2_000017.html"
-checked = "2026-11-01"
-note = "管理ファイルの DTD の置き場所は確かめられない"
+checked = "2026-11-28"
+note = "営繕工事（https://www.mlit.go.jp/common/001396114.pdf）と建築設計業務等（https://www.mlit.go.jp/common/001396115.pdf）の要領 PDF は同意の操作なしで公開され、表紙は国土交通省の利用ルール（https://www.mlit.go.jp/link.html、公共データ利用規約第 1.0 版）を参照する（適用外一覧に該当なし）。管理ファイルの DTD と XML 記入例は各要領 PDF の付属資料 1・2 に掲載される。別に、電子成果品作成支援・検査システム Ver4.2 のページ（https://www.mlit.go.jp/gobuild/gobuild_cals_densiseikahin4.2_00001.html、2026-03-24 公開、令和 8 年度契約向けでも令和 3 年改定が現行）のダウンロードの節に DTD・XML 記入例の ZIP があるが、同じ節にシステムをダウンロードした場合に利用許諾条件（https://www.mlit.go.jp/common/001224071.pdf。第三者配布・派生物の生成と配布を禁じ、AI での利用の記述はない）へ同意したとみなす旨の記載があるため、ZIP は未取得。要領 PDF 付属資料 1.2 の DRAW_B04.DTD 印字誤りと配布 ZIP の差異は未確認"
 
 [specs.ed_photo_r5_3]
 title = "デジタル写真管理情報基準"

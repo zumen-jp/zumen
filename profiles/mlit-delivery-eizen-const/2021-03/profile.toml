@@ -1,0 +1,439 @@
+# 営繕工事電子納品要領（令和 3 年改定）の、成果品の照合のプロファイル（#954）。
+# 要領の本文・表・付属資料 1 から、照合に要る値（フォルダー・管理ファイル・DTD の名前、名前の文字と長さ、
+# 管理項目の固定値）だけを持つ。要領の本文・DTD・XML 記入例は写さない。値の出典は各項の source に書く。
+# ICON・BORING の中身は別の要領に従う（§3）ので、ここでは照らさない。
+# 工事写真は別媒体に格納して独立して整理する規定（§3 解説 (8)）のため、PHOTO の規則は持たない。
+# INDEX_C.XML には「適用要領基準」の要素がない（表 4-1・付属資料 1）ため、適用要領基準の照合は行わない。
+# この元から、`cargo xtask codegen` が profile.json を作る。
+
+format = "0.1"
+id = "mlit-delivery-eizen-const"
+edition = "2021-03"
+revision = 1
+title = "営繕工事電子納品要領"
+license = "CC-BY-4.0"
+
+[sources.main]
+title = "営繕工事電子納品要領"
+publisher = "国土交通省大臣官房官庁営繕部"
+version = "令和 3 年改定（令和 3 年 3 月 26 日 国営施第 19 号）"
+url = "https://www.mlit.go.jp/common/001396114.pdf"
+checked = "2026-11-28"
+
+# 名前は半角英数大文字とアンダースコア（§3・§7）。拡張子と「.」を除くファイル名は 8 文字以内、
+# オリジナルファイルの拡張子は 23 文字以内（§7）。フォルダー名の 8 文字は、規定フォルダー名の最長
+# （DRAWINGF・SCHEDULE・MATERIAL）から選んだ値。ICON・BORING は別要領のため除く。
+[[rules]]
+id = "name"
+check = "delivery-name"
+level = "warning"
+source = { document = "main", section = "7" }
+except = ["ICON/", "BORING/"]
+characters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+stem = 8
+extension = 23
+folder = 8
+
+# 各フォルダーに直接対象ファイルを格納し、階層分けは行わない（§3、ICON・BORING を除く）。
+# ORG 以外のフォルダーは直下のみ（深さ 2 まで）。
+[[rules]]
+id = "depth"
+check = "delivery-name"
+level = "warning"
+source = { document = "main", section = "3" }
+except = [
+  "ICON/",
+  "BORING/",
+  "DRAWINGF/ORG/",
+  "MAINT/ORG/",
+  "PLAN/ORG/",
+  "SCHEDULE/ORG/",
+  "MEET/ORG/",
+  "MATERIAL/ORG/",
+  "PROCESS/ORG/",
+  "INSPECT/ORG/",
+  "SALVAGE/ORG/",
+  "OTHRS/ORG/",
+]
+depth = 2
+
+# ORG フォルダーの下にさらに階層を作らない（§3、深さ 3 まで）。
+[[rules]]
+id = "depth-org"
+check = "delivery-name"
+level = "warning"
+source = { document = "main", section = "3" }
+folders = [
+  "DRAWINGF/ORG/",
+  "MAINT/ORG/",
+  "PLAN/ORG/",
+  "SCHEDULE/ORG/",
+  "MEET/ORG/",
+  "MATERIAL/ORG/",
+  "PROCESS/ORG/",
+  "INSPECT/ORG/",
+  "SALVAGE/ORG/",
+  "OTHRS/ORG/",
+]
+depth = 3
+
+# ルート直下には工事管理ファイルと DTD を置く（§3・§7・図 3-1）。XSL の格納は任意。
+[[rules]]
+id = "index"
+check = "delivery-required"
+level = "error"
+source = { document = "main", section = "3", item = "図 3-1" }
+names = ["INDEX_C.XML", "IDXC_B04.DTD"]
+
+# 格納する電子データファイルがないフォルダーは作成しなくてもよい（§3）。作成した各フォルダーには
+# 管理ファイルと DTD を格納する（§3・§7）。LAYERL_S.PDF は CAD 未使用の図面もあるため必須に含めない。
+[[rules]]
+id = "drawingf"
+check = "delivery-required"
+level = "error"
+source = { document = "main", section = "3", item = "図 3-1" }
+when = "DRAWINGF/"
+names = ["DRAWINGF/DRAWINGF.XML", "DRAWINGF/DRAW_B04.DTD"]
+
+[[rules]]
+id = "maint"
+check = "delivery-required"
+level = "error"
+source = { document = "main", section = "3", item = "図 3-1" }
+when = "MAINT/"
+names = ["MAINT/MAINT.XML", "MAINT/MNT_B04.DTD"]
+
+[[rules]]
+id = "plan"
+check = "delivery-required"
+level = "error"
+source = { document = "main", section = "3", item = "図 3-1" }
+when = "PLAN/"
+names = ["PLAN/PLAN.XML", "PLAN/PLAN_B04.DTD"]
+
+[[rules]]
+id = "schedule"
+check = "delivery-required"
+level = "error"
+source = { document = "main", section = "3", item = "図 3-1" }
+when = "SCHEDULE/"
+names = ["SCHEDULE/SCHEDULE.XML", "SCHEDULE/SCHD_B04.DTD"]
+
+[[rules]]
+id = "meet"
+check = "delivery-required"
+level = "error"
+source = { document = "main", section = "3", item = "図 3-1" }
+when = "MEET/"
+names = ["MEET/MEET.XML", "MEET/MEET_B04.DTD"]
+
+[[rules]]
+id = "material"
+check = "delivery-required"
+level = "error"
+source = { document = "main", section = "3", item = "図 3-1" }
+when = "MATERIAL/"
+names = ["MATERIAL/MATERIAL.XML", "MATERIAL/MTRL_B04.DTD"]
+
+[[rules]]
+id = "process"
+check = "delivery-required"
+level = "error"
+source = { document = "main", section = "3", item = "図 3-1" }
+when = "PROCESS/"
+names = ["PROCESS/PROCESS.XML", "PROCESS/PROC_B04.DTD"]
+
+[[rules]]
+id = "inspect"
+check = "delivery-required"
+level = "error"
+source = { document = "main", section = "3", item = "図 3-1" }
+when = "INSPECT/"
+names = ["INSPECT/INSPECT.XML", "INSPECT/INSP_B04.DTD"]
+
+[[rules]]
+id = "salvage"
+check = "delivery-required"
+level = "error"
+source = { document = "main", section = "3", item = "図 3-1" }
+when = "SALVAGE/"
+names = ["SALVAGE/SALVAGE.XML", "SALVAGE/SLVG_B04.DTD"]
+
+[[rules]]
+id = "others"
+check = "delivery-required"
+level = "error"
+source = { document = "main", section = "3", item = "図 3-1" }
+when = "OTHRS/"
+names = ["OTHRS/OTHRS.XML", "OTHRS/OTHR_B04.DTD"]
+
+# 図面管理項目（表 4-2）と工事関係資料管理項目（表 4-3）で実ファイル名を記入する要素。
+[[rules]]
+id = "link"
+check = "delivery-link"
+level = "error"
+source = { document = "main", section = "4", item = "表 4-2・表 4-3" }
+folders = [
+  "DRAWINGF/",
+  "MAINT/",
+  "PLAN/",
+  "SCHEDULE/",
+  "MEET/",
+  "MATERIAL/",
+  "PROCESS/",
+  "INSPECT/",
+  "SALVAGE/",
+  "OTHRS/",
+]
+elements = [
+  "図面ファイル名",
+  "図面オリジナルファイル名",
+  "資料ファイル名",
+  "資料オリジナルファイル名",
+]
+
+# 図面・資料とそのオリジナルファイルは管理ファイルに名前を書く（表 4-2・表 4-3）。
+# 各フォルダーの規定 DTD・任意 XSL（§7）とレイヤリスト（LAYERL_S.PDF・LAYERL_O.*）は管理項目で指さないため除く。
+[[rules]]
+id = "unreferenced"
+check = "delivery-unreferenced"
+level = "warning"
+source = { document = "main", section = "4", item = "表 4-2・表 4-3", basis = "chosen" }
+folders = [
+  "DRAWINGF/",
+  "MAINT/",
+  "PLAN/",
+  "SCHEDULE/",
+  "MEET/",
+  "MATERIAL/",
+  "PROCESS/",
+  "INSPECT/",
+  "SALVAGE/",
+  "OTHRS/",
+]
+except = [
+  "DRAWINGF/DRAW_B04.DTD",
+  "DRAWINGF/DRAWINGF.XSL",
+  "DRAWINGF/LAYERL_S.PDF",
+  "DRAWINGF/ORG/LAYERL_O.",
+  "MAINT/MNT_B04.DTD",
+  "MAINT/MAINT.XSL",
+  "PLAN/PLAN_B04.DTD",
+  "PLAN/PLAN.XSL",
+  "SCHEDULE/SCHD_B04.DTD",
+  "SCHEDULE/SCHEDULE.XSL",
+  "MEET/MEET_B04.DTD",
+  "MEET/MEET.XSL",
+  "MATERIAL/MTRL_B04.DTD",
+  "MATERIAL/MATERIAL.XSL",
+  "PROCESS/PROC_B04.DTD",
+  "PROCESS/PROCESS.XSL",
+  "INSPECT/INSP_B04.DTD",
+  "INSPECT/INSPECT.XSL",
+  "SALVAGE/SLVG_B04.DTD",
+  "SALVAGE/SALVAGE.XSL",
+  "OTHRS/OTHR_B04.DTD",
+  "OTHRS/OTHRS.XSL",
+]
+
+# 半角は JIS X 0201 のラテン文字用図形文字、全角は JIS X 0208 の数字とラテン文字を除く文字（§9-2）。
+[[rules]]
+id = "characters"
+check = "delivery-characters"
+level = "warning"
+source = { document = "main", section = "9-2" }
+folders = [
+  "INDEX_C.XML",
+  "DRAWINGF/",
+  "MAINT/",
+  "PLAN/",
+  "SCHEDULE/",
+  "MEET/",
+  "MATERIAL/",
+  "PROCESS/",
+  "INSPECT/",
+  "SALVAGE/",
+  "OTHRS/",
+]
+fullwidth-alphanumerics = false
+
+# 管理ファイルの DTD（§7・付属資料 1）。
+[[rules]]
+id = "doctype-index"
+check = "delivery-doctype"
+level = "error"
+source = { document = "main", section = "7" }
+folders = ["INDEX_C.XML"]
+values = ["IDXC_B04.DTD"]
+
+[[rules]]
+id = "doctype-drawingf"
+check = "delivery-doctype"
+level = "error"
+source = { document = "main", section = "7" }
+folders = ["DRAWINGF/DRAWINGF.XML"]
+values = ["DRAW_B04.DTD"]
+
+[[rules]]
+id = "doctype-maint"
+check = "delivery-doctype"
+level = "error"
+source = { document = "main", section = "7" }
+folders = ["MAINT/MAINT.XML"]
+values = ["MNT_B04.DTD"]
+
+[[rules]]
+id = "doctype-plan"
+check = "delivery-doctype"
+level = "error"
+source = { document = "main", section = "7" }
+folders = ["PLAN/PLAN.XML"]
+values = ["PLAN_B04.DTD"]
+
+[[rules]]
+id = "doctype-schedule"
+check = "delivery-doctype"
+level = "error"
+source = { document = "main", section = "7" }
+folders = ["SCHEDULE/SCHEDULE.XML"]
+values = ["SCHD_B04.DTD"]
+
+[[rules]]
+id = "doctype-meet"
+check = "delivery-doctype"
+level = "error"
+source = { document = "main", section = "7" }
+folders = ["MEET/MEET.XML"]
+values = ["MEET_B04.DTD"]
+
+[[rules]]
+id = "doctype-material"
+check = "delivery-doctype"
+level = "error"
+source = { document = "main", section = "7" }
+folders = ["MATERIAL/MATERIAL.XML"]
+values = ["MTRL_B04.DTD"]
+
+[[rules]]
+id = "doctype-process"
+check = "delivery-doctype"
+level = "error"
+source = { document = "main", section = "7" }
+folders = ["PROCESS/PROCESS.XML"]
+values = ["PROC_B04.DTD"]
+
+[[rules]]
+id = "doctype-inspect"
+check = "delivery-doctype"
+level = "error"
+source = { document = "main", section = "7" }
+folders = ["INSPECT/INSPECT.XML"]
+values = ["INSP_B04.DTD"]
+
+[[rules]]
+id = "doctype-salvage"
+check = "delivery-doctype"
+level = "error"
+source = { document = "main", section = "7" }
+folders = ["SALVAGE/SALVAGE.XML"]
+values = ["SLVG_B04.DTD"]
+
+[[rules]]
+id = "doctype-others"
+check = "delivery-doctype"
+level = "error"
+source = { document = "main", section = "7" }
+folders = ["OTHRS/OTHRS.XML"]
+values = ["OTHR_B04.DTD"]
+
+# 図面管理項目の「電子成果品の有無」は電子納品が 1、紙による納品が 0（§4-2 表 4-2・解説 (5)）。
+[[rules]]
+id = "drawingf-electronic-flag"
+check = "delivery-standard"
+level = "error"
+source = { document = "main", section = "4-2", item = "表 4-2" }
+folders = ["DRAWINGF/DRAWINGF.XML"]
+element = "電子成果品の有無"
+values = ["0", "1"]
+
+# 工事関係資料管理ファイルの「資料大分類」はフォルダーごとに固定（§4-3 表 4-3・表 4-4）。
+[[rules]]
+id = "category-maint"
+check = "delivery-standard"
+level = "error"
+source = { document = "main", section = "4-3", item = "表 4-4" }
+folders = ["MAINT/MAINT.XML"]
+element = "資料大分類"
+values = ["保全に関する資料"]
+
+[[rules]]
+id = "category-plan"
+check = "delivery-standard"
+level = "error"
+source = { document = "main", section = "4-3", item = "表 4-4" }
+folders = ["PLAN/PLAN.XML"]
+element = "資料大分類"
+values = ["施工計画書"]
+
+[[rules]]
+id = "category-schedule"
+check = "delivery-standard"
+level = "error"
+source = { document = "main", section = "4-3", item = "表 4-4" }
+folders = ["SCHEDULE/SCHEDULE.XML"]
+element = "資料大分類"
+values = ["工程表"]
+
+[[rules]]
+id = "category-meet"
+check = "delivery-standard"
+level = "error"
+source = { document = "main", section = "4-3", item = "表 4-4" }
+folders = ["MEET/MEET.XML"]
+element = "資料大分類"
+values = ["打合せ簿"]
+
+[[rules]]
+id = "category-material"
+check = "delivery-standard"
+level = "error"
+source = { document = "main", section = "4-3", item = "表 4-4" }
+folders = ["MATERIAL/MATERIAL.XML"]
+element = "資料大分類"
+values = ["機材関係資料"]
+
+[[rules]]
+id = "category-process"
+check = "delivery-standard"
+level = "error"
+source = { document = "main", section = "4-3", item = "表 4-4" }
+folders = ["PROCESS/PROCESS.XML"]
+element = "資料大分類"
+values = ["施工関係資料"]
+
+[[rules]]
+id = "category-inspect"
+check = "delivery-standard"
+level = "error"
+source = { document = "main", section = "4-3", item = "表 4-4" }
+folders = ["INSPECT/INSPECT.XML"]
+element = "資料大分類"
+values = ["検査関係資料"]
+
+[[rules]]
+id = "category-salvage"
+check = "delivery-standard"
+level = "error"
+source = { document = "main", section = "4-3", item = "表 4-4" }
+folders = ["SALVAGE/SALVAGE.XML"]
+element = "資料大分類"
+values = ["発生材関係資料"]
+
+[[rules]]
+id = "category-others"
+check = "delivery-standard"
+level = "error"
+source = { document = "main", section = "4-3", item = "表 4-4" }
+folders = ["OTHRS/OTHRS.XML"]
+element = "資料大分類"
+values = ["その他資料"]

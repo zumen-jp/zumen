@@ -8,6 +8,8 @@
 | `mlit-earthwork` | [2026-03](mlit-earthwork/2026-03/profile.toml) | 土木工事施工管理基準及び規格値（案）の土工の面管理（令和 8 年 3 月） |
 | `mlit-delivery-const` | [2026-02](mlit-delivery-const/2026-02/profile.toml) | 工事完成図書の電子納品等要領（令和 8 年 2 月、`delivery_check` の op） |
 | `mlit-delivery-design` | [2026-02](mlit-delivery-design/2026-02/profile.toml) | 土木設計業務等の電子納品要領（令和 8 年 2 月、`delivery_check` の op） |
+| `mlit-delivery-eizen-const` | [2021-03](mlit-delivery-eizen-const/2021-03/profile.toml) | 営繕工事電子納品要領（令和 3 年改定、`delivery_check` の op） |
+| `mlit-delivery-eizen-design` | [2021-03](mlit-delivery-eizen-design/2021-03/profile.toml) | 建築設計業務等電子納品要領（令和 3 年改定、`delivery_check` の op） |
 | `mlit-bim-drawing` | [2026-03](mlit-bim-drawing/2026-03/profile.toml) | BIM 図面審査の申請前のチェックと面積の測り方（Rust の `zumen_profile::building`） |
 | `mlit-cad-building-drawing` | [2025-12](mlit-cad-building-drawing/2025-12/README.md) | CAD製図基準（2025-12）に合わせる建物の切り出しと図面チェック（`mlit-cad` を継承） |
 | `zumen-building-drawing` | [2026-11](zumen-building-drawing/2026-11/README.md) | 建物の線・模様・建具と通り芯の記号・階名・切断高さ（Rust の `zumen_profile::building_drawing`） |
