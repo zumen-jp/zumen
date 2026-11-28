@@ -1882,3 +1882,53 @@ mod tests {
         assert_eq!(b.used(Kind::DecodedBytes), 0);
     }
 }
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    /// R2004 暗号化ヘッダー変換 `crypt` が任意の 108 バイト列に対して対合（2 回適用で恒等）であることを証明する。
+    #[kani::proof]
+    fn verify_r2004_crypt_is_involution() {
+        let raw: [u8; 0x6C] = kani::any();
+        let once = crypt(&raw);
+        let twice = crypt(&once);
+        assert_eq!(twice, raw);
+    }
+
+    /// R2004 LZ77 の長さ・距離・リテラルコピーの各復号器（`literal_length`・`long_count`・
+    /// `two_byte_offset`・`copy_literal`）が任意の 6 バイト列でパニック・あふれを起こさないことを証明する。
+    #[kani::proof]
+    #[kani::unwind(8)]
+    #[kani::solver(kissat)]
+    fn verify_r2004_length_and_offset_decoders_never_panic() {
+        let src: [u8; 6] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= 6);
+        let slice = &src[..len];
+
+        let mut p1 = 0usize;
+        if let Some(lit) = literal_length(slice, &mut p1) {
+            assert!(p1 <= len);
+            let mut out = Vec::with_capacity(6);
+            let limit: usize = kani::any();
+            kani::assume(limit <= 6);
+            if copy_literal(slice, &mut p1, lit, &mut out, limit).is_some() {
+                assert!(p1 <= len);
+                assert!(out.len() <= limit);
+            }
+        }
+
+        let mut p2 = 0usize;
+        if long_count(slice, &mut p2).is_some() {
+            assert!(p2 <= len);
+        }
+
+        let mut p3 = 0usize;
+        if let Some((offset, lit)) = two_byte_offset(slice, &mut p3) {
+            assert!(p3 <= len);
+            assert!(offset <= 0x3FFF);
+            assert!(lit <= 3);
+        }
+    }
+}

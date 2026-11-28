@@ -570,3 +570,71 @@ fn images(src: &[u8], start: usize, cx: &mut Cx) -> Result<Vec<Record>, Fail> {
     }
     Ok(records)
 }
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    /// 任意の開始位置（`usize::MAX` を含む）と読み取り長さに対して `Reader` の基本操作が
+    /// 加算あふれ・境界外アクセスを起こさず、失敗時に位置を進めないことを証明する。
+    #[kani::proof]
+    fn verify_reader_primitives_never_panic_on_any_offset() {
+        let src: [u8; 8] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= 8);
+        let start: usize = kani::any();
+        let n: usize = kani::any();
+        let slice = &src[..len];
+
+        let mut r = Reader::new(slice, start);
+        match r.take(n) {
+            Ok(bytes) => {
+                assert_eq!(bytes.len(), n);
+                assert_eq!(r.pos, start + n);
+                assert!(r.pos <= len);
+            }
+            Err(_) => {
+                assert_eq!(r.pos, start);
+            }
+        }
+
+        let mut r2 = Reader::new(slice, start);
+        let _ = r2.u8();
+        let _ = r2.u16();
+        let _ = r2.u32();
+        let _ = r2.count();
+        assert!(r2.pos == start || r2.pos <= len);
+    }
+
+    /// 任意の 10 バイト列に対して MFC `CString` 読み取り（1・2・4 バイト長と UTF-16LE `FF FE FF`）が
+    /// 乗算あふれ・パニックを起こさず、UTF-16LE 成功時は必ず偶数バイト長であることを証明する。
+    #[kani::proof]
+    fn verify_reader_cstring_arbitrary_bytes_no_panic() {
+        let src: [u8; 10] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= 10);
+        let mut r = Reader::new(&src[..len], 0);
+        if let Ok((unicode, bytes)) = r.string() {
+            assert!(r.pos <= len);
+            if unicode {
+                assert!(bytes.len().is_multiple_of(2));
+            }
+        }
+    }
+
+    /// 任意の 0..=12 バイト列に対して `is_class_start` がパニックせず、
+    /// 11 バイトの `FF FF <schema:u16> <len:8..=32> CData` 形と厳密に一致することを証明する。
+    #[kani::proof]
+    fn verify_is_class_start_matches_spec_on_arbitrary_bytes() {
+        let src: [u8; 12] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= 12);
+        let slice = &src[..len];
+        let expected = len == 11
+            && slice[0] == 0xFF
+            && slice[1] == 0xFF
+            && (8..=32).contains(&u16::from_le_bytes([slice[4], slice[5]]))
+            && &slice[6..11] == b"CData";
+        assert_eq!(is_class_start(slice), expected);
+    }
+}

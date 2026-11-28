@@ -141,13 +141,7 @@ impl UtmZone {
             .trim_start()
             .strip_prefix("UTM zone")?
             .trim();
-        let (digits, hemi) = suffix.split_at(suffix.len().checked_sub(1)?);
-        let zone: u8 = digits.trim().parse().ok()?;
-        let north = match hemi {
-            "N" | "n" => true,
-            "S" | "s" => false,
-            _ => return None,
-        };
+        let (zone, north) = parse_utm_suffix(suffix)?;
         if is_jgd {
             north.then(|| Self::jgd2011(zone)).flatten()
         } else {
@@ -298,11 +292,7 @@ impl Series {
     }
 
     fn forward(&self, point: GeoPoint) -> Option<Projected> {
-        let phi = radians(point.latitude);
-        let dlambda = radians(point.longitude) - self.lambda0;
-        if !phi.is_finite() || phi.abs() >= PI / 2.0 || !dlambda.is_finite() {
-            return None;
-        }
+        let (phi, dlambda) = forward_angles(point, self.lambda0)?;
         let (lambda_c, lambda_s) = (libm::cos(dlambda), libm::sin(dlambda));
         if lambda_c <= 0.0 {
             return None;
@@ -353,11 +343,7 @@ impl Series {
     }
 
     fn inverse(&self, point: MapPoint) -> Option<Unprojected> {
-        let xi = (point.northing + self.s_phi0) / self.a_bar;
-        let eta = point.easting / self.a_bar;
-        if !xi.is_finite() || !eta.is_finite() {
-            return None;
-        }
+        let (xi, eta) = inverse_reduced(point, self.s_phi0, self.a_bar)?;
         let (mut xi1, mut eta1, mut sigma, mut tau) = (xi, eta, 1.0, 0.0);
         for (j, beta) in (1..=5).zip(self.beta) {
             let k = 2.0 * f64::from(j);
@@ -414,8 +400,38 @@ fn degrees(radians: f64) -> f64 {
     radians * (180.0 / PI)
 }
 
+fn parse_utm_suffix(suffix: &str) -> Option<(u8, bool)> {
+    let mut chars = suffix.chars();
+    let hemi = chars.next_back()?;
+    let north = match hemi {
+        'N' | 'n' => true,
+        'S' | 's' => false,
+        _ => return None,
+    };
+    let zone: u8 = chars.as_str().trim_ascii().parse().ok()?;
+    Some((zone, north))
+}
+
 fn radians(degrees: f64) -> f64 {
     degrees * (PI / 180.0)
+}
+
+fn forward_angles(point: GeoPoint, lambda0: f64) -> Option<(f64, f64)> {
+    let phi = radians(point.latitude);
+    let dlambda = radians(point.longitude) - lambda0;
+    if !phi.is_finite() || phi.abs() >= PI / 2.0 || !dlambda.is_finite() {
+        return None;
+    }
+    Some((phi, dlambda))
+}
+
+fn inverse_reduced(point: MapPoint, s_phi0: f64, a_bar: f64) -> Option<(f64, f64)> {
+    let xi = (point.northing + s_phi0) / a_bar;
+    let eta = point.easting / a_bar;
+    if !xi.is_finite() || !eta.is_finite() {
+        return None;
+    }
+    Some((xi, eta))
 }
 
 /// 経緯度を、系 `zone` の平面直角座標に換算する。値が有限でないか、緯度が ±90 度の外か、経度の差が
@@ -462,4 +478,93 @@ pub fn utm_to_geographic(utm: UtmZone, point: MapPoint) -> Option<Unprojected> {
         easting: point.easting - UTM_FALSE_EASTING,
     };
     Series::for_utm(utm).inverse(shifted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn utm_from_name_rejects_multibyte_trailing_char_without_panic() {
+        assert_eq!(UtmZone::from_name("WGS 84 / UTM zone 54あ"), None);
+        assert_eq!(UtmZone::from_name("JGD2011 / UTM zone あ"), None);
+        assert_eq!(UtmZone::from_name("WGS 84 / UTM zone "), None);
+        assert_eq!(
+            UtmZone::from_name("WGS 84 / UTM zone 54N"),
+            UtmZone::wgs84(54, true)
+        );
+    }
+}
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    /// 任意の EPSG コード（全 u32）について `UtmZone::from_epsg` がパニックせず、
+    /// `Some` のときは `epsg()` の往復一致とゾーン範囲・中央子午線の有限性を満たすことを証明する。
+    #[kani::proof]
+    fn verify_utm_zone_epsg_roundtrip_and_bounds() {
+        let code: u32 = kani::any();
+        if let Some(utm) = UtmZone::from_epsg(code) {
+            assert_eq!(utm.epsg(), code);
+            assert!((1..=60).contains(&utm.zone()));
+            let cm = utm.central_meridian_degrees();
+            assert!(cm.is_finite());
+            assert!((-177.0..=177.0).contains(&cm));
+        }
+    }
+
+    /// 任意の 0..=4 バイトの有効 UTF-8 文字列（1〜4 バイト文字を含む）に対して
+    /// `parse_utm_suffix` が文字境界パニックを起こさないことを証明する。
+    #[kani::proof]
+    #[kani::unwind(6)]
+    #[kani::solver(kissat)]
+    fn verify_utm_zone_from_name_arbitrary_utf8_never_panics() {
+        let buf: [u8; 4] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= 4);
+        if let Ok(suffix) = core::str::from_utf8(&buf[..len])
+            && let Some((zone, north)) = parse_utm_suffix(suffix)
+            && let Some(utm) = UtmZone::wgs84(zone, north)
+        {
+            assert!((1..=60).contains(&utm.zone()));
+        }
+    }
+
+    /// 非有限値（NaN・±∞）や極点付近（|lat| >= 90°）の経緯度に対して
+    /// 順換算の定義域検査 `forward_angles` がパニックせず必ず `None` を返すことを証明する。
+    #[kani::proof]
+    #[kani::solver(kissat)]
+    fn verify_forward_domain_guard_rejects_nan_and_poles() {
+        let lat: f64 = kani::any();
+        let lon: f64 = kani::any();
+        kani::assume(!lat.is_finite() || lat.abs() >= 90.0 || !lon.is_finite());
+        let pt = GeoPoint {
+            latitude: lat,
+            longitude: lon,
+        };
+        let lambda0 = minutes_to_radians(139 * 60 + 50);
+        assert!(forward_angles(pt, lambda0).is_none());
+    }
+
+    /// 非有限の平面座標（NaN・±∞）に対して逆換算の入口検査 `inverse_reduced` が
+    /// パニックせず必ず `None` を返すこと、および全楕円体定数が有限・正の範囲にあることを証明する。
+    #[kani::proof]
+    #[kani::solver(kissat)]
+    fn verify_inverse_domain_guard_and_ellipsoids() {
+        let northing: f64 = kani::any();
+        let easting: f64 = kani::any();
+        kani::assume(!northing.is_finite() || !easting.is_finite());
+        let pt = MapPoint { northing, easting };
+        assert!(inverse_reduced(pt, 3_985_000.0, 6_367_449.0).is_none());
+
+        for ell in [Ellipsoid::Grs80, Ellipsoid::Wgs84, Ellipsoid::Bessel] {
+            let a = ell.semi_major_axis();
+            let f = ell.flattening();
+            let e2 = ell.eccentricity_squared();
+            assert!(a.is_finite() && a > 0.0);
+            assert!(f.is_finite() && f > 0.0 && f < 1.0);
+            assert!(e2.is_finite() && e2 > 0.0 && e2 < 1.0);
+        }
+    }
 }

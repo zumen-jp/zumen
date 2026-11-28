@@ -295,3 +295,39 @@ fn epsg(rest: &str) -> Option<u32> {
     let end = rest.find([']', ')', ','])?;
     rest.get(..end)?.trim().trim_matches('"').parse().ok()
 }
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    /// すべての `u32` コードに対して `Crs::from_epsg` / `VerticalCrs::from_epsg` と
+    /// すべての `u8` に対して `Zone::new` がパニックせず往復一致することを証明する。
+    #[kani::proof]
+    fn verify_crs_and_zone_epsg_roundtrip() {
+        let code: u32 = kani::any();
+        if let Some(crs) = Crs::from_epsg(code) {
+            assert_eq!(crs.epsg(), code);
+            if let Some(z) = crs.zone() {
+                assert!((1..=19).contains(&z.number()));
+                assert!(!z.numeral().is_empty());
+            }
+        }
+        if let Some(vcrs) = VerticalCrs::from_epsg(code) {
+            assert_eq!(vcrs.epsg(), code);
+        }
+
+        let num: u8 = kani::any();
+        match Zone::new(num) {
+            Some(z) => {
+                assert!((1..=19).contains(&num));
+                assert_eq!(z.number(), num);
+                assert!((6669..=6687).contains(&z.epsg()));
+                let (lat_m, lon_m) = z.origin_minutes();
+                assert!(lat_m > 0 && lon_m > 0);
+            }
+            None => {
+                assert!(!(1..=19).contains(&num));
+            }
+        }
+    }
+}

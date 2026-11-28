@@ -13,14 +13,17 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'crates/zumen-abi/src/**'
+      - 'crates/zumen-acad/src/**'
       - 'crates/zumen-base/src/**'
-      - 'crates/zumen-json/src/**'
-      - 'crates/zumen-geom2d/src/**'
-      - 'crates/zumen-live/src/**'
       - 'crates/zumen-building/src/measure/**'
-      - 'crates/zumen-zip/src/**'
+      - 'crates/zumen-crs/src/**'
+      - 'crates/zumen-geom2d/src/**'
+      - 'crates/zumen-json/src/**'
+      - 'crates/zumen-jww/src/**'
       - 'crates/zumen-las/src/laz/**'
-      - 'crates/zumen-acad/src/dwg/bits.rs'
+      - 'crates/zumen-live/src/**'
+      - 'crates/zumen-tiff/src/**'
+      - 'crates/zumen-zip/src/**'
       - 'bindings/cli/src/live/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -76,10 +79,34 @@ jobs:
           cargo "+$NIGHTLY" miri test --target i686-unknown-linux-gnu -p zumen-live --lib --locked -- dirty::tests handle::tests cow::tests
 
   kani:
-    name: Kani（静的境界モデル検査と関数契約）
+    name: Kani（${{ matrix.crate }}）
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - crate: zumen-base
+            extra_args: ''
+          - crate: zumen-geom2d
+            extra_args: '-Z function-contracts -Z stubbing'
+          - crate: zumen-live
+            extra_args: ''
+          - crate: zumen-building
+            extra_args: '--features measure'
+          - crate: zumen-zip
+            extra_args: ''
+          - crate: zumen-las
+            extra_args: ''
+          - crate: zumen-acad
+            extra_args: ''
+          - crate: zumen-tiff
+            extra_args: ''
+          - crate: zumen-jww
+            extra_args: ''
+          - crate: zumen-crs
+            extra_args: ''
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: rust-toolchain.toml の Rust とバージョンを固定した Kani を入れる
@@ -87,15 +114,17 @@ jobs:
           rustup toolchain install
           cargo install --locked kani-verifier --version "$KANI_VERSION"
           cargo kani setup
-      - name: 対象 7 crate の証明ハーネスと関数契約を確かめる
+      - name: ${{ matrix.crate }} の証明ハーネスを確かめる
+        env:
+          KANI_CRATE: ${{ matrix.crate }}
+          KANI_EXTRA_ARGS: ${{ matrix.extra_args }}
         run: |
-          cargo kani -Z unstable-options --harness-timeout 180 --output-format terse -p zumen-base
-          cargo kani -Z unstable-options -Z function-contracts -Z stubbing --harness-timeout 180 --output-format terse -p zumen-geom2d
-          cargo kani -Z unstable-options --harness-timeout 180 --output-format terse -p zumen-live
-          cargo kani -Z unstable-options --harness-timeout 180 --output-format terse -p zumen-building --features measure
-          cargo kani -Z unstable-options --harness-timeout 180 --output-format terse -p zumen-zip
-          cargo kani -Z unstable-options --harness-timeout 180 --output-format terse -p zumen-las
-          cargo kani -Z unstable-options --harness-timeout 180 --output-format terse -p zumen-acad
+          args=(-Z unstable-options --harness-timeout 180 --output-format terse)
+          if [ -n "$KANI_EXTRA_ARGS" ]; then
+            read -ra extra <<< "$KANI_EXTRA_ARGS"
+            args+=("${extra[@]}")
+          fi
+          cargo kani "${args[@]}" -p "$KANI_CRATE"
 
   quint:
     name: Quint・Apalache・MBT

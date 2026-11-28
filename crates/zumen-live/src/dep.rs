@@ -734,3 +734,43 @@ mod tests {
         );
     }
 }
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+    use zumen_base::{Budget, CancelToken, Diagnostics, Limit, Limits};
+
+    /// `DepGraph::can_inline_single` と `check_new_edges` が任意の行番号（仮想行・`RowId::NONE` を含む）と
+    /// 任意の辺数・行数（`u64::MAX` を含む）に対して桁あふれ・パニックしないことを証明する。
+    #[kani::proof]
+    fn verify_dep_budget_and_inline_guards_overflow_free() {
+        let dense_limit: usize = kani::any();
+        let g = DepGraph {
+            single_source: Paged::new(),
+            dense_limit,
+            many_sources: BTreeMap::new(),
+            deps_by_source: BTreeMap::new(),
+        };
+        let raw_row: u32 = kani::any();
+        let row = RowId(raw_row);
+        let inline = g.can_inline_single(row);
+        if raw_row >= RowId::VIRTUAL_TAG {
+            assert!(!inline);
+        }
+        assert!(g.inline_single(RowId::NONE).is_none());
+
+        let edges: u64 = kani::any();
+        let rows: u64 = kani::any();
+        let limit: u64 = kani::any();
+        let mut budget =
+            Budget::new(Limits::default().with(Kind::DecodedBytes, Limit::Finite(limit)));
+        let mut diag = Diagnostics::new();
+        let cancel = CancelToken::new();
+        let mut cx = Cx::new(&mut budget, &mut diag, &cancel);
+        let res = DepGraph::check_new_edges(edges, rows, &mut cx);
+        let needed = edges
+            .saturating_mul(768)
+            .saturating_add(rows.saturating_mul(512));
+        assert_eq!(res.is_ok(), needed <= limit);
+    }
+}

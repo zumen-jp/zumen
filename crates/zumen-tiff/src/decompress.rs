@@ -56,6 +56,43 @@ fn decompress_uncompressed(
     Ok(out)
 }
 
+enum PackBitsOp<'a> {
+    Literal(&'a [u8]),
+    Nop,
+    Repeat(usize, u8),
+}
+
+fn decode_packbits_op<'a>(
+    raw: &'a [u8],
+    pos: &mut usize,
+    remaining: usize,
+) -> Result<PackBitsOp<'a>, Fail> {
+    let header = *raw.get(*pos).ok_or(Fail::Invalid)?;
+    *pos = pos.checked_add(1).ok_or(Fail::Invalid)?;
+    match header {
+        0..=127 => {
+            let n = usize::from(header) + 1;
+            if n > remaining {
+                return Err(Fail::Invalid);
+            }
+            let end = pos.checked_add(n).ok_or(Fail::Invalid)?;
+            let lit = raw.get(*pos..end).ok_or(Fail::Invalid)?;
+            *pos = end;
+            Ok(PackBitsOp::Literal(lit))
+        }
+        128 => Ok(PackBitsOp::Nop),
+        129..=255 => {
+            let n = 257 - usize::from(header);
+            if n > remaining {
+                return Err(Fail::Invalid);
+            }
+            let val = *raw.get(*pos).ok_or(Fail::Invalid)?;
+            *pos = pos.checked_add(1).ok_or(Fail::Invalid)?;
+            Ok(PackBitsOp::Repeat(n, val))
+        }
+    }
+}
+
 fn decompress_packbits(
     raw: &[u8],
     fill_order: u16,
@@ -66,28 +103,15 @@ fn decompress_packbits(
     let mut out = Vec::with_capacity(expected_bytes.min(65536));
     let mut pos = 0usize;
     while out.len() < expected_bytes {
-        let header = *raw.get(pos).ok_or(Fail::Invalid)?;
-        pos += 1;
         cx.check(Kind::Work, 1).map_err(Fail::Stop)?;
-        match header {
-            0..=127 => {
-                let n = usize::from(header) + 1;
-                if out.len() + n > expected_bytes {
-                    return Err(Fail::Invalid);
-                }
-                let lit = raw.get(pos..pos + n).ok_or(Fail::Invalid)?;
-                pos += n;
-                cx.check(Kind::DecodedBytes, n as u64).map_err(Fail::Stop)?;
+        match decode_packbits_op(raw, &mut pos, expected_bytes - out.len())? {
+            PackBitsOp::Literal(lit) => {
+                cx.check(Kind::DecodedBytes, lit.len() as u64)
+                    .map_err(Fail::Stop)?;
                 out.extend_from_slice(lit);
             }
-            128 => {}
-            129..=255 => {
-                let n = 257 - usize::from(header);
-                if out.len() + n > expected_bytes {
-                    return Err(Fail::Invalid);
-                }
-                let val = *raw.get(pos).ok_or(Fail::Invalid)?;
-                pos += 1;
+            PackBitsOp::Nop => {}
+            PackBitsOp::Repeat(n, val) => {
                 cx.check(Kind::DecodedBytes, n as u64).map_err(Fail::Stop)?;
                 out.resize(out.len() + n, val);
             }
@@ -1172,6 +1196,33 @@ fn decode_t4_run(bits: &mut MsbBits<'_>, is_white: bool, cx: &mut Cx) -> Result<
     }
 }
 
+fn apply_predictor_2_row_8(row: &mut [u8], stride: usize) {
+    for i in stride..row.len() {
+        let prev = row.get(i - stride).copied().unwrap_or(0);
+        if let Some(cur) = row.get_mut(i) {
+            *cur = cur.wrapping_add(prev);
+        }
+    }
+}
+
+fn apply_predictor_2_row_16(row: &mut [u8], stride: usize, endian: Endian) {
+    let samples_per_row = row.len() / 2;
+    for s in stride..samples_per_row {
+        let prev_off = (s - stride) * 2;
+        let cur_off = s * 2;
+        let prev = endian.read_u16(row, prev_off).unwrap_or(0);
+        let cur = endian.read_u16(row, cur_off).unwrap_or(0);
+        let sum = cur.wrapping_add(prev);
+        let bytes = match endian {
+            Endian::Little => sum.to_le_bytes(),
+            Endian::Big => sum.to_be_bytes(),
+        };
+        if let Some(dst) = row.get_mut(cur_off..cur_off + 2) {
+            dst.copy_from_slice(&bytes);
+        }
+    }
+}
+
 /// TIFF 6.0 Section 14 の水平差分（`Predictor = 2`）を元に戻す
 pub(crate) fn apply_predictor_2(
     buf: &mut [u8],
@@ -1187,43 +1238,167 @@ pub(crate) fn apply_predictor_2(
     let stride = usize::from(spp);
     match bps {
         8 => {
-            let row_bytes = w * stride;
-            cx.check(Kind::Work, (row_bytes * h) as u64)?;
-            for r in 0..h {
+            let Some(row_bytes) = w.checked_mul(stride) else {
+                return Ok(());
+            };
+            if row_bytes == 0 {
+                return Ok(());
+            }
+            cx.check(Kind::Work, (row_bytes as u64).saturating_mul(h as u64))?;
+            let max_rows = (buf.len() / row_bytes).min(h);
+            for r in 0..max_rows {
                 if let Some(row) = buf.get_mut(r * row_bytes..(r + 1) * row_bytes) {
-                    for i in stride..row.len() {
-                        let prev = row.get(i - stride).copied().unwrap_or(0);
-                        if let Some(cur) = row.get_mut(i) {
-                            *cur = cur.wrapping_add(prev);
-                        }
-                    }
+                    apply_predictor_2_row_8(row, stride);
                 }
             }
         }
         16 => {
-            let samples_per_row = w * stride;
-            let row_bytes = samples_per_row * 2;
-            cx.check(Kind::Work, (samples_per_row * h) as u64)?;
-            for r in 0..h {
+            let Some(samples_per_row) = w.checked_mul(stride) else {
+                return Ok(());
+            };
+            let Some(row_bytes) = samples_per_row.checked_mul(2) else {
+                return Ok(());
+            };
+            if row_bytes == 0 {
+                return Ok(());
+            }
+            cx.check(
+                Kind::Work,
+                (samples_per_row as u64).saturating_mul(h as u64),
+            )?;
+            let max_rows = (buf.len() / row_bytes).min(h);
+            for r in 0..max_rows {
                 if let Some(row) = buf.get_mut(r * row_bytes..(r + 1) * row_bytes) {
-                    for s in stride..samples_per_row {
-                        let prev_off = (s - stride) * 2;
-                        let cur_off = s * 2;
-                        let prev = endian.read_u16(row, prev_off).unwrap_or(0);
-                        let cur = endian.read_u16(row, cur_off).unwrap_or(0);
-                        let sum = cur.wrapping_add(prev);
-                        let bytes = match endian {
-                            Endian::Little => sum.to_le_bytes(),
-                            Endian::Big => sum.to_be_bytes(),
-                        };
-                        if let Some(dst) = row.get_mut(cur_off..cur_off + 2) {
-                            dst.copy_from_slice(&bytes);
-                        }
-                    }
+                    apply_predictor_2_row_16(row, stride, endian);
                 }
             }
         }
         _ => {}
     }
     Ok(())
+}
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+    use zumen_base::{Budget, CancelToken, Diagnostics, Limit, Limits};
+
+    /// 任意の PackBits ヘッダー・入力長・位置・残り期待長（`usize::MAX` を含む）に対して
+    /// `decode_packbits_op` が加算あふれ・境界外アクセスを起こさず、出力長が常に `remaining` 以下であることを証明する。
+    #[kani::proof]
+    fn verify_packbits_op_decoder_bounds_and_no_overflow() {
+        let raw: [u8; 8] = kani::any();
+        let raw_len: usize = kani::any();
+        kani::assume(raw_len <= 8);
+        let mut pos: usize = kani::any();
+        let remaining: usize = kani::any();
+
+        let start = pos;
+        if let Ok(op) = decode_packbits_op(&raw[..raw_len], &mut pos, remaining) {
+            assert!(pos > start && pos <= raw_len);
+            match op {
+                PackBitsOp::Literal(lit) => {
+                    assert!((1..=128).contains(&lit.len()));
+                    assert!(lit.len() <= remaining);
+                    assert_eq!(pos, start + 1 + lit.len());
+                }
+                PackBitsOp::Nop => {
+                    assert_eq!(pos, start + 1);
+                }
+                PackBitsOp::Repeat(n, _) => {
+                    assert!((2..=128).contains(&n));
+                    assert!(n <= remaining);
+                    assert_eq!(pos, start + 2);
+                }
+            }
+        }
+    }
+
+    /// 任意のビット幅（1..=12）と fill_order で `MsbBits::take` と `LsbBits::take` / `align` が
+    /// シフトあふれ・パニックせず、返却値が常に `0..(1 << n)` に収まることを証明する。
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn verify_msb_and_lsb_bits_take_bounds_and_no_panic() {
+        let raw: [u8; 4] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= 4);
+        let fill_order: u16 = if kani::any() { 1 } else { 2 };
+
+        let mut msb = MsbBits::new(&raw[..len], fill_order);
+        let mut lsb = LsbBits {
+            src: &raw[..len],
+            fill_order,
+            at: 0,
+            buf: 0,
+            count: 0,
+        };
+        let mut step = 0;
+        while step < 2 {
+            let n: u32 = kani::any();
+            kani::assume((1..=12).contains(&n));
+            if let Some(v) = msb.take(n) {
+                assert!(u32::from(v) < (1u32 << n));
+            }
+            if let Ok(v) = lsb.take(n) {
+                assert!(v < (1u32 << n));
+            }
+            step += 1;
+        }
+        lsb.align();
+        assert_eq!(lsb.count, 0);
+        assert!(lsb.at <= len);
+    }
+
+    /// 任意の極端な幅・行数・サンプル数（全 u32 / u16）に対して `apply_predictor_2` が
+    /// 乗算あふれ・ゼロ除算を起こさないことを証明する。
+    #[kani::proof]
+    #[kani::solver(kissat)]
+    fn verify_apply_predictor_2_extreme_dims_no_overflow() {
+        let mut empty: [u8; 0] = [];
+        let width: u32 = kani::any();
+        let rows: u32 = kani::any();
+        let spp: u16 = kani::any();
+        let bps: u16 = match kani::any::<u8>() % 3 {
+            0 => 8,
+            1 => 16,
+            _ => 1,
+        };
+        let endian = if kani::any() {
+            Endian::Little
+        } else {
+            Endian::Big
+        };
+        let mut budget = Budget::new(Limits::default().with(Kind::Work, Limit::Finite(64)));
+        let mut diag = Diagnostics::new();
+        let cancel = CancelToken::new();
+        let mut cx = Cx::new(&mut budget, &mut diag, &cancel);
+
+        let _ = apply_predictor_2(&mut empty, width, rows, bps, spp, endian, &mut cx);
+    }
+
+    /// 水平差分復元（8 bit・16 bit・LE/BE）の行カーネルが任意の行長（0..=8）・任意のストライド（0..=8）で
+    /// 境界外アクセス・減算あふれを起こさず、`stride == 1` の 8 bit で累積和と一致することを証明する。
+    #[kani::proof]
+    #[kani::unwind(10)]
+    fn verify_apply_predictor_2_row_decoders_bounds() {
+        let init: [u8; 8] = kani::any();
+        let len: usize = kani::any();
+        let stride: usize = kani::any();
+        kani::assume(len <= 8 && stride <= 8);
+
+        let mut row8 = init;
+        apply_predictor_2_row_8(&mut row8[..len], stride);
+        if stride == 1 && len >= 2 {
+            assert_eq!(row8[0], init[0]);
+            assert_eq!(row8[1], init[0].wrapping_add(init[1]));
+        }
+
+        let mut row16 = init;
+        let endian = if kani::any() {
+            Endian::Little
+        } else {
+            Endian::Big
+        };
+        apply_predictor_2_row_16(&mut row16[..len], stride, endian);
+    }
 }

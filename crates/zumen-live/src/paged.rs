@@ -798,3 +798,135 @@ mod tests {
         assert_eq!(pool.get(s_added), b"");
     }
 }
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    /// 2 ページにまたがる 5 要素の `Paged<u8, 2>` に対し、任意の `swap_remove`・`truncate`・`page_slice` が
+    /// 参照配列モデルと長さ・要素・ページ数・境界またぎ `None` 判定で完全一致することを証明する。
+    #[kani::proof]
+    #[kani::unwind(8)]
+    #[kani::solver(kissat)]
+    fn verify_paged_swap_remove_truncate_and_page_slice_across_boundary() {
+        let init: [u8; 5] = kani::any();
+        let mut paged: Paged<u8, 2> = Paged {
+            pages: vec![vec![init[0], init[1], init[2], init[3]], vec![init[4]]],
+            len: 5,
+        };
+        let mut model = init;
+        let mut model_len = 5usize;
+
+        let idx: usize = kani::any();
+        kani::assume(idx <= 6);
+        let removed = paged.swap_remove(idx);
+        if idx < model_len {
+            assert_eq!(removed, Some(model[idx]));
+            model_len -= 1;
+            model[idx] = model[model_len];
+        } else {
+            assert_eq!(removed, None);
+        }
+        assert_eq!(paged.len(), model_len);
+        assert_eq!(paged.pages().len(), model_len.div_ceil(4));
+
+        let new_len: usize = kani::any();
+        kani::assume(new_len <= 6);
+        paged.truncate(new_len);
+        if new_len < model_len {
+            model_len = new_len;
+        }
+        assert_eq!(paged.len(), model_len);
+        assert_eq!(paged.pages().len(), model_len.div_ceil(4));
+
+        let probe: usize = kani::any();
+        kani::assume(probe <= 6);
+        let exp_elem = if probe < model_len {
+            Some(&model[probe])
+        } else {
+            None
+        };
+        assert_eq!(paged.get(probe), exp_elem);
+
+        let start: usize = kani::any();
+        let end: usize = kani::any();
+        kani::assume(start <= 6 && end <= 6);
+        let eff_end = end.min(model_len);
+        match paged.page_slice(start, end) {
+            Some(slice) => {
+                if start >= eff_end {
+                    assert!(slice.is_empty());
+                } else {
+                    assert_eq!(start >> 2, (eff_end - 1) >> 2);
+                    assert_eq!(slice, &model[start..eff_end]);
+                }
+            }
+            None => {
+                assert!(start < eff_end);
+                assert_ne!(start >> 2, (eff_end - 1) >> 2);
+            }
+        }
+    }
+
+    /// ページ境界（4 要素）をまたぐ `push` と `pop` の往復で、
+    /// 新ページの確保・空ページの解放・全要素の保持が参照配列と一致することを証明する。
+    #[kani::proof]
+    #[kani::unwind(8)]
+    fn verify_paged_push_pop_crosses_page_boundary() {
+        let v: [u8; 5] = kani::any();
+        let mut paged: Paged<u8, 2> = Paged {
+            pages: vec![vec![v[0], v[1], v[2]]],
+            len: 3,
+        };
+        paged.push(v[3]);
+        assert_eq!(paged.len(), 4);
+        assert_eq!(paged.pages().len(), 1);
+
+        paged.push(v[4]);
+        assert_eq!(paged.len(), 5);
+        assert_eq!(paged.pages().len(), 2);
+        let probe: usize = kani::any();
+        kani::assume(probe < 5);
+        assert_eq!(paged.get(probe), Some(&v[probe]));
+
+        assert_eq!(paged.pop(), Some(v[4]));
+        assert_eq!(paged.len(), 4);
+        assert_eq!(paged.pages().len(), 1);
+        assert_eq!(paged.pop(), Some(v[3]));
+        assert_eq!(paged.len(), 3);
+        assert_eq!(paged.pages().len(), 1);
+    }
+
+    /// 任意の `TextSpan { chunk, pos }`（センチネル・不正オフセット・あふれ境界を含む）に対して
+    /// `TextSpan::shifted` と `BytePool::get` がパニック・あふれを起こさないことを証明する。
+    #[kani::proof]
+    #[kani::unwind(10)]
+    fn verify_byte_pool_get_and_sentinels_never_panic() {
+        let base: u32 = kani::any();
+        assert_eq!(TextSpan::EMPTY.shifted(base), TextSpan::EMPTY);
+        assert_eq!(TextSpan::ZERO.shifted(base), TextSpan::ZERO);
+        assert_eq!(TextSpan::STANDARD.shifted(base), TextSpan::STANDARD);
+        assert_eq!(TextSpan::NONE.shifted(base), TextSpan::NONE);
+
+        let payload: [u8; 4] = kani::any();
+        let pool = BytePool {
+            chunks: vec![PoolChunk {
+                bytes: Arc::new(vec![payload[0], payload[1], payload[2], payload[3]]),
+                whole: false,
+            }],
+            recent: [TextSpan::NONE; 4],
+            recent_next: 0,
+        };
+        assert_eq!(pool.get(TextSpan::EMPTY), b"");
+        assert_eq!(pool.get(TextSpan::ZERO), b"0");
+        assert_eq!(pool.get(TextSpan::STANDARD), b"STANDARD");
+        assert_eq!(pool.get(TextSpan::NONE), b"");
+
+        let arbitrary = TextSpan {
+            chunk: kani::any(),
+            pos: kani::any(),
+        };
+        let got = pool.get(arbitrary);
+        assert!(got.len() <= 8);
+    }
+}

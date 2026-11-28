@@ -7,7 +7,7 @@
 | 層 | ツール | 対象 | 確かめる性質 |
 | --- | --- | --- | --- |
 | 動的 UB 検査 | Miri（Tree Borrows・Stacked Borrows・Strict Provenance・Isolation） | `zumen-abi` の FFI 境界と Arrow C Stream Interface、`zumen-base`・`zumen-json`・`zumen-geom2d`・`zumen-live` の純 Rust 部品（64 bit および 32 bit `i686`） | 生ポインターの借用規則・アライメント・ポインター出所・解放の冪等性・並列中断と閉じる操作のデータ競合なし |
-| 静的境界モデル検査 | Kani（CBMC・Kissat・関数契約） | `zumen-base`・`zumen-geom2d`・`zumen-live`・`zumen-building`（`measure`）・`zumen-zip`・`zumen-las`・`zumen-acad` | 全入力域での桁あふれなし・パニックなし・境界検査・決定性・予算超過時の無変更・データ構造の参照モデル同値 |
+| 静的境界モデル検査 | Kani（CBMC・Kissat・関数契約） | `zumen-base`・`zumen-geom2d`・`zumen-live`・`zumen-building`（`measure`）・`zumen-zip`・`zumen-las`・`zumen-acad`・`zumen-tiff`・`zumen-jww`・`zumen-crs` | 全入力域での桁あふれなし・パニックなし・境界検査・決定性・予算超過時の無変更・データ構造の参照モデル同値 |
 | 形式仕様・MBT | Quint・Apalache・`quint-connect` | `specs/*.qnt` と `specs/mbt/`（実 `zumen live --stdio`・`zumen-live`・`zumen-base::Cx`・`zumen-abi1::Session`） | プロトコル不変条件・記号モデル検査・生成トレースと実装のステップごとの状態一致 |
 
 Miri・Kani・Quint・Apalache は Cargo の外で動き、配布する成果物に何も残しません（[依存と照合ツール](../CONTRIBUTING.md#依存と照合ツール)）。`specs/mbt/` は `fuzz/` と同じくルートワークスペースの外に独立したパッケージとして置き、公開 crate の依存を汚しません。
@@ -64,6 +64,9 @@ cargo kani -p zumen-building --features measure --output-format terse
 cargo kani -p zumen-zip --output-format terse
 cargo kani -p zumen-las --output-format terse
 cargo kani -p zumen-acad --output-format terse
+cargo kani -p zumen-tiff --output-format terse
+cargo kani -p zumen-jww --output-format terse
+cargo kani -p zumen-crs --output-format terse
 ```
 
 ### 3. Quint・Apalache・`quint-connect` MBT
@@ -97,4 +100,4 @@ ZUMEN_BIN="$PWD/target/debug/zumen" cargo test --manifest-path specs/mbt/Cargo.t
 
 ## CI での実行
 
-[`.github/workflows/verify.yml`](../.github/workflows/verify.yml) で毎週定期実行し、対象の crate・CLI・`specs/`・ワークフロー本体を変えた PR でも実行します。権限は `contents: read` のみに限ります。
+[`.github/workflows/verify.yml`](../.github/workflows/verify.yml) で毎週定期実行し、対象の crate・CLI・`specs/`・ワークフロー本体を変えた PR でも実行します。Kani ジョブは crate ごとの matrix で並列実行し、権限は `contents: read` のみに限ります。

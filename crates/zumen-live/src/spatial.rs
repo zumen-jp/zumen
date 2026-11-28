@@ -791,3 +791,66 @@ mod tests {
         assert_eq!(out, vec![RowId(99)]);
     }
 }
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    /// 任意の IEEE 754 `f64`（NaN・±∞・極端値を含む）に対して `SpatialGrid::index_half` が
+    /// パニックせず必ず `0..count` に収まる列・行番号を返すことを証明する。
+    #[kani::proof]
+    #[kani::solver(kissat)]
+    fn verify_spatial_index_half_in_bounds_for_all_f64() {
+        let origin: f64 = kani::any();
+        let half_size: f64 = kani::any();
+        let half_value: f64 = kani::any();
+        let columns: u32 = kani::any();
+        let rows: u32 = kani::any();
+        kani::assume(origin.is_finite());
+        kani::assume(half_size.is_finite() && half_size > 0.0);
+        kani::assume((1..=MAX_SIDE).contains(&columns));
+        kani::assume((1..=MAX_SIDE).contains(&rows));
+
+        let level = Level {
+            half_size,
+            columns,
+            rows,
+            offset: 0,
+        };
+        let grid = SpatialGrid {
+            half_origin: [origin, origin],
+            levels: Vec::new(),
+            head: Vec::new(),
+            next: Paged::new(),
+            prev: Paged::new(),
+            cell: Paged::new(),
+        };
+
+        let col = grid.index_half(&level, 0, half_value);
+        let row = grid.index_half(&level, 1, half_value);
+        assert!(col < columns);
+        assert!(row < rows);
+    }
+
+    /// 任意の `[f64; 4]` について `is_valid_box` と `is_empty_rect` の整合性（NaN・逆転拒否、
+    /// 有効な箱は非空、全範囲 `[-∞, -∞, +∞, +∞]` は非空検索）を証明する。
+    #[kani::proof]
+    fn verify_spatial_is_valid_box_and_is_empty_rect() {
+        let b: [f64; 4] = kani::any();
+        if is_valid_box(b) {
+            assert!(b[0].is_finite() && b[1].is_finite() && b[2].is_finite() && b[3].is_finite());
+            assert!(b[0] <= b[2] && b[1] <= b[3]);
+            assert!(!is_empty_rect(b));
+        }
+        if b[0].is_nan() || b[1].is_nan() || b[2].is_nan() || b[3].is_nan() {
+            assert!(!is_valid_box(b));
+            assert!(is_empty_rect(b));
+        }
+        assert!(!is_empty_rect([
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            f64::INFINITY
+        ]));
+    }
+}

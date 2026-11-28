@@ -1458,3 +1458,75 @@ fn set_packed_sample(row: &mut [u8], x: usize, bps: u16, val: u8) {
         _ => {}
     }
 }
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    /// 任意のオフセット（`usize::MAX` を含む）に対して `Endian::read_*` と
+    /// `type_byte_width` が加算あふれ・境界外パニックを起こさないことを証明する。
+    #[kani::proof]
+    fn verify_endian_readers_and_type_width_no_panic() {
+        let src: [u8; 8] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= 8);
+        let offset: usize = kani::any();
+        let endian = if kani::any() {
+            Endian::Little
+        } else {
+            Endian::Big
+        };
+        let slice = &src[..len];
+
+        assert_eq!(
+            endian.read_u16(slice, offset).is_some(),
+            offset.checked_add(2).is_some_and(|end| end <= len)
+        );
+        assert_eq!(
+            endian.read_i16(slice, offset).is_some(),
+            offset.checked_add(2).is_some_and(|end| end <= len)
+        );
+        assert_eq!(
+            endian.read_u32(slice, offset).is_some(),
+            offset.checked_add(4).is_some_and(|end| end <= len)
+        );
+        assert_eq!(
+            endian.read_i32(slice, offset).is_some(),
+            offset.checked_add(4).is_some_and(|end| end <= len)
+        );
+        assert_eq!(
+            endian.read_f32(slice, offset).is_some(),
+            offset.checked_add(4).is_some_and(|end| end <= len)
+        );
+        assert_eq!(
+            endian.read_f64(slice, offset).is_some(),
+            offset.checked_add(8).is_some_and(|end| end <= len)
+        );
+
+        let ft: u16 = kani::any();
+        if let Some(w) = type_byte_width(ft) {
+            assert!(matches!(w, 1 | 2 | 4 | 8));
+        }
+    }
+
+    /// 1 bit / 4 bit 詰めサンプルの書き込みと読み出しが任意の座標・値でパニックせず往復一致することを証明する。
+    #[kani::proof]
+    fn verify_packed_sample_roundtrip_and_bounds() {
+        let mut row: [u8; 4] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= 4);
+        let x: usize = kani::any();
+        let val: u8 = kani::any();
+        let bps: u16 = if kani::any() { 1 } else { 4 };
+
+        set_packed_sample(&mut row[..len], x, bps, val);
+        let got = get_packed_sample(&row[..len], x, bps);
+        if bps == 1 && x / 8 < len {
+            assert_eq!(got, val & 1);
+        } else if bps == 4 && x / 2 < len {
+            assert_eq!(got, val & 0x0F);
+        } else {
+            assert_eq!(got, 0);
+        }
+    }
+}

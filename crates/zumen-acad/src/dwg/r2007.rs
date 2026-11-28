@@ -1265,12 +1265,12 @@ fn c16(s: &[u8], si: usize, d: &mut [u8], di: usize) -> Option<()> {
 }
 
 fn le32_signed(src: &[u8], at: usize) -> Option<i32> {
-    let bytes = src.get(at..at + 4)?;
+    let bytes = src.get(at..at.checked_add(4)?)?;
     Some(i32::from_le_bytes(bytes.try_into().ok()?))
 }
 
 fn le64(src: &[u8], at: usize) -> Option<u64> {
-    let bytes = src.get(at..at + 8)?;
+    let bytes = src.get(at..at.checked_add(8)?)?;
     Some(u64::from_le_bytes(bytes.try_into().ok()?))
 }
 
@@ -1296,4 +1296,134 @@ fn invalid(cx: &mut Cx, part: &str, at: Range<usize>) -> Error {
             .cite(R2007),
     );
     Error::Invalid
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copy_permuted_is_bijective_for_all_lengths_0_to_64() {
+        let src: Vec<u8> = (0..64u8).collect();
+        for length in 0..=64usize {
+            let mut dst = vec![0xFFu8; 64];
+            assert!(copy_permuted(&src, 0, &mut dst, 0, length).is_some());
+            let mut seen = [false; 64];
+            for &b in &dst[..length] {
+                let idx = usize::from(b);
+                assert!(idx < length);
+                assert!(!seen[idx]);
+                seen[idx] = true;
+            }
+            assert!(seen[..length].iter().all(|&s| s));
+            assert!(dst[length..].iter().all(|&b| b == 0xFF));
+        }
+    }
+
+    #[test]
+    fn gf256_field_laws_hold_exhaustively_for_system_and_data_polys() {
+        for poly in [SYSTEM_POLY, DATA_POLY] {
+            let gf = Gf256::new(poly);
+            for a in 0..=255u8 {
+                assert_eq!(gf.mul(a, 1), a);
+                assert_eq!(gf.mul(a, 0), 0);
+                assert_eq!(gf.div(a, 0), None);
+                for b in 1..=255u8 {
+                    let prod = gf.mul(a, b);
+                    assert_eq!(prod, gf.mul(b, a));
+                    assert_eq!(gf.div(prod, b), Some(a));
+                }
+            }
+        }
+    }
+}
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+    use zumen_base::{Budget, CancelToken, Diagnostics, Limit, Limits};
+
+    /// 任意の UTF-16LE セクション名候補（0..=34 バイト）に対して `match_required_section` が
+    /// 境界外アクセス・パニックを起こさないことを証明する。
+    #[kani::proof]
+    #[kani::unwind(20)]
+    fn verify_r2007_match_required_section_arbitrary_bytes() {
+        let buf: [u8; 34] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= 34);
+        let _ = match_required_section(&buf[..len]);
+    }
+
+    /// R2007 の確保長上限・オフセット読み取り・ページ範囲変換（`checked_alloc_len`・`le32_signed`・
+    /// `le64`・`page_range`）が任意の `u64`/`usize`（最大値を含む）でパニック・あふれを起こさないことを証明する。
+    #[kani::proof]
+    fn verify_r2007_alloc_and_offset_guards_no_overflow() {
+        let size: u64 = kani::any();
+        match checked_alloc_len(size) {
+            Some(n) => {
+                assert!(size <= MAX_ALLOC);
+                assert_eq!(n as u64, size);
+            }
+            None => {
+                assert!(size > MAX_ALLOC || usize::try_from(size).is_err());
+            }
+        }
+
+        let r = page_range(size);
+        assert!(r.start <= r.end);
+
+        let src: [u8; 8] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= 8);
+        let at: usize = kani::any();
+        assert_eq!(
+            le32_signed(&src[..len], at).is_some(),
+            at.checked_add(4).is_some_and(|e| e <= len)
+        );
+        assert_eq!(
+            le64(&src[..len], at).is_some(),
+            at.checked_add(8).is_some_and(|e| e <= len)
+        );
+    }
+
+    /// R2007 LZ77 の命令・リテラル長・後方参照コピー（`read_instructions`・`read_literal_length`・
+    /// `copy_backref`）が任意の入力でパニック・あふれを起こさないことを証明する。
+    #[kani::proof]
+    #[kani::unwind(10)]
+    #[kani::solver(kissat)]
+    fn verify_r2007_instructions_and_backref_never_panic() {
+        let src: [u8; 6] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= 6);
+        let slice = &src[..len];
+
+        let mut pos = 0usize;
+        let mut op = usize::from(kani::any::<u8>());
+        let mut length = 0usize;
+        let mut src_offset = 0usize;
+        if read_instructions(slice, &mut pos, &mut op, &mut length, &mut src_offset).is_some() {
+            assert!(pos <= len);
+        }
+
+        let mut lit_pos = 0usize;
+        let lit_op = usize::from(kani::any::<u8>() & 0x0F);
+        let mut budget = Budget::new(Limits::default().with(Kind::Work, Limit::Finite(8)));
+        let mut diag = Diagnostics::new();
+        let cancel = CancelToken::new();
+        let mut cx = Cx::new(&mut budget, &mut diag, &cancel);
+        if read_literal_length(slice, &mut lit_pos, lit_op, &mut cx).is_ok() {
+            assert!(lit_pos <= len);
+        }
+
+        let mut dst: [u8; 8] = kani::any();
+        let dst_pos: usize = kani::any();
+        let back_len: usize = kani::any();
+        let back_off: usize = kani::any();
+        kani::assume(dst_pos <= 8 && back_len <= 8);
+        let ok = copy_backref(&mut dst, dst_pos, back_len, back_off).is_some();
+        let expected_ok = back_off > 0
+            && back_off <= dst_pos
+            && dst_pos.checked_add(back_len).is_some_and(|end| end <= 8);
+        assert_eq!(ok, expected_ok);
+    }
 }
