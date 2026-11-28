@@ -2,6 +2,7 @@
 //! メッシュの頂点を共有し、f64 の塊の原点と f32 の局所座標・変換を持つ。
 
 mod building;
+pub mod export;
 pub mod layout;
 mod packing;
 mod read;
@@ -9,6 +10,10 @@ mod selection;
 mod write;
 
 pub use building::{Bounds, Options, Scene, build};
+pub use export::{
+    CoordinateSystem, ExportCounts, ExportFormat, ExportOptions, ExportOutput,
+    ORIGIN_SHIFT_THRESHOLD_M, export_data, export_zms3, resolve_building_styles,
+};
 pub use read::{Column, ElementView, MeshView, PointView, Reader, read};
 pub use write::{encode, encode_with_points};
 use zumen_base::Stop;

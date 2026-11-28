@@ -51,7 +51,8 @@
         { "$ref": "#/$defs/lift_request" },
         { "$ref": "#/$defs/render_request" },
         { "$ref": "#/$defs/raster_request" },
-        { "$ref": "#/$defs/georeference_request" }
+        { "$ref": "#/$defs/georeference_request" },
+        { "$ref": "#/$defs/scene3d_export_request" }
       ]
     },
     "request_common": {
@@ -2632,6 +2633,74 @@
         "blob": { "description": "種類が scene3d の blob の番号。zm_take で取り出す", "type": "integer", "minimum": 0 }
       },
       "required": ["doc", "unit", "tolerance", "counts", "blob"],
+      "additionalProperties": false
+    },
+    "scene3d_export_format": {
+      "description": "3D メッシュの書き出し形式。glb は glTF 2.0 バイナリ（Y が上・メートル）、obj は Wavefront OBJ（Z が上・メートル）、stl はバイナリ STL（Z が上・メートル）。マイナーバージョン 120 から",
+      "type": "string",
+      "enum": ["glb", "obj", "stl"]
+    },
+    "scene3d_export_coordinate_system": {
+      "description": "書き出した 3D メッシュの座標軸の向き。y_up は glTF の右手系（+Y が上、(x, y, z) -> (x, z, -y)）、z_up はプロジェクト座標の右手系（+Z が上）。マイナーバージョン 120 から",
+      "type": "string",
+      "enum": ["y_up", "z_up"]
+    },
+    "scene3d_export_request": {
+      "description": "開いた建物（IFC・ST-Bridge）・地物（CityGML など）・地形（J-LandXML の TIN・GeoTIFF の DEM）の 3D メッシュを、glTF 2.0 バイナリ（GLB）・Wavefront OBJ・バイナリ STL で書き出し、file の blob で返す（#940）。座標はメートルへ換算し、大きな座標では原点移動して origin に記録する。OBJ・STL で表せない色・透明度・要素 ID・メタデータは診断で明示する。予算停止・中断・失敗では blob を残さない。マイナーバージョン 120 から",
+      "type": "object",
+      "allOf": [{ "$ref": "#/$defs/request_common" }],
+      "properties": {
+        "op": { "description": "op の名前", "const": "scene3d_export" },
+        "doc": { "description": "open で作った建物・地物・土木（TIN）・GeoTIFF（DEM）の文書名", "type": "string" },
+        "format": { "description": "出力形式", "$ref": "#/$defs/scene3d_export_format" },
+        "storeys": { "description": "建物だけに指定する所属階の要素 ID。省略は全階、空の配列は何も選ばない", "type": "array", "items": { "type": "string" } },
+        "classes": { "description": "建物のクラス名・地物の型・TIN の役割（existing・design など）。大文字・小文字を区別する。省略は全種類、空の配列は何も選ばない", "type": "array", "items": { "type": "string" } },
+        "ids": { "description": "建物の要素・地物・TIN の公開 ID。省略は全要素、空の配列は何も選ばない", "type": "array", "items": { "type": "string" } },
+        "zone": { "description": "地物だけに指定する投影先の平面直角座標系の系（1〜19）", "type": "integer", "minimum": 1, "maximum": 19 },
+        "lod": { "description": "地物だけに指定する LOD（0〜4）", "type": "integer", "minimum": 0, "maximum": 4 },
+        "box": { "description": "対象を選ぶ箱（scene3d と同じ座標単位）。重なる要素を選び、メッシュを切らない", "$ref": "#/$defs/scene3d_box" },
+        "limit": { "description": "GeoTIFF の DEM だけに指定する格子点数の上限。scene3d の surface と同じ意味", "type": "integer", "minimum": 0 },
+        "tolerance": { "description": "scene3d と同じ正の有限値。建物では文書単位の弦の誤差、地物では丸めの上限の 4 倍、DEM では頂点の間隔（メートル）", "type": "number" },
+        "origin_shift": { "description": "大きな座標（最大絶対値が 1000 m を超える場合）を原点移動して f32 の精度を保つか。省略時は true", "type": "boolean" }
+      },
+      "required": ["op", "doc", "format"],
+      "unevaluatedProperties": false
+    },
+    "scene3d_export_counts": {
+      "description": "書き出した 3D メッシュの件数",
+      "type": "object",
+      "properties": {
+        "elements": { "description": "三角形を書き出した要素（GLB のノード・OBJ のオブジェクト）の数", "type": "integer", "minimum": 0 },
+        "meshes": { "description": "書き出したメッシュの数", "type": "integer", "minimum": 0 },
+        "materials": { "description": "書き出したマテリアルの数（OBJ・STL は 0）", "type": "integer", "minimum": 0 },
+        "vertices": { "description": "ファイルに書いた頂点の数", "type": "integer", "minimum": 0 },
+        "triangles": { "description": "ファイルに書いた三角形の数", "type": "integer", "minimum": 0 }
+      },
+      "required": ["elements", "meshes", "materials", "vertices", "triangles"],
+      "additionalProperties": false
+    },
+    "scene3d_export_result": {
+      "description": "書き出した 3D メッシュの形式・座標系・原点移動・範囲・件数と blob の番号",
+      "type": "object",
+      "properties": {
+        "doc": { "description": "元の文書名", "type": "string" },
+        "format": { "description": "出力形式", "$ref": "#/$defs/scene3d_export_format" },
+        "coordinate_system": { "description": "書き出したファイルの座標軸の向き", "$ref": "#/$defs/scene3d_export_coordinate_system" },
+        "source_unit": { "description": "元の文書の長さの単位", "$ref": "#/$defs/building_unit" },
+        "unit": { "description": "書き出したファイルの長さの単位（常に meter）", "$ref": "#/$defs/unit" },
+        "map": { "description": "元の文書の地図への変換。なければ持たない", "$ref": "#/$defs/scene3d_map" },
+        "height_crs": { "description": "元の高さの基準と成果を表す EPSG。不明なら持たない", "type": "integer", "minimum": 0 },
+        "lod": { "description": "地物で選択した LOD。なければ持たない", "type": "integer", "minimum": 0, "maximum": 4 },
+        "tolerance": { "description": "使った許容差（scene3d と同じ単位）。TIN では持たない", "type": "number" },
+        "truncated": { "description": "DEM で limit のために面を返さなかったか。DEM だけが持つ", "type": "boolean" },
+        "origin_shifted": { "description": "大きな座標のため原点移動を行ったか", "type": "boolean" },
+        "origin": { "description": "各頂点から差し引いたプロジェクト座標（Z が上・メートル）の原点 [x, y, z]。移動しないときは [0, 0, 0]", "type": "array", "items": { "type": "number" } },
+        "extent": { "description": "書き出した三角形のプロジェクト座標（Z が上・メートル）の範囲。三角形がなければ持たない", "$ref": "#/$defs/scene3d_box" },
+        "exported_extent": { "description": "ファイルに書いた頂点座標（メートル・原点移動後・GLB は Y が上）の範囲。三角形がなければ持たない", "$ref": "#/$defs/scene3d_box" },
+        "counts": { "description": "書き出した件数", "$ref": "#/$defs/scene3d_export_counts" },
+        "blob": { "description": "種類が file の blob の番号。zm_take で取り出す", "type": "integer", "minimum": 0 }
+      },
+      "required": ["doc", "format", "coordinate_system", "source_unit", "unit", "origin_shifted", "origin", "counts", "blob"],
       "additionalProperties": false
     },
     "render_request": {

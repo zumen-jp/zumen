@@ -7,6 +7,9 @@ license.workspace = true
 repository.workspace = true
 publish = true
 
+[package.metadata.zumen]
+formats = ["gltf", "obj", "stl"]
+
 [dependencies]
 # 長さの計算を各環境でそろえる。
 libm = { version = "0.2.16", default-features = false }

@@ -516,6 +516,15 @@ url = "https://www.itu.int/rec/T-REC-T.6"
 checked = "2026-11-13"
 note = "無償で配る ITU-T の勧告（ISO・IEC との共同の有償文書ではない）。TIFF 6.0 の Compression = 4（CCITT Group 4）が参照する 2 次元符号化を定める。仕様の本文は同梱しない"
 
+[specs.gltf_2_0]
+title = "glTF 2.0 Specification"
+publisher = "The Khronos Group Inc."
+version = "2.0.1"
+access = "public"
+url = "https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html"
+checked = "2026-11-28"
+note = "Khronos Group が無償で公開する 3D 形式の仕様（ISO/IEC 12113:2022 と同じ内容だが、Khronos が自ら公開する文書を読む）。仕様文書は CC-BY 4.0 で公開され、ロイヤリティフリーの実装を認める。仕様の本文は同梱しない"
+
 [specs.kokuban_jcomsia]
 title = "デジタル工事写真の小黒板情報連携機能の実装規約と信憑性確認（改ざん検知機能）"
 publisher = "一般社団法人施工管理ソフトウェア産業協会（J-COMSIA）"
@@ -1440,4 +1449,74 @@ title = "OGC GeoTIFF Standard の案内ページ"
 url = "https://www.ogc.org/standards/geotiff/"
 checked = "2026-11-13"
 note = "OGC 19-008r4（GeoTIFF 1.1）を無償の公開標準として案内する"
+
+[formats.gltf]
+name = "glTF 2.0（GLB）"
+family = "gltf"
+domains = ["building", "civil", "geo", "pointcloud"]
+specs = ["gltf_2_0"]
+rights = "public"
+rights-note = "Khronos Group が仕様を無償で公開し、実装を制限していない。仕様の公開ページ（registry.khronos.org）を 2026-11-28 に確認した。仕様の本文は同梱しない"
+place = "core"
+basis = ["spec"]
+verify = ["glTF-Validator", "trimesh", "pygltflib"]
+samples = ["書き出し専用の派生出力のため、テスト内で作った 3D シーンおよび公開 IFC・CityGML サンプルから書き出して検証する"]
+docs = ["docs/formats/gltf.md"]
+issues = ["zumen-jp/zumen#940"]
+
+[formats.gltf.write]
+level = "external"
+scope = "建物（公開 IFC: samples/ifc/text2bim/sample_model.ifc・samples/ifc/nakano/nakano_Outside.ifc・samples/ifc/bim-whale/TallBuilding.ifc、公開 ST-Bridge: samples/stbridge/hoaryfox-sample-building.stb、合成 IFC）・地物（合成 CityGML）・地形（合成 J-LandXML TIN・合成 GeoTIFF DEM）・空シーンの計 9 件から書き出した GLB を、Khronos 公式 glTF-Validator 2.0.0-dev.3.10 で検証し全件エラー 0・警告 0・情報 0・ヒント 0 を確認した。さらに pygltflib 1.16.5 と trimesh 5.2.2 で頂点数・三角形数・単位法線・accessor の min/max・ノード名・PBR 色と透明度（BLEND）・原点移動の記録・範囲の一致を照合した（#940）。ネイティブと wasm のバイト完全一致、予算停止・中断の原子性は適合テストと単体テストで確かめた。glTF 2.0 の読み取りとテクスチャ・アニメーション・拡張の書き出し、実機 3D ビューアでの表示確認はまだ"
+implementations = [
+  { name = "glTF-Validator", version = "2.0.0-dev.3.10" },
+  { name = "pygltflib", version = "1.16.5" },
+  { name = "trimesh", version = "5.2.2" },
+]
+checked = "2026-11-28"
+
+[formats.obj]
+name = "Wavefront OBJ"
+family = "obj"
+domains = ["building", "civil", "geo", "pointcloud"]
+specs = []
+rights = "public"
+rights-note = "Wavefront Technologies が公開文書で示したテキストの 3D 形式であり、広く公開の事実上の標準として実装を制限する記述はない。米国議会図書館の形式解説（FDD000507）を 2026-11-28 に確認した"
+evidence = [
+  { title = "Library of Congress Format Description: Wavefront OBJ File Format (FDD000507)", url = "https://www.loc.gov/preservation/digital/formats/fdd/fdd000507.shtml", checked = "2026-11-28", note = "Wavefront OBJ の構文と公開経緯をまとめた公的機関の解説" },
+]
+place = "core"
+basis = ["inferred"]
+verify = ["trimesh"]
+samples = ["書き出し専用の派生出力のため、テスト内で作った 3D シーンおよび公開 IFC・CityGML サンプルから書き出して検証する"]
+docs = ["docs/formats/obj.md"]
+issues = ["zumen-jp/zumen#940"]
+
+[formats.obj.write]
+level = "external"
+scope = "公開 IFC 3 件・公開 ST-Bridge 1 件・合成 IFC・合成 CityGML・合成 J-LandXML TIN・合成 GeoTIFF DEM・空シーンの計 9 件から書き出した Wavefront OBJ を、trimesh 5.2.2 と独立 Python リーダーで読み込み、頂点数・三角形数・単位法線・o/g グループ・原点コメント・範囲が書き出し結果および GLB・STL と一致することを照合した（#940）。色・透明度・メタデータ非対応は scene3d.export-attribute.dropped で明示する。ネイティブと wasm のバイト完全一致、予算停止・中断の原子性は適合テストと単体テストで確かめた。OBJ・MTL の読み取り、.mtl の出力、実機ソフトでの表示確認はまだ"
+implementations = [{ name = "trimesh", version = "5.2.2" }]
+checked = "2026-11-28"
+
+[formats.stl]
+name = "STL（バイナリ）"
+family = "stl"
+domains = ["building", "civil", "geo", "pointcloud"]
+specs = []
+rights = "public"
+rights-note = "3D Systems が公開した光造形向け三角形メッシュ形式であり、広く公開の事実上の標準として実装を制限する記述はない。米国議会図書館の形式解説（FDD000505）を 2026-11-28 に確認した"
+evidence = [
+  { title = "Library of Congress Format Description: STL (STereoLithography) File Format, Binary (FDD000505)", url = "https://www.loc.gov/preservation/digital/formats/fdd/fdd000505.shtml", checked = "2026-11-28", note = "バイナリ STL の 80 バイトヘッダー・三角形数・50 バイト三角形レコードの構造をまとめた公的機関の解説" },
+]
+place = "core"
+basis = ["inferred"]
+verify = ["trimesh"]
+samples = ["書き出し専用の派生出力のため、テスト内で作った 3D シーンおよび公開 IFC・CityGML サンプルから書き出して検証する"]
+docs = ["docs/formats/stl.md"]
+issues = ["zumen-jp/zumen#940"]
+
+[formats.stl.write]
+level = "external"
+scope = "公開 IFC 3 件・公開 ST-Bridge 1 件・合成 IFC・合成 CityGML・合成 J-LandXML TIN・合成 GeoTIFF DEM・空シーンの計 9 件から書き出したバイナリ STL を、trimesh 5.2.2 と独立 Python リーダーで読み込み、80 バイト固定ヘッダー・三角形数・50 バイト三角形レコード長・属性 0・単位法線と外積の向き・範囲が書き出し結果および GLB・OBJ と一致することを照合した（#940）。色・要素 ID・メタデータ・原点非対応は scene3d.export-attribute.dropped で明示する。ネイティブと wasm のバイト完全一致、予算停止・中断の原子性は適合テストと単体テストで確かめた。STL の読み取り、ASCII STL の書き出し、実機ソフトでの表示確認はまだ"
+implementations = [{ name = "trimesh", version = "5.2.2" }]
+checked = "2026-11-28"
 

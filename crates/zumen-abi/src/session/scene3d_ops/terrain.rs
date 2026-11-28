@@ -149,15 +149,24 @@ fn overlaps(min: [f64; 3], max: [f64; 3], region: Option<Bounds>) -> bool {
     })
 }
 
-/// DEM の面のシーンの結果と blob のバイト列。結果の `blob` は 0 のままで、blob を足す側が書く
-pub(in crate::session) fn terrain_scene(
-    doc: &str,
+/// DEM の面のデータと付随メタデータ。
+pub(super) struct TerrainBuilt {
+    pub data: Data,
+    pub extent: Option<Bounds>,
+    pub tolerance: f64,
+    pub truncated: bool,
+    pub map: Scene3dMap,
+    pub height_crs: Option<u64>,
+}
+
+/// DEM の標高格子から三角形メッシュの [`Data`] とメタデータを組み立てる。
+pub(super) fn terrain_data(
     grid: &DemGrid,
     region: Option<Bounds>,
     tolerance: Option<f64>,
     limit: Option<u64>,
     cx: &mut Cx<'_>,
-) -> Result<(Scene3dResult, Vec<u8>), Failed> {
+) -> Result<TerrainBuilt, Failed> {
     let largest = grid.columns.max(grid.rows).max(1);
     let mut stride = stride_for(grid, tolerance);
     let mut rows = samples(grid.rows, stride);
@@ -237,6 +246,36 @@ pub(in crate::session) fn terrain_scene(
             data.colors.clear();
         }
     }
+    Ok(TerrainBuilt {
+        data,
+        extent,
+        tolerance: grid.spacing * f64::from(stride),
+        truncated,
+        map: Scene3dMap {
+            crs_name: Some(format!("EPSG:{}", grid.crs.epsg())),
+            eastings: 0.0,
+            northings: 0.0,
+            height: 0.0,
+            x_axis_abscissa: Some(1.0),
+            x_axis_ordinate: Some(0.0),
+            scale: Some(1.0),
+        },
+        height_crs: grid.vertical.map(|v| u64::from(v.epsg())),
+    })
+}
+
+/// DEM の面のシーンの結果と blob のバイト列。結果の `blob` は 0 のままで、blob を足す側が書く
+#[cfg(feature = "pointcloud")]
+pub(in crate::session) fn terrain_scene(
+    doc: &str,
+    grid: &DemGrid,
+    region: Option<Bounds>,
+    tolerance: Option<f64>,
+    limit: Option<u64>,
+    cx: &mut Cx<'_>,
+) -> Result<(Scene3dResult, Vec<u8>), Failed> {
+    let built = terrain_data(grid, region, tolerance, limit, cx)?;
+    let data = &built.data;
     let counts = Scene3dCounts {
         chunks: data.chunks.len() as u64,
         meshes: data.meshes.len() as u64,
@@ -248,7 +287,7 @@ pub(in crate::session) fn terrain_scene(
         edges: 0,
         points: None,
     };
-    let bytes = zumen_scene3d::encode(&data, cx).map_err(|e| scene_error(cx, e))?;
+    let bytes = zumen_scene3d::encode(data, cx).map_err(|e| scene_error(cx, e))?;
     let result = Scene3dResult {
         doc: doc.to_string(),
         unit: BuildingUnit {
@@ -257,21 +296,13 @@ pub(in crate::session) fn terrain_scene(
             prefix: None,
             scale: None,
         },
-        map: Some(Scene3dMap {
-            crs_name: Some(format!("EPSG:{}", grid.crs.epsg())),
-            eastings: 0.0,
-            northings: 0.0,
-            height: 0.0,
-            x_axis_abscissa: Some(1.0),
-            x_axis_ordinate: Some(0.0),
-            scale: Some(1.0),
-        }),
-        height_crs: grid.vertical.map(|v| u64::from(v.epsg())),
+        map: Some(built.map),
+        height_crs: built.height_crs,
         lod: None,
-        tolerance: grid.spacing * f64::from(stride),
-        truncated: Some(truncated),
+        tolerance: built.tolerance,
+        truncated: Some(built.truncated),
         r#box: region.map(output_box),
-        extent: extent.map(output_box),
+        extent: built.extent.map(output_box),
         counts,
         blob: 0,
     };
@@ -279,6 +310,19 @@ pub(in crate::session) fn terrain_scene(
 }
 
 impl Session {
+    /// 平面直角座標系の GeoTIFF の DEM かどうか
+    pub(super) fn is_projected_dem(&self, doc: &str) -> bool {
+        match self.docs.get(doc) {
+            #[cfg(feature = "drawing")]
+            Some(Document::Drawing { file, .. }) => {
+                matches!(file.held(), Some(DrawingFile::Tiff(tiff)) if tiff.has_projected_dem_grid())
+            }
+            #[cfg(not(feature = "drawing"))]
+            Some(Document::Tiff(tiff)) => tiff.has_projected_dem_grid(),
+            _ => false,
+        }
+    }
+
     /// 開いた GeoTIFF の DEM の標高格子。DEM でなければ `None`
     pub(super) fn dem_grid(&self, doc: &str, cx: &mut Cx<'_>) -> Result<Option<DemGrid>, Failed> {
         let tiff = match self.document(doc, cx)? {
@@ -293,7 +337,7 @@ impl Session {
         };
         match zumen_sdk::Lift::lift(tiff, cx) {
             Ok(grid) => Ok(Some(grid)),
-            Err(zumen_sdk::Error::Unsupported) => Err(fail(cx, unsupported(doc, "scene3d"))),
+            Err(zumen_sdk::Error::Unsupported) => Err(fail(cx, unsupported(doc, self.op))),
             Err(_) => Err(Failed),
         }
     }

@@ -27,6 +27,7 @@
 | [extdm](#format-extdm) | 拡張 DM（公共測量標準図式数値地形図データファイル） | extdm | geo | `public` | `core` | `synthetic` |  |
 | [fgd](#format-fgd) | 基盤地図情報（GML） | fgd | geo | `public` | `core` | `synthetic` |  |
 | [geojson](#format-geojson) | GeoJSON | geojson | geo | `public` | `core` | `external` | `external` |
+| [gltf](#format-gltf) | glTF 2.0（GLB） | gltf | building・civil・geo・pointcloud | `public` | `core` |  | `external` |
 | [ids](#format-ids) | IDS（Information Delivery Specification） | ids | building | `public` | `core` | `external` |  |
 | [ifc](#format-ifc) | IFC | ifc | building・civil | `public` | `core` | `external` | `application` |
 | [isg](#format-isg) | ISG 形式（ジオイド高と基準面補正量の格子） | isg | geo | `public` | `core` | `external` |  |
@@ -37,6 +38,7 @@
 | [kokuban](#format-kokuban) | 電子小黒板の情報と信憑性確認（改ざん検知） | jpeg | delivery | `permission` | `none` |  |  |
 | [landxml](#format-landxml) | J-LandXML（LandXML 1.2 に準じた 3 次元設計データ交換標準） | landxml | civil | `public` | `core` | `external` |  |
 | [las](#format-las) | LAS・LAZ | las | pointcloud | `public` | `core` | `external` |  |
+| [obj](#format-obj) | Wavefront OBJ | obj | building・civil・geo・pointcloud | `public` | `core` |  | `external` |
 | [par](#format-par) | TKY2JGD・PatchJGD のパラメーターのファイル（座標の補正量の格子） | par | geo | `public` | `core` | `external` |  |
 | [pdf](#format-pdf) | PDF | pdf | drawing | `unknown` | `none` |  |  |
 | [ply](#format-ply) | PLY（点群） | ply | pointcloud | `public` | `core` | `application` |  |
@@ -45,6 +47,7 @@
 | [sima](#format-sima) | SIMA 共通フォーマット | sima | drawing・civil・geo | `public` | `core` | `synthetic` | `external` |
 | [stbridge](#format-stbridge) | ST-Bridge | stbridge | building | `public` | `core` | `external` |  |
 | [stem](#format-stem) | Stem（設備機器ライブラリデータ交換仕様） | stem | building | `unknown` | `none` |  |  |
+| [stl](#format-stl) | STL（バイナリ） | stl | building・civil・geo・pointcloud | `public` | `core` |  | `external` |
 | [svg](#format-svg) | SVG | svg | drawing | `public` | `core` |  | `external` |
 | [sxf](#format-sxf) | SXF（SFC・P21 と、それを ZIP に入れた SFZ・P2Z） | sxf | drawing | `public` | `core` | `application` | `application` |
 | [tiff](#format-tiff) | TIFF・GeoTIFF | tiff | drawing・geo・pointcloud | `public` | `core` | `external` |  |
@@ -277,6 +280,16 @@
 - 入手先: [OGC GeoTIFF Standard（OGC 19-008r4）](https://docs.ogc.org/is/19-008r4/19-008r4.html)
 - 確認日: 2026-11-13
 - 補足: OGC の公開の実装標準。ログインや同意なしに無償で読め、誰もがロイヤリティなしで実装できるとする。仕様の本文は同梱しない
+
+### spec-gltf_2_0
+
+- 名前: glTF 2.0 Specification
+- 公開元: The Khronos Group Inc.
+- 版: 2.0.1
+- 入手の条件: 無償公開
+- 入手先: [glTF 2.0 Specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html)
+- 確認日: 2026-11-28
+- 補足: Khronos Group が無償で公開する 3D 形式の仕様（ISO/IEC 12113:2022 と同じ内容だが、Khronos が自ら公開する文書を読む）。仕様文書は CC-BY 4.0 で公開され、ロイヤリティフリーの実装を認める。仕様の本文は同梱しない
 
 ### spec-ids_1_0
 
@@ -816,6 +829,20 @@
 - issue: [zumen-jp/zumen#955](https://github.com/zumen-jp/zumen/issues/955)
 - 形式の文書: [docs/formats/geojson.md](../../docs/formats/geojson.md)
 
+### format-gltf
+
+- 名前: glTF 2.0（GLB）
+- 権利の根拠: Khronos Group が仕様を無償で公開し、実装を制限していない。仕様の公開ページ（registry.khronos.org）を 2026-11-28 に確認した。仕様の本文は同梱しない
+- 仕様: [gltf\_2\_0](#spec-gltf_2_0)
+- 実装の根拠: spec
+- 照合に使う候補: glTF-Validator・trimesh・pygltflib
+- サンプルの出どころ: 書き出し専用の派生出力のため、テスト内で作った 3D シーンおよび公開 IFC・CityGML サンプルから書き出して検証する
+- 書きの確かめた度合い: `external`（確認日: 2026-11-28）
+- 書きの確かめた範囲: 建物（公開 IFC: samples/ifc/text2bim/sample\_model.ifc・samples/ifc/nakano/nakano\_Outside.ifc・samples/ifc/bim-whale/TallBuilding.ifc、公開 ST-Bridge: samples/stbridge/hoaryfox-sample-building.stb、合成 IFC）・地物（合成 CityGML）・地形（合成 J-LandXML TIN・合成 GeoTIFF DEM）・空シーンの計 9 件から書き出した GLB を、Khronos 公式 glTF-Validator 2.0.0-dev.3.10 で検証し全件エラー 0・警告 0・情報 0・ヒント 0 を確認した。さらに pygltflib 1.16.5 と trimesh 5.2.2 で頂点数・三角形数・単位法線・accessor の min/max・ノード名・PBR 色と透明度（BLEND）・原点移動の記録・範囲の一致を照合した（#940）。ネイティブと wasm のバイト完全一致、予算停止・中断の原子性は適合テストと単体テストで確かめた。glTF 2.0 の読み取りとテクスチャ・アニメーション・拡張の書き出し、実機 3D ビューアでの表示確認はまだ
+- 書きで照らした外部の実装: glTF-Validator 2.0.0-dev.3.10・pygltflib 1.16.5・trimesh 5.2.2
+- issue: [zumen-jp/zumen#940](https://github.com/zumen-jp/zumen/issues/940)
+- 形式の文書: [docs/formats/gltf.md](../../docs/formats/gltf.md)
+
 ### format-ids
 
 - 名前: IDS（Information Delivery Specification）
@@ -971,6 +998,22 @@
 - issue: [zumen-jp/zumen#804](https://github.com/zumen-jp/zumen/issues/804)
 - 形式の文書: [docs/formats/las.md](../../docs/formats/las.md)
 
+### format-obj
+
+- 名前: Wavefront OBJ
+- 権利の根拠: Wavefront Technologies が公開文書で示したテキストの 3D 形式であり、広く公開の事実上の標準として実装を制限する記述はない。米国議会図書館の形式解説（FDD000507）を 2026-11-28 に確認した
+- 仕様: 登録なし
+- 実装の根拠: inferred
+- 権利の根拠にした文書: [Library of Congress Format Description: Wavefront OBJ File Format (FDD000507)](https://www.loc.gov/preservation/digital/formats/fdd/fdd000507.shtml)（確認日: 2026-11-28）
+- 文書の補足: Wavefront OBJ の構文と公開経緯をまとめた公的機関の解説
+- 照合に使う候補: trimesh
+- サンプルの出どころ: 書き出し専用の派生出力のため、テスト内で作った 3D シーンおよび公開 IFC・CityGML サンプルから書き出して検証する
+- 書きの確かめた度合い: `external`（確認日: 2026-11-28）
+- 書きの確かめた範囲: 公開 IFC 3 件・公開 ST-Bridge 1 件・合成 IFC・合成 CityGML・合成 J-LandXML TIN・合成 GeoTIFF DEM・空シーンの計 9 件から書き出した Wavefront OBJ を、trimesh 5.2.2 と独立 Python リーダーで読み込み、頂点数・三角形数・単位法線・o/g グループ・原点コメント・範囲が書き出し結果および GLB・STL と一致することを照合した（#940）。色・透明度・メタデータ非対応は scene3d.export-attribute.dropped で明示する。ネイティブと wasm のバイト完全一致、予算停止・中断の原子性は適合テストと単体テストで確かめた。OBJ・MTL の読み取り、.mtl の出力、実機ソフトでの表示確認はまだ
+- 書きで照らした外部の実装: trimesh 5.2.2
+- issue: [zumen-jp/zumen#940](https://github.com/zumen-jp/zumen/issues/940)
+- 形式の文書: [docs/formats/obj.md](../../docs/formats/obj.md)
+
 ### format-par
 
 - 名前: TKY2JGD・PatchJGD のパラメーターのファイル（座標の補正量の格子）
@@ -1108,6 +1151,22 @@
 - 仕様: 登録なし
 - 権利の根拠にした文書: [BIM ライブラリーコンソーシアム「BLC-BIM オブジェクト標準（Version1.0）報告書」（2018-10-04）の「1.4 Stem、BE-Bridge 等の承継」](https://blcj.or.jp/wp/wp-content/uploads/2020/03/blcj_bim_standard_v1.pdf)（確認日: 2026-10-24）
 - issue: [zumen-jp/zumen#401](https://github.com/zumen-jp/zumen/issues/401)
+
+### format-stl
+
+- 名前: STL（バイナリ）
+- 権利の根拠: 3D Systems が公開した光造形向け三角形メッシュ形式であり、広く公開の事実上の標準として実装を制限する記述はない。米国議会図書館の形式解説（FDD000505）を 2026-11-28 に確認した
+- 仕様: 登録なし
+- 実装の根拠: inferred
+- 権利の根拠にした文書: [Library of Congress Format Description: STL (STereoLithography) File Format, Binary (FDD000505)](https://www.loc.gov/preservation/digital/formats/fdd/fdd000505.shtml)（確認日: 2026-11-28）
+- 文書の補足: バイナリ STL の 80 バイトヘッダー・三角形数・50 バイト三角形レコードの構造をまとめた公的機関の解説
+- 照合に使う候補: trimesh
+- サンプルの出どころ: 書き出し専用の派生出力のため、テスト内で作った 3D シーンおよび公開 IFC・CityGML サンプルから書き出して検証する
+- 書きの確かめた度合い: `external`（確認日: 2026-11-28）
+- 書きの確かめた範囲: 公開 IFC 3 件・公開 ST-Bridge 1 件・合成 IFC・合成 CityGML・合成 J-LandXML TIN・合成 GeoTIFF DEM・空シーンの計 9 件から書き出したバイナリ STL を、trimesh 5.2.2 と独立 Python リーダーで読み込み、80 バイト固定ヘッダー・三角形数・50 バイト三角形レコード長・属性 0・単位法線と外積の向き・範囲が書き出し結果および GLB・OBJ と一致することを照合した（#940）。色・要素 ID・メタデータ・原点非対応は scene3d.export-attribute.dropped で明示する。ネイティブと wasm のバイト完全一致、予算停止・中断の原子性は適合テストと単体テストで確かめた。STL の読み取り、ASCII STL の書き出し、実機ソフトでの表示確認はまだ
+- 書きで照らした外部の実装: trimesh 5.2.2
+- issue: [zumen-jp/zumen#940](https://github.com/zumen-jp/zumen/issues/940)
+- 形式の文書: [docs/formats/stl.md](../../docs/formats/stl.md)
 
 ### format-svg
 

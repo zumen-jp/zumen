@@ -5553,6 +5553,20 @@ pub const SCENE3D_COORDINATE_APPROXIMATED: Code = Code::new(
     &["error"],
 );
 
+/// 出力先の 3D 形式で表せない色・透明度・要素 ID・メタデータなどを書き出しから除いた
+///
+/// `scene3d.export-attribute.dropped`（0.4.0 から）
+pub const SCENE3D_EXPORT_ATTRIBUTE_DROPPED: Code = Code::new(
+    "scene3d.export-attribute.dropped",
+    Severity::Warning,
+    Some(Fidelity::Dropped),
+    &[
+        Param::new("attribute", ParamType::Key),
+        Param::new("format", ParamType::Key),
+    ],
+    &["format", "attribute"],
+);
+
 /// 3D シーンの列で表せない形を除き、元の要素の ID は保った
 ///
 /// `scene3d.shape.dropped`（0.3.0 から）
@@ -6880,6 +6894,7 @@ pub const ALL: &[Code] = &[
     SCENE_UNDERLAY_DROPPED,
     SCENE3D_COLOR_MISSING,
     SCENE3D_COORDINATE_APPROXIMATED,
+    SCENE3D_EXPORT_ATTRIBUTE_DROPPED,
     SCENE3D_SHAPE_DROPPED,
     SCENE3D_STOREY_INVALID,
     SCENE3D_TOLERANCE_APPROXIMATED,

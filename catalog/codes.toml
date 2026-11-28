@@ -4020,6 +4020,15 @@ group-by = ["reason"]
 since = "0.3.0"
 status = "active"
 
+[codes."scene3d.export-attribute.dropped"]
+description = "出力先の 3D 形式で表せない色・透明度・要素 ID・メタデータなどを書き出しから除いた"
+severity = "warning"
+fidelity = "dropped"
+params = { format = "key", attribute = "key" }
+group-by = ["format", "attribute"]
+since = "0.4.0"
+status = "active"
+
 [codes."xml.write.failed"]
 description = "XML の出力の長さを扱えないか、出力の領域を確保できない（#866）"
 severity = "error"

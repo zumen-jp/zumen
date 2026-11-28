@@ -286,6 +286,11 @@ public final class Messages {
         public GeoreferenceRequest asGeoreferenceRequest() {
             return "georeference".equals(json.get("op")) ? new GeoreferenceRequest(json) : null;
         }
+
+        /** op が scene3d_export の形なら、そのビュー。違えば null */
+        public Scene3dExportRequest asScene3dExportRequest() {
+            return "scene3d_export".equals(json.get("op")) ? new Scene3dExportRequest(json) : null;
+        }
     }
 
     /** どの op の要求にも置けるフィールド */
@@ -13451,6 +13456,510 @@ public final class Messages {
 
         /** {@link #getBlob()} を書く。null ならフィールドを除く */
         public Scene3dResult withBlob(Long value) {
+            put("blob", value);
+            return this;
+        }
+    }
+
+    /**
+     * 3D メッシュの書き出し形式。glb は glTF 2.0 バイナリ（Y が上・メートル）、obj は Wavefront OBJ（Z が上・メートル）、stl はバイナリ STL（Z が上・メートル）。マイナーバージョン 120 から
+     *
+     * 列挙の値。知らない値も受け取る
+     */
+    public static final class Scene3dExportFormat {
+        private Scene3dExportFormat() {}
+
+        public static final String GLB = "glb";
+
+        public static final String OBJ = "obj";
+
+        public static final String STL = "stl";
+    }
+
+    /**
+     * 書き出した 3D メッシュの座標軸の向き。y_up は glTF の右手系（+Y が上、(x, y, z) -&gt; (x, z, -y)）、z_up はプロジェクト座標の右手系（+Z が上）。マイナーバージョン 120 から
+     *
+     * 列挙の値。知らない値も受け取る
+     */
+    public static final class Scene3dExportCoordinateSystem {
+        private Scene3dExportCoordinateSystem() {}
+
+        public static final String Y_UP = "y_up";
+
+        public static final String Z_UP = "z_up";
+    }
+
+    /** 開いた建物（IFC・ST-Bridge）・地物（CityGML など）・地形（J-LandXML の TIN・GeoTIFF の DEM）の 3D メッシュを、glTF 2.0 バイナリ（GLB）・Wavefront OBJ・バイナリ STL で書き出し、file の blob で返す（#940）。座標はメートルへ換算し、大きな座標では原点移動して origin に記録する。OBJ・STL で表せない色・透明度・要素 ID・メタデータは診断で明示する。予算停止・中断・失敗では blob を残さない。マイナーバージョン 120 から */
+    public static final class Scene3dExportRequest extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public Scene3dExportRequest(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static Scene3dExportRequest of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new Scene3dExportRequest(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public Scene3dExportRequest() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("op", "scene3d_export");
+        }
+
+        /** メッセージのスキーマのメジャーバージョン。今は 1 */
+        public Long getV() {
+            return Json.read(json.get("v"), Json::integer);
+        }
+
+        /** {@link #getV()} を書く。null ならフィールドを除く */
+        public Scene3dExportRequest withV(Long value) {
+            put("v", value);
+            return this;
+        }
+
+        /** 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010） */
+        public Budget getBudget() {
+            return Json.read(json.get("budget"), Budget::of);
+        }
+
+        /** {@link #getBudget()} を書く。null ならフィールドを除く */
+        public Scene3dExportRequest withBudget(Budget value) {
+            put("budget", value);
+            return this;
+        }
+
+        /** 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010） */
+        public Boolean getPartial() {
+            return Json.read(json.get("partial"), Json::bool);
+        }
+
+        /** {@link #getPartial()} を書く。null ならフィールドを除く */
+        public Scene3dExportRequest withPartial(Boolean value) {
+            put("partial", value);
+            return this;
+        }
+
+        /** 診断ごとに返す場所の数。書かなければ 16（決定 0009） */
+        public Long getMaxPlaces() {
+            return Json.read(json.get("max_places"), Json::integer);
+        }
+
+        /** {@link #getMaxPlaces()} を書く。null ならフィールドを除く */
+        public Scene3dExportRequest withMaxPlaces(Long value) {
+            put("max_places", value);
+            return this;
+        }
+
+        /** 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010） */
+        public Long getTimeLimitMs() {
+            return Json.read(json.get("time_limit_ms"), Json::integer);
+        }
+
+        /** {@link #getTimeLimitMs()} を書く。null ならフィールドを除く */
+        public Scene3dExportRequest withTimeLimitMs(Long value) {
+            put("time_limit_ms", value);
+            return this;
+        }
+
+        /** op の名前 */
+        public String getOp() {
+            return Json.read(json.get("op"), Json::string);
+        }
+
+        /** {@link #getOp()} を書く。null ならフィールドを除く */
+        public Scene3dExportRequest withOp(String value) {
+            put("op", value);
+            return this;
+        }
+
+        /** open で作った建物・地物・土木（TIN）・GeoTIFF（DEM）の文書名 */
+        public String getDoc() {
+            return Json.read(json.get("doc"), Json::string);
+        }
+
+        /** {@link #getDoc()} を書く。null ならフィールドを除く */
+        public Scene3dExportRequest withDoc(String value) {
+            put("doc", value);
+            return this;
+        }
+
+        /** 出力形式 */
+        public String getFormat() {
+            return Json.read(json.get("format"), Json::string);
+        }
+
+        /** {@link #getFormat()} を書く。null ならフィールドを除く */
+        public Scene3dExportRequest withFormat(String value) {
+            put("format", value);
+            return this;
+        }
+
+        /** 建物だけに指定する所属階の要素 ID。省略は全階、空の配列は何も選ばない */
+        public List<String> getStoreys() {
+            return Json.read(json.get("storeys"), v0 -> Json.list(v0, Json::string));
+        }
+
+        /** {@link #getStoreys()} を書く。null ならフィールドを除く */
+        public Scene3dExportRequest withStoreys(List<String> value) {
+            put("storeys", value);
+            return this;
+        }
+
+        /** 建物のクラス名・地物の型・TIN の役割（existing・design など）。大文字・小文字を区別する。省略は全種類、空の配列は何も選ばない */
+        public List<String> getClasses() {
+            return Json.read(json.get("classes"), v0 -> Json.list(v0, Json::string));
+        }
+
+        /** {@link #getClasses()} を書く。null ならフィールドを除く */
+        public Scene3dExportRequest withClasses(List<String> value) {
+            put("classes", value);
+            return this;
+        }
+
+        /** 建物の要素・地物・TIN の公開 ID。省略は全要素、空の配列は何も選ばない */
+        public List<String> getIds() {
+            return Json.read(json.get("ids"), v0 -> Json.list(v0, Json::string));
+        }
+
+        /** {@link #getIds()} を書く。null ならフィールドを除く */
+        public Scene3dExportRequest withIds(List<String> value) {
+            put("ids", value);
+            return this;
+        }
+
+        /** 地物だけに指定する投影先の平面直角座標系の系（1〜19） */
+        public Long getZone() {
+            return Json.read(json.get("zone"), Json::integer);
+        }
+
+        /** {@link #getZone()} を書く。null ならフィールドを除く */
+        public Scene3dExportRequest withZone(Long value) {
+            put("zone", value);
+            return this;
+        }
+
+        /** 地物だけに指定する LOD（0〜4） */
+        public Long getLod() {
+            return Json.read(json.get("lod"), Json::integer);
+        }
+
+        /** {@link #getLod()} を書く。null ならフィールドを除く */
+        public Scene3dExportRequest withLod(Long value) {
+            put("lod", value);
+            return this;
+        }
+
+        /** 対象を選ぶ箱（scene3d と同じ座標単位）。重なる要素を選び、メッシュを切らない */
+        public Scene3dBox getBox() {
+            return Json.read(json.get("box"), Scene3dBox::of);
+        }
+
+        /** {@link #getBox()} を書く。null ならフィールドを除く */
+        public Scene3dExportRequest withBox(Scene3dBox value) {
+            put("box", value);
+            return this;
+        }
+
+        /** GeoTIFF の DEM だけに指定する格子点数の上限。scene3d の surface と同じ意味 */
+        public Long getLimit() {
+            return Json.read(json.get("limit"), Json::integer);
+        }
+
+        /** {@link #getLimit()} を書く。null ならフィールドを除く */
+        public Scene3dExportRequest withLimit(Long value) {
+            put("limit", value);
+            return this;
+        }
+
+        /** scene3d と同じ正の有限値。建物では文書単位の弦の誤差、地物では丸めの上限の 4 倍、DEM では頂点の間隔（メートル） */
+        public Double getTolerance() {
+            return Json.read(json.get("tolerance"), Json::number);
+        }
+
+        /** {@link #getTolerance()} を書く。null ならフィールドを除く */
+        public Scene3dExportRequest withTolerance(Double value) {
+            put("tolerance", value);
+            return this;
+        }
+
+        /** 大きな座標（最大絶対値が 1000 m を超える場合）を原点移動して f32 の精度を保つか。省略時は true */
+        public Boolean getOriginShift() {
+            return Json.read(json.get("origin_shift"), Json::bool);
+        }
+
+        /** {@link #getOriginShift()} を書く。null ならフィールドを除く */
+        public Scene3dExportRequest withOriginShift(Boolean value) {
+            put("origin_shift", value);
+            return this;
+        }
+    }
+
+    /** 書き出した 3D メッシュの件数 */
+    public static final class Scene3dExportCounts extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public Scene3dExportCounts(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static Scene3dExportCounts of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new Scene3dExportCounts(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public Scene3dExportCounts() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 三角形を書き出した要素（GLB のノード・OBJ のオブジェクト）の数 */
+        public Long getElements() {
+            return Json.read(json.get("elements"), Json::integer);
+        }
+
+        /** {@link #getElements()} を書く。null ならフィールドを除く */
+        public Scene3dExportCounts withElements(Long value) {
+            put("elements", value);
+            return this;
+        }
+
+        /** 書き出したメッシュの数 */
+        public Long getMeshes() {
+            return Json.read(json.get("meshes"), Json::integer);
+        }
+
+        /** {@link #getMeshes()} を書く。null ならフィールドを除く */
+        public Scene3dExportCounts withMeshes(Long value) {
+            put("meshes", value);
+            return this;
+        }
+
+        /** 書き出したマテリアルの数（OBJ・STL は 0） */
+        public Long getMaterials() {
+            return Json.read(json.get("materials"), Json::integer);
+        }
+
+        /** {@link #getMaterials()} を書く。null ならフィールドを除く */
+        public Scene3dExportCounts withMaterials(Long value) {
+            put("materials", value);
+            return this;
+        }
+
+        /** ファイルに書いた頂点の数 */
+        public Long getVertices() {
+            return Json.read(json.get("vertices"), Json::integer);
+        }
+
+        /** {@link #getVertices()} を書く。null ならフィールドを除く */
+        public Scene3dExportCounts withVertices(Long value) {
+            put("vertices", value);
+            return this;
+        }
+
+        /** ファイルに書いた三角形の数 */
+        public Long getTriangles() {
+            return Json.read(json.get("triangles"), Json::integer);
+        }
+
+        /** {@link #getTriangles()} を書く。null ならフィールドを除く */
+        public Scene3dExportCounts withTriangles(Long value) {
+            put("triangles", value);
+            return this;
+        }
+    }
+
+    /** 書き出した 3D メッシュの形式・座標系・原点移動・範囲・件数と blob の番号 */
+    public static final class Scene3dExportResult extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public Scene3dExportResult(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static Scene3dExportResult of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new Scene3dExportResult(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public Scene3dExportResult() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 元の文書名 */
+        public String getDoc() {
+            return Json.read(json.get("doc"), Json::string);
+        }
+
+        /** {@link #getDoc()} を書く。null ならフィールドを除く */
+        public Scene3dExportResult withDoc(String value) {
+            put("doc", value);
+            return this;
+        }
+
+        /** 出力形式 */
+        public String getFormat() {
+            return Json.read(json.get("format"), Json::string);
+        }
+
+        /** {@link #getFormat()} を書く。null ならフィールドを除く */
+        public Scene3dExportResult withFormat(String value) {
+            put("format", value);
+            return this;
+        }
+
+        /** 書き出したファイルの座標軸の向き */
+        public String getCoordinateSystem() {
+            return Json.read(json.get("coordinate_system"), Json::string);
+        }
+
+        /** {@link #getCoordinateSystem()} を書く。null ならフィールドを除く */
+        public Scene3dExportResult withCoordinateSystem(String value) {
+            put("coordinate_system", value);
+            return this;
+        }
+
+        /** 元の文書の長さの単位 */
+        public BuildingUnit getSourceUnit() {
+            return Json.read(json.get("source_unit"), BuildingUnit::of);
+        }
+
+        /** {@link #getSourceUnit()} を書く。null ならフィールドを除く */
+        public Scene3dExportResult withSourceUnit(BuildingUnit value) {
+            put("source_unit", value);
+            return this;
+        }
+
+        /** 書き出したファイルの長さの単位（常に meter） */
+        public String getUnit() {
+            return Json.read(json.get("unit"), Json::string);
+        }
+
+        /** {@link #getUnit()} を書く。null ならフィールドを除く */
+        public Scene3dExportResult withUnit(String value) {
+            put("unit", value);
+            return this;
+        }
+
+        /** 元の文書の地図への変換。なければ持たない */
+        public Scene3dMap getMap() {
+            return Json.read(json.get("map"), Scene3dMap::of);
+        }
+
+        /** {@link #getMap()} を書く。null ならフィールドを除く */
+        public Scene3dExportResult withMap(Scene3dMap value) {
+            put("map", value);
+            return this;
+        }
+
+        /** 元の高さの基準と成果を表す EPSG。不明なら持たない */
+        public Long getHeightCrs() {
+            return Json.read(json.get("height_crs"), Json::integer);
+        }
+
+        /** {@link #getHeightCrs()} を書く。null ならフィールドを除く */
+        public Scene3dExportResult withHeightCrs(Long value) {
+            put("height_crs", value);
+            return this;
+        }
+
+        /** 地物で選択した LOD。なければ持たない */
+        public Long getLod() {
+            return Json.read(json.get("lod"), Json::integer);
+        }
+
+        /** {@link #getLod()} を書く。null ならフィールドを除く */
+        public Scene3dExportResult withLod(Long value) {
+            put("lod", value);
+            return this;
+        }
+
+        /** 使った許容差（scene3d と同じ単位）。TIN では持たない */
+        public Double getTolerance() {
+            return Json.read(json.get("tolerance"), Json::number);
+        }
+
+        /** {@link #getTolerance()} を書く。null ならフィールドを除く */
+        public Scene3dExportResult withTolerance(Double value) {
+            put("tolerance", value);
+            return this;
+        }
+
+        /** DEM で limit のために面を返さなかったか。DEM だけが持つ */
+        public Boolean getTruncated() {
+            return Json.read(json.get("truncated"), Json::bool);
+        }
+
+        /** {@link #getTruncated()} を書く。null ならフィールドを除く */
+        public Scene3dExportResult withTruncated(Boolean value) {
+            put("truncated", value);
+            return this;
+        }
+
+        /** 大きな座標のため原点移動を行ったか */
+        public Boolean getOriginShifted() {
+            return Json.read(json.get("origin_shifted"), Json::bool);
+        }
+
+        /** {@link #getOriginShifted()} を書く。null ならフィールドを除く */
+        public Scene3dExportResult withOriginShifted(Boolean value) {
+            put("origin_shifted", value);
+            return this;
+        }
+
+        /** 各頂点から差し引いたプロジェクト座標（Z が上・メートル）の原点 [x, y, z]。移動しないときは [0, 0, 0] */
+        public List<Double> getOrigin() {
+            return Json.read(json.get("origin"), v0 -> Json.list(v0, Json::number));
+        }
+
+        /** {@link #getOrigin()} を書く。null ならフィールドを除く */
+        public Scene3dExportResult withOrigin(List<Double> value) {
+            put("origin", value);
+            return this;
+        }
+
+        /** 書き出した三角形のプロジェクト座標（Z が上・メートル）の範囲。三角形がなければ持たない */
+        public Scene3dBox getExtent() {
+            return Json.read(json.get("extent"), Scene3dBox::of);
+        }
+
+        /** {@link #getExtent()} を書く。null ならフィールドを除く */
+        public Scene3dExportResult withExtent(Scene3dBox value) {
+            put("extent", value);
+            return this;
+        }
+
+        /** ファイルに書いた頂点座標（メートル・原点移動後・GLB は Y が上）の範囲。三角形がなければ持たない */
+        public Scene3dBox getExportedExtent() {
+            return Json.read(json.get("exported_extent"), Scene3dBox::of);
+        }
+
+        /** {@link #getExportedExtent()} を書く。null ならフィールドを除く */
+        public Scene3dExportResult withExportedExtent(Scene3dBox value) {
+            put("exported_extent", value);
+            return this;
+        }
+
+        /** 書き出した件数 */
+        public Scene3dExportCounts getCounts() {
+            return Json.read(json.get("counts"), Scene3dExportCounts::of);
+        }
+
+        /** {@link #getCounts()} を書く。null ならフィールドを除く */
+        public Scene3dExportResult withCounts(Scene3dExportCounts value) {
+            put("counts", value);
+            return this;
+        }
+
+        /** 種類が file の blob の番号。zm_take で取り出す */
+        public Long getBlob() {
+            return Json.read(json.get("blob"), Json::integer);
+        }
+
+        /** {@link #getBlob()} を書く。null ならフィールドを除く */
+        public Scene3dExportResult withBlob(Long value) {
             put("blob", value);
             return this;
         }
@@ -30949,5 +31458,7 @@ public final class Messages {
         public static final String RASTER = "raster";
 
         public static final String GEOREFERENCE = "georeference";
+
+        public static final String SCENE3D_EXPORT = "scene3d_export";
     }
 }

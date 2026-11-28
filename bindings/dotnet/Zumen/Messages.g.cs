@@ -71,6 +71,7 @@ namespace Zumen.Messages
             ["render"] = typeof(RenderRequest),
             ["raster"] = typeof(RasterRequest),
             ["georeference"] = typeof(GeoreferenceRequest),
+            ["scene3d_export"] = typeof(Scene3dExportRequest),
         };
     }
 
@@ -6734,6 +6735,276 @@ namespace Zumen.Messages
 
         /// <summary>
         /// 種類が scene3d の blob の番号。zm_take で取り出す
+        /// </summary>
+        [JsonPropertyName("blob")]
+        public ulong Blob { get; init; }
+    }
+
+    /// <summary>
+    /// 3D メッシュの書き出し形式。glb は glTF 2.0 バイナリ（Y が上・メートル）、obj は Wavefront OBJ（Z が上・メートル）、stl はバイナリ STL（Z が上・メートル）。マイナーバージョン 120 から
+    /// </summary>
+    public static class Scene3dExportFormat
+    {
+        /// <summary>glb</summary>
+        public const string Glb = "glb";
+        /// <summary>obj</summary>
+        public const string Obj = "obj";
+        /// <summary>stl</summary>
+        public const string Stl = "stl";
+    }
+
+    /// <summary>
+    /// 書き出した 3D メッシュの座標軸の向き。y_up は glTF の右手系（+Y が上、(x, y, z) -&gt; (x, z, -y)）、z_up はプロジェクト座標の右手系（+Z が上）。マイナーバージョン 120 から
+    /// </summary>
+    public static class Scene3dExportCoordinateSystem
+    {
+        /// <summary>y_up</summary>
+        public const string YUp = "y_up";
+        /// <summary>z_up</summary>
+        public const string ZUp = "z_up";
+    }
+
+    /// <summary>
+    /// 開いた建物（IFC・ST-Bridge）・地物（CityGML など）・地形（J-LandXML の TIN・GeoTIFF の DEM）の 3D メッシュを、glTF 2.0 バイナリ（GLB）・Wavefront OBJ・バイナリ STL で書き出し、file の blob で返す（#940）。座標はメートルへ換算し、大きな座標では原点移動して origin に記録する。OBJ・STL で表せない色・透明度・要素 ID・メタデータは診断で明示する。予算停止・中断・失敗では blob を残さない。マイナーバージョン 120 から
+    /// </summary>
+    public sealed record Scene3dExportRequest
+    {
+        /// <summary>
+        /// メッセージのスキーマのメジャーバージョン。今は 1
+        /// </summary>
+        [JsonPropertyName("v")]
+        public ulong V { get; init; }
+
+        /// <summary>
+        /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+        /// </summary>
+        [JsonPropertyName("budget")]
+        public Budget? Budget { get; init; }
+
+        /// <summary>
+        /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+        /// </summary>
+        [JsonPropertyName("partial")]
+        public bool? Partial { get; init; }
+
+        /// <summary>
+        /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+        /// </summary>
+        [JsonPropertyName("max_places")]
+        public ulong? MaxPlaces { get; init; }
+
+        /// <summary>
+        /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+        /// </summary>
+        [JsonPropertyName("time_limit_ms")]
+        public ulong? TimeLimitMs { get; init; }
+
+        /// <summary>
+        /// op の名前
+        /// </summary>
+        [JsonPropertyName("op")]
+        public string Op { get; init; } = "scene3d_export";
+
+        /// <summary>
+        /// open で作った建物・地物・土木（TIN）・GeoTIFF（DEM）の文書名
+        /// </summary>
+        [JsonPropertyName("doc")]
+        public string Doc { get; init; } = default!;
+
+        /// <summary>
+        /// 出力形式
+        /// </summary>
+        [JsonPropertyName("format")]
+        public string Format { get; init; } = default!;
+
+        /// <summary>
+        /// 建物だけに指定する所属階の要素 ID。省略は全階、空の配列は何も選ばない
+        /// </summary>
+        [JsonPropertyName("storeys")]
+        public IReadOnlyList<string>? Storeys { get; init; }
+
+        /// <summary>
+        /// 建物のクラス名・地物の型・TIN の役割（existing・design など）。大文字・小文字を区別する。省略は全種類、空の配列は何も選ばない
+        /// </summary>
+        [JsonPropertyName("classes")]
+        public IReadOnlyList<string>? Classes { get; init; }
+
+        /// <summary>
+        /// 建物の要素・地物・TIN の公開 ID。省略は全要素、空の配列は何も選ばない
+        /// </summary>
+        [JsonPropertyName("ids")]
+        public IReadOnlyList<string>? Ids { get; init; }
+
+        /// <summary>
+        /// 地物だけに指定する投影先の平面直角座標系の系（1〜19）
+        /// </summary>
+        [JsonPropertyName("zone")]
+        public uint? Zone { get; init; }
+
+        /// <summary>
+        /// 地物だけに指定する LOD（0〜4）
+        /// </summary>
+        [JsonPropertyName("lod")]
+        public uint? Lod { get; init; }
+
+        /// <summary>
+        /// 対象を選ぶ箱（scene3d と同じ座標単位）。重なる要素を選び、メッシュを切らない
+        /// </summary>
+        [JsonPropertyName("box")]
+        public Scene3dBox? Box { get; init; }
+
+        /// <summary>
+        /// GeoTIFF の DEM だけに指定する格子点数の上限。scene3d の surface と同じ意味
+        /// </summary>
+        [JsonPropertyName("limit")]
+        public ulong? Limit { get; init; }
+
+        /// <summary>
+        /// scene3d と同じ正の有限値。建物では文書単位の弦の誤差、地物では丸めの上限の 4 倍、DEM では頂点の間隔（メートル）
+        /// </summary>
+        [JsonPropertyName("tolerance")]
+        public double? Tolerance { get; init; }
+
+        /// <summary>
+        /// 大きな座標（最大絶対値が 1000 m を超える場合）を原点移動して f32 の精度を保つか。省略時は true
+        /// </summary>
+        [JsonPropertyName("origin_shift")]
+        public bool? OriginShift { get; init; }
+    }
+
+    /// <summary>
+    /// 書き出した 3D メッシュの件数
+    /// </summary>
+    public sealed record Scene3dExportCounts
+    {
+        /// <summary>
+        /// 三角形を書き出した要素（GLB のノード・OBJ のオブジェクト）の数
+        /// </summary>
+        [JsonPropertyName("elements")]
+        public ulong Elements { get; init; }
+
+        /// <summary>
+        /// 書き出したメッシュの数
+        /// </summary>
+        [JsonPropertyName("meshes")]
+        public ulong Meshes { get; init; }
+
+        /// <summary>
+        /// 書き出したマテリアルの数（OBJ・STL は 0）
+        /// </summary>
+        [JsonPropertyName("materials")]
+        public ulong Materials { get; init; }
+
+        /// <summary>
+        /// ファイルに書いた頂点の数
+        /// </summary>
+        [JsonPropertyName("vertices")]
+        public ulong Vertices { get; init; }
+
+        /// <summary>
+        /// ファイルに書いた三角形の数
+        /// </summary>
+        [JsonPropertyName("triangles")]
+        public ulong Triangles { get; init; }
+    }
+
+    /// <summary>
+    /// 書き出した 3D メッシュの形式・座標系・原点移動・範囲・件数と blob の番号
+    /// </summary>
+    public sealed record Scene3dExportResult
+    {
+        /// <summary>
+        /// 元の文書名
+        /// </summary>
+        [JsonPropertyName("doc")]
+        public string Doc { get; init; } = default!;
+
+        /// <summary>
+        /// 出力形式
+        /// </summary>
+        [JsonPropertyName("format")]
+        public string Format { get; init; } = default!;
+
+        /// <summary>
+        /// 書き出したファイルの座標軸の向き
+        /// </summary>
+        [JsonPropertyName("coordinate_system")]
+        public string CoordinateSystem { get; init; } = default!;
+
+        /// <summary>
+        /// 元の文書の長さの単位
+        /// </summary>
+        [JsonPropertyName("source_unit")]
+        public BuildingUnit SourceUnit { get; init; } = default!;
+
+        /// <summary>
+        /// 書き出したファイルの長さの単位（常に meter）
+        /// </summary>
+        [JsonPropertyName("unit")]
+        public string Unit { get; init; } = default!;
+
+        /// <summary>
+        /// 元の文書の地図への変換。なければ持たない
+        /// </summary>
+        [JsonPropertyName("map")]
+        public Scene3dMap? Map { get; init; }
+
+        /// <summary>
+        /// 元の高さの基準と成果を表す EPSG。不明なら持たない
+        /// </summary>
+        [JsonPropertyName("height_crs")]
+        public ulong? HeightCrs { get; init; }
+
+        /// <summary>
+        /// 地物で選択した LOD。なければ持たない
+        /// </summary>
+        [JsonPropertyName("lod")]
+        public uint? Lod { get; init; }
+
+        /// <summary>
+        /// 使った許容差（scene3d と同じ単位）。TIN では持たない
+        /// </summary>
+        [JsonPropertyName("tolerance")]
+        public double? Tolerance { get; init; }
+
+        /// <summary>
+        /// DEM で limit のために面を返さなかったか。DEM だけが持つ
+        /// </summary>
+        [JsonPropertyName("truncated")]
+        public bool? Truncated { get; init; }
+
+        /// <summary>
+        /// 大きな座標のため原点移動を行ったか
+        /// </summary>
+        [JsonPropertyName("origin_shifted")]
+        public bool OriginShifted { get; init; }
+
+        /// <summary>
+        /// 各頂点から差し引いたプロジェクト座標（Z が上・メートル）の原点 [x, y, z]。移動しないときは [0, 0, 0]
+        /// </summary>
+        [JsonPropertyName("origin")]
+        public IReadOnlyList<double> Origin { get; init; } = default!;
+
+        /// <summary>
+        /// 書き出した三角形のプロジェクト座標（Z が上・メートル）の範囲。三角形がなければ持たない
+        /// </summary>
+        [JsonPropertyName("extent")]
+        public Scene3dBox? Extent { get; init; }
+
+        /// <summary>
+        /// ファイルに書いた頂点座標（メートル・原点移動後・GLB は Y が上）の範囲。三角形がなければ持たない
+        /// </summary>
+        [JsonPropertyName("exported_extent")]
+        public Scene3dBox? ExportedExtent { get; init; }
+
+        /// <summary>
+        /// 書き出した件数
+        /// </summary>
+        [JsonPropertyName("counts")]
+        public Scene3dExportCounts Counts { get; init; } = default!;
+
+        /// <summary>
+        /// 種類が file の blob の番号。zm_take で取り出す
         /// </summary>
         [JsonPropertyName("blob")]
         public ulong Blob { get; init; }
@@ -15590,6 +15861,7 @@ namespace Zumen.Messages
                 ["render"] = (typeof(RenderRequest), typeof(RenderResult)),
                 ["raster"] = (typeof(RasterRequest), typeof(RasterResult)),
                 ["georeference"] = (typeof(GeoreferenceRequest), typeof(GeoreferenceResult)),
+                ["scene3d_export"] = (typeof(Scene3dExportRequest), typeof(Scene3dExportResult)),
             };
     }
 }

@@ -238,6 +238,11 @@ public struct Request: Message {
     public var asGeoreferenceRequest: GeoreferenceRequest? {
         taggedView("op", "georeference")
     }
+
+    /// op が scene3d_export の形なら、そのビュー。違えば nil
+    public var asScene3dExportRequest: Scene3dExportRequest? {
+        taggedView("op", "scene3d_export")
+    }
 }
 
 /// どの op の要求にも置けるフィールド
@@ -8324,6 +8329,299 @@ public struct Scene3dResult: Message {
     }
 
     /// 種類が scene3d の blob の番号。zm_take で取り出す
+    public var blob: Int64? {
+        get { readField("blob") }
+        set { writeField("blob", newValue) }
+    }
+}
+
+/// 3D メッシュの書き出し形式。glb は glTF 2.0 バイナリ（Y が上・メートル）、obj は Wavefront OBJ（Z が上・メートル）、stl はバイナリ STL（Z が上・メートル）。マイナーバージョン 120 から
+///
+/// 列挙の値。知らない値も受け取る
+public enum Scene3dExportFormat {
+    public static let glb = "glb"
+    public static let obj = "obj"
+    public static let stl = "stl"
+}
+
+/// 書き出した 3D メッシュの座標軸の向き。y_up は glTF の右手系（+Y が上、(x, y, z) -> (x, z, -y)）、z_up はプロジェクト座標の右手系（+Z が上）。マイナーバージョン 120 から
+///
+/// 列挙の値。知らない値も受け取る
+public enum Scene3dExportCoordinateSystem {
+    public static let yUp = "y_up"
+    public static let zUp = "z_up"
+}
+
+/// 開いた建物（IFC・ST-Bridge）・地物（CityGML など）・地形（J-LandXML の TIN・GeoTIFF の DEM）の 3D メッシュを、glTF 2.0 バイナリ（GLB）・Wavefront OBJ・バイナリ STL で書き出し、file の blob で返す（#940）。座標はメートルへ換算し、大きな座標では原点移動して origin に記録する。OBJ・STL で表せない色・透明度・要素 ID・メタデータは診断で明示する。予算停止・中断・失敗では blob を残さない。マイナーバージョン 120 から
+public struct Scene3dExportRequest: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["op": .string("scene3d_export")]
+    }
+
+    /// メッセージのスキーマのメジャーバージョン。今は 1
+    public var v: Int64? {
+        get { readField("v") }
+        set { writeField("v", newValue) }
+    }
+
+    /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+    public var budget: Budget? {
+        get { readField("budget") }
+        set { writeField("budget", newValue) }
+    }
+
+    /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+    public var partial: Bool? {
+        get { readField("partial") }
+        set { writeField("partial", newValue) }
+    }
+
+    /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+    public var maxPlaces: Int64? {
+        get { readField("max_places") }
+        set { writeField("max_places", newValue) }
+    }
+
+    /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+    public var timeLimitMs: Int64? {
+        get { readField("time_limit_ms") }
+        set { writeField("time_limit_ms", newValue) }
+    }
+
+    /// op の名前
+    public var op: String? {
+        get { readField("op") }
+        set { writeField("op", newValue) }
+    }
+
+    /// open で作った建物・地物・土木（TIN）・GeoTIFF（DEM）の文書名
+    public var doc: String? {
+        get { readField("doc") }
+        set { writeField("doc", newValue) }
+    }
+
+    /// 出力形式
+    public var format: String? {
+        get { readField("format") }
+        set { writeField("format", newValue) }
+    }
+
+    /// 建物だけに指定する所属階の要素 ID。省略は全階、空の配列は何も選ばない
+    public var storeys: [String]? {
+        get { readField("storeys") }
+        set { writeField("storeys", newValue) }
+    }
+
+    /// 建物のクラス名・地物の型・TIN の役割（existing・design など）。大文字・小文字を区別する。省略は全種類、空の配列は何も選ばない
+    public var classes: [String]? {
+        get { readField("classes") }
+        set { writeField("classes", newValue) }
+    }
+
+    /// 建物の要素・地物・TIN の公開 ID。省略は全要素、空の配列は何も選ばない
+    public var ids: [String]? {
+        get { readField("ids") }
+        set { writeField("ids", newValue) }
+    }
+
+    /// 地物だけに指定する投影先の平面直角座標系の系（1〜19）
+    public var zone: Int64? {
+        get { readField("zone") }
+        set { writeField("zone", newValue) }
+    }
+
+    /// 地物だけに指定する LOD（0〜4）
+    public var lod: Int64? {
+        get { readField("lod") }
+        set { writeField("lod", newValue) }
+    }
+
+    /// 対象を選ぶ箱（scene3d と同じ座標単位）。重なる要素を選び、メッシュを切らない
+    public var box: Scene3dBox? {
+        get { readField("box") }
+        set { writeField("box", newValue) }
+    }
+
+    /// GeoTIFF の DEM だけに指定する格子点数の上限。scene3d の surface と同じ意味
+    public var limit: Int64? {
+        get { readField("limit") }
+        set { writeField("limit", newValue) }
+    }
+
+    /// scene3d と同じ正の有限値。建物では文書単位の弦の誤差、地物では丸めの上限の 4 倍、DEM では頂点の間隔（メートル）
+    public var tolerance: Double? {
+        get { readField("tolerance") }
+        set { writeField("tolerance", newValue) }
+    }
+
+    /// 大きな座標（最大絶対値が 1000 m を超える場合）を原点移動して f32 の精度を保つか。省略時は true
+    public var originShift: Bool? {
+        get { readField("origin_shift") }
+        set { writeField("origin_shift", newValue) }
+    }
+}
+
+/// 書き出した 3D メッシュの件数
+public struct Scene3dExportCounts: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 三角形を書き出した要素（GLB のノード・OBJ のオブジェクト）の数
+    public var elements: Int64? {
+        get { readField("elements") }
+        set { writeField("elements", newValue) }
+    }
+
+    /// 書き出したメッシュの数
+    public var meshes: Int64? {
+        get { readField("meshes") }
+        set { writeField("meshes", newValue) }
+    }
+
+    /// 書き出したマテリアルの数（OBJ・STL は 0）
+    public var materials: Int64? {
+        get { readField("materials") }
+        set { writeField("materials", newValue) }
+    }
+
+    /// ファイルに書いた頂点の数
+    public var vertices: Int64? {
+        get { readField("vertices") }
+        set { writeField("vertices", newValue) }
+    }
+
+    /// ファイルに書いた三角形の数
+    public var triangles: Int64? {
+        get { readField("triangles") }
+        set { writeField("triangles", newValue) }
+    }
+}
+
+/// 書き出した 3D メッシュの形式・座標系・原点移動・範囲・件数と blob の番号
+public struct Scene3dExportResult: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 元の文書名
+    public var doc: String? {
+        get { readField("doc") }
+        set { writeField("doc", newValue) }
+    }
+
+    /// 出力形式
+    public var format: String? {
+        get { readField("format") }
+        set { writeField("format", newValue) }
+    }
+
+    /// 書き出したファイルの座標軸の向き
+    public var coordinateSystem: String? {
+        get { readField("coordinate_system") }
+        set { writeField("coordinate_system", newValue) }
+    }
+
+    /// 元の文書の長さの単位
+    public var sourceUnit: BuildingUnit? {
+        get { readField("source_unit") }
+        set { writeField("source_unit", newValue) }
+    }
+
+    /// 書き出したファイルの長さの単位（常に meter）
+    public var unit: String? {
+        get { readField("unit") }
+        set { writeField("unit", newValue) }
+    }
+
+    /// 元の文書の地図への変換。なければ持たない
+    public var map: Scene3dMap? {
+        get { readField("map") }
+        set { writeField("map", newValue) }
+    }
+
+    /// 元の高さの基準と成果を表す EPSG。不明なら持たない
+    public var heightCrs: Int64? {
+        get { readField("height_crs") }
+        set { writeField("height_crs", newValue) }
+    }
+
+    /// 地物で選択した LOD。なければ持たない
+    public var lod: Int64? {
+        get { readField("lod") }
+        set { writeField("lod", newValue) }
+    }
+
+    /// 使った許容差（scene3d と同じ単位）。TIN では持たない
+    public var tolerance: Double? {
+        get { readField("tolerance") }
+        set { writeField("tolerance", newValue) }
+    }
+
+    /// DEM で limit のために面を返さなかったか。DEM だけが持つ
+    public var truncated: Bool? {
+        get { readField("truncated") }
+        set { writeField("truncated", newValue) }
+    }
+
+    /// 大きな座標のため原点移動を行ったか
+    public var originShifted: Bool? {
+        get { readField("origin_shifted") }
+        set { writeField("origin_shifted", newValue) }
+    }
+
+    /// 各頂点から差し引いたプロジェクト座標（Z が上・メートル）の原点 [x, y, z]。移動しないときは [0, 0, 0]
+    public var origin: [Double]? {
+        get { readField("origin") }
+        set { writeField("origin", newValue) }
+    }
+
+    /// 書き出した三角形のプロジェクト座標（Z が上・メートル）の範囲。三角形がなければ持たない
+    public var extent: Scene3dBox? {
+        get { readField("extent") }
+        set { writeField("extent", newValue) }
+    }
+
+    /// ファイルに書いた頂点座標（メートル・原点移動後・GLB は Y が上）の範囲。三角形がなければ持たない
+    public var exportedExtent: Scene3dBox? {
+        get { readField("exported_extent") }
+        set { writeField("exported_extent", newValue) }
+    }
+
+    /// 書き出した件数
+    public var counts: Scene3dExportCounts? {
+        get { readField("counts") }
+        set { writeField("counts", newValue) }
+    }
+
+    /// 種類が file の blob の番号。zm_take で取り出す
     public var blob: Int64? {
         get { readField("blob") }
         set { writeField("blob", newValue) }
@@ -19048,4 +19346,5 @@ public enum Operations {
     public static let render = "render"
     public static let raster = "raster"
     public static let georeference = "georeference"
+    public static let scene3dExport = "scene3d_export"
 }

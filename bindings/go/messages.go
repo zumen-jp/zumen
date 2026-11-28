@@ -255,6 +255,11 @@ func (u Request) AsGeoreferenceRequest() *GeoreferenceRequest {
 	return asTagged[GeoreferenceRequest](u, "op", "georeference")
 }
 
+// AsScene3dExportRequest は、op が scene3d_export の形なら、その型で読む。違えば nil。
+func (u Request) AsScene3dExportRequest() *Scene3dExportRequest {
+	return asTagged[Scene3dExportRequest](u, "op", "scene3d_export")
+}
+
 // RequestCommon: どの op の要求にも置けるフィールド
 type RequestCommon struct {
 	// メッセージのスキーマのメジャーバージョン。今は 1
@@ -4594,6 +4599,161 @@ type Scene3dResult struct {
 	Counts *Scene3dCounts `json:"counts,omitempty"`
 
 	// 種類が scene3d の blob の番号。zm_take で取り出す
+	Blob *int64 `json:"blob,omitempty"`
+}
+
+// Scene3dExportFormat: 3D メッシュの書き出し形式。glb は glTF 2.0 バイナリ（Y が上・メートル）、obj は Wavefront OBJ（Z が上・メートル）、stl はバイナリ STL（Z が上・メートル）。マイナーバージョン 120 から
+//
+// 列挙の値。知らない値も受け取る。
+type Scene3dExportFormat string
+
+// Scene3dExportFormatGlb は glb。
+const Scene3dExportFormatGlb Scene3dExportFormat = "glb"
+
+// Scene3dExportFormatObj は obj。
+const Scene3dExportFormatObj Scene3dExportFormat = "obj"
+
+// Scene3dExportFormatStl は stl。
+const Scene3dExportFormatStl Scene3dExportFormat = "stl"
+
+// Scene3dExportCoordinateSystem: 書き出した 3D メッシュの座標軸の向き。y_up は glTF の右手系（+Y が上、(x, y, z) -> (x, z, -y)）、z_up はプロジェクト座標の右手系（+Z が上）。マイナーバージョン 120 から
+//
+// 列挙の値。知らない値も受け取る。
+type Scene3dExportCoordinateSystem string
+
+// Scene3dExportCoordinateSystemYUp は y_up。
+const Scene3dExportCoordinateSystemYUp Scene3dExportCoordinateSystem = "y_up"
+
+// Scene3dExportCoordinateSystemZUp は z_up。
+const Scene3dExportCoordinateSystemZUp Scene3dExportCoordinateSystem = "z_up"
+
+// Scene3dExportRequest: 開いた建物（IFC・ST-Bridge）・地物（CityGML など）・地形（J-LandXML の TIN・GeoTIFF の DEM）の 3D メッシュを、glTF 2.0 バイナリ（GLB）・Wavefront OBJ・バイナリ STL で書き出し、file の blob で返す（#940）。座標はメートルへ換算し、大きな座標では原点移動して origin に記録する。OBJ・STL で表せない色・透明度・要素 ID・メタデータは診断で明示する。予算停止・中断・失敗では blob を残さない。マイナーバージョン 120 から
+type Scene3dExportRequest struct {
+	// メッセージのスキーマのメジャーバージョン。今は 1
+	V *int64 `json:"v,omitempty"`
+
+	// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+	Budget *Budget `json:"budget,omitempty"`
+
+	// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+	Partial *bool `json:"partial,omitempty"`
+
+	// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+	MaxPlaces *int64 `json:"max_places,omitempty"`
+
+	// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+	TimeLimitMs *int64 `json:"time_limit_ms,omitempty"`
+
+	// op の名前
+	Op string `json:"op,omitempty"`
+
+	// open で作った建物・地物・土木（TIN）・GeoTIFF（DEM）の文書名
+	Doc *string `json:"doc,omitempty"`
+
+	// 出力形式
+	Format *Scene3dExportFormat `json:"format,omitempty"`
+
+	// 建物だけに指定する所属階の要素 ID。省略は全階、空の配列は何も選ばない
+	Storeys []string `json:"storeys,omitempty"`
+
+	// 建物のクラス名・地物の型・TIN の役割（existing・design など）。大文字・小文字を区別する。省略は全種類、空の配列は何も選ばない
+	Classes []string `json:"classes,omitempty"`
+
+	// 建物の要素・地物・TIN の公開 ID。省略は全要素、空の配列は何も選ばない
+	Ids []string `json:"ids,omitempty"`
+
+	// 地物だけに指定する投影先の平面直角座標系の系（1〜19）
+	Zone *int64 `json:"zone,omitempty"`
+
+	// 地物だけに指定する LOD（0〜4）
+	Lod *int64 `json:"lod,omitempty"`
+
+	// 対象を選ぶ箱（scene3d と同じ座標単位）。重なる要素を選び、メッシュを切らない
+	Box *Scene3dBox `json:"box,omitempty"`
+
+	// GeoTIFF の DEM だけに指定する格子点数の上限。scene3d の surface と同じ意味
+	Limit *int64 `json:"limit,omitempty"`
+
+	// scene3d と同じ正の有限値。建物では文書単位の弦の誤差、地物では丸めの上限の 4 倍、DEM では頂点の間隔（メートル）
+	Tolerance *float64 `json:"tolerance,omitempty"`
+
+	// 大きな座標（最大絶対値が 1000 m を超える場合）を原点移動して f32 の精度を保つか。省略時は true
+	OriginShift *bool `json:"origin_shift,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m Scene3dExportRequest) MarshalJSON() ([]byte, error) {
+	type plain Scene3dExportRequest
+	m.Op = "scene3d_export"
+	return json.Marshal(plain(m))
+}
+
+// Scene3dExportCounts: 書き出した 3D メッシュの件数
+type Scene3dExportCounts struct {
+	// 三角形を書き出した要素（GLB のノード・OBJ のオブジェクト）の数
+	Elements *int64 `json:"elements,omitempty"`
+
+	// 書き出したメッシュの数
+	Meshes *int64 `json:"meshes,omitempty"`
+
+	// 書き出したマテリアルの数（OBJ・STL は 0）
+	Materials *int64 `json:"materials,omitempty"`
+
+	// ファイルに書いた頂点の数
+	Vertices *int64 `json:"vertices,omitempty"`
+
+	// ファイルに書いた三角形の数
+	Triangles *int64 `json:"triangles,omitempty"`
+}
+
+// Scene3dExportResult: 書き出した 3D メッシュの形式・座標系・原点移動・範囲・件数と blob の番号
+type Scene3dExportResult struct {
+	// 元の文書名
+	Doc *string `json:"doc,omitempty"`
+
+	// 出力形式
+	Format *Scene3dExportFormat `json:"format,omitempty"`
+
+	// 書き出したファイルの座標軸の向き
+	CoordinateSystem *Scene3dExportCoordinateSystem `json:"coordinate_system,omitempty"`
+
+	// 元の文書の長さの単位
+	SourceUnit *BuildingUnit `json:"source_unit,omitempty"`
+
+	// 書き出したファイルの長さの単位（常に meter）
+	Unit *Unit `json:"unit,omitempty"`
+
+	// 元の文書の地図への変換。なければ持たない
+	Map *Scene3dMap `json:"map,omitempty"`
+
+	// 元の高さの基準と成果を表す EPSG。不明なら持たない
+	HeightCrs *int64 `json:"height_crs,omitempty"`
+
+	// 地物で選択した LOD。なければ持たない
+	Lod *int64 `json:"lod,omitempty"`
+
+	// 使った許容差（scene3d と同じ単位）。TIN では持たない
+	Tolerance *float64 `json:"tolerance,omitempty"`
+
+	// DEM で limit のために面を返さなかったか。DEM だけが持つ
+	Truncated *bool `json:"truncated,omitempty"`
+
+	// 大きな座標のため原点移動を行ったか
+	OriginShifted *bool `json:"origin_shifted,omitempty"`
+
+	// 各頂点から差し引いたプロジェクト座標（Z が上・メートル）の原点 [x, y, z]。移動しないときは [0, 0, 0]
+	Origin []float64 `json:"origin,omitempty"`
+
+	// 書き出した三角形のプロジェクト座標（Z が上・メートル）の範囲。三角形がなければ持たない
+	Extent *Scene3dBox `json:"extent,omitempty"`
+
+	// ファイルに書いた頂点座標（メートル・原点移動後・GLB は Y が上）の範囲。三角形がなければ持たない
+	ExportedExtent *Scene3dBox `json:"exported_extent,omitempty"`
+
+	// 書き出した件数
+	Counts *Scene3dExportCounts `json:"counts,omitempty"`
+
+	// 種類が file の blob の番号。zm_take で取り出す
 	Blob *int64 `json:"blob,omitempty"`
 }
 
@@ -10026,3 +10186,6 @@ const OpRaster = "raster"
 
 // OpGeoreference は、op の名前 georeference。
 const OpGeoreference = "georeference"
+
+// OpScene3dExport は、op の名前 scene3d_export。
+const OpScene3dExport = "scene3d_export"

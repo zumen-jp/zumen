@@ -217,6 +217,8 @@ scene3d.json は自作の IFC4 です。共有メッシュ、開口を引く壁�
 
 `geo_scene3d.json` は自作の CityGML 2.0 を土木・地理のモジュールで開き、同じ `scene3d` で面を返します。平面直角座標 9 系の北・東の入力を、東・北・高さの m に戻して照らします。ID・型・LOD・系の指定、未対応の階の条件、予算停止後の再利用と空の選択も含みます。Rust の図面との頂点・出所の照合と、全バイトのネイティブ・wasm 比較は[地物の契約](../../schema/README.md#地物の図面とシーン)にあります。
 
+`scene3d_export.json`（BIM モジュール: 自作 IFC4）・`scene3d_export_geo.json`（土木・地理モジュール: 自作 CityGML 2.0 と J-LandXML TIN）・`scene3d_export_dem.json`（点群モジュール: 平面直角座標系の GeoTIFF DEM）は、`scene3d_export` で書き出した GLB・Wavefront OBJ・バイナリ STL の応答と `file` blob の全バイト列ハッシュ、大きな座標の原点移動と解除、色と透明度（BLEND）、役割・要素・LOD・`limit` 絞り込み、空のシーン、不正な条件、予算停止と失敗後の再利用を照らします（#940）。形式の正しさは Khronos 公式の `glTF-Validator` と `pygltflib`・`trimesh` で別に確かめます（[glTF 2.0（GLB）](../../docs/formats/gltf.md)・[Wavefront OBJ](../../docs/formats/obj.md)・[STL（バイナリ）](../../docs/formats/stl.md)）。
+
 `convert_cad` は自作 DXF から P21/JWW への見積もり・実変換・再読を照らします。明細上限によらないハッシュと集計、対応外のスプラインの欠落、作業量・確保量の予算の境界を含みます。`cargo run -p zumen-abi --example convert_cad_case` で入力を作り直します。
 
 ### 表の結果（Arrow・TSV）

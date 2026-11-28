@@ -101,6 +101,8 @@ pub enum Request {
     Raster(RasterRequest),
     /// 開いた図面の GEODATA、または対応点と地図の平面直角座標系から、図面の実寸から地図への相似の変換を求め、必要なら図面の点を地図の座標へ写す。マイナーバージョン 112 から
     Georeference(GeoreferenceRequest),
+    /// 開いた建物（IFC・ST-Bridge）・地物（CityGML など）・地形（J-LandXML の TIN・GeoTIFF の DEM）の 3D メッシュを、glTF 2.0 バイナリ（GLB）・Wavefront OBJ・バイナリ STL で書き出し、file の blob で返す（#940）。座標はメートルへ換算し、大きな座標では原点移動して origin に記録する。OBJ・STL で表せない色・透明度・要素 ID・メタデータは診断で明示する。予算停止・中断・失敗では blob を残さない。マイナーバージョン 120 から
+    Scene3dExport(Scene3dExportRequest),
 }
 
 impl Request {
@@ -151,6 +153,7 @@ impl Request {
         "render",
         "raster",
         "georeference",
+        "scene3d_export",
     ];
 
     /// タグのフィールド（`op`）の値
@@ -201,6 +204,7 @@ impl Request {
             Self::Render(_) => "render",
             Self::Raster(_) => "raster",
             Self::Georeference(_) => "georeference",
+            Self::Scene3dExport(_) => "scene3d_export",
         }
     }
 }
@@ -270,6 +274,9 @@ impl FromJson for Request {
             "render" => Self::Render(RenderRequest::read_fields(&mut object)?),
             "raster" => Self::Raster(RasterRequest::read_fields(&mut object)?),
             "georeference" => Self::Georeference(GeoreferenceRequest::read_fields(&mut object)?),
+            "scene3d_export" => {
+                Self::Scene3dExport(Scene3dExportRequest::read_fields(&mut object)?)
+            }
             other => return Err(Invalid::new(Problem::Tag(other.to_string())).in_key("op")),
         };
         object.finish()?;
@@ -325,6 +332,7 @@ impl ToJson for Request {
             Self::Render(value) => value.to_json(out),
             Self::Raster(value) => value.to_json(out),
             Self::Georeference(value) => value.to_json(out),
+            Self::Scene3dExport(value) => value.to_json(out),
         }
     }
 }
@@ -12095,6 +12103,432 @@ impl FromJson for Scene3dResult {
 }
 
 impl ToJson for Scene3dResult {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 3D メッシュの書き出し形式。glb は glTF 2.0 バイナリ（Y が上・メートル）、obj は Wavefront OBJ（Z が上・メートル）、stl はバイナリ STL（Z が上・メートル）。マイナーバージョン 120 から
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Scene3dExportFormat {
+    /// `glb`
+    Glb,
+    /// `obj`
+    Obj,
+    /// `stl`
+    Stl,
+}
+
+impl Scene3dExportFormat {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[Self::Glb, Self::Obj, Self::Stl];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Glb => "glb",
+            Self::Obj => "obj",
+            Self::Stl => "stl",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "glb" => Some(Self::Glb),
+            "obj" => Some(Self::Obj),
+            "stl" => Some(Self::Stl),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for Scene3dExportFormat {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for Scene3dExportFormat {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
+    }
+}
+
+/// 書き出した 3D メッシュの座標軸の向き。y_up は glTF の右手系（+Y が上、(x, y, z) -> (x, z, -y)）、z_up はプロジェクト座標の右手系（+Z が上）。マイナーバージョン 120 から
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Scene3dExportCoordinateSystem {
+    /// `y_up`
+    YUp,
+    /// `z_up`
+    ZUp,
+}
+
+impl Scene3dExportCoordinateSystem {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[Self::YUp, Self::ZUp];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::YUp => "y_up",
+            Self::ZUp => "z_up",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "y_up" => Some(Self::YUp),
+            "z_up" => Some(Self::ZUp),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for Scene3dExportCoordinateSystem {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for Scene3dExportCoordinateSystem {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
+    }
+}
+
+/// 開いた建物（IFC・ST-Bridge）・地物（CityGML など）・地形（J-LandXML の TIN・GeoTIFF の DEM）の 3D メッシュを、glTF 2.0 バイナリ（GLB）・Wavefront OBJ・バイナリ STL で書き出し、file の blob で返す（#940）。座標はメートルへ換算し、大きな座標では原点移動して origin に記録する。OBJ・STL で表せない色・透明度・要素 ID・メタデータは診断で明示する。予算停止・中断・失敗では blob を残さない。マイナーバージョン 120 から
+#[derive(Clone, Debug, PartialEq)]
+pub struct Scene3dExportRequest {
+    /// `request_common` のフィールド
+    pub request_common: RequestCommon,
+    /// open で作った建物・地物・土木（TIN）・GeoTIFF（DEM）の文書名
+    pub doc: String,
+    /// 出力形式
+    pub format: Scene3dExportFormat,
+    /// 建物だけに指定する所属階の要素 ID。省略は全階、空の配列は何も選ばない
+    pub storeys: Option<Vec<String>>,
+    /// 建物のクラス名・地物の型・TIN の役割（existing・design など）。大文字・小文字を区別する。省略は全種類、空の配列は何も選ばない
+    pub classes: Option<Vec<String>>,
+    /// 建物の要素・地物・TIN の公開 ID。省略は全要素、空の配列は何も選ばない
+    pub ids: Option<Vec<String>>,
+    /// 地物だけに指定する投影先の平面直角座標系の系（1〜19）
+    pub zone: Option<u64>,
+    /// 地物だけに指定する LOD（0〜4）
+    pub lod: Option<u64>,
+    /// 対象を選ぶ箱（scene3d と同じ座標単位）。重なる要素を選び、メッシュを切らない
+    pub r#box: Option<Scene3dBox>,
+    /// GeoTIFF の DEM だけに指定する格子点数の上限。scene3d の surface と同じ意味
+    pub limit: Option<u64>,
+    /// scene3d と同じ正の有限値。建物では文書単位の弦の誤差、地物では丸めの上限の 4 倍、DEM では頂点の間隔（メートル）
+    pub tolerance: Option<f64>,
+    /// 大きな座標（最大絶対値が 1000 m を超える場合）を原点移動して f32 の精度を保つか。省略時は true
+    pub origin_shift: Option<bool>,
+}
+
+impl Scene3dExportRequest {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let request_common = RequestCommon::read_fields(object)?;
+        object.constant("op", "scene3d_export")?;
+        let doc = object.required("doc", json::string)?;
+        let format = object.required("format", Scene3dExportFormat::from_json)?;
+        let storeys = object.optional("storeys", |value| json::array(value, json::string))?;
+        let classes = object.optional("classes", |value| json::array(value, json::string))?;
+        let ids = object.optional("ids", |value| json::array(value, json::string))?;
+        let zone = object.optional("zone", |value| json::uint(value, 1, 19))?;
+        let lod = object.optional("lod", |value| json::uint(value, 0, 4))?;
+        let r#box = object.optional("box", Scene3dBox::from_json)?;
+        let limit = object.optional("limit", |value| json::uint(value, 0, 9007199254740991))?;
+        let tolerance = object.optional("tolerance", json::number)?;
+        let origin_shift = object.optional("origin_shift", json::boolean)?;
+        Ok(Self {
+            request_common,
+            doc,
+            format,
+            storeys,
+            classes,
+            ids,
+            zone,
+            lod,
+            r#box,
+            limit,
+            tolerance,
+            origin_shift,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        self.request_common.write_fields(out);
+        out.key("op");
+        out.string("scene3d_export");
+        out.key("doc");
+        out.string(&self.doc);
+        out.key("format");
+        self.format.to_json(out);
+        if let Some(value) = &self.storeys {
+            out.key("storeys");
+            out.array(value, |out, item| out.string(item));
+        }
+        if let Some(value) = &self.classes {
+            out.key("classes");
+            out.array(value, |out, item| out.string(item));
+        }
+        if let Some(value) = &self.ids {
+            out.key("ids");
+            out.array(value, |out, item| out.string(item));
+        }
+        if let Some(value) = &self.zone {
+            out.key("zone");
+            out.uint(*value);
+        }
+        if let Some(value) = &self.lod {
+            out.key("lod");
+            out.uint(*value);
+        }
+        if let Some(value) = &self.r#box {
+            out.key("box");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.limit {
+            out.key("limit");
+            out.uint(*value);
+        }
+        if let Some(value) = &self.tolerance {
+            out.key("tolerance");
+            out.float(*value);
+        }
+        if let Some(value) = &self.origin_shift {
+            out.key("origin_shift");
+            out.bool(*value);
+        }
+    }
+}
+
+impl FromJson for Scene3dExportRequest {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for Scene3dExportRequest {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 書き出した 3D メッシュの件数
+#[derive(Clone, Debug, PartialEq)]
+pub struct Scene3dExportCounts {
+    /// 三角形を書き出した要素（GLB のノード・OBJ のオブジェクト）の数
+    pub elements: u64,
+    /// 書き出したメッシュの数
+    pub meshes: u64,
+    /// 書き出したマテリアルの数（OBJ・STL は 0）
+    pub materials: u64,
+    /// ファイルに書いた頂点の数
+    pub vertices: u64,
+    /// ファイルに書いた三角形の数
+    pub triangles: u64,
+}
+
+impl Scene3dExportCounts {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let elements =
+            object.required("elements", |value| json::uint(value, 0, 9007199254740991))?;
+        let meshes = object.required("meshes", |value| json::uint(value, 0, 9007199254740991))?;
+        let materials =
+            object.required("materials", |value| json::uint(value, 0, 9007199254740991))?;
+        let vertices =
+            object.required("vertices", |value| json::uint(value, 0, 9007199254740991))?;
+        let triangles =
+            object.required("triangles", |value| json::uint(value, 0, 9007199254740991))?;
+        Ok(Self {
+            elements,
+            meshes,
+            materials,
+            vertices,
+            triangles,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("elements");
+        out.uint(self.elements);
+        out.key("meshes");
+        out.uint(self.meshes);
+        out.key("materials");
+        out.uint(self.materials);
+        out.key("vertices");
+        out.uint(self.vertices);
+        out.key("triangles");
+        out.uint(self.triangles);
+    }
+}
+
+impl FromJson for Scene3dExportCounts {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for Scene3dExportCounts {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 書き出した 3D メッシュの形式・座標系・原点移動・範囲・件数と blob の番号
+#[derive(Clone, Debug, PartialEq)]
+pub struct Scene3dExportResult {
+    /// 元の文書名
+    pub doc: String,
+    /// 出力形式
+    pub format: Scene3dExportFormat,
+    /// 書き出したファイルの座標軸の向き
+    pub coordinate_system: Scene3dExportCoordinateSystem,
+    /// 元の文書の長さの単位
+    pub source_unit: BuildingUnit,
+    /// 書き出したファイルの長さの単位（常に meter）
+    pub unit: Unit,
+    /// 元の文書の地図への変換。なければ持たない
+    pub map: Option<Scene3dMap>,
+    /// 元の高さの基準と成果を表す EPSG。不明なら持たない
+    pub height_crs: Option<u64>,
+    /// 地物で選択した LOD。なければ持たない
+    pub lod: Option<u64>,
+    /// 使った許容差（scene3d と同じ単位）。TIN では持たない
+    pub tolerance: Option<f64>,
+    /// DEM で limit のために面を返さなかったか。DEM だけが持つ
+    pub truncated: Option<bool>,
+    /// 大きな座標のため原点移動を行ったか
+    pub origin_shifted: bool,
+    /// 各頂点から差し引いたプロジェクト座標（Z が上・メートル）の原点 [x, y, z]。移動しないときは [0, 0, 0]
+    pub origin: Vec<f64>,
+    /// 書き出した三角形のプロジェクト座標（Z が上・メートル）の範囲。三角形がなければ持たない
+    pub extent: Option<Scene3dBox>,
+    /// ファイルに書いた頂点座標（メートル・原点移動後・GLB は Y が上）の範囲。三角形がなければ持たない
+    pub exported_extent: Option<Scene3dBox>,
+    /// 書き出した件数
+    pub counts: Scene3dExportCounts,
+    /// 種類が file の blob の番号。zm_take で取り出す
+    pub blob: u64,
+}
+
+impl Scene3dExportResult {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let doc = object.required("doc", json::string)?;
+        let format = object.required("format", Scene3dExportFormat::from_json)?;
+        let coordinate_system = object.required(
+            "coordinate_system",
+            Scene3dExportCoordinateSystem::from_json,
+        )?;
+        let source_unit = object.required("source_unit", BuildingUnit::from_json)?;
+        let unit = object.required("unit", Unit::from_json)?;
+        let map = object.optional("map", Scene3dMap::from_json)?;
+        let height_crs =
+            object.optional("height_crs", |value| json::uint(value, 0, 9007199254740991))?;
+        let lod = object.optional("lod", |value| json::uint(value, 0, 4))?;
+        let tolerance = object.optional("tolerance", json::number)?;
+        let truncated = object.optional("truncated", json::boolean)?;
+        let origin_shifted = object.required("origin_shifted", json::boolean)?;
+        let origin = object.required("origin", |value| json::array(value, json::number))?;
+        let extent = object.optional("extent", Scene3dBox::from_json)?;
+        let exported_extent = object.optional("exported_extent", Scene3dBox::from_json)?;
+        let counts = object.required("counts", Scene3dExportCounts::from_json)?;
+        let blob = object.required("blob", |value| json::uint(value, 0, 9007199254740991))?;
+        Ok(Self {
+            doc,
+            format,
+            coordinate_system,
+            source_unit,
+            unit,
+            map,
+            height_crs,
+            lod,
+            tolerance,
+            truncated,
+            origin_shifted,
+            origin,
+            extent,
+            exported_extent,
+            counts,
+            blob,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("doc");
+        out.string(&self.doc);
+        out.key("format");
+        self.format.to_json(out);
+        out.key("coordinate_system");
+        self.coordinate_system.to_json(out);
+        out.key("source_unit");
+        self.source_unit.to_json(out);
+        out.key("unit");
+        self.unit.to_json(out);
+        if let Some(value) = &self.map {
+            out.key("map");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.height_crs {
+            out.key("height_crs");
+            out.uint(*value);
+        }
+        if let Some(value) = &self.lod {
+            out.key("lod");
+            out.uint(*value);
+        }
+        if let Some(value) = &self.tolerance {
+            out.key("tolerance");
+            out.float(*value);
+        }
+        if let Some(value) = &self.truncated {
+            out.key("truncated");
+            out.bool(*value);
+        }
+        out.key("origin_shifted");
+        out.bool(self.origin_shifted);
+        out.key("origin");
+        out.array(&self.origin, |out, item| out.float(*item));
+        if let Some(value) = &self.extent {
+            out.key("extent");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.exported_extent {
+            out.key("exported_extent");
+            value.to_json(out);
+        }
+        out.key("counts");
+        self.counts.to_json(out);
+        out.key("blob");
+        out.uint(self.blob);
+    }
+}
+
+impl FromJson for Scene3dExportResult {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for Scene3dExportResult {
     fn to_json(&self, out: &mut Writer) {
         out.begin_object();
         self.write_fields(out);

@@ -153,6 +153,9 @@ class Request extends Message {
 
   /// op が georeference の形なら、そのビュー。違えば null
   GeoreferenceRequest? get asGeoreferenceRequest => taggedView('op', 'georeference', GeoreferenceRequest.fromJson);
+
+  /// op が scene3d_export の形なら、そのビュー。違えば null
+  Scene3dExportRequest? get asScene3dExportRequest => taggedView('op', 'scene3d_export', Scene3dExportRequest.fromJson);
 }
 
 /// どの op の要求にも置けるフィールド
@@ -5399,6 +5402,202 @@ class Scene3dResult extends Message {
   set counts(Scene3dCounts? value) => writeField('counts', value);
 
   /// 種類が scene3d の blob の番号。zm_take で取り出す
+  core.int? get blob => readField('blob', asInt);
+  set blob(core.int? value) => writeField('blob', value);
+}
+
+/// 3D メッシュの書き出し形式。glb は glTF 2.0 バイナリ（Y が上・メートル）、obj は Wavefront OBJ（Z が上・メートル）、stl はバイナリ STL（Z が上・メートル）。マイナーバージョン 120 から
+///
+/// 列挙の値。知らない値も受け取る
+abstract final class Scene3dExportFormat {
+  static const glb = 'glb';
+  static const obj = 'obj';
+  static const stl = 'stl';
+}
+
+/// 書き出した 3D メッシュの座標軸の向き。y_up は glTF の右手系（+Y が上、(x, y, z) -> (x, z, -y)）、z_up はプロジェクト座標の右手系（+Z が上）。マイナーバージョン 120 から
+///
+/// 列挙の値。知らない値も受け取る
+abstract final class Scene3dExportCoordinateSystem {
+  static const yUp = 'y_up';
+  static const zUp = 'z_up';
+}
+
+/// 開いた建物（IFC・ST-Bridge）・地物（CityGML など）・地形（J-LandXML の TIN・GeoTIFF の DEM）の 3D メッシュを、glTF 2.0 バイナリ（GLB）・Wavefront OBJ・バイナリ STL で書き出し、file の blob で返す（#940）。座標はメートルへ換算し、大きな座標では原点移動して origin に記録する。OBJ・STL で表せない色・透明度・要素 ID・メタデータは診断で明示する。予算停止・中断・失敗では blob を残さない。マイナーバージョン 120 から
+class Scene3dExportRequest extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  Scene3dExportRequest.fromJson(super.json);
+
+  /// タグのフィールドだけを持つオブジェクトから作る
+  Scene3dExportRequest() : super({'op': 'scene3d_export'});
+
+  /// メッセージのスキーマのメジャーバージョン。今は 1
+  core.int? get v => readField('v', asInt);
+  set v(core.int? value) => writeField('v', value);
+
+  /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+  Budget? get budget => readField('budget', objectOf(Budget.fromJson));
+  set budget(Budget? value) => writeField('budget', value);
+
+  /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+  core.bool? get partial => readField('partial', asBool);
+  set partial(core.bool? value) => writeField('partial', value);
+
+  /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+  core.int? get maxPlaces => readField('max_places', asInt);
+  set maxPlaces(core.int? value) => writeField('max_places', value);
+
+  /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+  core.int? get timeLimitMs => readField('time_limit_ms', asInt);
+  set timeLimitMs(core.int? value) => writeField('time_limit_ms', value);
+
+  /// op の名前
+  String? get op => readField('op', asString);
+  set op(String? value) => writeField('op', value);
+
+  /// open で作った建物・地物・土木（TIN）・GeoTIFF（DEM）の文書名
+  String? get doc => readField('doc', asString);
+  set doc(String? value) => writeField('doc', value);
+
+  /// 出力形式
+  String? get format => readField('format', asString);
+  set format(String? value) => writeField('format', value);
+
+  /// 建物だけに指定する所属階の要素 ID。省略は全階、空の配列は何も選ばない
+  List<String>? get storeys => readField('storeys', listOf(asString));
+  set storeys(List<String>? value) => writeField('storeys', value);
+
+  /// 建物のクラス名・地物の型・TIN の役割（existing・design など）。大文字・小文字を区別する。省略は全種類、空の配列は何も選ばない
+  List<String>? get classes => readField('classes', listOf(asString));
+  set classes(List<String>? value) => writeField('classes', value);
+
+  /// 建物の要素・地物・TIN の公開 ID。省略は全要素、空の配列は何も選ばない
+  List<String>? get ids => readField('ids', listOf(asString));
+  set ids(List<String>? value) => writeField('ids', value);
+
+  /// 地物だけに指定する投影先の平面直角座標系の系（1〜19）
+  core.int? get zone => readField('zone', asInt);
+  set zone(core.int? value) => writeField('zone', value);
+
+  /// 地物だけに指定する LOD（0〜4）
+  core.int? get lod => readField('lod', asInt);
+  set lod(core.int? value) => writeField('lod', value);
+
+  /// 対象を選ぶ箱（scene3d と同じ座標単位）。重なる要素を選び、メッシュを切らない
+  Scene3dBox? get box => readField('box', objectOf(Scene3dBox.fromJson));
+  set box(Scene3dBox? value) => writeField('box', value);
+
+  /// GeoTIFF の DEM だけに指定する格子点数の上限。scene3d の surface と同じ意味
+  core.int? get limit => readField('limit', asInt);
+  set limit(core.int? value) => writeField('limit', value);
+
+  /// scene3d と同じ正の有限値。建物では文書単位の弦の誤差、地物では丸めの上限の 4 倍、DEM では頂点の間隔（メートル）
+  core.double? get tolerance => readField('tolerance', asDouble);
+  set tolerance(core.double? value) => writeField('tolerance', value);
+
+  /// 大きな座標（最大絶対値が 1000 m を超える場合）を原点移動して f32 の精度を保つか。省略時は true
+  core.bool? get originShift => readField('origin_shift', asBool);
+  set originShift(core.bool? value) => writeField('origin_shift', value);
+}
+
+/// 書き出した 3D メッシュの件数
+class Scene3dExportCounts extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  Scene3dExportCounts.fromJson(super.json);
+
+  /// 空のオブジェクトから作る
+  Scene3dExportCounts() : super({});
+
+  /// 三角形を書き出した要素（GLB のノード・OBJ のオブジェクト）の数
+  core.int? get elements => readField('elements', asInt);
+  set elements(core.int? value) => writeField('elements', value);
+
+  /// 書き出したメッシュの数
+  core.int? get meshes => readField('meshes', asInt);
+  set meshes(core.int? value) => writeField('meshes', value);
+
+  /// 書き出したマテリアルの数（OBJ・STL は 0）
+  core.int? get materials => readField('materials', asInt);
+  set materials(core.int? value) => writeField('materials', value);
+
+  /// ファイルに書いた頂点の数
+  core.int? get vertices => readField('vertices', asInt);
+  set vertices(core.int? value) => writeField('vertices', value);
+
+  /// ファイルに書いた三角形の数
+  core.int? get triangles => readField('triangles', asInt);
+  set triangles(core.int? value) => writeField('triangles', value);
+}
+
+/// 書き出した 3D メッシュの形式・座標系・原点移動・範囲・件数と blob の番号
+class Scene3dExportResult extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  Scene3dExportResult.fromJson(super.json);
+
+  /// 空のオブジェクトから作る
+  Scene3dExportResult() : super({});
+
+  /// 元の文書名
+  String? get doc => readField('doc', asString);
+  set doc(String? value) => writeField('doc', value);
+
+  /// 出力形式
+  String? get format => readField('format', asString);
+  set format(String? value) => writeField('format', value);
+
+  /// 書き出したファイルの座標軸の向き
+  String? get coordinateSystem => readField('coordinate_system', asString);
+  set coordinateSystem(String? value) => writeField('coordinate_system', value);
+
+  /// 元の文書の長さの単位
+  BuildingUnit? get sourceUnit => readField('source_unit', objectOf(BuildingUnit.fromJson));
+  set sourceUnit(BuildingUnit? value) => writeField('source_unit', value);
+
+  /// 書き出したファイルの長さの単位（常に meter）
+  String? get unit => readField('unit', asString);
+  set unit(String? value) => writeField('unit', value);
+
+  /// 元の文書の地図への変換。なければ持たない
+  Scene3dMap? get map => readField('map', objectOf(Scene3dMap.fromJson));
+  set map(Scene3dMap? value) => writeField('map', value);
+
+  /// 元の高さの基準と成果を表す EPSG。不明なら持たない
+  core.int? get heightCrs => readField('height_crs', asInt);
+  set heightCrs(core.int? value) => writeField('height_crs', value);
+
+  /// 地物で選択した LOD。なければ持たない
+  core.int? get lod => readField('lod', asInt);
+  set lod(core.int? value) => writeField('lod', value);
+
+  /// 使った許容差（scene3d と同じ単位）。TIN では持たない
+  core.double? get tolerance => readField('tolerance', asDouble);
+  set tolerance(core.double? value) => writeField('tolerance', value);
+
+  /// DEM で limit のために面を返さなかったか。DEM だけが持つ
+  core.bool? get truncated => readField('truncated', asBool);
+  set truncated(core.bool? value) => writeField('truncated', value);
+
+  /// 大きな座標のため原点移動を行ったか
+  core.bool? get originShifted => readField('origin_shifted', asBool);
+  set originShifted(core.bool? value) => writeField('origin_shifted', value);
+
+  /// 各頂点から差し引いたプロジェクト座標（Z が上・メートル）の原点 [x, y, z]。移動しないときは [0, 0, 0]
+  List<core.double>? get origin => readField('origin', listOf(asDouble));
+  set origin(List<core.double>? value) => writeField('origin', value);
+
+  /// 書き出した三角形のプロジェクト座標（Z が上・メートル）の範囲。三角形がなければ持たない
+  Scene3dBox? get extent => readField('extent', objectOf(Scene3dBox.fromJson));
+  set extent(Scene3dBox? value) => writeField('extent', value);
+
+  /// ファイルに書いた頂点座標（メートル・原点移動後・GLB は Y が上）の範囲。三角形がなければ持たない
+  Scene3dBox? get exportedExtent => readField('exported_extent', objectOf(Scene3dBox.fromJson));
+  set exportedExtent(Scene3dBox? value) => writeField('exported_extent', value);
+
+  /// 書き出した件数
+  Scene3dExportCounts? get counts => readField('counts', objectOf(Scene3dExportCounts.fromJson));
+  set counts(Scene3dExportCounts? value) => writeField('counts', value);
+
+  /// 種類が file の blob の番号。zm_take で取り出す
   core.int? get blob => readField('blob', asInt);
   set blob(core.int? value) => writeField('blob', value);
 }
@@ -12361,4 +12560,5 @@ abstract final class Operations {
   static const render = 'render';
   static const raster = 'raster';
   static const georeference = 'georeference';
+  static const scene3dExport = 'scene3d_export';
 }

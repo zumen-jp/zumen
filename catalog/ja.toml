@@ -522,6 +522,7 @@ decimal-separator = "."
 "scene3d.shape.dropped" = "3D シーンで表せない形（{reason}）を除き、要素の ID を残しました。"
 "scene3d.storey.invalid" = "所属先の参照が不正なので、3D シーンの階を不明にしました。"
 "scene3d.value.invalid" = "3D シーンに必要な値を解けないので（{reason}）、シーンを返せません。"
+"scene3d.export-attribute.dropped" = "{format} 形式で表せない属性（{attribute}）を、書き出しから除きました（{count} 件）。"
 
 "xml.edit-target.missing" = "番号 {index} の XML の要素がありません。"
 "xml.edit-range.invalid" = "XML の変更範囲が重なるので、書き出せません。"

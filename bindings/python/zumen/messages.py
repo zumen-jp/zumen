@@ -54,6 +54,7 @@ Request = Union[
     "RenderRequest",
     "RasterRequest",
     "GeoreferenceRequest",
+    "Scene3dExportRequest",
 ]
 
 
@@ -4061,6 +4062,145 @@ _Scene3dResultOptional = TypedDict(
 
 class Scene3dResult(_Scene3dResultRequired, _Scene3dResultOptional):
     "3D シーンの座標・許容差・行数と blob の番号"
+
+# 3D メッシュの書き出し形式。glb は glTF 2.0 バイナリ（Y が上・メートル）、obj は Wavefront OBJ（Z が上・メートル）、stl はバイナリ STL（Z が上・メートル）。マイナーバージョン 120 から
+Scene3dExportFormat = Union[
+    Literal[
+        "glb",
+        "obj",
+        "stl",
+    ],
+    str,
+]
+
+# 書き出した 3D メッシュの座標軸の向き。y_up は glTF の右手系（+Y が上、(x, y, z) -> (x, z, -y)）、z_up はプロジェクト座標の右手系（+Z が上）。マイナーバージョン 120 から
+Scene3dExportCoordinateSystem = Union[
+    Literal[
+        "y_up",
+        "z_up",
+    ],
+    str,
+]
+
+
+# 開いた建物（IFC・ST-Bridge）・地物（CityGML など）・地形（J-LandXML の TIN・GeoTIFF の DEM）の 3D メッシュを、glTF 2.0 バイナリ（GLB）・Wavefront OBJ・バイナリ STL で書き出し、file の blob で返す（#940）。座標はメートルへ換算し、大きな座標では原点移動して origin に記録する。OBJ・STL で表せない色・透明度・要素 ID・メタデータは診断で明示する。予算停止・中断・失敗では blob を残さない。マイナーバージョン 120 から
+_Scene3dExportRequestRequired = TypedDict(
+    "_Scene3dExportRequestRequired",
+    {
+        # メッセージのスキーマのメジャーバージョン。今は 1
+        "v": int,
+        # op の名前
+        "op": Literal["scene3d_export"],
+        # open で作った建物・地物・土木（TIN）・GeoTIFF（DEM）の文書名
+        "doc": str,
+        # 出力形式
+        "format": "Scene3dExportFormat",
+    },
+)
+_Scene3dExportRequestOptional = TypedDict(
+    "_Scene3dExportRequestOptional",
+    {
+        # 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+        "budget": "Budget",
+        # 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+        "partial": bool,
+        # 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+        "max_places": int,
+        # 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+        "time_limit_ms": int,
+        # 建物だけに指定する所属階の要素 ID。省略は全階、空の配列は何も選ばない
+        "storeys": List[str],
+        # 建物のクラス名・地物の型・TIN の役割（existing・design など）。大文字・小文字を区別する。省略は全種類、空の配列は何も選ばない
+        "classes": List[str],
+        # 建物の要素・地物・TIN の公開 ID。省略は全要素、空の配列は何も選ばない
+        "ids": List[str],
+        # 地物だけに指定する投影先の平面直角座標系の系（1〜19）
+        "zone": int,
+        # 地物だけに指定する LOD（0〜4）
+        "lod": int,
+        # 対象を選ぶ箱（scene3d と同じ座標単位）。重なる要素を選び、メッシュを切らない
+        "box": "Scene3dBox",
+        # GeoTIFF の DEM だけに指定する格子点数の上限。scene3d の surface と同じ意味
+        "limit": int,
+        # scene3d と同じ正の有限値。建物では文書単位の弦の誤差、地物では丸めの上限の 4 倍、DEM では頂点の間隔（メートル）
+        "tolerance": float,
+        # 大きな座標（最大絶対値が 1000 m を超える場合）を原点移動して f32 の精度を保つか。省略時は true
+        "origin_shift": bool,
+    },
+    total=False,
+)
+
+
+class Scene3dExportRequest(_Scene3dExportRequestRequired, _Scene3dExportRequestOptional):
+    "開いた建物（IFC・ST-Bridge）・地物（CityGML など）・地形（J-LandXML の TIN・GeoTIFF の DEM）の 3D メッシュを、glTF 2.0 バイナリ（GLB）・Wavefront OBJ・バイナリ STL で書き出し、file の blob で返す（#940）。座標はメートルへ換算し、大きな座標では原点移動して origin に記録する。OBJ・STL で表せない色・透明度・要素 ID・メタデータは診断で明示する。予算停止・中断・失敗では blob を残さない。マイナーバージョン 120 から"
+
+
+# 書き出した 3D メッシュの件数
+Scene3dExportCounts = TypedDict(
+    "Scene3dExportCounts",
+    {
+        # 三角形を書き出した要素（GLB のノード・OBJ のオブジェクト）の数
+        "elements": int,
+        # 書き出したメッシュの数
+        "meshes": int,
+        # 書き出したマテリアルの数（OBJ・STL は 0）
+        "materials": int,
+        # ファイルに書いた頂点の数
+        "vertices": int,
+        # ファイルに書いた三角形の数
+        "triangles": int,
+    },
+)
+
+
+# 書き出した 3D メッシュの形式・座標系・原点移動・範囲・件数と blob の番号
+_Scene3dExportResultRequired = TypedDict(
+    "_Scene3dExportResultRequired",
+    {
+        # 元の文書名
+        "doc": str,
+        # 出力形式
+        "format": "Scene3dExportFormat",
+        # 書き出したファイルの座標軸の向き
+        "coordinate_system": "Scene3dExportCoordinateSystem",
+        # 元の文書の長さの単位
+        "source_unit": "BuildingUnit",
+        # 書き出したファイルの長さの単位（常に meter）
+        "unit": "Unit",
+        # 大きな座標のため原点移動を行ったか
+        "origin_shifted": bool,
+        # 各頂点から差し引いたプロジェクト座標（Z が上・メートル）の原点 [x, y, z]。移動しないときは [0, 0, 0]
+        "origin": List[float],
+        # 書き出した件数
+        "counts": "Scene3dExportCounts",
+        # 種類が file の blob の番号。zm_take で取り出す
+        "blob": int,
+    },
+)
+_Scene3dExportResultOptional = TypedDict(
+    "_Scene3dExportResultOptional",
+    {
+        # 元の文書の地図への変換。なければ持たない
+        "map": "Scene3dMap",
+        # 元の高さの基準と成果を表す EPSG。不明なら持たない
+        "height_crs": int,
+        # 地物で選択した LOD。なければ持たない
+        "lod": int,
+        # 使った許容差（scene3d と同じ単位）。TIN では持たない
+        "tolerance": float,
+        # DEM で limit のために面を返さなかったか。DEM だけが持つ
+        "truncated": bool,
+        # 書き出した三角形のプロジェクト座標（Z が上・メートル）の範囲。三角形がなければ持たない
+        "extent": "Scene3dBox",
+        # ファイルに書いた頂点座標（メートル・原点移動後・GLB は Y が上）の範囲。三角形がなければ持たない
+        "exported_extent": "Scene3dBox",
+    },
+    total=False,
+)
+
+
+class Scene3dExportResult(_Scene3dExportResultRequired, _Scene3dExportResultOptional):
+    "書き出した 3D メッシュの形式・座標系・原点移動・範囲・件数と blob の番号"
 
 
 # 開いた文書を scene と同じ起点・配置・フォントで 2D のシーンにし、画像を blob で返す（決定 0272・0275・0277）。字形の輪郭だけを描き、字形のない空でない文字・外部画像・名前付きの点記号は元の ID と unit を診断して描かない。シーン生成と描画で同じ予算と中断の合図を使い、失敗では画像を返さない。PNG は最大 16777216 画素で、変換後の座標は絶対値 2^31 ピクセル以内。SVG はマイナーバージョン 64、PNG は 65 から
@@ -9777,6 +9917,7 @@ Operation = Literal[
     "render",
     "raster",
     "georeference",
+    "scene3d_export",
 ]
 
 # op ごとの要求と結果の型の名前。結果は応答の result を typing.cast で読む型
@@ -9826,4 +9967,5 @@ OPERATIONS: Dict[str, Any] = {
     "render": ("RenderRequest", "RenderResult"),
     "raster": ("RasterRequest", "RasterResult"),
     "georeference": ("GeoreferenceRequest", "GeoreferenceResult"),
+    "scene3d_export": ("Scene3dExportRequest", "Scene3dExportResult"),
 }

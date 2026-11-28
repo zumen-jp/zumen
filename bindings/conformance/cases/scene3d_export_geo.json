@@ -1,0 +1,235 @@
+{
+  "description": "自作の CityGML の建物と J-LandXML の TIN 地形を glTF（GLB）・OBJ・STL で書き出す。大座標の原点移動・役割と ID による選択・不正な値・予算停止と失敗後の再利用を全バイト列のハッシュで照らす（#940）。",
+  "module": "civil",
+  "steps": [
+    {
+      "push": {
+        "name": "geo.gml",
+        "text": "<core:CityModel xmlns:core=\"http://www.opengis.net/citygml/2.0\" xmlns:gml=\"http://www.opengis.net/gml\" xmlns:bldg=\"http://www.opengis.net/citygml/building/2.0\"><gml:boundedBy><gml:Envelope srsName=\"EPSG:6677\" srsDimension=\"3\"><gml:lowerCorner>200 100 12</gml:lowerCorner><gml:upperCorner>210 110 22</gml:upperCorner></gml:Envelope></gml:boundedBy><core:cityObjectMember><bldg:Building gml:id=\"bldg_1\"><gml:name>テスト建物</gml:name><bldg:lod2MultiSurface><gml:MultiSurface><gml:surfaceMember><gml:Polygon><gml:exterior><gml:LinearRing><gml:posList>200 100 12 200 110 12 210 110 12 210 100 12 200 100 12</gml:posList></gml:LinearRing></gml:exterior></gml:Polygon></gml:surfaceMember><gml:surfaceMember><gml:Polygon><gml:exterior><gml:LinearRing><gml:posList>200 100 22 210 100 22 210 110 22 200 110 22 200 100 22</gml:posList></gml:LinearRing></gml:exterior></gml:Polygon></gml:surfaceMember></gml:MultiSurface></bldg:lod2MultiSurface></bldg:Building></core:cityObjectMember></core:CityModel>"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "geo.gml"
+      },
+      "expect": {
+        "/result/format": "citygml"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "scene3d_export",
+        "doc": "geo.gml",
+        "format": "glb",
+        "zone": 9,
+        "lod": 2,
+        "ids": [
+          "bldg_1"
+        ],
+        "classes": [
+          "bldg:Building"
+        ]
+      },
+      "expect": {
+        "/result/format": "glb",
+        "/result/coordinate_system": "y_up",
+        "/result/origin_shifted": false,
+        "/result/map/crs_name": "EPSG:6677",
+        "/result/lod": 2,
+        "/result/counts/elements": 1,
+        "/result/counts/triangles": 4,
+        "/blobs/0/kind": "file"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "scene3d_export",
+        "doc": "geo.gml",
+        "format": "obj",
+        "zone": 9,
+        "lod": 2
+      },
+      "expect": {
+        "/result/format": "obj",
+        "/result/coordinate_system": "z_up",
+        "/result/counts/triangles": 4,
+        "/blobs/0/kind": "file"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "scene3d_export",
+        "doc": "geo.gml",
+        "format": "stl",
+        "zone": 9,
+        "lod": 2
+      },
+      "expect": {
+        "/result/format": "stl",
+        "/result/coordinate_system": "z_up",
+        "/result/counts/triangles": 4,
+        "/blobs/0/kind": "file"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "push": {
+        "name": "tin.xml",
+        "text": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<LandXML xmlns=\"http://www.landxml.org/schema/LandXML-1.2\" version=\"1.2\">\n<CoordinateSystem horizontalDatum=\"JGD2011\" verticalDatum=\"T.P\" horizontalCoordinateSystemName=\"9(X,Y)\"/>\n<Surfaces>\n  <Surface name=\"現況地盤\" desc=\"ExistingGround\">\n    <Definition surfType=\"TIN\">\n      <Pnts>\n        <P id=\"1\">50000 10000 10.0</P>\n        <P id=\"2\">50000 10010 11.0</P>\n        <P id=\"3\">50010 10010 12.5</P>\n        <P id=\"4\">50010 10000 11.5</P>\n      </Pnts>\n      <Faces>\n        <F>1 2 3</F>\n        <F>1 3 4</F>\n      </Faces>\n    </Definition>\n  </Surface>\n  <Surface name=\"計画地盤\" desc=\"Design\">\n    <Definition surfType=\"TIN\">\n      <Pnts>\n        <P id=\"10\">50000 10000 15.0</P>\n        <P id=\"11\">50000 10010 15.0</P>\n        <P id=\"12\">50010 10010 15.0</P>\n      </Pnts>\n      <Faces>\n        <F>10 11 12</F>\n      </Faces>\n    </Definition>\n  </Surface>\n</Surfaces>\n</LandXML>\n"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "tin.xml"
+      },
+      "expect": {
+        "/result/format": "landxml"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "scene3d_export",
+        "doc": "tin.xml",
+        "format": "glb"
+      },
+      "expect": {
+        "/result/format": "glb",
+        "/result/origin_shifted": true,
+        "/result/map/crs_name": "EPSG:6677",
+        "/result/counts/elements": 2,
+        "/result/counts/triangles": 3,
+        "/blobs/0/kind": "file"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "scene3d_export",
+        "doc": "tin.xml",
+        "format": "obj",
+        "classes": [
+          "existing"
+        ]
+      },
+      "expect": {
+        "/result/format": "obj",
+        "/result/counts/elements": 1,
+        "/result/counts/triangles": 2,
+        "/blobs/0/kind": "file"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "scene3d_export",
+        "doc": "tin.xml",
+        "format": "stl",
+        "origin_shift": false
+      },
+      "expect": {
+        "/result/format": "stl",
+        "/result/origin_shifted": false,
+        "/result/counts/triangles": 3,
+        "/blobs/0/kind": "file"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "scene3d_export",
+        "doc": "geo.gml",
+        "format": "glb",
+        "zone": 20
+      },
+      "status": "failed",
+      "expect": {
+        "/blobs": []
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "scene3d_export",
+        "doc": "tin.xml",
+        "format": "glb",
+        "budget": {
+          "work": 1
+        }
+      },
+      "status": "failed",
+      "expect": {
+        "/blobs": []
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "scene3d_export",
+        "doc": "tin.xml",
+        "format": "glb",
+        "budget": {
+          "decoded_bytes": 1
+        }
+      },
+      "status": "failed",
+      "expect": {
+        "/blobs": []
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "scene3d_export",
+        "doc": "tin.xml",
+        "format": "glb",
+        "budget": {
+          "segments": 1
+        }
+      },
+      "status": "failed",
+      "expect": {
+        "/blobs": []
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "scene3d_export",
+        "doc": "tin.xml",
+        "format": "glb"
+      },
+      "expect": {
+        "/result/counts/triangles": 3,
+        "/blobs/0/kind": "file"
+      }
+    },
+    {
+      "take": 0
+    }
+  ]
+}

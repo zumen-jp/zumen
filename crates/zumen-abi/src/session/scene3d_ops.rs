@@ -8,11 +8,12 @@ use messages::{
 use zumen_scene3d::Options;
 use zumen_scene3d::{Bounds, Error};
 
+mod export;
 #[cfg(feature = "civil")]
 mod geo;
 #[cfg(feature = "pointcloud")]
 pub(in crate::session) mod points;
-#[cfg(feature = "pointcloud")]
+#[cfg(any(feature = "civil", feature = "pointcloud"))]
 mod terrain;
 
 fn scene_error(cx: &mut Cx, error: Error) -> Failed {
