@@ -1,8 +1,9 @@
 // 案内サイトの出力に JavaScript を混ぜず、公開に要る CSP・ヘッダー・リダイレクトをビルドのたびに確かめる。
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { fontFaces, fonts, sourceFaces } from "./subset-fonts.mjs";
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 function files(folder) {
@@ -50,6 +51,30 @@ for (const name of ["favicon.ico", "favicon.svg", "apple-touch-icon.png"]) {
   assert.ok(existsSync(resolve(dist, name)), `アイコンがない: ${name}`);
 }
 
+// フォントは、ビルドで src/ の文字だけに絞る。出力の HTML の字が欠けると、その字だけ端末のフォントに替わるので、ここで落とす。
+const css = output.filter((entry) => entry.endsWith(".css")).map((path) => readFileSync(path, "utf8")).join("\n");
+assert.doesNotMatch(css, /url\(["']?data:font/, "フォントが CSS に埋め込まれている");
+const inRanges = (faces, point) => faces.some((face) => face.ranges.some(([start, end]) => start <= point && point <= end));
+const families = fonts.map((font) => {
+  const original = sourceFaces(font);
+  const subset = fontFaces(css, font.family);
+  assert.ok(subset.length > 0 && subset.length < original.length, `${font.family} が絞られていない`);
+  return { original, subset };
+});
+for (const path of output.filter((entry) => entry.endsWith(".html"))) {
+  const html = readFileSync(path, "utf8");
+  if (!html.includes('rel="stylesheet"')) continue;
+  const missing = new Set(
+    [...html].filter((char) => {
+      const point = char.codePointAt(0);
+      return point > 0x7e && families.some(({ original, subset }) => inRanges(original, point) && !inRanges(subset, point));
+    }),
+  );
+  assert.equal(missing.size, 0, `絞ったフォントに字が欠けている（src/ の外から来た字）: ${[...missing].join("")} ${path}`);
+}
+const fontBytes = output.filter((entry) => entry.endsWith(".woff2")).reduce((sum, path) => sum + statSync(path).size, 0);
+assert.ok(fontBytes < 600 * 1024, `フォントの合計が 600 KB を超えた: ${Math.round(fontBytes / 1024)} KB`);
+
 const indexHtml = readFileSync(resolve(dist, "index.html"), "utf8");
 assert.match(indexHtml, /href="https:\/\/editor\.zumen\.dev\/"/, "トップページに editor.zumen.dev へのリンクがない");
 
@@ -68,4 +93,4 @@ const redirects = readFileSync(resolve(dist, "_redirects"), "utf8");
 assert.match(redirects, /^\/viewer https:\/\/editor\.zumen\.dev\/ 301$/m);
 assert.match(redirects, /^\/viewer\/\* https:\/\/editor\.zumen\.dev\/ 301$/m);
 
-console.log("サイトの出力: 全ページの script なし・先頭の CSP・editor.zumen.dev リンク・sitemap と共有用の画像・/viewer/ 転送・ヘッダーを確認");
+console.log("サイトの出力: 全ページの script なし・先頭の CSP・editor.zumen.dev リンク・sitemap と共有用の画像・絞ったフォントの字・/viewer/ 転送・ヘッダーを確認");

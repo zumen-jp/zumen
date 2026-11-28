@@ -1,7 +1,28 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
+import { subsetFonts } from './scripts/subset-fonts.mjs';
+
+// ビルドでは、fontsource のフォントを、サイトで使う文字だけに絞ったものへ差し替える。
+// 開発サーバーでは絞らず、書き足した字もそのまま出す。
+/** @type {import('astro').AstroIntegration} */
+const siteFonts = {
+  name: 'zumen-site-fonts',
+  hooks: {
+    'astro:config:setup': async ({ command, updateConfig }) => {
+      if (command !== 'build') return;
+      updateConfig({
+        vite: {
+          // 小さいフォントを CSS に埋め込ませない。埋め込むと、その字を使わないページも読むことになる。
+          build: { assetsInlineLimit: 0 },
+          resolve: { alias: await subsetFonts() },
+        },
+      });
+    },
+  },
+};
 
 export default defineConfig({
   site: 'https://zumen.dev',
   trailingSlash: 'always',
+  integrations: [siteFonts],
 });

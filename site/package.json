@@ -23,7 +23,8 @@
     "@zumen-jp/react": "file:../packages/react",
     "@zumen-jp/view2d": "file:../packages/view2d",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "subset-font": "2.9.0"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",

@@ -7,7 +7,7 @@
 役所・自治体・企業の担当者が見慣れた、[デジタル庁デザインシステム](https://design.digital.go.jp/)（DADS）に沿って組みます。
 
 - 色と角丸は、DADS のトークン（`@digital-go-jp/design-tokens`、MIT License）の変数を使う。主の色は青（key-900）、文字は濃い灰色にする。
-- 文字は Noto Sans JP を、このサイトから配る（`@fontsource-variable/noto-sans-jp`、SIL Open Font License）。本文は 16px、行の高さは 1.75 にする。
+- 文字は Noto Sans JP を、このサイトから配る（`@fontsource-variable/noto-sans-jp`、SIL Open Font License）。本文は 16px、行の高さは 1.75 にする。配るのは、[サイトで使う字だけ](#フォントを絞る)にする。
 - ボタン・リンク・フォーカス・お知らせの帯・表・開け閉めする質問は、DADS の仕様に合わせて `src/styles/global.css` に書く。DADS の部品の CSS は写さない。
 - 幅 980px 以下では、ヘッダーのナビを「メニュー」のボタンにまとめる。`details` の開け閉めで出し、JavaScript は使わない。開くと全ページの名前が並び、今いるページに印が付く。
 - 幅 980px 以下では、単独で置くリンクとボタンの高さを 44px 以上にする。文字は 12px 以上、文字と地の色の比は 4.5:1 以上にする。
@@ -45,6 +45,15 @@ npm run dev
 
 サイトの検査は `site/package.json` の Playwright 1.65.0 を使い、CI では Chromium、毎晩は Firefox・WebKit で流します。JS・React・View2D の `bindings/js/test/browser` の検査環境とは分けています。
 
+## フォントを絞る
+
+- `npm run build` は、Noto Sans JP と Noto Sans Mono を、`src/` に出てくる字と英数字・記号だけに絞って配ります（`scripts/subset-fonts.mjs`）。fontsource は字の範囲ごとにファイルを分けています。そのファイルごとに使う字だけを残し、使わないファイルは落とします。2026-11-29 の計測では、1 ページで読むフォントが 590〜790 KB から 220〜250 KB になりました。
+- 開発サーバー（`npm run dev`）では絞りません。書き足した字は、そのまま出ます。
+- 出力の HTML に、絞ったフォントから落ちた字があれば、ビルドの検査が落ちます。`src/` の外から文を取り込むようにしたときは、`subset-fonts.mjs` の読む場所を足します。
+- 残す OpenType の機能は、`global.css` が使う字詰め（`palt`）と等幅の数字（`tnum`）、既定で効くものに限ります。`font-feature-settings` に別の機能を足すときは、`subset-fonts.mjs` の `keepFeatures` にも足します。太さは 100〜900 のまま残します。
+- 小さいフォントが CSS に埋め込まれると、その字を使わないページも読むことになります。`astro.config.mjs` で埋め込みを止め、ビルドで検査します。
+- 絞るには `subset-font`（BSD-3-Clause）を使います。中で HarfBuzz の wasm（`harfbuzzjs`、MIT License）と、WOFF2 の変換（`fontverter`、BSD-3-Clause。`wawoff2`、MIT License）が動きます。フォントの全体を 1 つのファイルで配る npm パッケージがなく、ビルドのたびに fontsource のファイルから作れるものを選びました。動くのはビルドのときだけで、サイトの出力にコードは残りません。絞ったフォントには、元の著作権の表示と SIL Open Font License の URL を残します。
+
 ## 検索と共有
 
 - `src/pages/sitemap.xml.ts` が、`src/pages/` のページから `sitemap.xml` を作ります。ページを足せば載り、404 は載せません。`robots.txt` はその場所を知らせます。正規の URL を書いたページと `sitemap.xml` が合うことを、ビルドで検査します。
@@ -63,7 +72,7 @@ npm run dev
 | `src/data/site.ts` | ページの名前と説明・お知らせ・対応形式・ホストアプリ・よくある質問の中身 |
 | `src/styles/global.css` | 見た目 |
 | `public/` | そのまま配るファイル。`_headers`・`_redirects`・アイコン・共有用の画像・動画 |
-| `scripts/` | ビルドの前後の検査、ブラウザーの検査、共有用の画像の作り直し |
+| `scripts/` | ビルドの前後の検査、ブラウザーの検査、フォントの絞り込み、共有用の画像の作り直し |
 
 ## 公開
 
