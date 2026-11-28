@@ -73,7 +73,7 @@ pub(crate) enum Live {
     /// 作れなかった。ファイルモデルを書き換えるまで作り直さない
     #[cfg(feature = "drawing")]
     Refused,
-    /// DXF（ASCII）・DWG の文書エンジン
+    /// DXF（ASCII・バイナリ）・DWG の文書エンジン
     #[cfg(feature = "drawing")]
     Acad(Box<zumen_acad::AcadLive>),
     /// JWW の文書エンジン

@@ -1,6 +1,6 @@
 //! 文書エンジンで `apply` を当てる経路（`docs/live.md` の「セッションの文書エンジン」）。
 //!
-//! DXF（ASCII）・DWG（R2007 を除く）・JWW・SXF の文書は、最初の `apply` で文書エンジン（[`AcadLive`]・
+//! DXF（ASCII・バイナリ）・DWG（R2007 を除く）・JWW・SXF の文書は、最初の `apply` で文書エンジン（[`AcadLive`]・
 //! [`JwwLive`]・[`SxfLive`]）を作って持ち続け、変更を差分で当てる。保存したバイト列・適用の結果・診断は
 //! 今までの経路と同じで、予算の使い方と止まる所は文書エンジンの仕事に従う。当てたら、文書の正は文書エンジンと
 //! それが保存したバイト列になり、ファイルモデルは読み直さない（[`Resident::commit_live`]）。
@@ -54,16 +54,15 @@ pub(super) fn engine_failed(cx: &mut Cx<'_>, error: zumen_sdk::Error) -> Failed 
     Failed
 }
 
-/// 文書エンジンで当てる文書か。バイナリの DXF は差分の経路を持たず、R2007 の DWG は書き戻せないので、今までの経路に任せる。
+/// 文書エンジンで当てる文書か。R2007 の DWG は書き戻せないので、今までの経路に任せる。
 /// 文書エンジンで当てたあとの文書は、当てられる文書だった
 fn served(file: &Resident) -> bool {
     let Some(file) = file.held() else {
         return true;
     };
     match file {
-        DrawingFile::Dxf(file) => !file.is_binary(),
         DrawingFile::Dwg(file) => file.version() != b"AC1021",
-        DrawingFile::Jww(_) | DrawingFile::Sxf(..) => true,
+        DrawingFile::Dxf(_) | DrawingFile::Jww(_) | DrawingFile::Sxf(..) => true,
         _ => false,
     }
 }
@@ -82,15 +81,12 @@ fn checked(file: &Resident, document: Option<Hash>, current: Hash) -> bool {
 /// ファイルモデルから文書エンジンを作る。作る途中の診断は返さない。予算か中断で止まったら失敗にし、
 /// ほかの理由で作れなければ `Live::Refused` を返す
 fn open(file: &DrawingFile, cx: &mut Cx<'_>) -> Result<Live, Failed> {
-    let acad = |live: AcadLive| match live.format() {
-        LiveFormat::AsciiDxf | LiveFormat::Dwg => Live::Acad(Box::new(live)),
-        _ => Live::Refused,
-    };
+    let acad = |live: AcadLive| Live::Acad(Box::new(live));
     let mut quiet = Diagnostics::new();
     let mut inner = Cx::new(cx.budget, &mut quiet, cx.cancel);
     let opened = match file {
         DrawingFile::Dxf(file) => {
-            // ASCII の DXF は、バイト列から開くと差分の経路を使える
+            // DXF は、ASCII もバイナリも、バイト列から開くと差分の経路を使える
             let mut bytes = Vec::new();
             Dxf::write(file, &mut bytes, &mut inner)
                 .and_then(|()| AcadLive::open_dxf(&bytes, &mut inner))

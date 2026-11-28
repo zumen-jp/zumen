@@ -1,0 +1,623 @@
+{
+  "description": "自作のバイナリの DXF（グループ・コードが 2 バイトの R2000 と、1 バイトでハンドルを持たない R12）に、apply で動かす・足す・除く・色を変えるを当てる。予算で止まったときと、古いハッシュの変更は、何も変えずに失敗する。ハンドルを持たない R12 は、除くと後ろの要素の ID がずれ、ids_shifted を返す。バイナリの DXF の apply も文書エンジンで当てるので、保存したバイト列と止まる所がどの環境でも同じことを照らす（#963）。",
+  "module": "drawing",
+  "steps": [
+    {
+      "push": {
+        "name": "wide.dxf",
+        "hex": "4175746f4341442042696e617279204458460d0a1a00000053454354494f4e00020048454144455200090024414341445645520001004143313031350009002448414e4453454544000500343000090024494e53554e49545300460004000000454e4453454300000053454354494f4e000200454e5449544945530000004c494e45000500323000080030000a000000000000000000140000000000000000001e0000000000000000000b000000000000002440150000000000000000001f0000000000000000000000434952434c45000500323100080030000a000000000000001440140000000000000014401e0000000000000000002800000000000000044000004c494e45000500323200080030000a000000000000000000140000000000000024401e0000000000000000000b000000000000002440150000000000000024401f0000000000000000000000454e44534543000000454f4600"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "wide.dxf"
+      },
+      "expect": {
+        "/result/format": "dxf"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "doc": "wide.dxf",
+        "fields": [
+          "id",
+          "kind",
+          "hash",
+          "geometry"
+        ]
+      },
+      "expect": {
+        "/result/total": 3,
+        "/result/items/0/id": "space/0/h20",
+        "/result/items/0/kind": "line",
+        "/result/items/0/hash": "v2:0bc8b23a1490c7dc85f543ba5e449f73",
+        "/result/items/1/id": "space/0/h21",
+        "/result/items/1/kind": "circle",
+        "/result/items/1/hash": "v2:e8bd2d09da8da6844afd07ceb0bfc12c",
+        "/result/items/2/id": "space/0/h22",
+        "/result/items/2/kind": "line",
+        "/result/items/2/hash": "v2:ec4322f05507d27351405bf312e8face"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "apply",
+        "doc": "wide.dxf",
+        "budget": {
+          "work": 2
+        },
+        "edits": [
+          {
+            "kind": "transform",
+            "id": "space/0/h20",
+            "hash": "v2:0bc8b23a1490c7dc85f543ba5e449f73",
+            "matrix": [
+              1,
+              0,
+              5,
+              0,
+              1,
+              7
+            ]
+          }
+        ]
+      },
+      "status": "failed",
+      "absent": [
+        "/result"
+      ],
+      "expect": {
+        "/diagnostics/0/code": "budget.work.exceeded",
+        "/blobs": [],
+        "/diagnostics/0/params/limit": 2
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "apply",
+        "doc": "wide.dxf",
+        "budget": {
+          "work": 40
+        },
+        "edits": [
+          {
+            "kind": "transform",
+            "id": "space/0/h20",
+            "hash": "v2:0bc8b23a1490c7dc85f543ba5e449f73",
+            "matrix": [
+              1,
+              0,
+              5,
+              0,
+              1,
+              7
+            ]
+          }
+        ]
+      },
+      "status": "failed",
+      "absent": [
+        "/result"
+      ],
+      "expect": {
+        "/diagnostics/0/code": "budget.work.exceeded",
+        "/blobs": [],
+        "/diagnostics/0/params/limit": 40
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "apply",
+        "doc": "wide.dxf",
+        "budget": {
+          "work": 100
+        },
+        "edits": [
+          {
+            "kind": "transform",
+            "id": "space/0/h20",
+            "hash": "v2:0bc8b23a1490c7dc85f543ba5e449f73",
+            "matrix": [
+              1,
+              0,
+              5,
+              0,
+              1,
+              7
+            ]
+          }
+        ]
+      },
+      "status": "failed",
+      "absent": [
+        "/result"
+      ],
+      "expect": {
+        "/diagnostics/0/code": "budget.work.exceeded",
+        "/blobs": [],
+        "/diagnostics/0/params/limit": 100
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "doc": "wide.dxf",
+        "fields": [
+          "id",
+          "kind",
+          "hash",
+          "geometry"
+        ]
+      },
+      "expect": {
+        "/result/total": 3,
+        "/result/items/0/id": "space/0/h20",
+        "/result/items/0/kind": "line",
+        "/result/items/0/hash": "v2:0bc8b23a1490c7dc85f543ba5e449f73",
+        "/result/items/1/id": "space/0/h21",
+        "/result/items/1/kind": "circle",
+        "/result/items/1/hash": "v2:e8bd2d09da8da6844afd07ceb0bfc12c",
+        "/result/items/2/id": "space/0/h22",
+        "/result/items/2/kind": "line",
+        "/result/items/2/hash": "v2:ec4322f05507d27351405bf312e8face"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "apply",
+        "doc": "wide.dxf",
+        "edits": [
+          {
+            "kind": "transform",
+            "id": "space/0/h20",
+            "hash": "v2:0bc8b23a1490c7dc85f543ba5e449f73",
+            "matrix": [
+              1,
+              0,
+              5,
+              0,
+              1,
+              7
+            ]
+          },
+          {
+            "kind": "add",
+            "place": "space/0",
+            "geometry": {
+              "shape": "line",
+              "start": [
+                0,
+                1
+              ],
+              "end": [
+                10,
+                1
+              ]
+            }
+          },
+          {
+            "kind": "remove",
+            "id": "space/0/h21",
+            "hash": "v2:e8bd2d09da8da6844afd07ceb0bfc12c"
+          }
+        ]
+      },
+      "absent": [
+        "/result/ids_shifted"
+      ],
+      "expect": {
+        "/result/hash": "v2:aaae28ab7dc55dee6578d1003ccae595",
+        "/result/applied/0/id": "space/0/h20",
+        "/result/applied/0/hash": "v2:9b468628cd6f370a080fe1fd231545bb",
+        "/result/applied/1/id": "space/0/h40",
+        "/result/applied/1/hash": "v2:f101f2217877509d8d81491f92d5b744"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "doc": "wide.dxf",
+        "fields": [
+          "id",
+          "kind",
+          "hash",
+          "geometry"
+        ]
+      },
+      "expect": {
+        "/result/total": 3,
+        "/result/items/0/id": "space/0/h20",
+        "/result/items/0/kind": "line",
+        "/result/items/0/hash": "v2:9b468628cd6f370a080fe1fd231545bb",
+        "/result/items/1/id": "space/0/h22",
+        "/result/items/1/kind": "line",
+        "/result/items/1/hash": "v2:ec4322f05507d27351405bf312e8face",
+        "/result/items/2/id": "space/0/h40",
+        "/result/items/2/kind": "line",
+        "/result/items/2/hash": "v2:f101f2217877509d8d81491f92d5b744"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "apply",
+        "doc": "wide.dxf",
+        "edits": [
+          {
+            "kind": "remove",
+            "id": "space/0/h20",
+            "hash": "v2:0bc8b23a1490c7dc85f543ba5e449f73"
+          }
+        ]
+      },
+      "status": "failed",
+      "absent": [
+        "/result"
+      ],
+      "expect": {
+        "/diagnostics/0/code": "change.element.stale",
+        "/blobs": []
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "apply",
+        "doc": "wide.dxf",
+        "edits": [
+          {
+            "kind": "restyle",
+            "id": "space/0/h20",
+            "hash": "v2:9b468628cd6f370a080fe1fd231545bb",
+            "color": {
+              "aci": 5
+            }
+          }
+        ]
+      },
+      "absent": [
+        "/result/ids_shifted"
+      ],
+      "expect": {
+        "/result/hash": "v2:b71da90c46cfb91cc1780a7dcd9e3ddd",
+        "/result/applied/0/id": "space/0/h20",
+        "/result/applied/0/hash": "v2:901c719bad4269e71cacc1281b499f1c"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "doc": "wide.dxf",
+        "fields": [
+          "id",
+          "kind",
+          "hash",
+          "geometry"
+        ]
+      },
+      "expect": {
+        "/result/total": 3,
+        "/result/items/0/id": "space/0/h20",
+        "/result/items/0/kind": "line",
+        "/result/items/0/hash": "v2:901c719bad4269e71cacc1281b499f1c",
+        "/result/items/1/id": "space/0/h22",
+        "/result/items/1/kind": "line",
+        "/result/items/1/hash": "v2:ec4322f05507d27351405bf312e8face",
+        "/result/items/2/id": "space/0/h40",
+        "/result/items/2/kind": "line",
+        "/result/items/2/hash": "v2:f101f2217877509d8d81491f92d5b744"
+      }
+    },
+    {
+      "push": {
+        "name": "narrow.dxf",
+        "hex": "4175746f4341442042696e617279204458460d0a1a000053454354494f4e00024845414445520009244143414456455200014143313030390000454e44534543000053454354494f4e0002454e54495449455300004c494e45000830000a00000000000000001400000000000000001e00000000000000000b00000000000024401500000000000000001f000000000000000000434952434c45000830000a00000000000014401400000000000014401e0000000000000000280000000000000440004c494e45000830000a00000000000000001400000000000024401e00000000000000000b00000000000024401500000000000024401f000000000000000000454e445345430000454f4600"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "narrow.dxf"
+      },
+      "expect": {
+        "/result/format": "dxf"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "doc": "narrow.dxf",
+        "fields": [
+          "id",
+          "kind",
+          "hash",
+          "geometry"
+        ]
+      },
+      "expect": {
+        "/result/total": 3,
+        "/result/items/0/id": "space/0/r3",
+        "/result/items/0/kind": "line",
+        "/result/items/0/hash": "v2:0bc8b23a1490c7dc85f543ba5e449f73",
+        "/result/items/1/id": "space/0/r4",
+        "/result/items/1/kind": "circle",
+        "/result/items/1/hash": "v2:e8bd2d09da8da6844afd07ceb0bfc12c",
+        "/result/items/2/id": "space/0/r5",
+        "/result/items/2/kind": "line",
+        "/result/items/2/hash": "v2:ec4322f05507d27351405bf312e8face"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "apply",
+        "doc": "narrow.dxf",
+        "budget": {
+          "work": 2
+        },
+        "edits": [
+          {
+            "kind": "transform",
+            "id": "space/0/r3",
+            "hash": "v2:0bc8b23a1490c7dc85f543ba5e449f73",
+            "matrix": [
+              1,
+              0,
+              5,
+              0,
+              1,
+              7
+            ]
+          }
+        ]
+      },
+      "status": "failed",
+      "absent": [
+        "/result"
+      ],
+      "expect": {
+        "/diagnostics/0/code": "budget.work.exceeded",
+        "/blobs": [],
+        "/diagnostics/0/params/limit": 2
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "apply",
+        "doc": "narrow.dxf",
+        "budget": {
+          "work": 40
+        },
+        "edits": [
+          {
+            "kind": "transform",
+            "id": "space/0/r3",
+            "hash": "v2:0bc8b23a1490c7dc85f543ba5e449f73",
+            "matrix": [
+              1,
+              0,
+              5,
+              0,
+              1,
+              7
+            ]
+          }
+        ]
+      },
+      "status": "failed",
+      "absent": [
+        "/result"
+      ],
+      "expect": {
+        "/diagnostics/1/code": "budget.work.exceeded",
+        "/blobs": [],
+        "/diagnostics/1/params/limit": 40
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "apply",
+        "doc": "narrow.dxf",
+        "budget": {
+          "work": 100
+        },
+        "edits": [
+          {
+            "kind": "transform",
+            "id": "space/0/r3",
+            "hash": "v2:0bc8b23a1490c7dc85f543ba5e449f73",
+            "matrix": [
+              1,
+              0,
+              5,
+              0,
+              1,
+              7
+            ]
+          }
+        ]
+      },
+      "status": "failed",
+      "absent": [
+        "/result"
+      ],
+      "expect": {
+        "/diagnostics/1/code": "budget.work.exceeded",
+        "/blobs": [],
+        "/diagnostics/1/params/limit": 100
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "doc": "narrow.dxf",
+        "fields": [
+          "id",
+          "kind",
+          "hash",
+          "geometry"
+        ]
+      },
+      "expect": {
+        "/result/total": 3,
+        "/result/items/0/id": "space/0/r3",
+        "/result/items/0/kind": "line",
+        "/result/items/0/hash": "v2:0bc8b23a1490c7dc85f543ba5e449f73",
+        "/result/items/1/id": "space/0/r4",
+        "/result/items/1/kind": "circle",
+        "/result/items/1/hash": "v2:e8bd2d09da8da6844afd07ceb0bfc12c",
+        "/result/items/2/id": "space/0/r5",
+        "/result/items/2/kind": "line",
+        "/result/items/2/hash": "v2:ec4322f05507d27351405bf312e8face"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "apply",
+        "doc": "narrow.dxf",
+        "edits": [
+          {
+            "kind": "transform",
+            "id": "space/0/r3",
+            "hash": "v2:0bc8b23a1490c7dc85f543ba5e449f73",
+            "matrix": [
+              1,
+              0,
+              5,
+              0,
+              1,
+              7
+            ]
+          },
+          {
+            "kind": "remove",
+            "id": "space/0/r4",
+            "hash": "v2:e8bd2d09da8da6844afd07ceb0bfc12c"
+          }
+        ]
+      },
+      "expect": {
+        "/result/hash": "v2:971befa9414f2d2c533870d8a37eda1e",
+        "/result/ids_shifted": true
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "doc": "narrow.dxf",
+        "fields": [
+          "id",
+          "kind",
+          "hash",
+          "geometry"
+        ]
+      },
+      "expect": {
+        "/result/total": 2,
+        "/result/items/0/id": "space/0/r3",
+        "/result/items/0/kind": "line",
+        "/result/items/0/hash": "v2:9b468628cd6f370a080fe1fd231545bb",
+        "/result/items/1/id": "space/0/r4",
+        "/result/items/1/kind": "line",
+        "/result/items/1/hash": "v2:ec4322f05507d27351405bf312e8face"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "apply",
+        "doc": "narrow.dxf",
+        "edits": [
+          {
+            "kind": "remove",
+            "id": "space/0/r3",
+            "hash": "v2:0bc8b23a1490c7dc85f543ba5e449f73"
+          }
+        ]
+      },
+      "status": "failed",
+      "absent": [
+        "/result"
+      ],
+      "expect": {
+        "/diagnostics/1/code": "change.element.stale",
+        "/blobs": []
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "apply",
+        "doc": "narrow.dxf",
+        "edits": [
+          {
+            "kind": "restyle",
+            "id": "space/0/r3",
+            "hash": "v2:9b468628cd6f370a080fe1fd231545bb",
+            "color": {
+              "aci": 5
+            }
+          }
+        ]
+      },
+      "absent": [
+        "/result/ids_shifted"
+      ],
+      "expect": {
+        "/result/hash": "v2:b81270478b86f049e09aa4806e6c9f98"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "doc": "narrow.dxf",
+        "fields": [
+          "id",
+          "kind",
+          "hash",
+          "geometry"
+        ]
+      },
+      "expect": {
+        "/result/total": 2,
+        "/result/items/0/id": "space/0/r3",
+        "/result/items/0/kind": "line",
+        "/result/items/0/hash": "v2:901c719bad4269e71cacc1281b499f1c",
+        "/result/items/1/id": "space/0/r4",
+        "/result/items/1/kind": "line",
+        "/result/items/1/hash": "v2:ec4322f05507d27351405bf312e8face"
+      }
+    }
+  ]
+}

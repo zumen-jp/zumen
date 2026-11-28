@@ -365,16 +365,84 @@ fn unpacked(archive: &[u8]) -> Vec<u8> {
         .0
 }
 
-/// 文書エンジンで当てる形式の公開サンプル。DXF・DWG に、JWW、SFC、P21（適合テストの P2Z の中身）、P2Z・SFZ、
+/// ASCII の DXF を、同じタグの並びのバイナリの DXF に書き直す（DXF Reference「Binary DXF Files」）。
+///
+/// `wide` ならグループ・コードを 2 バイト（R13 以降）、ほかは 1 バイト（R12 まで。255 以上は 255 と 2 バイト）で書く。
+/// 値の幅は `zumen-acad` の読み書きと同じ（docs/formats/dxf.md）。`EOF` の後ろは書かない
+fn binary_dxf(ascii: &[u8], wide: bool) -> Vec<u8> {
+    let text = |line: &[u8]| String::from_utf8_lossy(line).trim().to_owned();
+    let mut out = b"AutoCAD Binary DXF\r\n\x1a\0".to_vec();
+    let mut lines = ascii
+        .split(|&byte| byte == b'\n')
+        .map(|line| line.strip_suffix(b"\r").unwrap_or(line));
+    while let (Some(code), Some(value)) = (lines.next(), lines.next()) {
+        let code: i16 = text(code).parse().unwrap();
+        match (wide, u8::try_from(code)) {
+            (false, Ok(code)) if code < 255 => out.push(code),
+            (false, _) => {
+                out.push(255);
+                out.extend_from_slice(&code.to_le_bytes());
+            }
+            (true, _) => out.extend_from_slice(&code.to_le_bytes()),
+        }
+        match zumen_acad::DataType::of(code) {
+            zumen_acad::DataType::Text | zumen_acad::DataType::Handle => {
+                // 制御文字の書き方（`^J` など）を使うサンプルは選ばない
+                assert!(!value.contains(&b'^') && !value.contains(&0), "{code}");
+                out.extend_from_slice(value);
+                out.push(0);
+            }
+            zumen_acad::DataType::Real => {
+                out.extend_from_slice(&text(value).parse::<f64>().unwrap().to_le_bytes());
+            }
+            zumen_acad::DataType::Int => {
+                let int: i64 = text(value).parse().unwrap();
+                match code {
+                    90..=99 | 420..=429 | 440..=459 | 1071 => {
+                        out.extend_from_slice(&i32::try_from(int).unwrap().to_le_bytes());
+                    }
+                    160..=169 => out.extend_from_slice(&int.to_le_bytes()),
+                    _ => out.extend_from_slice(&i16::try_from(int).unwrap().to_le_bytes()),
+                }
+            }
+            zumen_acad::DataType::Bool => out.push(text(value).parse().unwrap()),
+            zumen_acad::DataType::Binary => {
+                let hex = text(value);
+                out.push(u8::try_from(hex.len() / 2).unwrap());
+                out.extend(
+                    hex.as_bytes()
+                        .chunks(2)
+                        .map(|pair| u8::from_str_radix(&text(pair), 16).unwrap()),
+                );
+            }
+        }
+        if code == 0 && text(value) == "EOF" {
+            break;
+        }
+    }
+    out
+}
+
+/// 文書エンジンで当てる形式の公開サンプル。DXF・DWG に、公開サンプルから書き直したバイナリの DXF（2 バイト幅の
+/// R2018 と、1 バイト幅でハンドルのない R12）、JWW、SFC、P21（適合テストの P2Z の中身）、P2Z・SFZ、
 /// 属性ファイル（SAF）を持つ P2Z を足す
 fn engine_samples() -> Vec<(&'static str, Vec<u8>)> {
     let p2z = conformance_hex("apply_text_p2z", "/steps/0/push/hex");
     let sfz = conformance_hex("apply_text_sfz", "/steps/0/push/hex");
+    let acad = |name: &str| {
+        ACAD_SAMPLES
+            .iter()
+            .find(|(found, _)| *found == name)
+            .map(|(_, bytes)| *bytes)
+            .unwrap()
+    };
     let mut samples: Vec<_> = ACAD_SAMPLES
         .iter()
         .map(|(name, bytes)| (*name, bytes.to_vec()))
         .collect();
     samples.extend([
+        ("binary.dxf", binary_dxf(acad("layout.dxf"), true)),
+        ("binary-r12.dxf", binary_dxf(acad("r12.dxf"), false)),
         (
             "a.jww",
             include_bytes!("../../../../../samples/jww/ezjww-geometry.jww").to_vec(),
@@ -816,6 +884,12 @@ fn apply_on_the_engine_answers_like_the_file_model_for_each_edit_kind() {
         ("duplicate.dxf", duplicate_handles(false)),
         ("garbage.dxf", duplicate_handles(true)),
         ("paper.dxf", r12_paper()),
+        // バイナリの DXF。ハンドルが重複する 2 バイト幅と、ハンドルを持たず紙空間の図形を持つ 1 バイト幅
+        (
+            "binary-duplicate.dxf",
+            binary_dxf(&duplicate_handles(false), true),
+        ),
+        ("binary-paper.dxf", binary_dxf(&r12_paper(), false)),
     ]);
     let mut mismatches = Vec::new();
     for (index, (name, bytes)) in documents.iter().enumerate() {
