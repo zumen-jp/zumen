@@ -214,6 +214,75 @@ python xtask/release/conan.py verify-cmake target/conan-recipes/recipes/zumen --
 
 上流リポジトリ（`conda-forge/staged-recipes`・`microsoft/vcpkg`・`conan-io/conan-center-index`）への PR 提出、外部レジストリ・チャネル公開、`zumen_pyodide` wheel の公開、および `release.yml` の公開権限追加は、[利用者に頼むこと](../../docs/work.md#利用者に頼むこと)に従い利用者の承認後に実施します。
 
+## Windows（Authenticode）と macOS（Developer ID・公証）のコード署名と検証
+
+Windows の全 `.exe`・`.dll`（CLI・C ABI・Python wheel・NuGet・VBA ZIP 内を含む）への Authenticode 署名（RFC 3161 時刻印付き）と、macOS の `zumen` CLI・`.dylib` への Developer ID 署名（Hardened Runtime・時刻印付き）および Apple 公証を、`xtask/release/sign_binaries.py` で実行・検証します（[#957](https://github.com/zumen-jp/zumen/issues/957)）。
+
+- 証明書パスワード・App Store Connect API 鍵 ID・Issuer ID・Apple ID パスワードなどの秘密値は環境変数または鍵ファイルから読み込み、標準出力・標準エラー・例外メッセージへ出力しません。
+- 署名対象が 0 件の場合、アーカイブ内に未署名バイナリが残っている場合（`--repack` なし）、時刻印がない場合、ad-hoc 署名や Hardened Runtime 欠落がある場合はすべて失敗で停止します。
+- `.github/workflows/release.yml` への署名・公証ジョブと `release` 環境の secrets 追加は、利用者が証明書・署名手段（Azure Artifact Signing・OV 証明書・SignPath Foundation・Apple Developer Program）を用意し、[利用者に頼むこと](../../docs/work.md#利用者に頼むこと)に従ってワークフロー変更の承認を得た後に反映します。
+
+### 署名対象の棚卸し（直接バイナリ・アーカイブ内バイナリ）
+
+対象ディレクトリ配下の直接バイナリおよびアーカイブ（`.whl`・`.nupkg`・`.zip`・`.tar.gz`）に収められた全バイナリを決定的な順序で列挙し、取りこぼしがないことを JSON マニフェストで確認します。
+
+```bash
+python xtask/release/sign_binaries.py inventory --root target/release-packages --platform windows
+python xtask/release/sign_binaries.py inventory --root target/release-packages --platform macos
+```
+
+### Windows（Authenticode・RFC 3161 時刻印）
+
+`sign-windows` は `signtool sign /v /fd SHA256 /tr <TSA URL> /td SHA256` を呼び出し、署名直後に `signtool verify /pa /v` で署名と時刻印の両方を確かめます。Azure Artifact Signing（Trusted Signing の `dlib` と `metadata.json`）・PFX ファイル（パスワードは環境変数 `WINDOWS_SIGN_PFX_PASSWORD`）・証明書ストアのサムプリント（`--thumbprint`）の 3 方式に対応します。
+
+```powershell
+# Azure Artifact Signing（梱包前の直接バイナリへ署名する場合）
+python xtask/release/sign_binaries.py sign-windows `
+  --root target/release-built/win-x64 `
+  --dlib path/to/Azure.CodeSigning.Dlib.dll `
+  --dmdf path/to/metadata.json `
+  --timestamp-url http://timestamp.acs.microsoft.com
+
+# 梱包後アーカイブ（wheel・CLI ZIP・C/C++ ZIP・VBA ZIP・NuGet）内のバイナリを署名して再梱包する場合
+# （対応する .cdx.json の SHA-256 と wheel の RECORD を更新し、NuGet は .signature.p7s 付与前に実行する）
+python xtask/release/sign_binaries.py sign-windows `
+  --root target/release-packages `
+  --pfx path/to/signing.pfx `
+  --timestamp-url https://timestamp.digicert.com `
+  --repack
+
+# 配布物全体の検証（直接バイナリおよびアーカイブ内の全 .exe・.dll を検査）
+python xtask/release/sign_binaries.py verify-windows --root target/release-packages
+```
+
+利用者が入手した Windows バイナリを単体で検証する場合は、`signtool verify /pa /v <対象ファイル>` または PowerShell の `Get-AuthenticodeSignature <対象ファイル>` で `Status: Valid` と時刻印を確認できます。
+
+### macOS（Developer ID Application・Hardened Runtime・Apple 公証）
+
+`sign-macos` は `codesign --force --options runtime --timestamp --sign <ID>` を実行し、直後に `codesign --verify --deep --strict --verbose=2` と `codesign --display --verbose=4` で Developer ID 署名・Hardened Runtime（`runtime` フラグ）・Apple セキュア時刻印を確認します。`notary-macos` は署名済みバイナリを一時 ZIP へまとめて `xcrun notarytool submit --wait --output-format json` へ送信し、`status == "Accepted"` を確認して公証レシート JSON を保存します（`.app`・`.dmg`・`.pkg` に限り `--staple` で `xcrun stapler staple` と `validate` を行えます。単体の Mach-O CLI と `.dylib` は公証レシートと `spctl` で照合します）。
+
+```bash
+# Developer ID 署名（署名 ID は --identity または環境変数 APPLE_DEVELOPER_ID_APPLICATION）
+python xtask/release/sign_binaries.py sign-macos \
+  --root target/release-packages \
+  --identity "Developer ID Application: <発行先>" \
+  --repack
+
+# Apple 公証（App Store Connect API 鍵の場合: APPLE_NOTARY_KEY_ID・APPLE_NOTARY_ISSUER_ID を環境変数で渡す）
+python xtask/release/sign_binaries.py notary-macos \
+  --root target/release-packages \
+  --key path/to/AuthKey.p8 \
+  --receipt-out target/notary-receipt.json
+
+# 署名・Hardened Runtime・時刻印・公証レシート・spctl の一括検証
+python xtask/release/sign_binaries.py verify-macos \
+  --root target/release-packages \
+  --spctl-assess \
+  --notary-receipt target/notary-receipt.json
+```
+
+利用者が入手した macOS バイナリを単体で検証する場合は、`codesign --verify --deep --strict --verbose=2 <対象ファイル>`、`codesign --display --verbose=4 <対象ファイル>`、および CLI 実行ファイルに対する `spctl --assess --type execute --verbose=4 zumen` で確認できます。
+
 ## 子プロセス用軽量 CLI の扱い
 
 `bindings/cli/Cargo.toml` では `default = ["http", "mcp"]` を定義し、`cargo build --release -p zumen-cli --no-default-features` で HTTP と MCP を外した `serve --stdio` 中心の軽量 CLI を作れます。公式の GitHub Release では引き続き 1 本の標準 CLI（`http`・`mcp` を含む）を配布し、別バイナリ配布を増やす必要がある場合は利用者の判断で確認します。
