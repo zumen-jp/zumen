@@ -438,7 +438,7 @@ impl Session {
         // wasm のモジュールは、持つ op だけを入れて作る。持たない op は、フィールドを読む前に断る（決定 0013・0221）
         if let Some(zumen_json::Value::String(op)) = value.pointer("/op")
             && Request::TAGS.contains(&op.as_str())
-            && !crate::abi::has_op(op)
+            && !session_has_op(op)
         {
             diagnostics.report(Diagnostic::new(codes::CALL_OP_UNSUPPORTED).with("op", op.as_str()));
             return None;
@@ -482,15 +482,20 @@ impl Session {
             Request::Drawing(request) => self.drawing(request, &mut cx).map(|r| Box::new(r) as _),
             #[cfg(feature = "drawing")]
             Request::Entities(request) => self.entities(request, &mut cx).map(|r| Box::new(r) as _),
-            #[cfg(feature = "drawing")]
+            #[cfg(any(feature = "drawing", feature = "plugin"))]
             Request::Apply(request) => self.apply(request, &mut cx).map(|r| Box::new(r) as _),
             #[cfg(any(feature = "drawing", feature = "bim"))]
             Request::Create(request) => self.create_op(request, &mut cx).map(|r| Box::new(r) as _),
-            #[cfg(any(feature = "drawing", feature = "civil", feature = "bim"))]
+            #[cfg(any(
+                feature = "drawing",
+                feature = "civil",
+                feature = "bim",
+                feature = "plugin"
+            ))]
             Request::Convert(request) => {
                 self.convert_op(request, &mut cx).map(|r| Box::new(r) as _)
             }
-            #[cfg(any(feature = "drawing", feature = "bim"))]
+            #[cfg(any(feature = "drawing", feature = "bim", feature = "plugin"))]
             Request::ConvertEstimate(request) => self
                 .convert_estimate_op(request, &mut cx)
                 .map(|r| Box::new(r) as _),
@@ -800,6 +805,12 @@ fn arrow_blob_ids(response: &[u8]) -> Vec<u32> {
         .collect()
 }
 
+/// このセッションが受け付ける op か。静的なモジュールの op に加え、`plugin` モジュールで書き戻しフックを
+/// 登録したプラグインが有効にする op も含める
+fn session_has_op(op: &str) -> bool {
+    crate::abi::has_op(op) || plugin::has_op(op)
+}
+
 fn capabilities() -> CapabilitiesResult {
     CapabilitiesResult {
         package: env!("CARGO_PKG_VERSION").to_string(),
@@ -811,7 +822,7 @@ fn capabilities() -> CapabilitiesResult {
         // wasm のモジュールは、持つ op と形式だけを返す（決定 0221）
         ops: Request::TAGS
             .iter()
-            .filter(|op| crate::abi::has_op(op))
+            .filter(|op| session_has_op(op))
             .map(|op| op.to_string())
             .collect(),
         // 登録した形式（#398）

@@ -4,9 +4,25 @@ use super::*;
 #[cfg(feature = "drawing")]
 use zumen_acad::{Dwg, Dxf};
 
+#[cfg(any(feature = "drawing", feature = "plugin"))]
+struct PreparedPlugin {
+    plugin: plugin::Plugin,
+    bytes: Vec<u8>,
+    elements: u64,
+    report: zumen_sdk::conversion::ConversionReport,
+    input_diagnostics: zumen_base::DiagnosticEvents,
+}
+
+#[cfg(any(feature = "drawing", feature = "plugin"))]
+enum PreparedConversion {
+    #[cfg(feature = "drawing")]
+    Core(Box<convert::Converted>),
+    Plugin(Box<PreparedPlugin>),
+}
+
 impl Session {
-    /// 開いた文書を別の形式のファイルに変換し、新しい文書として開く（決定 0206・0281・#876・#374）
-    #[cfg(any(feature = "drawing", feature = "civil"))]
+    /// 開いた文書を別の形式のファイルに変換し、新しい文書として開く（決定 0206・0281・#876・#374・#946）
+    #[cfg(any(feature = "drawing", feature = "civil", feature = "plugin"))]
     pub(super) fn convert(
         &mut self,
         request: &ConvertRequest,
@@ -30,32 +46,68 @@ impl Session {
                 ));
             }
         }
+        #[cfg(any(feature = "drawing", feature = "civil"))]
         if request.format == zumen_sima::Sima::FORMAT {
             return self.convert_sima(request, cx);
         }
-        #[cfg(feature = "drawing")]
+        #[cfg(any(feature = "drawing", feature = "plugin"))]
         {
-            let (converted, hash) =
+            let (prepared, hash) =
                 self.prepare_conversion(&request.doc, &request.format, &request.to, 0, false, cx)?;
+            let (file, bytes, elements) = match prepared {
+                #[cfg(feature = "drawing")]
+                PreparedConversion::Core(converted) => {
+                    let converted = *converted;
+                    (converted.file, converted.bytes, converted.elements)
+                }
+                PreparedConversion::Plugin(converted) => {
+                    let PreparedPlugin {
+                        plugin,
+                        bytes,
+                        elements,
+                        ..
+                    } = *converted;
+                    let Some(read_fn) = plugin.drawing_reader() else {
+                        return Err(fail(cx, unsupported(&request.doc, self.op)));
+                    };
+                    let drawing = super::drawing_ops::quiet_lift(cx, |cx| read_fn(&bytes, cx))?;
+                    let kept = if matches!(plugin.apply, Some(plugin::Applier::Drawing(_))) {
+                        cx.check(Kind::DecodedBytes, bytes.len() as u64)
+                            .map_err(|stop| stopped(cx, stop))?;
+                        Some(bytes.clone())
+                    } else {
+                        None
+                    };
+                    (
+                        DrawingFile::Plugin(formats::PluginDrawing {
+                            plugin,
+                            bytes: kept,
+                            drawing,
+                        }),
+                        bytes,
+                        elements,
+                    )
+                }
+            };
             self.docs.insert(
                 request.to.clone(),
                 Document::Drawing {
-                    file: Resident::new(Box::new(converted.file)),
+                    file: Resident::new(Box::new(file)),
                     hash,
                 },
             );
             self.blobs.push(Some(Blob {
                 kind: BlobKind::File,
-                bytes: converted.bytes,
+                bytes,
             }));
             Ok(ConvertResult {
                 doc: request.to.clone(),
                 format: request.format.clone(),
                 hash: hash.to_string(),
-                elements: converted.elements,
+                elements,
             })
         }
-        #[cfg(not(feature = "drawing"))]
+        #[cfg(not(any(feature = "drawing", feature = "plugin")))]
         {
             if !name::is_safe(&request.to) {
                 return Err(fail(cx, invalid_value("/to")));
@@ -238,31 +290,44 @@ impl Session {
     }
 
     /// 書き手を最後まで実行し、文書・blob を登録する前に予定値を返す
-    #[cfg(feature = "drawing")]
+    #[cfg(any(feature = "drawing", feature = "plugin"))]
     pub(super) fn convert_estimate(
         &mut self,
         request: &messages::ConvertEstimateRequest,
         cx: &mut Cx<'_>,
     ) -> Result<messages::ConvertEstimateResult, Failed> {
         let limit = request.limit.unwrap_or(100);
-        let (converted, hash) =
+        let (prepared, hash) =
             self.prepare_conversion(&request.doc, &request.format, &request.to, limit, true, cx)?;
-        let input_diagnostics = conversion_input_diagnostics(&converted.input_diagnostics, cx)?;
+        let (elements, report, input_events) = match prepared {
+            #[cfg(feature = "drawing")]
+            PreparedConversion::Core(converted) => (
+                converted.elements,
+                converted.report,
+                converted.input_diagnostics,
+            ),
+            PreparedConversion::Plugin(converted) => (
+                converted.elements,
+                converted.report,
+                converted.input_diagnostics,
+            ),
+        };
+        let input_diagnostics = conversion_input_diagnostics(&input_events, cx)?;
         Ok(messages::ConvertEstimateResult {
             estimate: conversion_estimate(
                 &request.to,
                 &request.format,
                 hash,
-                converted.elements,
-                converted.report,
+                elements,
+                report,
                 Some(input_diagnostics),
             ),
         })
     }
 
     /// 見積もりと実変換で、名前・経路・書き手・ハッシュ計算までを共用する
-    #[cfg(feature = "drawing")]
-    pub(super) fn prepare_conversion(
+    #[cfg(any(feature = "drawing", feature = "plugin"))]
+    fn prepare_conversion(
         &mut self,
         doc: &str,
         format: &str,
@@ -270,47 +335,81 @@ impl Session {
         limit: u64,
         collect_input: bool,
         cx: &mut Cx<'_>,
-    ) -> Result<(convert::Converted, Hash), Failed> {
+    ) -> Result<(PreparedConversion, Hash), Failed> {
         if !name::is_safe(to) {
             return Err(fail(cx, invalid_value("/to")));
         }
         self.check_new_document(to, cx)?;
-        if !matches!(format, "dxf" | "sxf" | "jww") {
+        #[cfg(feature = "drawing")]
+        if matches!(format, "dxf" | "sxf" | "jww") {
+            let converted = in_input_order(cx, |cx| {
+                let (source, _) = self.drawing_file(doc, cx)?;
+                // DWG のファイルモデルは、R2004 の版を見るときだけ借りる（文書エンジンで当てたあとは読み直す）
+                if source.format() == Dwg::FORMAT
+                    && let DrawingFile::Dwg(file) = source.file(cx).map_err(|_| Failed)?
+                    && file.version() == b"AC1018"
+                    && format == Dxf::FORMAT
+                {
+                    return convert::from_r2004(file, limit, collect_input, cx);
+                }
+                if !collect_input {
+                    let drawing = source.lift(cx).map_err(|_| Failed)?;
+                    return convert::to_format(&drawing, format, limit, cx);
+                }
+                let (drawing, input_diagnostics) = cx
+                    .with_diagnostic_events(limit, |cx| Ok::<_, Stop>(source.lift(cx)))
+                    .map_err(|_| Failed)?;
+                let drawing = drawing.map_err(|_| Failed)?;
+                let mut converted = convert::to_format(&drawing, format, limit, cx)?;
+                converted.input_diagnostics = input_diagnostics;
+                Ok(converted)
+            })?;
+            let hash =
+                Hash::document_checked(&converted.bytes, cx).map_err(|stop| stopped(cx, stop))?;
+            return Ok((PreparedConversion::Core(Box::new(converted)), hash));
+        }
+        let Some((plugin, lower_fn)) = plugin::find_drawing_lower(format) else {
             return Err(fail(
                 cx,
                 Diagnostic::new(codes::CONVERT_FORMAT_UNSUPPORTED).with("format", format),
             ));
-        }
-        let converted = in_input_order(cx, |cx| {
+        };
+        let (bytes, elements, report, input_diagnostics) = in_input_order(cx, |cx| {
             let (source, _) = self.drawing_file(doc, cx)?;
-            // DWG のファイルモデルは、R2004 の版を見るときだけ借りる（文書エンジンで当てたあとは読み直す）
-            if source.format() == Dwg::FORMAT
-                && let DrawingFile::Dwg(file) = source.file(cx).map_err(|_| Failed)?
-                && file.version() == b"AC1018"
-                && format == Dxf::FORMAT
-            {
-                return convert::from_r2004(file, limit, collect_input, cx);
-            }
-            if !collect_input {
+            let (drawing, input_diagnostics) = if !collect_input {
                 let drawing = source.lift(cx).map_err(|_| Failed)?;
-                return convert::to_format(&drawing, format, limit, cx);
-            }
-            let (drawing, input_diagnostics) = cx
-                .with_diagnostic_events(limit, |cx| Ok::<_, Stop>(source.lift(cx)))
-                .map_err(|_| Failed)?;
-            let drawing = drawing.map_err(|_| Failed)?;
-            let mut converted = convert::to_format(&drawing, format, limit, cx)?;
-            converted.input_diagnostics = input_diagnostics;
-            Ok(converted)
+                (drawing, zumen_base::DiagnosticEvents::default())
+            } else {
+                let (drawing, input_diagnostics) = cx
+                    .with_diagnostic_events(limit, |cx| Ok::<_, Stop>(source.lift(cx)))
+                    .map_err(|_| Failed)?;
+                (drawing.map_err(|_| Failed)?, input_diagnostics)
+            };
+            let lowered =
+                lower_fn(&drawing, limit, cx).map_err(|error| formats::plugin_failed(cx, error))?;
+            Ok((
+                lowered.bytes,
+                lowered.elements,
+                lowered.report,
+                input_diagnostics,
+            ))
         })?;
-        let hash =
-            Hash::document_checked(&converted.bytes, cx).map_err(|stop| stopped(cx, stop))?;
-        Ok((converted, hash))
+        let hash = Hash::document_checked(&bytes, cx).map_err(|stop| stopped(cx, stop))?;
+        Ok((
+            PreparedConversion::Plugin(Box::new(PreparedPlugin {
+                plugin,
+                bytes,
+                elements,
+                report,
+                input_diagnostics,
+            })),
+            hash,
+        ))
     }
 }
 
-/// 予定する変換の結果。図面と IFC の見積もりで共用する
-#[cfg(any(feature = "drawing", feature = "bim"))]
+/// 予定する変換の結果。図面・プラグイン・IFC の見積もりで共用する
+#[cfg(any(feature = "drawing", feature = "bim", feature = "plugin"))]
 pub(super) fn conversion_estimate(
     to: &str,
     format: &str,
@@ -352,7 +451,7 @@ pub(super) fn conversion_estimate(
     }
 }
 
-#[cfg(any(feature = "drawing", feature = "bim"))]
+#[cfg(any(feature = "drawing", feature = "bim", feature = "plugin"))]
 fn conversion_fidelity(
     value: zumen_sdk::conversion::ConversionFidelity,
 ) -> messages::ConversionFidelity {
@@ -366,7 +465,7 @@ fn conversion_fidelity(
     }
 }
 
-#[cfg(any(feature = "drawing", feature = "bim"))]
+#[cfg(any(feature = "drawing", feature = "bim", feature = "plugin"))]
 fn source_of(place: &Ref) -> Source {
     Source {
         record: place.record(),
@@ -386,7 +485,7 @@ fn source_of(place: &Ref) -> Source {
 }
 
 /// コアの診断を、メッセージの診断にする
-#[cfg(any(feature = "drawing", feature = "bim"))]
+#[cfg(any(feature = "drawing", feature = "bim", feature = "plugin"))]
 pub(super) fn conversion_input_diagnostics(
     events: &zumen_base::DiagnosticEvents,
     cx: &mut Cx<'_>,

@@ -7,16 +7,18 @@ use zumen_jww::Jww;
 use zumen_sdk::Lift;
 use zumen_sxf::Sxf;
 
-#[cfg(feature = "drawing")]
+#[cfg(any(feature = "drawing", feature = "plugin"))]
 mod batch;
 mod details;
 mod filters;
 #[cfg(feature = "drawing")]
 mod live;
 mod metadata;
-#[cfg(feature = "drawing")]
+#[cfg(any(feature = "drawing", feature = "plugin"))]
 mod prepared;
 use metadata::summary;
+#[cfg(any(feature = "drawing", feature = "plugin"))]
+pub(in crate::session) use prepared::quiet_lift;
 
 impl Session {
     pub(super) fn drawing(
@@ -242,7 +244,7 @@ impl Session {
     /// 変更の一覧を文書に当てて書き戻し、書き戻したファイルを blob で返す（決定 0139）
     ///
     /// 当てる前の図面モデルは、常駐させたものを移して使う。失敗したときは文書を変えないので、そのまま戻す
-    #[cfg(feature = "drawing")]
+    #[cfg(any(feature = "drawing", feature = "plugin"))]
     pub(super) fn apply(
         &mut self,
         request: &ApplyRequest,
@@ -273,7 +275,7 @@ impl Session {
     }
 
     /// 当てる前の図面モデル `drawing` で、変更の一覧を当てる。失敗したときは文書を変えない
-    #[cfg(feature = "drawing")]
+    #[cfg(any(feature = "drawing", feature = "plugin"))]
     fn apply_lifted(
         &mut self,
         request: &ApplyRequest,
@@ -319,23 +321,33 @@ impl Session {
             _ => false,
         });
         if extended_copy {
-            let kept = self.take_live(&request.doc);
-            let result = self.apply_on_file_with_copies(request, drawing, &changes, cx);
-            if result.is_err() {
-                self.put_live(&request.doc, kept);
+            #[cfg(feature = "drawing")]
+            {
+                let kept = self.take_live(&request.doc);
+                let result = self.apply_on_file_with_copies(request, drawing, &changes, cx);
+                if result.is_err() {
+                    self.put_live(&request.doc, kept);
+                }
+                return result;
             }
-            return result;
+            #[cfg(not(feature = "drawing"))]
+            {
+                return Err(fail(cx, unsupported(&request.doc, self.op)));
+            }
         }
         // DXF・DWG・JWW・SXF は文書エンジンで当てる。当てない文書と、JWW・SXF の文書エンジンが断った変更は、
         // 今までの経路で当てる
+        #[cfg(feature = "drawing")]
         let changes = match self.apply_on_engine(request, drawing, changes, cx)? {
             Ok(result) => return Ok(result),
             Err(changes) => changes,
         };
         // 今までの経路はファイルモデルを書き換えるので、文書エンジンを捨てる。断られたとき・止まったときは
         // ファイルモデルが変わらないので、文書エンジンを戻す
+        #[cfg(feature = "drawing")]
         let kept = self.take_live(&request.doc);
         let result = self.apply_on_file(request, drawing, &changes, cx);
+        #[cfg(feature = "drawing")]
         if result.is_err() {
             self.put_live(&request.doc, kept);
         }
@@ -598,7 +610,7 @@ impl Session {
     }
 
     /// 変更の一覧を、ファイルモデルの写しに当てて書き出す今までの経路
-    #[cfg(feature = "drawing")]
+    #[cfg(any(feature = "drawing", feature = "plugin"))]
     fn apply_on_file(
         &mut self,
         request: &ApplyRequest,
@@ -617,17 +629,63 @@ impl Session {
             ));
         };
         // 書き出しが予算や中断で止まっても、元の文書は変更しない。
-        let mut bytes = Vec::new();
-        let mut ids_shifted = false;
-        let (applied, hash) = match file.file_mut(cx).map_err(|_| Failed)? {
-            // プラグインの文書・図面モデルのバイナリ・SIMA・TIFF は、apply では書き戻せない（決定 0243・0247・#374・#877）
-            DrawingFile::Plugin(..)
-            | DrawingFile::Lifted(..)
-            | DrawingFile::Sima(..)
-            | DrawingFile::Tiff(..) => {
+        let (applied, hash, bytes, ids_shifted) = match file.file_mut(cx).map_err(|_| Failed)? {
+            DrawingFile::Plugin(doc) => {
+                let (Some(plugin::Applier::Drawing(apply_fn)), Some(source_bytes)) =
+                    (doc.plugin.apply, doc.bytes.as_deref())
+                else {
+                    return Err(fail(cx, unsupported(&request.doc, self.op)));
+                };
+                let Some(read_fn) = doc.plugin.drawing_reader() else {
+                    return Err(fail(cx, unsupported(&request.doc, self.op)));
+                };
+                if changes
+                    .document
+                    .is_some_and(|expected| expected != *current_hash)
+                {
+                    return Err(fail(cx, Diagnostic::new(codes::CHANGE_DOCUMENT_STALE)));
+                }
+                let result = apply_fn(source_bytes, changes, cx)
+                    .map_err(|error| formats::plugin_failed(cx, error))?;
+                if result.applied.len() != changes.edits.len() {
+                    return Err(fail(
+                        cx,
+                        Diagnostic::new(codes::CHANGE_REFERENCES_FAILED)
+                            .with("reason", "result-count"),
+                    ));
+                }
+                let hash =
+                    Hash::document_checked(&result.bytes, cx).map_err(|stop| stopped(cx, stop))?;
+                // 書き戻したバイト列から静かに読み直し、セッションの図面モデルと ID のずれを確定させる
+                let after = quiet_lift(cx, |cx| read_fn(&result.bytes, cx))?;
+                let ids_shifted = match result.ids_shifted {
+                    Some(shifted) => shifted,
+                    None => {
+                        if keyless(drawing, cx)? {
+                            record_ids_shifted(drawing, &after, changes, cx)?
+                        } else {
+                            false
+                        }
+                    }
+                };
+                cx.check(Kind::DecodedBytes, result.bytes.len() as u64)
+                    .map_err(|stop| stopped(cx, stop))?;
+                doc.bytes = Some(result.bytes.clone());
+                doc.drawing = after;
+                (result.applied, hash, result.bytes, ids_shifted)
+            }
+            // 図面モデルのバイナリ・SIMA・TIFF は、apply では書き戻せない（決定 0247・#374・#877）
+            DrawingFile::Lifted(..) => {
                 return Err(fail(cx, unsupported(&request.doc, self.op)));
             }
+            #[cfg(feature = "drawing")]
+            DrawingFile::Sima(..) | DrawingFile::Tiff(..) => {
+                return Err(fail(cx, unsupported(&request.doc, self.op)));
+            }
+            #[cfg(feature = "drawing")]
             DrawingFile::Dxf(file) => {
+                let mut bytes = Vec::new();
+                let mut ids_shifted = false;
                 let mut updated = file.snapshot(cx).map_err(|_| Failed)?;
                 let applied = updated.apply(changes, cx).map_err(|_| Failed)?;
                 Dxf::write(&updated, &mut bytes, cx).map_err(|_| Failed)?;
@@ -649,17 +707,21 @@ impl Session {
                     ids_shifted = record_ids_shifted(drawing, &after, changes, cx)?;
                 }
                 *file = updated;
-                (applied, hash)
+                (applied, hash, bytes, ids_shifted)
             }
+            #[cfg(feature = "drawing")]
             DrawingFile::Dwg(file) => {
+                let mut bytes = Vec::new();
                 let mut updated = file.snapshot(cx).map_err(|_| Failed)?;
                 let applied = updated.apply(changes, cx).map_err(|_| Failed)?;
                 Dwg::write(&updated, &mut bytes, cx).map_err(|_| Failed)?;
                 let hash = Hash::document_checked(&bytes, cx).map_err(|stop| stopped(cx, stop))?;
                 *file = updated;
-                (applied, hash)
+                (applied, hash, bytes, false)
             }
+            #[cfg(feature = "drawing")]
             DrawingFile::Sxf(file, archive, _) => {
+                let mut bytes = Vec::new();
                 // 変換で止まったときは、止まった理由を足す
                 let (updated, applied) = file
                     .applied(changes, cx)
@@ -672,16 +734,17 @@ impl Session {
                 }
                 let hash = Hash::document_checked(&bytes, cx).map_err(|stop| stopped(cx, stop))?;
                 *file = updated;
-                (applied, hash)
+                (applied, hash, bytes, false)
             }
+            #[cfg(feature = "drawing")]
             DrawingFile::Jww(file) => {
+                let mut bytes = Vec::new();
                 let mut updated = file.clone();
                 let (applied, shifted) = updated.apply(changes, cx).map_err(|_| Failed)?;
                 Jww::write(&updated, &mut bytes, cx).map_err(|_| Failed)?;
                 let hash = Hash::document_checked(&bytes, cx).map_err(|stop| stopped(cx, stop))?;
                 *file = updated;
-                ids_shifted = shifted;
-                (applied, hash)
+                (applied, hash, bytes, shifted)
             }
         };
         *current_hash = hash;
@@ -1059,7 +1122,7 @@ fn extent<P: Copy>(elements: &[Element<P>], xy: impl Fn(P) -> (f64, f64)) -> Opt
 }
 
 /// キーを持たず、レコードの番号で ID が決まる要素があるか（決定 0156）。見つけたあとは、数えずに抜ける
-#[cfg(feature = "drawing")]
+#[cfg(any(feature = "drawing", feature = "plugin"))]
 fn keyless(drawing: &Drawing2D, cx: &mut Cx<'_>) -> Result<bool, Failed> {
     let mut found = false;
     id::each_element(drawing, |_, _, element| {
@@ -1075,7 +1138,7 @@ fn keyless(drawing: &Drawing2D, cx: &mut Cx<'_>) -> Result<bool, Failed> {
 }
 
 /// キーを持たず、レコードの番号で ID が決まる要素か
-#[cfg(feature = "drawing")]
+#[cfg(any(feature = "drawing", feature = "plugin"))]
 fn numbered(element: id::Found<'_>) -> bool {
     let source = match element {
         id::Found::Model(element) => &element.source,
@@ -1088,7 +1151,7 @@ fn numbered(element: id::Found<'_>) -> bool {
 /// ID を、図面の順に並べて比べる。前の並びから除いた要素を抜いたものが、後の並びの頭と同じなら、ずれていない
 /// （終わりに足した要素は、後ろに並ぶ）。前の要素を除くか足すか、置き換えでレコードの数が変わると、後ろの要素の
 /// ID が変わるので、変えた要素も含めて並びが食い違う。値は比べないので、表の変更で要素の値が変わっても、ずれたとしない
-#[cfg(feature = "drawing")]
+#[cfg(any(feature = "drawing", feature = "plugin"))]
 fn record_ids_shifted(
     before: &Drawing2D,
     after: &Drawing2D,
@@ -1111,7 +1174,7 @@ fn record_ids_shifted(
 }
 
 /// レコードの番号で決まる要素の ID を、図面の順に並べる。`skip` の ID は抜く
-#[cfg(feature = "drawing")]
+#[cfg(any(feature = "drawing", feature = "plugin"))]
 fn numbered_ids(
     drawing: &Drawing2D,
     skip: &std::collections::BTreeSet<&str>,

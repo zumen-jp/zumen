@@ -52,6 +52,15 @@ impl Session {
         cx: &mut Cx<'_>,
     ) -> Result<messages::BuildingApplyResult, Failed> {
         let model = self.model(&request.doc, "building_apply", cx)?;
+        if let Some((updated, result, bytes)) = building::apply_plugin(model, request, cx)? {
+            self.docs
+                .insert(request.doc.clone(), Document::from_building(updated, cx)?);
+            self.blobs.push(Some(Blob {
+                kind: BlobKind::File,
+                bytes,
+            }));
+            return Ok(result);
+        }
         // 文書と要素のハッシュ・値の形・要素があるかは、どちらの経路でも同じ手順で確かめる
         let prepared = building::prepare(model, request, cx)?;
         #[cfg(test)]

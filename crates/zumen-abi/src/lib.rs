@@ -74,5 +74,9 @@ mod tabular;
 mod validate;
 
 pub use abi::Status;
-pub use plugin::{Plugin, Reader, install};
+pub use plugin::{
+    Applier, DrawingApplied, DrawingApplyOutput, DrawingLowered, Lowerer, Plugin, Reader, install,
+};
+#[cfg(feature = "bim")]
+pub use plugin::{BuildingApplied, BuildingChanges, BuildingLowered};
 pub use session::{Reply, Session};

@@ -62,6 +62,12 @@ impl Registration {
         }
     }
 
+    /// `write` フラグを変えた登録を返す
+    pub const fn with_write(mut self, write: bool) -> Self {
+        self.write = write;
+        self
+    }
+
     /// `bytes` が、この形式の判定の規則のどれかに合うか
     pub fn matches(&self, bytes: &[u8]) -> bool {
         self.signatures.iter().any(|rule| rule.matches(bytes))

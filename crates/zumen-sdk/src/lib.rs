@@ -3,13 +3,12 @@
 //! - [`Codec`]・[`FileModel`] は、L1 のファイルモデルと、その符号化の 1 つ
 //! - [`Transact`]・[`Transaction`] は、L1 の変更を確かめてからまとめて反映する仕組み
 //! - [`Lift`] は、L1 から L2 の領域モデルを作る変換
+//! - [`Lower`] は、L2 の領域モデルから新しい L1 ファイルを作る変換
 //! - [`Apply`] は、L2 の変更を元の L1 へその場で書き戻す
 //! - [`ranged`] は、入りきらない入力を範囲で読む仕組み（決定 0232）
 //! - [`Signature`] は、形式の判定の規則。コーデックがデータとして持つ
 //! - [`Registration`] は、形式を台帳と同じキーと権利でレジストリに知らせる記述（[`detect`] で判定する）
-//! - [`testkit`] は、往復・決定性・レコードの範囲・予算で止まる所・ID の契約を確かめるテストのツール
-//!
-//! trait の形は、AutoCAD の系統の試作（#3）で育てている。`Lower` は、別の形式への変換を作るときに足す。
+//! - [`testkit`] は、往復・決定性・レコードの範囲・予算で止まる所・書き戻し原子性・ID の契約を確かめるテストのツール
 
 pub mod conversion;
 pub mod ranged;
@@ -51,6 +50,31 @@ pub trait Apply<C>: FileModel {
     /// すべての変更を確かめてから反映する。1 つでも書き戻せなければ、何も反映せずに
     /// [`Error::Rejected`] を返す。理由は、当てられない変更ごとの診断として文脈に足す
     fn apply(&mut self, changes: &C, cx: &mut Cx) -> Result<Self::Output, Error>;
+}
+
+/// L2 の領域モデル `M` から新しいファイルを作る（決定 0008・0017）。
+///
+/// 出力のファイルモデル・バイト列・要素数・忠実度集計を同じ書き手で返し、見積もり（`convert_estimate`）と
+/// 実変換（`convert`）の結果・バイト列・診断を一致させる。移せなかったもの・形を変えたものは、元の要素の出所を
+/// 添えて [`Lowered::report`] と文脈の診断に記録する
+pub trait Lower<M>: Codec {
+    /// 領域モデル `model` をこの形式の新しいファイルに書く。`detail_limit` は [`Lowered::report`] に残す明細の上限で、
+    /// 集計・出力バイト列・診断には影響させない。予算の上限か中断の合図で止めたときは [`Error::Stopped`] を返し、
+    /// 部分出力を返さない
+    fn lower(model: &M, detail_limit: u64, cx: &mut Cx) -> Result<Lowered<Self::File>, Error>;
+}
+
+/// L2 の領域モデルから書き出した結果（[`Lower::lower`]）
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lowered<F> {
+    /// 書いたファイルモデル（L1）
+    pub file: F,
+    /// 書いたバイト列
+    pub bytes: Vec<u8>,
+    /// 書いた要素の数
+    pub elements: u64,
+    /// 採用・変更・棄却した項目の忠実度集計と、上限までの明細
+    pub report: conversion::ConversionReport,
 }
 
 /// L1: 形式の系統のモデルと、その符号化の 1 つ（決定 0008）

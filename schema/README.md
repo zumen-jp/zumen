@@ -125,6 +125,15 @@ DXF のバージョン・既定の表・空間と用紙は、[新規作成の規
 
 見積もりは出力予定のハッシュ・要素数・忠実度の集計と明細を返し、文書と blob は登録しません。実変換は同じ書き手を使い、新しい文書と `file` blob を返します。書けない情報は種類・件数・出所で診断します。対応する図形、用紙・縮尺・レイヤと属性の扱いは、[P21](../docs/formats/sxf.md#新しい-p21-への変換)・[JWW](../docs/formats/jww.md#新しい-jww-への変換)の契約を確認してください。
 
+## 形式プラグインの書き戻し
+
+外部の形式プラグイン（[プラグインのひな形](../templates/plugin/README.md)）は、`Plugin::of`・`Plugin::building` の読み取り登録に加えて、任意でその場編集（`Plugin::with_apply`・`Plugin::with_building_apply`）と L2 モデルからの変換書き出し（`Plugin::with_lower`・`Plugin::with_building_lower`）を登録できます（決定 0017・#946）。
+
+- 書き戻しフックを登録した形式は、`capabilities.formats` で `write: true` を返し、Rust・`process` CLI・wasm のいずれの形態でも既存の `apply`・`building_apply`・`convert_estimate`・`convert` で扱えます。フックを登録しない既存のプラグインは従来どおり読み取り専用（`write: false`）のまま動き、`apply`・`building_apply` は `call.document.unsupported`、`convert`・`convert_estimate` は `convert.format.unsupported` で断ります。
+- `convert_estimate` と `convert` は同じ `Lower` 実装を使い、出力予定のハッシュ・要素数・忠実度の集計と明細・診断を一致させます。`convert_estimate` は文書と blob を登録しません。
+- 図面のプラグインだけを持つ wasm モジュール（`plugin` feature）では、登録したフックに応じて `apply`・`convert`・`convert_estimate` が有効になります。コアの `drawing` モジュールで `lift` した図面モデルのバイナリ（`ZMDR`）をプラグインの wasm モジュールへ `push` して `open` すると、そのまま `convert_estimate` と `convert` でプラグイン形式へ書き出せます。プラグインの wasm モジュールで `apply` や `convert` を行ったあとの文書も、`lift` でコアの `drawing` モジュールへ渡せます。
+- 書き戻しと変換は共有の `Cx` 予算（`input_bytes`・`decoded_bytes`・`elements`・`records`・`work` など）と中断に従います。失敗・予算停止・中断のときは部分出力や blob を残さず、開いている元の文書を変更しません。プラグインの図面に対する別文書（`from_doc`）・別配置先（`place`）への拡張 `copy` と、入力なしの空文書作成（`create`）は対象外です。
+
 ## 管理 XML の変更
 
 スキーマ 1.84 から、図面のモジュールで `delivery_apply` を使えます。`zm_push` した管理 XML の `input` と `edits` を渡すと、変更後の XML を 1 個の `file` blob で返します。結果は `input`・変更後の `hash`・変更数の `applied` です。入力の登録内容は変えません。blob を取り出し、`close` の `inputs` で元の登録を捨ててから同じ名前で `zm_push` し、`delivery_check` で成果品全体を照らせます。

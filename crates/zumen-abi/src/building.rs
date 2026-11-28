@@ -94,6 +94,14 @@ const LIMIT: u64 = 1000;
 pub(crate) const DEFAULT_COMPONENTS: [BuildingComponent; 2] =
     [BuildingComponent::Class, BuildingComponent::Identity];
 
+/// 開いた建物の形式プラグインの元バイト列とフック（#946）
+#[cfg(feature = "bim")]
+#[derive(Debug)]
+pub(crate) struct PluginBuilding {
+    pub(crate) plugin: plugin::Plugin,
+    pub(crate) bytes: Vec<u8>,
+}
+
 /// 開いた建物の文書。IFC の L1 と建物モデルと、入力のバイト列のハッシュ
 #[derive(Debug)]
 pub(crate) struct Model {
@@ -108,6 +116,9 @@ pub(crate) struct Model {
     /// 文書エンジン。`building_apply` で作り、この文書を置き換えるまで持ち続ける（`docs/live.md`）
     #[cfg(feature = "bim")]
     pub(crate) live: Live,
+    /// `building_apply` に対応する建物プラグインの情報
+    #[cfg(feature = "bim")]
+    pub(crate) plugin: Option<PluginBuilding>,
 }
 
 /// 建物の文書の文書エンジンの状態。[`Model::file`] と同じ内容を持つ。文書を置き換えると、新しい文書は
@@ -192,6 +203,8 @@ fn model(
         entry,
         #[cfg(feature = "bim")]
         live: Live::Absent,
+        #[cfg(feature = "bim")]
+        plugin: None,
     })
 }
 
@@ -215,33 +228,112 @@ pub(crate) fn read_stbridge(bytes: &[u8], cx: &mut Cx<'_>) -> Option<Result<Mode
                     hash,
                     entry: None,
                     live: Live::Absent,
+                    plugin: None,
                 })
             }),
     )
 }
 
+/// プラグインが読んだ建物モデルからセッションの文書を作る。`building_apply` に対応していれば元バイト列も保持する
+#[cfg(feature = "bim")]
+pub(crate) fn model_from_plugin(
+    plugin: plugin::Plugin,
+    building: Building,
+    bytes: &[u8],
+    hash: Hash,
+    cx: &mut Cx<'_>,
+) -> Result<Model, Failed> {
+    let kept = if matches!(plugin.apply, Some(plugin::Applier::Building(_))) {
+        cx.check(Kind::DecodedBytes, bytes.len() as u64)
+            .map_err(|stop| stopped(cx, stop))?;
+        Some(PluginBuilding {
+            plugin,
+            bytes: bytes.to_vec(),
+        })
+    } else {
+        None
+    };
+    Ok(Model {
+        format: plugin.registration.format,
+        file: None,
+        building,
+        hash,
+        entry: None,
+        live: Live::Absent,
+        plugin: kept,
+    })
+}
+
 /// 登録した建物の形式のプラグインのどれかに合えば読む。どれにも合わなければ `None`
 #[cfg(feature = "bim")]
 pub(crate) fn read_plugin(bytes: &[u8], cx: &mut Cx<'_>) -> Option<Result<Model, Failed>> {
-    let (format, read) = plugin::installed()
+    let (plugin, read) = plugin::installed()
         .iter()
         .find_map(|plugin| match plugin.read {
             plugin::Reader::Building(read) if plugin.registration.matches(bytes) => {
-                Some((plugin.registration.format, read))
+                Some((*plugin, read))
             }
             _ => None,
         })?;
-    Some(read(bytes, cx).map_err(|_| Failed).and_then(|building| {
-        let hash = Hash::document_checked(bytes, cx).map_err(|stop| stopped(cx, stop))?;
-        Ok(Model {
-            format,
-            file: None,
-            building,
-            hash,
-            entry: None,
-            live: Live::Absent,
-        })
-    }))
+    Some(
+        read(bytes, cx)
+            .map_err(|error| crate::formats::plugin_failed(cx, error))
+            .and_then(|building| {
+                let hash = Hash::document_checked(bytes, cx).map_err(|stop| stopped(cx, stop))?;
+                model_from_plugin(plugin, building, bytes, hash, cx)
+            }),
+    )
+}
+
+/// `building_apply` に対応する建物の形式プラグインに変更を当て、新しい文書・結果・バイト列を返す（#946）。
+/// 書き戻しを持たない文書なら `Ok(None)` を返し、呼び出し元の既存の経路に任せる
+#[cfg(feature = "bim")]
+pub(crate) fn apply_plugin(
+    model: &Model,
+    request: &BuildingApplyRequest,
+    cx: &mut Cx<'_>,
+) -> Result<Option<Updated>, Failed> {
+    let Some(pb) = &model.plugin else {
+        return Ok(None);
+    };
+    let (Some(plugin::Applier::Building(apply_fn)), plugin::Reader::Building(read_fn)) =
+        (pb.plugin.apply, pb.plugin.read)
+    else {
+        return Ok(None);
+    };
+    let document = match &request.hash {
+        Some(text) => {
+            let hash = text
+                .parse::<Hash>()
+                .map_err(|()| fail(cx, invalid_value("/hash")))?;
+            if hash != model.hash {
+                return Err(fail(cx, Diagnostic::new(codes::CHANGE_DOCUMENT_STALE)));
+            }
+            Some(hash)
+        }
+        None => None,
+    };
+    let changes = plugin::BuildingChanges {
+        edits: request.edits.clone(),
+        document,
+    };
+    let applied = apply_fn(&pb.bytes, &changes, cx)
+        .map_err(|error| crate::formats::plugin_failed(cx, error))?;
+    if applied.applied.len() != request.edits.len() {
+        return Err(fail(
+            cx,
+            Diagnostic::new(codes::CHANGE_REFERENCES_FAILED).with("reason", "result-count"),
+        ));
+    }
+    let hash = Hash::document_checked(&applied.bytes, cx).map_err(|stop| stopped(cx, stop))?;
+    let building = zumen_sdk::quietly(cx, |cx| read_fn(&applied.bytes, cx))
+        .map_err(|error| crate::formats::plugin_failed(cx, error))?;
+    let updated = model_from_plugin(pb.plugin, building, &applied.bytes, hash, cx)?;
+    let result = BuildingApplyResult {
+        applied: applied.applied,
+        hash: hash.to_string(),
+    };
+    Ok(Some((updated, result, applied.bytes)))
 }
 
 /// 書き戻した文書と結果と、書き戻したファイル
@@ -982,6 +1074,8 @@ pub(crate) fn finish(
         entry: model.entry.clone(),
         #[cfg(feature = "bim")]
         live: Live::Absent,
+        #[cfg(feature = "bim")]
+        plugin: None,
     };
     let mut results = Vec::with_capacity(prepared.targets.len());
     for &outcome in &prepared.targets {

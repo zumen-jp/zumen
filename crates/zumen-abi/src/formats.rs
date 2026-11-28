@@ -60,6 +60,15 @@ pub(crate) const READ_ONLY: &[Registration] = &[
     Registration::of::<zumen_stbridge::Stb>(Rights::Public, "stbridge", false, 1),
 ];
 
+/// 開いたプラグインの図面文書（決定 0243・#946）
+#[derive(Debug)]
+pub(crate) struct PluginDrawing {
+    pub(crate) plugin: plugin::Plugin,
+    /// 元のバイト列。`apply` に対応するプラグインだけ保持する
+    pub(crate) bytes: Option<Vec<u8>>,
+    pub(crate) drawing: Drawing2D,
+}
+
 /// 開いた文書。形式ごとのファイルモデル（L1）を持つ。コアの形式は `drawing` の feature で持ち、プラグインのモジュール
 /// （決定 0247）には、コアのコーデックを入れない
 #[derive(Debug)]
@@ -77,8 +86,8 @@ pub(crate) enum DrawingFile {
     Sima(SimaFile),
     #[cfg(feature = "drawing")]
     Tiff(TiffFile),
-    /// プラグインの形式（決定 0243）。読むだけで、図面モデルを持つ
-    Plugin(Registration, Drawing2D),
+    /// プラグインの形式（決定 0243・#946）。`apply` に対応すれば元のバイト列も持つ
+    Plugin(PluginDrawing),
     /// 図面モデルのバイナリ（決定 0247）。lift が書いた図面を、元の文書の形式・系統のまま、読むだけの文書にする
     Lifted(binary::Source, Drawing2D),
 }
@@ -99,7 +108,7 @@ impl DrawingFile {
             DrawingFile::Sima(_) => Sima::FORMAT,
             #[cfg(feature = "drawing")]
             DrawingFile::Tiff(_) => Tiff::FORMAT,
-            DrawingFile::Plugin(registration, _) => registration.format,
+            DrawingFile::Plugin(doc) => doc.plugin.registration.format,
             DrawingFile::Lifted(source, _) => &source.format,
         }
     }
@@ -117,7 +126,7 @@ impl DrawingFile {
             DrawingFile::Sima(_) => "sima",
             #[cfg(feature = "drawing")]
             DrawingFile::Tiff(_) => "tiff",
-            DrawingFile::Plugin(registration, _) => registration.family,
+            DrawingFile::Plugin(doc) => doc.plugin.registration.family,
             DrawingFile::Lifted(source, _) => &source.family,
         }
     }
@@ -139,9 +148,8 @@ impl DrawingFile {
             DrawingFile::Sima(file) => file.lift(cx).map(Cow::Owned),
             #[cfg(feature = "drawing")]
             DrawingFile::Tiff(file) => file.lift(cx).map(Cow::Owned),
-            DrawingFile::Plugin(_, drawing) | DrawingFile::Lifted(_, drawing) => {
-                Ok(Cow::Borrowed(drawing))
-            }
+            DrawingFile::Plugin(doc) => Ok(Cow::Borrowed(&doc.drawing)),
+            DrawingFile::Lifted(_, drawing) => Ok(Cow::Borrowed(drawing)),
         }
     }
 }
@@ -320,9 +328,14 @@ pub(crate) fn read(
     }
     #[cfg(feature = "drawing")]
     let doc = with_attributes(read_drawing(bytes, cx)?, request.saf.as_deref(), inputs, cx)?;
-    // プラグインのモジュールは、プラグインの形式だけを読む（決定 0247）
+    // プラグインのモジュールは、プラグインの形式と（変換書き出しを持つときは）図面モデルのバイナリを読む（決定 0247・#946）
     #[cfg(all(feature = "plugin", not(feature = "drawing")))]
-    let doc = read_plugin(bytes, cx)?;
+    let doc = if plugin::has_drawing_lower() && binary::matches(bytes) {
+        let (source, drawing) = binary::read(bytes, cx).map_err(|_| Failed)?;
+        Some(DrawingFile::Lifted(source, drawing))
+    } else {
+        read_plugin(bytes, cx)?
+    };
     #[cfg(any(feature = "drawing", feature = "plugin"))]
     if let Some(doc) = doc {
         let result = OpenResult {
@@ -489,27 +502,49 @@ fn read_drawing(bytes: &[u8], cx: &mut Cx<'_>) -> Result<Option<DrawingFile>, Fa
     Ok(Some(doc))
 }
 
+/// プラグインの失敗をセッションの失敗にする。予算停止・中断の診断がまだなければ 1 回だけ足す
+pub(crate) fn plugin_failed(cx: &mut Cx<'_>, error: zumen_sdk::Error) -> Failed {
+    if let zumen_sdk::Error::Stopped(stop) = error {
+        let diagnostic = stop.to_diagnostic();
+        if !cx
+            .diag
+            .iter()
+            .any(|reported| reported.code() == diagnostic.code())
+        {
+            cx.report(diagnostic);
+        }
+    }
+    Failed
+}
+
 /// 登録した図面の形式のプラグインを、順に試す。どのプラグインの形式でもなければ `None`
 #[cfg(any(feature = "drawing", feature = "plugin"))]
 fn read_plugin(bytes: &[u8], cx: &mut Cx<'_>) -> Result<Option<DrawingFile>, Failed> {
-    let Some((registration, read)) =
-        plugin::installed()
-            .iter()
-            .find_map(|plugin| match plugin.read {
-                plugin::Reader::Drawing(read) if plugin.registration.matches(bytes) => {
-                    Some((plugin.registration, read))
-                }
-                #[allow(unreachable_patterns)]
-                _ => None,
-            })
+    let Some((plugin, read)) = plugin::installed()
+        .iter()
+        .find_map(|plugin| match plugin.read {
+            plugin::Reader::Drawing(read) if plugin.registration.matches(bytes) => {
+                Some((*plugin, read))
+            }
+            #[allow(unreachable_patterns)]
+            _ => None,
+        })
     else {
         return Ok(None);
     };
-    // 失敗の理由は、プラグインが診断として足してある
-    Ok(Some(DrawingFile::Plugin(
-        registration,
-        read(bytes, cx).map_err(|_| Failed)?,
-    )))
+    let drawing = read(bytes, cx).map_err(|error| plugin_failed(cx, error))?;
+    let kept = if matches!(plugin.apply, Some(plugin::Applier::Drawing(_))) {
+        cx.check(Kind::DecodedBytes, bytes.len() as u64)
+            .map_err(|stop| stopped(cx, stop))?;
+        Some(bytes.to_vec())
+    } else {
+        None
+    };
+    Ok(Some(DrawingFile::Plugin(PluginDrawing {
+        plugin,
+        bytes: kept,
+        drawing,
+    })))
 }
 
 #[cfg(test)]
