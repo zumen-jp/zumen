@@ -42,7 +42,9 @@ try {
 | `Zumen.open` | セッションを作る（`zm_session_new`） |
 | `Zumen.broken` | wasm の中で trap が起き、もう使えないか |
 | `Session.push`・`call`・`callBytes`・`take`・`cancel`・`close` | API の関数（`zm_push`・`zm_call`・`zm_take`・`zm_cancel`・`zm_session_close`）。状態が `ok` でなければ `ZumenError` を投げる |
-| `readScene` | シーンの blob を、セクションごとの型付き配列で読む（`schema/scene.toml`） |
+| `readScene`・`readScene3D` | シーンの blob を、セクションごとの型付き配列で読む（`schema/scene.toml`・`schema/scene3d.toml`） |
+| `createOpfsCache`・`computeCacheKey` | ブラウザーの OPFS へシーン（`ZMSC`・`ZMS3`）や L2 バイナリ・応答メタデータを保存し、再利用する（`@zumen-jp/zumen/browser` からも読める） |
+| `createWorkerPool` | 複数の Web Worker へジョブを分担し、入力順に集約して単一実行と同じ結果を返す（`@zumen-jp/zumen/browser` からも読める） |
 
 ### Node.js の子プロセス
 
@@ -273,6 +275,81 @@ Node.js で分割版を使うときは、たとえば `readFile(new URL(import.m
 
 `xml_root` の規則の `name` と `namespace` は Unicode の文字列です。UTF-8・Shift_JIS・UTF-16 の原本を同じ期待名で比べます。Rust の `Signature::XmlRoot` の期待名も UTF-8 に統一します。受理条件と移行方法は [XML の規則](../../docs/formats/xml.md)にあります。
 
+### ブラウザーの OPFS キャッシュ
+
+`createOpfsCache` は、生成したシーン（`ZMSC`・`ZMS3`）や L2 図面バイナリ（`ZMDR`）・応答メタデータを、ブラウザーの Origin Private File System（OPFS）へ保存して開き直しを速くする任意のキャッシュ層です（#947・決定 0013）。`@zumen-jp/zumen` と `@zumen-jp/zumen/browser` の両方から読み込めます。
+
+```js
+import { createOpfsCache, load, readScene } from "@zumen-jp/zumen";
+import { wasmUrls } from "@zumen-jp/zumen/wasm";
+
+const cache = createOpfsCache({
+  namespace: "zumen-cache-v1",
+  maxBytes: 256 * 1024 * 1024,
+  maxEntries: 256,
+});
+
+const { hit, value } = await cache.getOrCompute(
+  { input: dxfBytes, kind: "scene", options: { from: "space/0" } },
+  async () => {
+    const zumen = await load(fetch(wasmUrls.drawing));
+    const session = zumen.open();
+    try {
+      session.push("a.dxf", dxfBytes);
+      const opened = session.call({ v: 1, op: "open", input: "a.dxf", doc: "a.dxf" });
+      const scene = session.call({ v: 1, op: "scene", doc: "a.dxf", from: "space/0" });
+      return { blob: session.take(scene.result.blob), meta: { opened: opened.result, scene: scene.result } };
+    } finally {
+      session.close();
+    }
+  },
+);
+const parsed = readScene(value.blob);
+console.log({ hit, lines: parsed.rows("line_xy") });
+```
+
+- **キーと自動失効**: Web Crypto（`crypto.subtle.digest`）で計算した入力の SHA-256（`input`・`extraInputs` または事前計算の `inputHash`）、コアのバージョン（`coreVersion`、既定は `VERSION`）、スキーマのバージョン（`schemaVersion`、既定は `DEFAULT_CACHE_SCHEMA_VERSION`）、および操作種別・設定（`kind`・`options`、オブジェクトのキー順を正規化）のハッシュを組み合わせて 64 桁のキーを作ります。コアやスキーマのバージョン、または設定が変わると自動で別キーになり失効します。書き込み時や `prune()` では、別バージョンの古いエントリも掃除します（`pruneStaleVersions: true`）。
+- **破損の検出**: 各エントリはヘッダー JSON とバイナリ本文の両方に SHA-256 を付けて保存し、`get()` のたびに照合します。切り詰めやビット反転、キーやバージョンの食い違いを見つけたときは、そのファイルを削除して `undefined`（キャッシュミス）を返します。`index.json` が壊れた場合も、残る正常なエントリから索引を再構築します。
+- **上限と LRU 破棄**: `maxBytes`（既定 256 MiB）・`maxEntries`（既定 256 件）・`maxEntryBytes`（既定 `maxBytes`）の範囲に収まるよう、もっとも古く参照されたエントリから破棄します。単体で上限を超えるエントリは既存キャッシュを追い出さず保存を省き、`getOrCompute` は計算結果をそのまま返します。ヘッダー JSON の上限は 4 MiB です。
+- **非対応環境のフォールバック**: OPFS や `crypto.subtle` が使えない環境（非セキュアな HTTP、プライベートブラウジングの権限拒否、Node.js など）では例外を投げず、`isAvailable()` が `false` になり透過的にキャッシュなし（常にミス）として動きます。
+- **セキュリティとプライバシーの前提**: ファイルとハッシュは端末内だけで計算・保存し、端末外へ送信しません。OPFS はオリジンごとに分離されますが、端末を共有する利用者や同じオリジンのスクリプトからは読めるため、機密図面を共有端末へ残す場合は `clear()` で消去してください。`namespace` は英数字と `._-` のみを受け入れ、ファイル名は常に SHA-256 の 16 進文字列に固定してパストラバーサルを防ぎます。保存済みファイルも信用せず、毎回マジック・長さ・SHA-256 を検査してから返します。
+
+### ブラウザーの複数 Worker 並列処理
+
+`createWorkerPool` は、複数の図面や独立した区画のジョブを複数の Web Worker へ分担し、結果を必ず入力順に集約する並列ランナーです（#947・決定 0013）。`SharedArrayBuffer` を使わないため、`crossOriginIsolated`（COOP・COEP ヘッダー）は不要です。`@zumen-jp/zumen` と `@zumen-jp/zumen/browser` の両方から読み込めます。
+
+```js
+import { createOpfsCache, createWorkerPool } from "@zumen-jp/zumen/browser";
+import { wasmUrls } from "@zumen-jp/zumen/wasm";
+
+const cache = createOpfsCache();
+const pool = createWorkerPool(() => fetch(wasmUrls.drawing), { concurrency: 4 });
+const controller = new AbortController();
+
+try {
+  // 複数図面を並列で開き、入力順のまま単一実行と同じ応答 JSON・シーン blob を得る
+  const results = await pool.runAll(
+    files.map((file) => ({
+      inputs: { [file.name]: file.bytes },
+      calls: [
+        { request: { op: "open", input: file.name, doc: file.name, budget: { input_bytes: 64 * 1024 * 1024 } } },
+        { request: { op: "scene", doc: file.name, from: "space/0", budget: { decoded_bytes: 256 * 1024 * 1024 } }, take: true },
+      ],
+    })),
+    { signal: controller.signal },
+  );
+  // OPFS キャッシュと組み合わせる場合は cache.getOrCompute の中で pool.run を呼ぶ
+  void cache;
+  console.log(results.map((item) => item.blob?.byteLength));
+} finally {
+  pool.dispose();
+}
+```
+
+- **単一実行とのビット一致**: 主スレッドで wasm を 1 度だけコンパイルし、`WebAssembly.Module` を各 Worker へ structured clone で配ります。各 Worker はジョブごとに新しいインスタンスとセッションを作って実行し、コアが返した生の応答 JSON バイト列（`responseBytes`）と `take` した blob を専有 `ArrayBuffer` として転送します。`runAll`・`runAllSettled` は完了順によらず入力順の配列で返し、単一実行とビット一致する結果を得られます。
+- **中断と異常終了の後始末**: wasm の同期実行中はメッセージで `cancel` を届けられないため、`AbortSignal` が中断されたときは実行中の Worker を即座に `terminate()` します。`runAll` で一部が失敗したときも、同じバッチの実行中 Worker を止めます。wasm の trap（`panicked` の `ZumenError`）や Worker の異常終了（`onerror`・`onmessageerror`）でも壊れた Worker を終了し、後続ジョブで新しい Worker を自動再構築します。通常の診断付き失敗（`failed` の `ZumenError`）は `ZumenError` のまま呼び出し側へ伝え、健全な Worker を再利用します。使い終わったら必ず `pool.dispose()`（または `using`）で全 Worker を終了してください。
+- **上限とメモリの前提**: `concurrency` の既定は `min(4, max(1, navigator.hardwareConcurrency ?? 2))`、待機キュー `maxQueue` の既定は 1024 件です。並列数に比例して wasm と入力バッファーのメモリが増えるため、大きな図面を扱うときは同時実行数を抑え、各要求に `budget`（処理量の上限）を設定してください。既定では入力を複製して転送するため呼び出し側の配列は壊れませんが、`transferInputs: true` を指定すると専有 `ArrayBuffer` をコピーせず転送します（転送後は呼び出し側で再利用できません）。
+
 要求と応答の形は [schema/messages.json](../../schema/messages.json) にあり、`call` の型は要求の `op` から結果の型を引きます。
 
 ## テスト
@@ -320,6 +397,14 @@ node bindings/js/test/input.mjs target/wasm32-unknown-unknown/release/zumen_abi1
 
 ```bash
 node bindings/js/test/worker.mjs target/wasm32-unknown-unknown/release/zumen_abi1.wasm
+```
+
+`test/opfs-cache.mjs` と `test/worker-pool.mjs` は、OPFS キャッシュと複数 Worker プールの契約を Node.js（モック OPFS・モック Worker と実 wasm）で確かめます。`test/browser/opfs-workers.mjs` は、Playwright の Chromium で実 OPFS のヒット・バージョンと設定変更での失効・破損検出・容量上限の LRU 破棄・非対応フォールバックと、実複数 Worker の単一実行との SHA-256 一致・`AbortSignal` 中断・異常終了後の再構築・リーク不在を確かめます。
+
+```bash
+node bindings/js/test/opfs-cache.mjs
+node bindings/js/test/worker-pool.mjs target/wasm32-unknown-unknown/release/zumen_abi1.wasm
+node bindings/js/test/browser/opfs-workers.mjs target/wasm32-unknown-unknown/release/zumen_abi1.wasm
 ```
 
 `test/nextjs` は、`npm pack` したパッケージを Next.js の Turbopack（設定なし）と webpack（`serverExternalPackages`）で standalone に組み、組んだサーバーの API ルートで図面を開きます。Next.js と React は、`test/nextjs/package.json` でバージョンを固定しています。CI は毎晩流します。

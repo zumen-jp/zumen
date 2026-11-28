@@ -246,6 +246,12 @@ try {
     assert.ok(MODULES[name].ops.every((op) => allOps.includes(op)), `全体版でも ${name} の op が使える`);
   }
   assert.deepEqual(requested, [...names.slice(1), "all"]);
+  const browserCheck = await page.evaluate(() => window.bundled.runBrowserFeatures());
+  assert.deepEqual(browserCheck, { firstHit: false, secondHit: true, stored: true, sameSize: true });
+  for (let i = 0; i < 20 && page.workers().length > 0; i++) {
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  assert.equal(page.workers().length, 0, "バンドル済み WorkerPool の dispose 後に Worker が残らない");
   assert.deepEqual(failures, []);
   const summary = `Vite + Chromium ${browser.version()}: npm pack の 4 パッケージ（zumen・view2d・view3d・react）と wasm 5 件・exports・内容・URL・遅延取得・2D 単独（three 不要）と 3D バンドルを確認。zumen tgz ${packed.size} bytes（展開後 ${packed.unpackedSize} bytes）、view2d ${uiPacked.view2dSize} bytes、view3d ${uiPacked.view3dSize} bytes、react ${uiPacked.reactSize} bytes`;
   console.log(summary);

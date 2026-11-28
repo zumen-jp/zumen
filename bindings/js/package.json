@@ -21,6 +21,10 @@
       "types": "./src/node.d.ts",
       "default": "./src/node.js"
     },
+    "./browser": {
+      "types": "./src/browser.d.ts",
+      "default": "./src/browser.js"
+    },
     "./wasm": {
       "types": "./src/wasm.d.ts",
       "default": "./src/wasm.js"

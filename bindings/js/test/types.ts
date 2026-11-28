@@ -1,13 +1,25 @@
 // ラッパーの型が、使う形で通ることを確かめる（決定 0194）。コンパイルするだけで、動かさない。
 
 import {
+  DEFAULT_CACHE_SCHEMA_VERSION,
   SCENE_VALUES,
   SCHEMA_MAJOR,
   type Diagnostic,
   type OpenResult,
+  type OpfsCache,
+  type OpfsCacheComputeResult,
+  type OpfsCacheEntry,
+  type OpfsCacheStats,
   type SceneResult,
   type StatusName,
+  type WorkerJob,
+  type WorkerJobResult,
+  type WorkerPool,
+  type WorkerPoolStats,
   ZumenError,
+  computeCacheKey,
+  createOpfsCache,
+  createWorkerPool,
   load,
   loadModules,
   openRanged,
@@ -15,6 +27,12 @@ import {
   readScene3D,
   type Scene3dResult,
 } from "../src/index.js";
+import {
+  createOpfsCache as createBrowserOpfsCache,
+  createWorkerPool as createBrowserWorkerPool,
+  type OpfsDirectoryHandleLike,
+  type WorkerLike,
+} from "../src/browser.js";
 
 function checkScene3DTypes(blob: Uint8Array, result: Scene3dResult): string | undefined {
   const scene = readScene3D(blob, { maxAllocatedBytes: 1024 * 1024, maxWork: 100000 });
@@ -154,4 +172,64 @@ export async function ranged(file: Blob): Promise<number | undefined> {
     await openRanged(session, { v: SCHEMA_MAJOR, input: "b.las" }, (start, end) => new Uint8Array(end - start), { size: 1024 });
     return doc ? session.call({ v: SCHEMA_MAJOR, op: "pointcloud", doc }).result?.points : undefined;
   } finally { session.close(); }
+}
+
+export async function browserCacheAndWorkers(
+  files: readonly { name: string; bytes: Uint8Array }[],
+  signal?: AbortSignal,
+  customRoot?: FileSystemDirectoryHandle | OpfsDirectoryHandleLike,
+  customWorker?: () => Worker | WorkerLike,
+): Promise<Uint8Array[]> {
+  const schemaVersion: string = DEFAULT_CACHE_SCHEMA_VERSION;
+  const cache: OpfsCache = createOpfsCache({
+    namespace: "zumen-test",
+    coreVersion: "0.4.0",
+    schemaVersion,
+    maxBytes: 64 * 1024 * 1024,
+    maxEntries: 64,
+    root: customRoot,
+  });
+  const browserCache: OpfsCache = createBrowserOpfsCache({ root: () => navigator.storage.getDirectory() });
+  const key = await computeCacheKey({ input: files[0].bytes, kind: "scene", options: { from: "space/0" } });
+  const existing: OpfsCacheEntry<{ format: string }> | undefined = await cache.get<{ format: string }>(key.key);
+  const stats: OpfsCacheStats = await browserCache.stats();
+  void existing;
+  void stats;
+
+  const pool: WorkerPool = createWorkerPool(() => fetch(wasmUrls.drawing), {
+    concurrency: 2,
+    maxQueue: 128,
+    idleTimeoutMs: 30_000,
+    createWorker: customWorker,
+  });
+  const browserPool: WorkerPool = createBrowserWorkerPool(fetch(wasmUrls.all), {
+    createWorker: () => new Worker("/worker.mjs", { type: "module" }),
+  });
+  const poolStats: WorkerPoolStats = browserPool.stats;
+  void poolStats;
+  browserPool.dispose();
+
+  try {
+    const jobs: WorkerJob[] = files.map((file) => ({
+      inputs: { [file.name]: file.bytes },
+      calls: [
+        { request: { op: "open", input: file.name, doc: file.name } },
+        { request: { op: "scene", doc: file.name, from: "space/0" }, take: true },
+      ],
+    }));
+    const batch: WorkerJobResult[] = await pool.runAll(jobs, { signal });
+    const settled: PromiseSettledResult<WorkerJobResult>[] = await pool.runAllSettled(jobs, { signal });
+    void settled;
+
+    const cached: OpfsCacheComputeResult<{ format: string }> = await cache.getOrCompute(
+      { input: files[0].bytes, kind: "scene", options: { from: "space/0" } },
+      async () => ({ blob: batch[0].blob, meta: { format: "dxf" } }),
+    );
+    await cache.prune();
+    await cache.delete(cached.key);
+    await cache.clear();
+    return batch.map((item) => item.blob ?? new Uint8Array());
+  } finally {
+    pool.dispose();
+  }
 }

@@ -8,6 +8,8 @@ export type * from "./messages.js";
 export { Scene, readScene } from "./scene.js";
 export * from "./scene3d.js";
 export * from "./scene3d-layout.js";
+export * from "./opfs-cache.js";
+export * from "./worker-pool.js";
 
 /** バイト列 */
 export type Bytes = ArrayBuffer | ArrayBufferView;
