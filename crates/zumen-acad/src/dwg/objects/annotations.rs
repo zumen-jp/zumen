@@ -5,11 +5,26 @@ use super::*;
 /// TEXT のフィールド（ODS 5.4.1 の 20.4.3、R2000）。DataFlags のビットが立つフィールドは記録されず、既定の値なので
 /// 置かない。高さ（40）は DD で書かれないのでいつも置く
 pub(super) fn text(bits: &mut Bits) -> Option<Vec<Value>> {
+    let mut utf16 = Vec::new();
+    let mut buf = Vec::new();
+    let mut pool = Vec::new();
+    let mut values = Vec::with_capacity(8);
+    text_into(bits, &mut utf16, &mut buf, &mut pool, &mut values)?;
+    Some(values)
+}
+
+pub(super) fn text_into(
+    bits: &mut Bits,
+    utf16_buf: &mut Vec<u16>,
+    text_buf: &mut Vec<u8>,
+    text_pool: &mut Vec<Vec<u8>>,
+    values: &mut Vec<Value>,
+) -> Option<()> {
     let flags = bits.rc()?;
     let absent = |bit: u8| flags & bit != 0;
     let elevation = if absent(0x01) { 0.0 } else { bits.rd()? };
     let (x, y) = (bits.rd()?, bits.rd()?);
-    let mut values = vec![real(10, x), real(20, y), real(30, elevation)];
+    values.extend([real(10, x), real(20, y), real(30, elevation)]);
     let alignment = if absent(0x02) {
         None
     } else {
@@ -19,7 +34,7 @@ pub(super) fn text(bits: &mut Bits) -> Option<Vec<Value>> {
     let extrusion = if bits.bit()? {
         None
     } else {
-        Some(point3(bits, 210)?)
+        Some(point3_arr(bits, 210)?)
     };
     if !bits.bit()? {
         values.push(real(39, bits.bd()?));
@@ -34,7 +49,8 @@ pub(super) fn text(bits: &mut Bits) -> Option<Vec<Value>> {
     if !absent(0x10) {
         values.push(real(41, bits.rd()?));
     }
-    values.push(text_value(1, &bits.text()?));
+    bits.text_into(utf16_buf, text_buf)?;
+    values.push(pooled_text_value(text_pool, 1, text_buf));
     for (bit, code) in [(0x20, 71), (0x40, 72), (0x80, 73)] {
         if !absent(bit) {
             values.push(int(code, i64::from(bits.bs()?)));
@@ -43,18 +59,46 @@ pub(super) fn text(bits: &mut Bits) -> Option<Vec<Value>> {
     if let Some((x, y)) = alignment {
         values.extend([real(11, x), real(21, y), real(31, elevation)]);
     }
-    values.extend(extrusion.into_iter().flatten());
-    Some(values)
+    if let Some(extrusion) = extrusion {
+        values.extend(extrusion);
+    }
+    Some(())
 }
 
 /// ATTRIB・ATTDEF のフィールド（ODS 5.4.1 の 20.4.4・20.4.5、R2000）。TEXT のフィールドに続けて、タグ（2）・フィールドの長さ
 /// （73）・フラグ（70）を、ATTDEF は問い（3）も置く。DXF は縦の合わせを 74 に書くので、TEXT の 73 を 74 に
 /// 移す。フィールドの長さは 0 でなければ置く
 pub(in crate::dwg) fn attribute(bits: &mut Bits, definition: bool) -> Option<Vec<Value>> {
-    let mut values = text(bits)?;
-    for value in &mut values {
-        if value.code == 73 {
-            value.code = 74;
+    let mut utf16 = Vec::new();
+    let mut buf = Vec::new();
+    let mut pool = Vec::new();
+    let mut values = Vec::with_capacity(12);
+    attribute_into(
+        bits,
+        definition,
+        &mut utf16,
+        &mut buf,
+        &mut pool,
+        &mut values,
+    )?;
+    Some(values)
+}
+
+pub(super) fn attribute_into(
+    bits: &mut Bits,
+    definition: bool,
+    utf16_buf: &mut Vec<u16>,
+    text_buf: &mut Vec<u8>,
+    text_pool: &mut Vec<Vec<u8>>,
+    values: &mut Vec<Value>,
+) -> Option<()> {
+    let start = values.len();
+    text_into(bits, utf16_buf, text_buf, text_pool, values)?;
+    if let Some(slice) = values.get_mut(start..) {
+        for value in slice {
+            if value.code == 73 {
+                value.code = 74;
+            }
         }
     }
     // R2010 からは、名前の前に属性のバージョン（RC、DXF の 280）が、フラグの後に位置を固定するか（B、DXF の
@@ -85,7 +129,8 @@ pub(in crate::dwg) fn attribute(bits: &mut Bits, definition: bool) -> Option<Vec
             embedded.extend(columns);
         }
     }
-    values.push(text_value(2, &bits.text()?));
+    bits.text_into(utf16_buf, text_buf)?;
+    values.push(pooled_text_value(text_pool, 2, text_buf));
     let length = bits.bs()?;
     if length != 0 {
         values.push(int(73, i64::from(length)));
@@ -98,10 +143,11 @@ pub(in crate::dwg) fn attribute(bits: &mut Bits, definition: bool) -> Option<Vec
         if r2010 {
             bits.rc()?;
         }
-        values.push(text_value(3, &bits.text()?));
+        bits.text_into(utf16_buf, text_buf)?;
+        values.push(pooled_text_value(text_pool, 3, text_buf));
     }
     values.extend(embedded);
-    Some(values)
+    Some(())
 }
 
 /// TOLERANCE のフィールド（ODS 5.4.1 の 20.4.49、R2000）。挿入点（10）と文字（1）を置き、X 軸の向き（11）と
@@ -270,7 +316,18 @@ pub(in crate::dwg) fn insert_with_owned(
     grid: bool,
     owned_count: &mut Option<i32>,
 ) -> Option<Vec<Value>> {
-    let mut values = point3(bits, 10)?;
+    let mut values = Vec::with_capacity(8);
+    insert_into(bits, grid, owned_count, &mut values)?;
+    Some(values)
+}
+
+pub(super) fn insert_into(
+    bits: &mut Bits,
+    grid: bool,
+    owned_count: &mut Option<i32>,
+    values: &mut Vec<Value>,
+) -> Option<()> {
+    values.extend(point3_arr(bits, 10)?);
     let (x, y, z) = match bits.bb()? {
         3 => (1.0, 1.0, 1.0),
         1 => (1.0, bits.dd(1.0)?, bits.dd(1.0)?),
@@ -292,7 +349,7 @@ pub(in crate::dwg) fn insert_with_owned(
     if rotation != 0.0 {
         values.push(real(50, rotation.to_degrees()));
     }
-    let extrusion = point3(bits, 210)?;
+    let extrusion = point3_arr(bits, 210)?;
     if !is_up(&extrusion) {
         values.extend(extrusion);
     }
@@ -319,7 +376,7 @@ pub(in crate::dwg) fn insert_with_owned(
             }
         }
     }
-    Some(values)
+    Some(())
 }
 
 /// MTEXT のフィールド（ODS 5.4.1 の 20.4.46、R2000）。文字列は DXF と同じく、250 バイトずつの 3 と、残りの 1 に

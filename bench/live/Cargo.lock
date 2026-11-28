@@ -745,6 +745,7 @@ dependencies = [
  "libm",
  "zumen-base",
  "zumen-building",
+ "zumen-crs",
  "zumen-geom3d",
 ]
 

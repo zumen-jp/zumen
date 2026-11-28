@@ -16,6 +16,7 @@ use zumen_base::{Cx, Diagnostic, Kind, Ref, SpecRef, codes};
 use zumen_sdk::{ByteRange, Codec, Error, FileModel, RecordInfo, Signature};
 
 mod bits;
+mod compact;
 mod edit;
 mod header;
 mod kinds;

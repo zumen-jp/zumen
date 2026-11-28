@@ -773,6 +773,182 @@ fn in_blocks(objects: &mut [Object], header: Header) {
     }
 }
 
+/// 1 レコード単位の DWG 復号で使い回すスレッド単位の作業領域。
+///
+/// 共有メモリ並列 wasm やネイティブ並列読み込みで、レコードごとの一時 `Vec` 確保による
+/// 大域アロケーターのロック競合を避けるために使う。各スレッドが 1 つ保持して繰り返し渡す。
+#[derive(Debug)]
+pub struct DwgDecodeScratch {
+    pub(super) values: Vec<Value>,
+    reactors: Vec<u64>,
+    records: Vec<RecordRef>,
+    xdata: Vec<(u64, Option<Vec<Xdata>>)>,
+    points_xy: Vec<(f64, f64)>,
+    bulges: Vec<f64>,
+    widths: Vec<(f64, f64)>,
+    utf16_buf: Vec<u16>,
+    text_buf: Vec<u8>,
+    pub(super) extra: Vec<Value>,
+    text_pool: Vec<Vec<u8>>,
+    pub(super) object: Object,
+}
+
+const MAX_TEXT_POOL: usize = 32;
+const MAX_RETAINED_BYTES: usize = 4096;
+const MAX_RETAINED_ITEMS: usize = 256;
+
+impl Default for DwgDecodeScratch {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl DwgDecodeScratch {
+    /// 空の作業領域を作る
+    pub fn new() -> Self {
+        Self {
+            values: Vec::new(),
+            reactors: Vec::new(),
+            records: Vec::new(),
+            xdata: Vec::new(),
+            points_xy: Vec::new(),
+            bulges: Vec::new(),
+            widths: Vec::new(),
+            utf16_buf: Vec::new(),
+            text_buf: Vec::new(),
+            extra: Vec::new(),
+            text_pool: Vec::new(),
+            object: Object {
+                kind: Vec::new(),
+                section: Section::Other(Vec::new()),
+                values: Vec::new(),
+                origin: Origin::New,
+            },
+        }
+    }
+
+    /// 直前に復号したオブジェクトを参照する
+    pub fn object(&self) -> &Object {
+        &self.object
+    }
+
+    /// 直前に復号したオブジェクトの所有権を取り出す（表・ブロック定義・用紙図形などの低頻度経路用）
+    pub fn take_object(&mut self) -> Object {
+        core::mem::replace(
+            &mut self.object,
+            Object {
+                kind: Vec::new(),
+                section: Section::Other(Vec::new()),
+                values: Vec::new(),
+                origin: Origin::New,
+            },
+        )
+    }
+
+    /// 次のレコード復号へ向けて、`Object` と一時列のバッファーを再利用プールへ回収して初期化する
+    pub(super) fn recycle_for_next(&mut self) {
+        recycle_value_buffers(&mut self.object.values, &mut self.text_pool);
+        recycle_value_buffers(&mut self.values, &mut self.text_pool);
+        recycle_value_buffers(&mut self.extra, &mut self.text_pool);
+        self.object.kind.clear();
+        if self.object.kind.capacity() > MAX_RETAINED_BYTES {
+            self.object.kind.shrink_to(MAX_RETAINED_BYTES);
+        }
+        self.reactors.clear();
+        if self.reactors.capacity() > MAX_RETAINED_ITEMS {
+            self.reactors.shrink_to(MAX_RETAINED_ITEMS);
+        }
+        self.records.clear();
+        if self.records.capacity() > MAX_RETAINED_ITEMS {
+            self.records.shrink_to(MAX_RETAINED_ITEMS);
+        }
+        self.xdata.clear();
+        if self.xdata.capacity() > MAX_RETAINED_ITEMS {
+            self.xdata.shrink_to(MAX_RETAINED_ITEMS);
+        }
+        self.points_xy.clear();
+        if self.points_xy.capacity() > MAX_RETAINED_ITEMS {
+            self.points_xy.shrink_to(MAX_RETAINED_ITEMS);
+        }
+        self.bulges.clear();
+        if self.bulges.capacity() > MAX_RETAINED_ITEMS {
+            self.bulges.shrink_to(MAX_RETAINED_ITEMS);
+        }
+        self.widths.clear();
+        if self.widths.capacity() > MAX_RETAINED_ITEMS {
+            self.widths.shrink_to(MAX_RETAINED_ITEMS);
+        }
+        self.utf16_buf.clear();
+        if self.utf16_buf.capacity() > MAX_RETAINED_BYTES {
+            self.utf16_buf.shrink_to(MAX_RETAINED_BYTES);
+        }
+        self.text_buf.clear();
+        if self.text_buf.capacity() > MAX_RETAINED_BYTES {
+            self.text_buf.shrink_to(MAX_RETAINED_BYTES);
+        }
+    }
+
+    /// 再利用プールから `Vec<u8>` を取り出して `src` を写す
+    pub(super) fn clone_bytes(&mut self, src: &[u8]) -> Vec<u8> {
+        take_pooled_bytes(&mut self.text_pool, src)
+    }
+}
+
+fn recycle_value_buffers(values: &mut Vec<Value>, pool: &mut Vec<Vec<u8>>) {
+    for value in values.drain(..) {
+        match value.data {
+            Data::Text(mut buf) | Data::Binary(mut buf)
+                if pool.len() < MAX_TEXT_POOL
+                    && buf.capacity() > 0
+                    && buf.capacity() <= MAX_RETAINED_BYTES =>
+            {
+                buf.clear();
+                pool.push(buf);
+            }
+            _ => {}
+        }
+    }
+    if values.capacity() > MAX_RETAINED_ITEMS {
+        values.shrink_to(MAX_RETAINED_ITEMS);
+    }
+}
+
+fn take_pooled_bytes(pool: &mut Vec<Vec<u8>>, src: &[u8]) -> Vec<u8> {
+    let mut buf = pool.pop().unwrap_or_else(|| Vec::with_capacity(src.len()));
+    buf.clear();
+    buf.extend_from_slice(src);
+    buf
+}
+
+fn caret_into(text: &[u8], out: &mut Vec<u8>) {
+    out.clear();
+    out.reserve(text.len());
+    for &byte in text {
+        match byte {
+            0..0x20 => out.extend([b'^', byte + 0x40]),
+            b'^' => out.extend(*b"^ "),
+            _ => out.push(byte),
+        }
+    }
+}
+
+pub(super) fn pooled_text_value(pool: &mut Vec<Vec<u8>>, code: i16, text: &[u8]) -> Value {
+    let mut buf = pool.pop().unwrap_or_else(|| Vec::with_capacity(text.len()));
+    caret_into(text, &mut buf);
+    Value {
+        code,
+        data: Data::Text(buf),
+    }
+}
+
+/// `DwgDecodeScratch` に読んだフィールドのメタ情報
+pub(super) struct FieldsMeta {
+    pub(super) owner: Option<u64>,
+    xdic: Option<u64>,
+    layer: Option<u64>,
+    book: Option<u64>,
+}
+
 /// オブジェクトから読んだフィールド
 pub(super) struct Fields {
     /// 所有者（330）
@@ -794,12 +970,14 @@ pub(super) struct Fields {
 }
 
 /// 拡張データの値。画層は名前に直して 1003 に置く
+#[derive(Debug)]
 enum Xdata {
     Value(Value),
     Layer(u64),
 }
 
 /// 表のレコードを指すハンドル。`code` の値として、`record` の型のレコードの名前を置く
+#[derive(Debug)]
 struct RecordRef {
     code: i16,
     record: u16,
@@ -980,6 +1158,167 @@ impl Fields {
     }
 }
 
+/// `scratch` に読んだフィールドを `scratch.object.values` と `scratch.extra` へ直接配置する。
+/// 配置順・診断・`before_copy` の呼び出し順序は [`Fields::place_in`] と完全に一致させる。
+#[allow(clippy::too_many_arguments)]
+pub(super) fn place_from_scratch<E>(
+    meta: FieldsMeta,
+    scratch: &mut DwgDecodeScratch,
+    names: &BTreeMap<u64, (u16, Vec<u8>)>,
+    books: &BTreeMap<u64, Vec<Value>>,
+    entry: &Entry,
+    cx: &mut Cx,
+    at: &Ref,
+    before_copy: &mut impl FnMut(u64, u64, &mut Cx) -> Result<(), E>,
+) -> Result<(), E> {
+    if let Some(xdic) = meta.xdic {
+        scratch.object.values.push(pooled_text_value(
+            &mut scratch.text_pool,
+            102,
+            b"{ACAD_XDICTIONARY",
+        ));
+        scratch.object.values.push(Value {
+            code: 360,
+            data: Data::Handle(xdic),
+        });
+        scratch
+            .object
+            .values
+            .push(pooled_text_value(&mut scratch.text_pool, 102, b"}"));
+    }
+    if !scratch.reactors.is_empty() {
+        before_copy(scratch.reactors.len() as u64 + 2, 0, cx)?;
+        scratch.object.values.push(pooled_text_value(
+            &mut scratch.text_pool,
+            102,
+            b"{ACAD_REACTORS",
+        ));
+        for reactor in scratch.reactors.drain(..) {
+            scratch.object.values.push(Value {
+                code: 330,
+                data: Data::Handle(reactor),
+            });
+        }
+        scratch
+            .object
+            .values
+            .push(pooled_text_value(&mut scratch.text_pool, 102, b"}"));
+    }
+    if let Some(owner) = meta.owner {
+        scratch.object.values.push(Value {
+            code: 330,
+            data: Data::Handle(owner),
+        });
+    }
+    if let Some(layer) = meta.layer {
+        match names.get(&layer).filter(|(record, _)| *record == LAYER) {
+            Some((_, name)) => {
+                before_copy(1, name.len() as u64, cx)?;
+                let buf = take_pooled_bytes(&mut scratch.text_pool, name);
+                scratch.object.values.push(Value {
+                    code: 8,
+                    data: Data::Text(buf),
+                });
+            }
+            None => cx.report(
+                Diagnostic::new(codes::DWG_LAYER_MISSING)
+                    .with("type", i64::from(entry.type_code))
+                    .at(at.clone())
+                    .cite(COMMON_ENTITY_HANDLES),
+            ),
+        }
+    }
+    if let Some(book) = meta.book.and_then(|handle| books.get(&handle)) {
+        check_values_copy(book, cx, before_copy)?;
+        let pos = scratch
+            .values
+            .iter()
+            .position(|v| v.code == 62)
+            .map_or(0, |pos| pos + 1);
+        scratch.values.splice(pos..pos, book.iter().cloned());
+    }
+    scratch.object.values.append(&mut scratch.values);
+    for r in scratch.records.drain(..) {
+        match names
+            .get(&r.handle)
+            .filter(|(record, _)| *record == r.record)
+        {
+            Some((_, name))
+                if (r.code == 6 && name.eq_ignore_ascii_case(b"ByLayer"))
+                    || (r.code == 7 && name.eq_ignore_ascii_case(b"Standard")) => {}
+            Some((_, name)) => {
+                before_copy(1, name.len() as u64, cx)?;
+                let buf = take_pooled_bytes(&mut scratch.text_pool, name);
+                scratch.object.values.push(Value {
+                    code: r.code,
+                    data: Data::Text(buf),
+                });
+            }
+            None => cx.report(
+                Diagnostic::new(codes::DWG_RECORD_MISSING)
+                    .with("type", i64::from(entry.type_code))
+                    .with("code", i64::from(r.code))
+                    .at(at.clone())
+                    .cite(COMMON_ENTITY_HANDLES),
+            ),
+        }
+    }
+    if !scratch.xdata.is_empty() {
+        for (app, items) in scratch.xdata.drain(..) {
+            let Some(items) = items else {
+                cx.report(
+                    Diagnostic::new(codes::DWG_XDATA_INVALID)
+                        .with("type", i64::from(entry.type_code))
+                        .at(at.clone())
+                        .cite(EXTENDED_DATA),
+                );
+                continue;
+            };
+            let mut group = Vec::with_capacity(items.len() + 1);
+            let mut missing = None;
+            match names.get(&app).filter(|(found, _)| *found == APPID) {
+                Some((_, name)) => {
+                    before_copy(1, name.len() as u64, cx)?;
+                    group.push(Value {
+                        code: 1001,
+                        data: Data::Text(take_pooled_bytes(&mut scratch.text_pool, name)),
+                    });
+                }
+                None => missing = Some(1001),
+            }
+            for item in items {
+                match item {
+                    Xdata::Value(value) => group.push(value),
+                    Xdata::Layer(handle) => match names
+                        .get(&handle)
+                        .filter(|(found, _)| *found == LAYER)
+                    {
+                        Some((_, name)) => {
+                            before_copy(1, name.len() as u64, cx)?;
+                            group.push(Value {
+                                code: 1003,
+                                data: Data::Text(take_pooled_bytes(&mut scratch.text_pool, name)),
+                            });
+                        }
+                        None => missing = missing.or(Some(1003)),
+                    },
+                }
+            }
+            match missing {
+                None => scratch.extra.extend(group),
+                Some(code) => cx.report(
+                    Diagnostic::new(codes::DWG_RECORD_MISSING)
+                        .with("type", i64::from(entry.type_code))
+                        .with("code", i64::from(code))
+                        .at(at.clone())
+                        .cite(EXTENDED_DATA),
+                ),
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn unmetered_copy(_: u64, _: u64, _: &mut Cx) -> Result<(), core::convert::Infallible> {
     Ok(())
 }
@@ -1033,6 +1372,314 @@ struct Common {
     /// 印刷スタイルのハンドルを持つか（印刷スタイルのフラグが 3）
     plotstyle_handle: bool,
     values: Vec<Value>,
+}
+
+/// `scratch` の作業領域を再利用しながらオブジェクトのデータを読む。読めなければ `None`。
+/// ホット経路の平面・基本図形ではレコードごとの一時 `Vec` 確保を行わない。
+pub(super) fn read_into_scratch(
+    data: &[u8],
+    release: Release,
+    entry: &Entry,
+    kind: &[u8],
+    entity: bool,
+    header: Option<Header>,
+    scratch: &mut DwgDecodeScratch,
+) -> Option<FieldsMeta> {
+    if !entity {
+        let fields = read(data, release, entry, kind, false, header)?;
+        scratch.values.clear();
+        scratch.values.extend(fields.values);
+        scratch.reactors.clear();
+        scratch.reactors.extend(fields.reactors);
+        scratch.records.clear();
+        scratch.records.extend(fields.records);
+        scratch.xdata.clear();
+        scratch.xdata.extend(fields.xdata);
+        return Some(FieldsMeta {
+            owner: fields.owner,
+            xdic: fields.xdic,
+            layer: fields.layer,
+            book: fields.book,
+        });
+    }
+
+    let mut bits = Bits::with_release(data, release);
+    let handles_at = match entry.handles {
+        Some(at) => {
+            bits.bot()?;
+            bits.split_strings(at)?;
+            at
+        }
+        None => {
+            bits.bs()?;
+            let at = usize::try_from(bits.rl()?).ok()?;
+            if release == Release::R2007 {
+                bits.split_strings(at)?;
+            }
+            at
+        }
+    };
+    bits.handle()?;
+    scratch.xdata.clear();
+    loop {
+        let size = usize::try_from(bits.bs()?).ok()?;
+        if size == 0 {
+            break;
+        }
+        let app = bits.handle()?.value;
+        scratch.text_buf.clear();
+        for _ in 0..size {
+            scratch.text_buf.push(bits.rc()?);
+        }
+        let parsed = xdata(&scratch.text_buf, release);
+        scratch.xdata.push((app, parsed));
+    }
+
+    scratch.values.clear();
+    let common = entity_data_into(&mut bits, &mut scratch.values)?;
+    let mut frozen = 0;
+    let mut slots = 0;
+    if bits.pos() <= handles_at {
+        match entry.type_code {
+            TEXT => text_into(
+                &mut bits,
+                &mut scratch.utf16_buf,
+                &mut scratch.text_buf,
+                &mut scratch.text_pool,
+                &mut scratch.values,
+            )?,
+            ATTRIB | ATTDEF => attribute_into(
+                &mut bits,
+                entry.type_code == ATTDEF,
+                &mut scratch.utf16_buf,
+                &mut scratch.text_buf,
+                &mut scratch.text_pool,
+                &mut scratch.values,
+            )?,
+            TOLERANCE => scratch.values.extend(tolerance(&mut bits)?),
+            LEADER => scratch.values.extend(leader(&mut bits)?),
+            MLINE => scratch.values.extend(mline(&mut bits)?),
+            VIEWPORT => scratch.values.extend(viewport(&mut bits, &mut frozen)?),
+            INSERT => insert_into(&mut bits, false, &mut None, &mut scratch.values)?,
+            MINSERT => insert_into(&mut bits, true, &mut None, &mut scratch.values)?,
+            MTEXT => {
+                scratch.values.extend(mtext(&mut bits)?);
+                if bits.release() >= Release::R2018 {
+                    scratch.values.extend(mtext_embedded(&mut bits, false)?);
+                }
+            }
+            LINE => line_into(&mut bits, &mut scratch.values)?,
+            ARC => arc_into(&mut bits, &mut scratch.values)?,
+            CIRCLE => circle_into(&mut bits, &mut scratch.values)?,
+            POINT => point_into(&mut bits, &mut scratch.values)?,
+            SOLID | TRACE => solid_into(&mut bits, &mut scratch.values)?,
+            FACE3D => face3d_into(&mut bits, &mut scratch.values)?,
+            SHAPE => scratch.values.extend(shape(&mut bits)?),
+            ELLIPSE => ellipse_into(&mut bits, &mut scratch.values)?,
+            RAY | XLINE => ray_into(&mut bits, &mut scratch.values)?,
+            LWPOLYLINE => lwpolyline_into(
+                &mut bits,
+                &mut scratch.points_xy,
+                &mut scratch.bulges,
+                &mut scratch.widths,
+                &mut scratch.values,
+            )?,
+            SPLINE => scratch.values.extend(spline(&mut bits)?),
+            VERTEX_2D => scratch.values.extend(vertex2d(&mut bits)?),
+            VERTEX_3D | VERTEX_MESH | VERTEX_PFACE => scratch.values.extend(vertex3d(&mut bits)?),
+            VERTEX_PFACE_FACE => scratch.values.extend(face_record(&mut bits)?),
+            POLYLINE_2D => scratch.values.extend(polyline2d(&mut bits)?),
+            POLYLINE_3D => scratch.values.extend(polyline3d(&mut bits)?),
+            POLYLINE_PFACE => scratch.values.extend(polyface(&mut bits)?),
+            POLYLINE_MESH => scratch.values.extend(mesh(&mut bits)?),
+            DIMENSION_ORDINATE..=DIMENSION_DIAMETER => scratch
+                .values
+                .extend(dimension(&mut bits, entry.type_code)?),
+            _ if kind == b"ARC_DIMENSION" => {
+                scratch.values.extend(dimension(&mut bits, ARC_DIMENSION)?)
+            }
+            _ if kind == b"HATCH" => scratch.values.extend(hatch(&mut bits)?),
+            _ if kind == b"IMAGE" => scratch.values.extend(image(&mut bits, release)?),
+            _ if kind == b"MULTILEADER" => scratch
+                .values
+                .extend(multileader(&mut bits, release, &mut slots, None)?),
+            _ if kind == b"ACAD_TABLE" && release < Release::R2010 => scratch
+                .values
+                .extend(table(&mut bits, release, &mut slots)?),
+            _ if kind == b"ACAD_TABLE" => scratch
+                .values
+                .extend(table_content(&mut bits, release, &mut slots)?),
+            _ => {}
+        }
+    }
+    bits.seek(handles_at);
+    let owner = match common.entmode {
+        0 => Some(bits.handle()?.resolve(entry.handle)?),
+        1 => header.map(|h| h.paper),
+        2 => header.map(|h| h.model),
+        _ => None,
+    };
+    scratch.reactors.clear();
+    for _ in 0..common.reactors {
+        scratch.reactors.push(bits.handle()?.resolve(entry.handle)?);
+    }
+    let xdic = if common.xdic {
+        Some(bits.handle()?.resolve(entry.handle)?).filter(|handle| *handle != 0)
+    } else {
+        None
+    };
+    if !common.no_links {
+        bits.handle()?;
+        bits.handle()?;
+    }
+    let book = if common.color_handle {
+        Some(bits.handle()?.resolve(entry.handle)?)
+    } else {
+        None
+    };
+    let layer = bits.handle()?.resolve(entry.handle)?;
+    scratch.records.clear();
+    if common.entmode == 1 {
+        scratch.values.push(int(67, 1));
+    }
+    match common.ltype_flags {
+        1 => scratch
+            .values
+            .push(pooled_text_value(&mut scratch.text_pool, 6, b"ByBlock")),
+        2 => scratch
+            .values
+            .push(pooled_text_value(&mut scratch.text_pool, 6, b"Continuous")),
+        3 => scratch.records.push(RecordRef {
+            code: 6,
+            record: LTYPE,
+            handle: bits.handle()?.resolve(entry.handle)?,
+        }),
+        _ => {}
+    }
+    if common.plotstyle_handle {
+        bits.handle()?;
+    }
+    for _ in 0..common.styles {
+        bits.handle()?;
+    }
+    if slots > 0 {
+        let mut read_handles = Vec::with_capacity(usize::try_from(slots).ok()?.min(data.len()));
+        for _ in 0..slots {
+            read_handles.push(bits.handle()?.resolve(entry.handle)?);
+        }
+        for value in &mut scratch.values {
+            if let Data::Handle(handle) = &mut value.data
+                && let Some(slot) = handle.checked_sub(SLOT)
+            {
+                *handle = *read_handles.get(usize::try_from(slot).ok()?)?;
+            }
+        }
+        if kind == b"ACAD_TABLE" {
+            if scratch
+                .values
+                .iter()
+                .any(|v| v.code == 344 && v.data != Data::Handle(0))
+            {
+                return None;
+            }
+            let mut kept = Vec::with_capacity(scratch.values.len());
+            for value in scratch.values.drain(..) {
+                match (value.code, &value.data) {
+                    (2, Data::Handle(handle)) => scratch.records.push(RecordRef {
+                        code: 2,
+                        record: BLOCK_RECORD,
+                        handle: *handle,
+                    }),
+                    (7, Data::Handle(handle)) => scratch.records.push(RecordRef {
+                        code: 7,
+                        record: STYLE,
+                        handle: *handle,
+                    }),
+                    _ => kept.push(value),
+                }
+            }
+            scratch.values = kept;
+        }
+        scratch
+            .values
+            .retain(|v| !matches!(v.data, Data::Handle(0)));
+    }
+    if kind == b"IMAGE" {
+        for (code, before) in [(340, 70), (360, 71)] {
+            let handle = Value {
+                code,
+                data: Data::Handle(bits.handle()?.resolve(entry.handle)?),
+            };
+            let pos = scratch
+                .values
+                .iter()
+                .position(|v| v.code == before)
+                .unwrap_or(scratch.values.len());
+            scratch.values.insert(pos, handle);
+        }
+    }
+    if kind == b"HATCH" {
+        let mut placed = Vec::with_capacity(scratch.values.len());
+        for value in scratch.values.drain(..) {
+            let count = match (value.code, &value.data) {
+                (97, Data::Int(count)) => *count,
+                _ => 0,
+            };
+            placed.push(value);
+            for _ in 0..count {
+                placed.push(Value {
+                    code: 330,
+                    data: Data::Handle(bits.handle()?.resolve(entry.handle)?),
+                });
+            }
+        }
+        scratch.values = placed;
+    }
+    for _ in 0..frozen {
+        scratch.values.push(Value {
+            code: 341,
+            data: Data::Handle(bits.handle()?.resolve(entry.handle)?),
+        });
+    }
+    let pointed: &[(i16, u16)] = match entry.type_code {
+        TEXT | MTEXT | ATTRIB | ATTDEF => &[(7, STYLE)],
+        INSERT | MINSERT => &[(2, BLOCK_RECORD)],
+        DIMENSION_ORDINATE..=DIMENSION_DIAMETER => &[(3, DIMSTYLE), (2, BLOCK_RECORD)],
+        _ if kind == b"ARC_DIMENSION" => &[(3, DIMSTYLE), (2, BLOCK_RECORD)],
+        TOLERANCE => &[(3, DIMSTYLE)],
+        LEADER => &[(3, DIMSTYLE)],
+        _ => &[],
+    };
+    if matches!(entry.type_code, LEADER | MLINE) {
+        let annotation = bits.handle()?.resolve(entry.handle)?;
+        if annotation != 0 {
+            scratch.values.push(Value {
+                code: 340,
+                data: Data::Handle(annotation),
+            });
+        }
+        if entry.type_code == MLINE {
+            scratch.records.push(RecordRef {
+                code: 2,
+                record: MLINESTYLE,
+                handle: annotation,
+            });
+        }
+    }
+    for &(code, record) in pointed {
+        let handle = bits.handle()?.resolve(entry.handle)?;
+        scratch.records.push(RecordRef {
+            code,
+            record,
+            handle,
+        });
+    }
+    Some(FieldsMeta {
+        owner,
+        xdic,
+        layer: Some(layer),
+        book,
+    })
 }
 
 /// オブジェクトのデータを読む。読めなければ `None`
@@ -1584,10 +2231,41 @@ fn xdata(bytes: &[u8], release: Release) -> Option<Vec<Xdata>> {
     }
 }
 
+struct CommonMeta {
+    picture: Option<(usize, usize)>,
+    entmode: u8,
+    reactors: u32,
+    xdic: bool,
+    no_links: bool,
+    color_handle: bool,
+    color_at: usize,
+    styles: usize,
+    ltype_flags: u8,
+    plotstyle_handle: bool,
+}
+
 /// 図形の共通のフィールド（ODS 5.4.1 の 20.4.1）。既定の値でない色（62）・線種の尺度（48）・
 /// 非表示（60）・透過性（440）を値にする。R2004 からは、リアクターの数の後に拡張辞書がないことを表す B があり、
 /// 前後の図形のハンドルはない
 fn entity_data(bits: &mut Bits) -> Option<Common> {
+    let mut values = Vec::new();
+    let meta = entity_data_into(bits, &mut values)?;
+    Some(Common {
+        picture: meta.picture,
+        entmode: meta.entmode,
+        reactors: meta.reactors,
+        xdic: meta.xdic,
+        no_links: meta.no_links,
+        color_handle: meta.color_handle,
+        color_at: meta.color_at,
+        styles: meta.styles,
+        ltype_flags: meta.ltype_flags,
+        plotstyle_handle: meta.plotstyle_handle,
+        values,
+    })
+}
+
+fn entity_data_into(bits: &mut Bits, values: &mut Vec<Value>) -> Option<CommonMeta> {
     // 図形の絵の大きさは、R2010 からは BLL
     let picture = if bits.bit()? {
         let size = if bits.release() >= Release::R2010 {
@@ -1633,7 +2311,6 @@ fn entity_data(bits: &mut Bits) -> Option<Common> {
     }
     let invisible = bits.bs()?;
     let weight = bits.rc()?;
-    let mut values = Vec::new();
     // 真の色は、DXF が近い番号を 62 に置くが、近さの決まりが分からないので 420 だけを置く
     match color.rgb {
         Some(rgb) => values.push(int(420, i64::from(rgb))),
@@ -1654,7 +2331,7 @@ fn entity_data(bits: &mut Bits) -> Option<Common> {
     if let Some(weight) = lineweight(u16::from(weight)).filter(|weight| *weight != -1) {
         values.push(int(370, weight));
     }
-    Some(Common {
+    Some(CommonMeta {
         picture,
         entmode,
         reactors,
@@ -1665,13 +2342,18 @@ fn entity_data(bits: &mut Bits) -> Option<Common> {
         styles,
         ltype_flags,
         plotstyle_handle: plotstyle_flags == 3,
-        values,
     })
 }
 
 /// 押し出しの向きが既定の (0, 0, 1) か
 fn is_up(extrusion: &[Value]) -> bool {
-    reals(extrusion) == [Some(0.0), Some(0.0), Some(1.0)]
+    matches!(
+        extrusion,
+        [x, y, z]
+            if x.data == Data::Real(0.0)
+                && y.data == Data::Real(0.0)
+                && z.data == Data::Real(1.0)
+    )
 }
 
 /// 値の実数の並び
@@ -1690,13 +2372,18 @@ fn point2(bits: &mut Bits, code: i16) -> Option<Vec<Value>> {
     Some(vec![real(code, bits.rd()?), real(code + 10, bits.rd()?)])
 }
 
-/// 3BD の点を、`code`・`code + 10`・`code + 20` に置く
-fn point3(bits: &mut Bits, code: i16) -> Option<Vec<Value>> {
-    Some(vec![
+/// 3BD の点を、`code`・`code + 10`・`code + 20` に置く（固定長配列版・確保なし）
+fn point3_arr(bits: &mut Bits, code: i16) -> Option<[Value; 3]> {
+    Some([
         real(code, bits.bd()?),
         real(code + 10, bits.bd()?),
         real(code + 20, bits.bd()?),
     ])
+}
+
+/// 3BD の点を、`code`・`code + 10`・`code + 20` に置く
+fn point3(bits: &mut Bits, code: i16) -> Option<Vec<Value>> {
+    Some(point3_arr(bits, code)?.to_vec())
 }
 
 /// BT の厚さ（39）と BE の押し出しの向き（210・220・230）を、既定の値でなければ置く
@@ -1707,7 +2394,7 @@ fn thickness_and_extrusion(bits: &mut Bits, values: &mut Vec<Value>) -> Option<(
     }
     // BE: 1 なら押し出しの向きは (0, 0, 1)
     if !bits.bit()? {
-        values.extend(point3(bits, 210)?);
+        values.extend(point3_arr(bits, 210)?);
     }
     Some(())
 }

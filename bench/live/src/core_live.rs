@@ -194,6 +194,14 @@ impl Live {
         }
     }
 
+    fn save_compact(&self, cx: &mut Cx<'_>) -> Result<Vec<u8>, Error> {
+        match self {
+            Self::Acad(live) => live.save_compact(cx),
+            Self::Jww(live) => live.save(cx),
+            Self::Sxf(live) => live.save(cx),
+        }
+    }
+
     fn select(&self, target: &Target, cx: &mut Cx<'_>) -> Result<usize, Error> {
         match self {
             Self::Acad(live) => {
@@ -614,6 +622,334 @@ fn measure(
     Ok(())
 }
 
+fn strip_bytes(source: &mut zumen_base::Ref) {
+    let mut next = zumen_base::Ref::default();
+    if let Some(id) = source.id() {
+        next = next.with_id(id);
+    }
+    if let Some(record) = source.record() {
+        next = next.with_record(record);
+    }
+    if let Some(key) = source.key() {
+        next = next.with_key(key);
+    }
+    *source = next;
+}
+
+fn without_byte_offsets(mut drawing: Drawing2D) -> Drawing2D {
+    for space in &mut drawing.spaces {
+        for el in &mut space.elements {
+            strip_bytes(&mut el.source);
+        }
+    }
+    for sheet in &mut drawing.sheets {
+        strip_bytes(&mut sheet.source);
+        for el in &mut sheet.elements {
+            strip_bytes(&mut el.source);
+        }
+        for view in &mut sheet.views {
+            strip_bytes(&mut view.source);
+        }
+    }
+    for layer in &mut drawing.layers {
+        strip_bytes(&mut layer.source);
+    }
+    for lt in &mut drawing.line_types {
+        strip_bytes(&mut lt.source);
+    }
+    for ds in &mut drawing.dimension_styles {
+        strip_bytes(&mut ds.source);
+    }
+    for ts in &mut drawing.text_styles {
+        strip_bytes(&mut ts.source);
+    }
+    for sym in &mut drawing.symbols {
+        strip_bytes(&mut sym.source);
+        for el in &mut sym.space.elements {
+            strip_bytes(&mut el.source);
+        }
+    }
+    drawing
+}
+
+fn same_semantic_model(
+    label: &str,
+    actual: &Probe<Drawing2D>,
+    expected: &Probe<Drawing2D>,
+    failed: &mut usize,
+) {
+    let model_eq = match (&actual.result, &expected.result) {
+        (Ok(left), Ok(right)) => {
+            without_byte_offsets(left.clone()) == without_byte_offsets(right.clone())
+        }
+        _ => false,
+    };
+    check(&format!("{label}.model"), model_eq, failed);
+    check(
+        &format!("{label}.diagnostics"),
+        actual.diagnostics == expected.diagnostics,
+        failed,
+    );
+    if let (Ok(left), Ok(right)) = (&actual.result, &expected.result) {
+        check(
+            &format!("{label}.ids_hashes"),
+            identities(left) == identities(right),
+            failed,
+        );
+    }
+}
+
+fn compare_save_compact(
+    extension: &str,
+    bytes: &[u8],
+    threads: usize,
+    decoded: u64,
+    evidence: Option<&Path>,
+) -> Result<(), String> {
+    let mut failures = 0;
+    let mut live = required(
+        probe(decoded, |cx| Live::open(extension, bytes, threads, cx)),
+        "live.open",
+    )?;
+    let before = probe(decoded, |cx| live.drawing(cx));
+    let target = target(
+        before
+            .result
+            .as_ref()
+            .map_err(|error| format!("drawing: {error:?}"))?,
+    )?;
+    let initial_compact = required(
+        probe(decoded, |cx| live.save_compact(cx)),
+        "initial.save_compact",
+    )?;
+    check(
+        "initial.compact_bytes",
+        initial_compact == bytes,
+        &mut failures,
+    );
+    record(evidence, "initial", &initial_compact, &before)?;
+
+    let mut seen = target.seen;
+    for step in 0..2 {
+        let changes = Changes {
+            document: None,
+            edits: vec![Edit::Transform {
+                target: seen,
+                transform: Affine::translation(1.25, -0.75),
+            }],
+        };
+        let applied = required(probe(decoded, |cx| live.apply(&changes, cx)), "live.apply")?;
+        let first = applied.applied.first().ok_or("変更の結果がない")?;
+        seen = Seen {
+            id: first.id.clone().ok_or("変更後の ID がない")?,
+            hash: first.hash.ok_or("変更後のハッシュがない")?,
+        };
+        let held = probe(decoded, |cx| live.drawing(cx));
+        let full_saved = required(probe(decoded, |cx| live.save(cx)), "live.save")?;
+        let compact_saved = required(
+            probe(decoded, |cx| live.save_compact(cx)),
+            "live.save_compact",
+        )?;
+        record(evidence, &format!("step{step}"), &compact_saved, &held)?;
+
+        let reread_full = required(
+            probe(decoded, |cx| Current::open(extension, &full_saved, cx)),
+            "reread_full.open",
+        )?;
+        let reread_full_model = probe(decoded, |cx| reread_full.drawing(cx));
+        let reread_compact = required(
+            probe(decoded, |cx| Current::open(extension, &compact_saved, cx)),
+            "reread_compact.open",
+        )?;
+        let reread_compact_model = probe(decoded, |cx| reread_compact.drawing(cx));
+        same_semantic_model(
+            &format!("step{step}.compact_vs_full"),
+            &reread_compact_model,
+            &reread_full_model,
+            &mut failures,
+        );
+        same_semantic_model(
+            &format!("step{step}.compact_vs_held"),
+            &reread_compact_model,
+            &held,
+            &mut failures,
+        );
+    }
+
+    let after_compact = required(
+        probe(decoded, |cx| live.save_compact(cx)),
+        "after.save_compact",
+    )?;
+    let after_model = probe(decoded, |cx| live.drawing(cx));
+    for _ in 0..2 {
+        check(
+            "undo.changed",
+            required(probe(decoded, |cx| live.undo(cx)), "undo")?,
+            &mut failures,
+        );
+    }
+    let undone = probe(decoded, |cx| live.drawing(cx));
+    let undone_compact = required(
+        probe(decoded, |cx| live.save_compact(cx)),
+        "undo.save_compact",
+    )?;
+    record(evidence, "undo", &undone_compact, &undone)?;
+    same_model("undo", &undone, &before, &mut failures);
+    check(
+        "undo.save_compact",
+        undone_compact == initial_compact,
+        &mut failures,
+    );
+
+    for _ in 0..2 {
+        check(
+            "redo.changed",
+            required(probe(decoded, |cx| live.redo(cx)), "redo")?,
+            &mut failures,
+        );
+    }
+    let redone = probe(decoded, |cx| live.drawing(cx));
+    let redone_compact = required(
+        probe(decoded, |cx| live.save_compact(cx)),
+        "redo.save_compact",
+    )?;
+    record(evidence, "redo", &redone_compact, &redone)?;
+    same_model("redo", &redone, &after_model, &mut failures);
+    check(
+        "redo.save_compact",
+        redone_compact == after_compact,
+        &mut failures,
+    );
+    if failures == 0 {
+        Ok(())
+    } else {
+        Err(format!("追記保存の等価検査 {failures} 件が不一致"))
+    }
+}
+
+fn measure_save_compact(
+    extension: &str,
+    bytes: &[u8],
+    threads: usize,
+    runs: usize,
+    decoded: u64,
+) -> Result<(), String> {
+    let mut open_times = Vec::with_capacity(runs);
+    for _ in 0..runs {
+        let opened = probe(decoded, |cx| Live::open(extension, bytes, threads, cx));
+        open_times.push(opened.micros);
+        drop(required(opened, "live.open")?);
+    }
+    report("live.open_display", &mut open_times);
+
+    let mut live = required(
+        probe(decoded, |cx| Live::open(extension, bytes, threads, cx)),
+        "live.open",
+    )?;
+    println!("rows\t{}", live.live_count());
+    let drawing = required(probe(decoded, |cx| live.drawing(cx)), "live.drawing")?;
+    let target = target(&drawing)?;
+    drop(drawing);
+
+    let changes = Changes {
+        document: None,
+        edits: vec![Edit::Transform {
+            target: target.seen,
+            transform: Affine::translation(1.25, -0.75),
+        }],
+    };
+    let _ = required(probe(decoded, |cx| live.apply(&changes, cx)), "live.apply")?;
+
+    let mut full_times = Vec::with_capacity(runs);
+    let mut compact_times = Vec::with_capacity(runs);
+    let mut full_len = 0usize;
+    let mut compact_len = 0usize;
+    for _ in 0..runs {
+        let full = probe(decoded, |cx| live.save(cx));
+        full_times.push(full.micros);
+        full_len = required(full, "live.save")?.len();
+
+        let compact = probe(decoded, |cx| live.save_compact(cx));
+        compact_times.push(compact.micros);
+        compact_len = required(compact, "live.save_compact")?.len();
+    }
+    report("live.save", &mut full_times);
+    report("live.save_compact", &mut compact_times);
+    let full_med = full_times[full_times.len() / 2];
+    let compact_med = compact_times[compact_times.len() / 2];
+    println!(
+        "ratio\tsave_compact/save\t{:.6}\tspeedup={:.2}x\tsave_bytes={full_len}\tcompact_bytes={compact_len}",
+        compact_med / full_med,
+        full_med / compact_med
+    );
+    Ok(())
+}
+
+fn write_compact_sample(input: &Path, output: &Path, decoded: u64) -> Result<(), String> {
+    let bytes = std::fs::read(input).map_err(|e| format!("{}: {e}", input.display()))?;
+    let mut live = required(
+        probe(decoded, |cx| AcadLive::open_with_threads(&bytes, 1, cx)),
+        "live.open",
+    )?;
+    let before = required(probe(decoded, |cx| live.drawing(cx)), "live.drawing")?;
+    let target = target(&before)?;
+    let target_id = target.seen.id.clone();
+
+    let mut seen = target.seen;
+    for (dx, dy) in [(1.25, -0.75), (2.5, 1.5)] {
+        let changes = Changes {
+            document: None,
+            edits: vec![Edit::Transform {
+                target: seen,
+                transform: Affine::translation(dx, dy),
+            }],
+        };
+        let applied = required(probe(decoded, |cx| live.apply(&changes, cx)), "live.apply")?;
+        let first = applied.first().ok_or("変更結果がない")?;
+        seen = Seen {
+            id: first.id.clone().ok_or("変更後 ID がない")?,
+            hash: first.hash.ok_or("変更後ハッシュがない")?,
+        };
+    }
+    let full = required(probe(decoded, |cx| live.save(cx)), "live.save")?;
+    let compact = required(
+        probe(decoded, |cx| live.save_compact(cx)),
+        "live.save_compact",
+    )?;
+    let full_model = required(
+        probe(decoded, |cx| Dwg::read(&full, cx)?.lift(cx)),
+        "reread.full",
+    )?;
+    let compact_model = required(
+        probe(decoded, |cx| Dwg::read(&compact, cx)?.lift(cx)),
+        "reread.compact",
+    )?;
+    if without_byte_offsets(full_model) != without_byte_offsets(compact_model.clone()) {
+        return Err("write-compact: 再読モデルが全体保存と不一致".to_owned());
+    }
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(output, &compact).map_err(|e| format!("{}: {e}", output.display()))?;
+
+    let mut summary = String::new();
+    let _: Result<(), std::convert::Infallible> =
+        id::each_element(&compact_model, |_, name, elem| {
+            if name == target_id
+                && let id::Found::Model(el) = elem
+            {
+                summary = format!("{:?}", el.shape);
+            }
+            Ok(())
+        });
+    println!(
+        "written\t{}\tbytes={}\ttarget={target_id}\tshape={summary}",
+        output.display(),
+        compact.len()
+    );
+    Ok(())
+}
+
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() >= 2 && args[0] == "generate-pure-diff" {
@@ -628,8 +964,11 @@ fn run() -> Result<(), String> {
         };
         return pure_diff::generate(out_dir, &counts);
     }
+    if args.len() == 3 && args[0] == "write-compact" {
+        return write_compact_sample(Path::new(&args[1]), Path::new(&args[2]), 16 * 1024);
+    }
     if args.len() < 2 || !args.len().is_multiple_of(2) {
-        return Err("使い方: core-live compare|measure|open <公開または合成の図面> [--threads 数] [--runs 数] [--decoded-mib 数] [--evidence-dir フォルダー] [--scenario default|pure-diff]".to_owned());
+        return Err("使い方: core-live compare|measure|open <公開または合成の図面> [--threads 数] [--runs 数] [--decoded-mib 数] [--evidence-dir フォルダー] [--scenario default|pure-diff|save-compact]".to_owned());
     }
     let mut threads = 1;
     let mut runs = 7;
@@ -649,8 +988,8 @@ fn run() -> Result<(), String> {
     if threads == 0 || runs == 0 || decoded == 0 {
         return Err("設定値は正の整数にする".to_owned());
     }
-    if !matches!(scenario, "default" | "pure-diff") {
-        return Err("scenario は default / pure-diff".to_owned());
+    if !matches!(scenario, "default" | "pure-diff" | "save-compact") {
+        return Err("scenario は default / pure-diff / save-compact".to_owned());
     }
     let path = Path::new(&args[1]);
     let extension = path
@@ -672,11 +1011,18 @@ fn run() -> Result<(), String> {
             let evidence = evidence.map(|dir| dir.join(path.file_stem().unwrap_or_default()));
             pure_diff::compare(&extension, &bytes, threads, decoded, evidence.as_deref())
         }
+        ("compare", "save-compact") => {
+            let evidence = evidence.map(|dir| dir.join(path.file_stem().unwrap_or_default()));
+            compare_save_compact(&extension, &bytes, threads, decoded, evidence.as_deref())
+        }
         ("compare", _) => {
             let evidence = evidence.map(|dir| dir.join(path.file_stem().unwrap_or_default()));
             compare(&extension, &bytes, threads, decoded, evidence.as_deref())
         }
         ("measure", "pure-diff") => pure_diff::measure(&extension, &bytes, threads, runs, decoded),
+        ("measure", "save-compact") => {
+            measure_save_compact(&extension, &bytes, threads, runs, decoded)
+        }
         ("measure", _) => measure(&extension, &bytes, threads, runs, decoded),
         ("open", _) => {
             let live = required(

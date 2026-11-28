@@ -14,10 +14,11 @@ use super::header::{self, Header};
 use super::kinds::{
     BLOCK, BLOCK_RECORD, DICTIONARY, DIMSTYLE, LAYER, LTYPE, MLINESTYLE, STYLE, VIEWPORT,
 };
+pub use super::objects::DwgDecodeScratch;
 use super::objects::{
     BLOCK_FIELDS, COMMON_ENTITY, Fields, check_copy, check_values_copy, code_page_name,
-    fast_direct_owner, is_table_record, kind as builtin_kind, number_anonymous,
-    read as read_fields, unmetered_copy,
+    fast_direct_owner, is_table_record, kind as builtin_kind, number_anonymous, place_from_scratch,
+    read as read_fields, read_into_scratch, unmetered_copy,
 };
 use super::objects::{entity_data_entmode, skip_extended_data};
 pub use super::write_back::{DwgControlOp, EncodedBornEx};
@@ -1323,8 +1324,23 @@ impl DwgSingle {
 
     /// `record` 番目のレコードを `DwgFile::objects` と同じ規則で 1 件だけ復号する（スレッド安全）
     pub fn decode_record(&self, file: &DwgFile, record: usize, cx: &mut Cx<'_>) -> Option<Object> {
-        match self.decode_record_in(file, record, cx, &mut unmetered_copy) {
-            Ok(object) => object,
+        let mut scratch = DwgDecodeScratch::new();
+        self.decode_record_with_scratch(file, record, &mut scratch, cx)?;
+        Some(scratch.take_object())
+    }
+
+    /// スレッド単位の作業領域 `scratch` を再利用して `record` 番目のレコードを 1 件だけ復号する（スレッド安全）。
+    /// 共有メモリ並列 wasm 等でレコードごとの一時確保を避けるため、返り値は `scratch` 内の参照とする。
+    pub fn decode_record_with_scratch<'s>(
+        &self,
+        file: &DwgFile,
+        record: usize,
+        scratch: &'s mut DwgDecodeScratch,
+        cx: &mut Cx<'_>,
+    ) -> Option<&'s Object> {
+        match self.decode_record_into_scratch(file, record, scratch, cx, &mut unmetered_copy) {
+            Ok(true) => Some(scratch.object()),
+            Ok(false) => None,
             Err(never) => match never {},
         }
     }
@@ -1347,73 +1363,90 @@ impl DwgSingle {
         Ok(Some((kind, section.clone())))
     }
 
-    fn decode_record_in<E>(
+    fn decode_record_into_scratch<E>(
         &self,
         file: &DwgFile,
         record: usize,
+        scratch: &mut DwgDecodeScratch,
         cx: &mut Cx<'_>,
         before_copy: &mut impl FnMut(u64, u64, &mut Cx) -> Result<(), E>,
-    ) -> Result<Option<Object>, E> {
+    ) -> Result<bool, E> {
         let Some(entry) = file.entries.get(record) else {
-            return Ok(None);
+            return Ok(false);
         };
+        scratch.recycle_for_next();
         let at = Ref::at_bytes(entry.span.start as u64, entry.span.end as u64);
         let resolved = self.decode_kind_in(entry.type_code, cx, before_copy)?;
         let handle_code = if entry.type_code == DIMSTYLE { 105 } else { 5 };
-        let mut values = vec![Value {
+        scratch.object.values.push(Value {
             code: handle_code,
             data: Data::Handle(entry.handle),
-        }];
-        let mut extra = Vec::new();
-        let (kind_vec, mut section) = match resolved {
+        });
+        let mut section = match resolved {
             Some((kname, sec)) => {
                 let entity = matches!(sec, Section::Entities | Section::Blocks);
-                let mut fields = read_fields(
+                let mut meta = read_into_scratch(
                     file.data(entry),
                     self.release,
                     entry,
                     kname,
                     entity,
                     self.header,
+                    scratch,
                 );
-                if let (Some(f), Some(&parent_owner)) =
-                    (fields.as_mut(), self.subentity_owners.get(&entry.handle))
+                if let (Some(m), Some(&parent_owner)) =
+                    (meta.as_mut(), self.subentity_owners.get(&entry.handle))
                 {
-                    f.owner = Some(parent_owner);
-                    f.values.retain(|v| v.code != 67);
+                    m.owner = Some(parent_owner);
+                    scratch.values.retain(|v| v.code != 67);
                 }
-                if let (BLOCK_RECORD, Some(hdr), Some(f)) =
-                    (entry.type_code, self.header, fields.as_mut())
+                if let (BLOCK_RECORD, Some(hdr), Some(_)) =
+                    (entry.type_code, self.header, meta.as_ref())
                     && entry.handle != hdr.model
                     && entry.handle != hdr.paper
                     && let Some((_, numbered)) = self.names.get(&entry.handle)
-                    && let Some(v2) = f.values.iter_mut().find(|v| v.code == 2)
+                    && let Some(pos) = scratch.values.iter().position(|v| v.code == 2)
                 {
                     before_copy(1, numbered.len() as u64, cx)?;
-                    v2.data = Data::Text(numbered.clone());
+                    let buf = scratch.clone_bytes(numbered);
+                    if let Some(v2) = scratch.values.get_mut(pos) {
+                        v2.data = Data::Text(buf);
+                    }
                 }
-                match fields {
-                    Some(f) => {
-                        let direct_owner = f.owner;
-                        let (mut own, xdata) =
-                            f.place_in(&self.names, &self.books, entry, cx, &at, before_copy)?;
+                match meta {
+                    Some(m) => {
+                        let direct_owner = m.owner;
+                        place_from_scratch(
+                            m,
+                            scratch,
+                            &self.names,
+                            &self.books,
+                            entry,
+                            cx,
+                            &at,
+                            before_copy,
+                        )?;
                         if entry.type_code == BLOCK_RECORD {
                             let mut seen_70 = false;
-                            own.retain(|val| {
+                            let mut idx = 0usize;
+                            scratch.object.values.retain(|val| {
+                                let is_handle = idx == 0;
+                                idx += 1;
+                                if is_handle {
+                                    return true;
+                                }
                                 let first_70 = val.code != 70 || !seen_70;
                                 seen_70 |= val.code == 70;
                                 !(first_70 && BLOCK_FIELDS.contains(&val.code))
                             });
                         }
-                        values.extend(own);
                         if entry.type_code == BLOCK
                             && let Some(owner) = direct_owner
                             && let Some(moved) = self.block_fields.get(&owner)
                         {
                             check_values_copy(moved, cx, before_copy)?;
-                            values.extend(moved.iter().cloned());
+                            scratch.object.values.extend(moved.iter().cloned());
                         }
-                        extra = xdata;
                     }
                     None => cx.report(
                         Diagnostic::new(codes::DWG_OBJECT_INVALID)
@@ -1423,7 +1456,8 @@ impl DwgSingle {
                     ),
                 }
                 before_copy(1, kname.len() as u64, cx)?;
-                (kname.to_vec(), sec)
+                scratch.object.kind.extend_from_slice(kname);
+                sec
             }
             None => {
                 cx.report(
@@ -1431,42 +1465,57 @@ impl DwgSingle {
                         .with("type", i64::from(entry.type_code))
                         .at(at),
                 );
-                (Vec::new(), Section::Other(Vec::new()))
+                Section::Other(Vec::new())
             }
         };
         if let Some(&vp_num) = self.viewport_numbers.get(&record) {
-            values.push(Value {
+            scratch.object.values.push(Value {
                 code: 69,
                 data: Data::Int(vp_num),
             });
         }
         if section == Section::Entities {
             // 所有者は、リアクターなどの 102 の組の外の初めの 330
-            let owner = crate::db::owner_of_values(&values);
+            let owner = crate::db::owner_of_values(&scratch.object.values);
             if self.in_block_definition(file, owner) {
                 section = Section::Blocks;
             }
         }
-        values.extend(extra);
-        Ok(Some(Object {
-            kind: kind_vec,
-            section,
-            values,
-            origin: Origin::Dwg {
-                offset: entry.span.start,
-                end: entry.span.end,
-            },
-        }))
+        if !scratch.extra.is_empty() {
+            scratch.object.values.append(&mut scratch.extra);
+        }
+        scratch.object.section = section;
+        scratch.object.origin = Origin::Dwg {
+            offset: entry.span.start,
+            end: entry.span.end,
+        };
+        Ok(true)
     }
 
-    /// 開くときに元レコードを共有予算で復号し、変換前の診断も呼び出し元へ報告する。
-    #[cfg(feature = "drawing")]
-    pub(crate) fn decode_record_open(
+    fn decode_record_in<E>(
         &self,
         file: &DwgFile,
         record: usize,
         cx: &mut Cx<'_>,
-    ) -> Result<Option<Object>, Error> {
+        before_copy: &mut impl FnMut(u64, u64, &mut Cx) -> Result<(), E>,
+    ) -> Result<Option<Object>, E> {
+        let mut scratch = DwgDecodeScratch::new();
+        if self.decode_record_into_scratch(file, record, &mut scratch, cx, before_copy)? {
+            Ok(Some(scratch.take_object()))
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// 開くときに作業領域 `scratch` を再利用しながら元レコードを共有予算で復号し、変換前の診断も報告する。
+    #[cfg(feature = "drawing")]
+    pub(crate) fn decode_record_open_with_scratch<'s>(
+        &self,
+        file: &DwgFile,
+        record: usize,
+        scratch: &'s mut DwgDecodeScratch,
+        cx: &mut Cx<'_>,
+    ) -> Result<Option<&'s Object>, Error> {
         let Some(entry) = file.entries.get(record) else {
             cx.check(Kind::Work, 1).map_err(|stop| stopped(cx, stop))?;
             return Ok(None);
@@ -1475,15 +1524,18 @@ impl DwgSingle {
         cx.check(Kind::Work, 1)
             .map_err(|stop| stopped_at(cx, stop, at.clone()))?;
         check_decode_input(file.data(entry).len(), cx)?;
-        let result = self
-            .decode_record_in(file, record, cx, &mut check_copy)
+        let decoded = self
+            .decode_record_into_scratch(file, record, scratch, cx, &mut check_copy)
             .map_err(|error| report_decode_error(error, cx))?;
         cx.check(Kind::Work, 0)
             .map_err(|stop| stopped_at(cx, stop, at))?;
-        if let Some(object) = &result {
+        if decoded {
+            let object = scratch.object();
             check_decoded_values(&object.kind, &object.values, cx)?;
+            Ok(Some(object))
+        } else {
+            Ok(None)
         }
-        Ok(result)
     }
 
     /// 編集対象の元レコードを共有予算で復号する。変換診断は開いたときに報告済み。
@@ -2058,6 +2110,38 @@ impl DwgSingle {
             new_seed,
             None,
             None,
+            cx,
+        )
+    }
+
+    /// ヘッダー変数・複数ブロック・表コントロールの変更も含め、複製と未変更ページの再圧縮を避けて
+    /// 追記・ページ流用保存（`save_compact`）を行う
+    #[allow(clippy::too_many_arguments)]
+    pub fn save_compact_with_headers(
+        &self,
+        file: &DwgFile,
+        staged: &BTreeMap<usize, Vec<u8>>,
+        removed_records: &BTreeSet<usize>,
+        removed_by_block: &BTreeMap<u64, BTreeSet<u64>>,
+        added: &[(u64, Vec<u8>, Option<u64>)],
+        control_ops: &[DwgControlOp],
+        new_seed: Option<u64>,
+        point_mode: Option<i16>,
+        point_size: Option<f64>,
+        cx: &mut Cx<'_>,
+    ) -> Result<Vec<u8>, Error> {
+        super::compact::save_compact(
+            file,
+            |h| self.record_of_handle(h),
+            self.has_duplicate_handle,
+            staged,
+            removed_records,
+            removed_by_block,
+            added,
+            control_ops,
+            new_seed,
+            point_mode,
+            point_size,
             cx,
         )
     }
@@ -2825,16 +2909,89 @@ mod tests {
                 continue;
             };
             assert_eq!(full.objects().len(), file.record_count());
+            let mut scratch = super::DwgDecodeScratch::new();
+            let mut d3 = Diagnostics::new();
             for rec in 0..file.record_count() {
                 let decoded =
                     single.decode_record(&file, rec, &mut Cx::new(&mut budget, &mut d2, &cancel));
+                let reused = single.decode_record_with_scratch(
+                    &file,
+                    rec,
+                    &mut scratch,
+                    &mut Cx::new(&mut budget, &mut d3, &cancel),
+                );
                 assert_eq!(
                     decoded.as_ref(),
                     full.objects().get(rec),
                     "record {rec} mismatch in {rel}"
                 );
+                assert_eq!(
+                    reused,
+                    decoded.as_ref(),
+                    "scratch decode record {rec} mismatch in {rel}"
+                );
             }
             assert_eq!(d1.len(), d2.len(), "diagnostics mismatch in {rel}");
+            assert_eq!(d1.len(), d3.len(), "scratch diagnostics mismatch in {rel}");
         }
+    }
+
+    #[cfg(feature = "drawing")]
+    #[test]
+    fn scratch_decode_open_shares_budget_and_cancellation_independently_of_capacity() {
+        let bytes = include_bytes!("../../../../samples/dwg/zumen-arcdim-r2018.dwg");
+        let mut budget = Budget::default();
+        let mut diag = Diagnostics::new();
+        let cancel = CancelToken::new();
+        let file = Dwg::read(bytes, &mut Cx::new(&mut budget, &mut diag, &cancel)).unwrap();
+        let single =
+            DwgSingle::from_file(&file, &mut Cx::new(&mut budget, &mut diag, &cancel)).unwrap();
+        let rec = (0..file.record_count())
+            .find(|&i| {
+                single
+                    .decode_record(&file, i, &mut Cx::new(&mut budget, &mut diag, &cancel))
+                    .is_some_and(|o| o.section == crate::Section::Entities)
+            })
+            .expect("entity record");
+        let expected = single
+            .decode_record(&file, rec, &mut Cx::new(&mut budget, &mut diag, &cancel))
+            .unwrap();
+
+        // 温まった作業領域と空の作業領域で予算使用量と境界停止が完全に一致すること
+        let mut warm = super::DwgDecodeScratch::new();
+        for i in 0..file.record_count() {
+            let _ = single.decode_record_with_scratch(
+                &file,
+                i,
+                &mut warm,
+                &mut Cx::new(&mut Budget::default(), &mut Diagnostics::new(), &cancel),
+            );
+        }
+        let measure = |scratch: &mut super::DwgDecodeScratch| {
+            let mut b = Budget::default();
+            let mut d = Diagnostics::new();
+            let obj = single
+                .decode_record_open_with_scratch(
+                    &file,
+                    rec,
+                    scratch,
+                    &mut Cx::new(&mut b, &mut d, &cancel),
+                )
+                .unwrap()
+                .cloned();
+            assert_eq!(obj.as_ref(), Some(&expected));
+            assert!(d.is_empty());
+            Kind::ALL.map(|k| b.used(k))
+        };
+        let mut cold = super::DwgDecodeScratch::new();
+        let cold_used = measure(&mut cold);
+        let warm_used = measure(&mut warm);
+        assert_eq!(cold_used, warm_used);
+
+        shared_decode(Some(expected.clone()), |cx| {
+            single
+                .decode_record_open_with_scratch(&file, rec, &mut warm, cx)
+                .map(|opt| opt.cloned())
+        });
     }
 }

@@ -298,6 +298,13 @@ impl Engine {
         }
     }
 
+    fn save_compact(&self, cx: &mut Cx<'_>) -> Option<Result<Vec<u8>, Error>> {
+        match self {
+            Self::Acad(v) => Some(v.save_compact(cx)),
+            Self::Jww(_) | Self::Sxf(_, _) | Self::Ifc(_) => None,
+        }
+    }
+
     fn row_count_2d(&self) -> Option<usize> {
         match self {
             Self::Acad(v) => Some(v.row_count()),
@@ -1123,8 +1130,13 @@ fn bounded_debug(value: &impl fmt::Debug, cx: &mut Cx<'_>) -> Result<Vec<u8>, Er
     Ok(out.bytes)
 }
 
-/// 保存・保持モデル・依存先の符号化。止まった取得は `None`。
-type Snapshot = (Option<Vec<u8>>, Option<Vec<u8>>, Option<Vec<Vec<u8>>>);
+/// 保存・保持モデル・依存先・追記保存の符号化。止まった取得は `None`。
+type Snapshot = (
+    Option<Vec<u8>>,
+    Option<Vec<u8>>,
+    Option<Vec<Vec<u8>>>,
+    Option<Vec<u8>>,
+);
 
 struct Trace {
     limits: Limits,
@@ -1158,11 +1170,48 @@ impl Trace {
         Some(bytes)
     }
 
+    fn compact_blob(&mut self, engine: &Engine) -> Option<Vec<u8>> {
+        if !matches!(engine, Engine::Acad(_)) {
+            return None;
+        }
+        let bytes = self
+            .call(self.limits, false, |cx| {
+                engine.save_compact(cx).unwrap_or(Err(Error::Unsupported))
+            })
+            .ok()?;
+        self.bytes.push(bytes.clone());
+        Some(bytes)
+    }
+
+    /// 追記保存（`save_compact`）について小さい予算・中断時のパニック禁止と決定性を試す
+    fn probe_save_compact(&mut self, engine: &Engine, seed: u64) {
+        if !matches!(engine, Engine::Acad(_)) {
+            return;
+        }
+        for (small_limits, cancel) in [
+            (
+                self.limits.with(Kind::Work, Limit::Finite(seed % 64)),
+                false,
+            ),
+            (
+                self.limits
+                    .with(Kind::DecodedBytes, Limit::Finite(seed % 512)),
+                false,
+            ),
+            (self.limits, true),
+        ] {
+            let _ = self.call(small_limits, cancel, |cx| {
+                engine.save_compact(cx).unwrap_or(Err(Error::Unsupported))
+            });
+        }
+    }
+
     fn snapshot(&mut self, engine: &Engine) -> Snapshot {
         (
             self.blob(|cx| engine.save(cx)),
             self.blob(|cx| engine.model(cx)),
             self.dependencies(engine),
+            self.compact_blob(engine),
         )
     }
 
@@ -1579,6 +1628,55 @@ impl Trace {
     }
 }
 
+fn strip_bytes(source: &mut Ref) {
+    let mut next = Ref::default();
+    if let Some(id) = source.id() {
+        next = next.with_id(id);
+    }
+    if let Some(record) = source.record() {
+        next = next.with_record(record);
+    }
+    if let Some(key) = source.key() {
+        next = next.with_key(key);
+    }
+    *source = next;
+}
+
+fn clear_source_bytes(drawing: &mut Drawing2D) {
+    for space in &mut drawing.spaces {
+        for el in &mut space.elements {
+            strip_bytes(&mut el.source);
+        }
+    }
+    for sheet in &mut drawing.sheets {
+        strip_bytes(&mut sheet.source);
+        for el in &mut sheet.elements {
+            strip_bytes(&mut el.source);
+        }
+        for view in &mut sheet.views {
+            strip_bytes(&mut view.source);
+        }
+    }
+    for layer in &mut drawing.layers {
+        strip_bytes(&mut layer.source);
+    }
+    for lt in &mut drawing.line_types {
+        strip_bytes(&mut lt.source);
+    }
+    for ds in &mut drawing.dimension_styles {
+        strip_bytes(&mut ds.source);
+    }
+    for ts in &mut drawing.text_styles {
+        strip_bytes(&mut ts.source);
+    }
+    for sym in &mut drawing.symbols {
+        strip_bytes(&mut sym.source);
+        for el in &mut sym.space.elements {
+            strip_bytes(&mut el.source);
+        }
+    }
+}
+
 fn wire_to_sdk_err(err: display_wire::Error) -> Error {
     match err {
         display_wire::Error::Invalid => Error::Invalid,
@@ -1638,6 +1736,40 @@ pub fn run(data: &[u8], format: Format, limits: Limits, threads: usize) -> Vec<V
         }
         let after_state = engine.state();
         let after = trace.snapshot(&engine);
+        trace.probe_save_compact(&engine, seed);
+        if matches!(format, Format::Dwg)
+            && let (Some(full_bytes), Some(compact_bytes)) = (&after.0, &after.3)
+        {
+            let reread = |bytes: &[u8]| -> Option<(Drawing2D, Vec<Diagnostic>)> {
+                let mut b = Budget::new(zumen_sdk::testkit::fuzz_call_limits());
+                let mut d = Diagnostics::new();
+                let c = CancelToken::new();
+                let mut cx = Cx::new(&mut b, &mut d, &c);
+                let live = AcadLive::open_dwg_with_threads(bytes, 1, &mut cx).ok()?;
+                let mut drawing = live.drawing(&mut cx).ok()?;
+                clear_source_bytes(&mut drawing);
+                let mut diags: Vec<Diagnostic> = d.iter().cloned().collect();
+                for diag in &mut diags {
+                    *diag = diag.clone();
+                }
+                Some((drawing, diags))
+            };
+            if let (Some((full_model, full_diag)), Some((compact_model, compact_diag))) =
+                (reread(full_bytes), reread(compact_bytes))
+            {
+                assert!(
+                    full_model == compact_model,
+                    "DWG の追記保存を再読した図面モデルが全体保存と一致しない"
+                );
+                let codes_of = |ds: &[Diagnostic]| -> Vec<zumen_base::Code> {
+                    ds.iter().map(Diagnostic::code).collect()
+                };
+                assert!(
+                    codes_of(&full_diag) == codes_of(&compact_diag),
+                    "DWG の追記保存を再読した診断が全体保存と一致しない"
+                );
+            }
+        }
         trace.row_targets(&engine, seed);
         trace.spatial_queries(&engine, seed);
         trace.ipc_reads(&engine, seed);

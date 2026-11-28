@@ -1453,9 +1453,24 @@ impl DwgLiveBacking {
         Ok(file)
     }
 
-    /// 後ろに足す（畳み込み）保存。複数段階の変更を 1 回のトランザクションとして書き出し、中間リビジョンを省く
+    /// 後ろに足す（追記・ページ流用）保存。複数段階の変更を 1 回の追記として書き出し、
+    /// R2000 では未変更バイト列を保ち、R2004〜R2018 では未変更ページを無再圧縮で流用する
     pub fn save_compact(&self, cx: &mut Cx<'_>) -> Result<Vec<u8>, Error> {
         let active = self.steps.get(..self.step_cursor).unwrap_or_default();
+        if active.is_empty() {
+            return self.single.save_compact_with_headers(
+                &self.base_file,
+                &BTreeMap::new(),
+                &BTreeSet::new(),
+                &BTreeMap::new(),
+                &[],
+                &[],
+                None,
+                None,
+                None,
+                cx,
+            );
+        }
         let touches_born_block = active.iter().any(|step| {
             step.step_removed_by_block
                 .keys()
@@ -1509,7 +1524,7 @@ impl DwgLiveBacking {
             (base, Some(cur)) if base != Some(cur) => Some(cur),
             _ => None,
         };
-        self.single.save_file_with_headers(
+        self.single.save_compact_with_headers(
             &self.base_file,
             &staged,
             &removed_records,

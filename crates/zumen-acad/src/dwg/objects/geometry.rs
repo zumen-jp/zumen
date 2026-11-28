@@ -4,6 +4,12 @@ use super::*;
 
 /// LINE のフィールド（ODS 5.4.1 の 20.4.17）。端点はいつも置き、厚さと押し出しの向きは既定でなければ置く
 pub(super) fn line(bits: &mut Bits) -> Option<Vec<Value>> {
+    let mut values = Vec::with_capacity(6);
+    line_into(bits, &mut values)?;
+    Some(values)
+}
+
+pub(super) fn line_into(bits: &mut Bits, values: &mut Vec<Value>) -> Option<()> {
     let flat = bits.bit()?;
     let start_x = bits.rd()?;
     let end_x = bits.dd(start_x)?;
@@ -15,51 +21,72 @@ pub(super) fn line(bits: &mut Bits) -> Option<Vec<Value>> {
         let start_z = bits.rd()?;
         (start_z, bits.dd(start_z)?)
     };
-    let mut values = vec![
+    values.extend([
         real(10, start_x),
         real(20, start_y),
         real(30, start_z),
         real(11, end_x),
         real(21, end_y),
         real(31, end_z),
-    ];
-    thickness_and_extrusion(bits, &mut values)?;
-    Some(values)
+    ]);
+    thickness_and_extrusion(bits, values)
 }
 
 /// CIRCLE のフィールド（ODS 5.4.1 の 20.4.20）。中心と半径
 pub(super) fn circle(bits: &mut Bits) -> Option<Vec<Value>> {
-    let mut values = point3(bits, 10)?;
-    values.push(real(40, bits.bd()?));
-    thickness_and_extrusion(bits, &mut values)?;
+    let mut values = Vec::with_capacity(4);
+    circle_into(bits, &mut values)?;
     Some(values)
+}
+
+pub(super) fn circle_into(bits: &mut Bits, values: &mut Vec<Value>) -> Option<()> {
+    values.extend(point3_arr(bits, 10)?);
+    values.push(real(40, bits.bd()?));
+    thickness_and_extrusion(bits, values)
 }
 
 /// ARC のフィールド（ODS 5.4.1 の 20.4.18）。CIRCLE のフィールドと、始まりと終わりの角度。DWG はラジアン、
 /// DXF は度で書くので、度に直す
 pub(super) fn arc(bits: &mut Bits) -> Option<Vec<Value>> {
-    let mut values = circle(bits)?;
+    let mut values = Vec::with_capacity(6);
+    arc_into(bits, &mut values)?;
+    Some(values)
+}
+
+pub(super) fn arc_into(bits: &mut Bits, values: &mut Vec<Value>) -> Option<()> {
+    circle_into(bits, values)?;
     values.push(real(50, bits.bd()?.to_degrees()));
     values.push(real(51, bits.bd()?.to_degrees()));
-    Some(values)
+    Some(())
 }
 
 /// POINT のフィールド（ODS 5.4.1 の 20.4.31）。X 軸の角度（50）は 0 でなければ度に直して置く
 pub(super) fn point(bits: &mut Bits) -> Option<Vec<Value>> {
-    let mut values = point3(bits, 10)?;
-    thickness_and_extrusion(bits, &mut values)?;
+    let mut values = Vec::with_capacity(4);
+    point_into(bits, &mut values)?;
+    Some(values)
+}
+
+pub(super) fn point_into(bits: &mut Bits, values: &mut Vec<Value>) -> Option<()> {
+    values.extend(point3_arr(bits, 10)?);
+    thickness_and_extrusion(bits, values)?;
     let angle = bits.bd()?;
     if angle != 0.0 {
         values.push(real(50, angle.to_degrees()));
     }
-    Some(values)
+    Some(())
 }
 
 /// SOLID・TRACE のフィールド（ODS 5.4.1 の 20.4.35・20.4.36）。4 つの角の Z（30〜33）は標高とする
 pub(super) fn solid(bits: &mut Bits) -> Option<Vec<Value>> {
+    let mut values = Vec::with_capacity(12);
+    solid_into(bits, &mut values)?;
+    Some(values)
+}
+
+pub(super) fn solid_into(bits: &mut Bits, values: &mut Vec<Value>) -> Option<()> {
     let thickness = if bits.bit()? { None } else { Some(bits.bd()?) };
     let elevation = bits.bd()?;
-    let mut values = Vec::new();
     for code in 10..14 {
         values.push(real(code, bits.rd()?));
         values.push(real(code + 10, bits.rd()?));
@@ -69,21 +96,26 @@ pub(super) fn solid(bits: &mut Bits) -> Option<Vec<Value>> {
         values.push(real(39, thickness));
     }
     if !bits.bit()? {
-        values.extend(point3(bits, 210)?);
+        values.extend(point3_arr(bits, 210)?);
     }
-    Some(values)
+    Some(())
 }
 
 /// 3DFACE のフィールド（ODS 5.4.1 の 20.4.32、R2000）。2 つ目からの角は、前の角を既定の値とする DD。
 /// 見えない辺のフラグ（70）は、記録されていて 0 でなければ置く
 pub(super) fn face3d(bits: &mut Bits) -> Option<Vec<Value>> {
+    let mut values = Vec::with_capacity(12);
+    face3d_into(bits, &mut values)?;
+    Some(values)
+}
+
+pub(super) fn face3d_into(bits: &mut Bits, values: &mut Vec<Value>) -> Option<()> {
     let no_flags = bits.bit()?;
     let z_is_zero = bits.bit()?;
     let x = bits.rd()?;
     let y = bits.rd()?;
     let z = if z_is_zero { 0.0 } else { bits.rd()? };
     let mut corner = [x, y, z];
-    let mut values = Vec::new();
     for code in 10..14 {
         if code > 10 {
             for c in &mut corner {
@@ -99,7 +131,7 @@ pub(super) fn face3d(bits: &mut Bits) -> Option<Vec<Value>> {
             values.push(int(70, i64::from(invisible)));
         }
     }
-    Some(values)
+    Some(())
 }
 
 /// SHAPE のフィールド（ODS 5.4.1 の 20.4.33）。挿入点（10）と大きさ（40）を置き、回転（50）・幅の係数（41）・
@@ -120,7 +152,7 @@ pub(super) fn shape(bits: &mut Bits) -> Option<Vec<Value>> {
     }
     // 形の番号
     bits.bs()?;
-    let extrusion = point3(bits, 210)?;
+    let extrusion = point3_arr(bits, 210)?;
     if !is_up(&extrusion) {
         values.extend(extrusion);
     }
@@ -130,36 +162,63 @@ pub(super) fn shape(bits: &mut Bits) -> Option<Vec<Value>> {
 /// ELLIPSE のフィールド（ODS 5.4.1 の 20.4.39）。始まりと終わりの角度（41・42）は、DXF も
 /// ラジアンで書くのでそのまま置く。押し出しの向きは既定の値でなければ置く
 pub(super) fn ellipse(bits: &mut Bits) -> Option<Vec<Value>> {
-    let mut values = point3(bits, 10)?;
-    values.extend(point3(bits, 11)?);
-    let extrusion = point3(bits, 210)?;
+    let mut values = Vec::with_capacity(9);
+    ellipse_into(bits, &mut values)?;
+    Some(values)
+}
+
+pub(super) fn ellipse_into(bits: &mut Bits, values: &mut Vec<Value>) -> Option<()> {
+    values.extend(point3_arr(bits, 10)?);
+    values.extend(point3_arr(bits, 11)?);
+    let extrusion = point3_arr(bits, 210)?;
     values.push(real(40, bits.bd()?));
     values.push(real(41, bits.bd()?));
     values.push(real(42, bits.bd()?));
     if !is_up(&extrusion) {
         values.extend(extrusion);
     }
-    Some(values)
+    Some(())
 }
 
 /// RAY・XLINE のフィールド（ODS 5.4.1 の 20.4.42・20.4.43）。始まりの点と向き
 pub(super) fn ray(bits: &mut Bits) -> Option<Vec<Value>> {
-    let mut values = point3(bits, 10)?;
-    values.extend(point3(bits, 11)?);
+    let mut values = Vec::with_capacity(6);
+    ray_into(bits, &mut values)?;
     Some(values)
+}
+
+pub(super) fn ray_into(bits: &mut Bits, values: &mut Vec<Value>) -> Option<()> {
+    values.extend(point3_arr(bits, 10)?);
+    values.extend(point3_arr(bits, 11)?);
+    Some(())
 }
 
 /// LWPOLYLINE のフィールド（ODS 5.4.1 の 20.4.85、R2000）。DWG のフラグのうち、閉じていること（0x200）を DXF の 70 の
 /// 1 に、線種の生成（0x100）を 128 に直す。ほかのフラグは、続くフィールドがあるかを表す。DXF と同じく、頂点ごとの幅がなければ
 /// 一定の幅（43）を置き、膨らみ（42）は 0 でなければ置く
 pub(super) fn lwpolyline(bits: &mut Bits) -> Option<Vec<Value>> {
+    let mut points = Vec::new();
+    let mut bulges = Vec::new();
+    let mut widths = Vec::new();
+    let mut values = Vec::new();
+    lwpolyline_into(bits, &mut points, &mut bulges, &mut widths, &mut values)?;
+    Some(values)
+}
+
+pub(super) fn lwpolyline_into(
+    bits: &mut Bits,
+    points: &mut Vec<(f64, f64)>,
+    bulges_buf: &mut Vec<f64>,
+    widths_buf: &mut Vec<(f64, f64)>,
+    values: &mut Vec<Value>,
+) -> Option<()> {
     let flags = bits.bs()?;
     let has = |bit: i16| flags & bit != 0;
     let width = if has(4) { bits.bd()? } else { 0.0 };
     let elevation = if has(8) { Some(bits.bd()?) } else { None };
     let thickness = if has(2) { Some(bits.bd()?) } else { None };
     let extrusion = if has(1) {
-        Some(point3(bits, 210)?)
+        Some(point3_arr(bits, 210)?)
     } else {
         None
     };
@@ -174,7 +233,7 @@ pub(super) fn lwpolyline(bits: &mut Bits) -> Option<Vec<Value>> {
     } else {
         0
     };
-    let mut points = Vec::new();
+    points.clear();
     if count > 0 {
         let mut x = bits.rd()?;
         let mut y = bits.rd()?;
@@ -185,15 +244,17 @@ pub(super) fn lwpolyline(bits: &mut Bits) -> Option<Vec<Value>> {
             points.push((x, y));
         }
     }
-    let bulges: Vec<f64> = (0..bulges).map(|_| bits.bd()).collect::<Option<_>>()?;
-    let widths: Vec<(f64, f64)> = (0..widths)
-        .map(|_| Some((bits.bd()?, bits.bd()?)))
-        .collect::<Option<_>>()?;
-    let mut values = vec![
-        int(90, i64::try_from(count).ok()?),
-        int(70, i64::from(has(0x200)) | i64::from(has(0x100)) << 7),
-    ];
-    if widths.is_empty() {
+    bulges_buf.clear();
+    for _ in 0..bulges {
+        bulges_buf.push(bits.bd()?);
+    }
+    widths_buf.clear();
+    for _ in 0..widths {
+        widths_buf.push((bits.bd()?, bits.bd()?));
+    }
+    values.push(int(90, i64::try_from(count).ok()?));
+    values.push(int(70, i64::from(has(0x200)) | i64::from(has(0x100)) << 7));
+    if widths_buf.is_empty() {
         values.push(real(43, width));
     }
     if let Some(elevation) = elevation {
@@ -202,21 +263,21 @@ pub(super) fn lwpolyline(bits: &mut Bits) -> Option<Vec<Value>> {
     if let Some(thickness) = thickness {
         values.push(real(39, thickness));
     }
-    for (i, (x, y)) in points.into_iter().enumerate() {
+    for (i, &(x, y)) in points.iter().enumerate() {
         values.push(real(10, x));
         values.push(real(20, y));
-        if let Some((start, end)) = widths.get(i) {
+        if let Some((start, end)) = widths_buf.get(i) {
             values.push(real(40, *start));
             values.push(real(41, *end));
         }
-        if let Some(bulge) = bulges.get(i).filter(|b| **b != 0.0) {
+        if let Some(bulge) = bulges_buf.get(i).filter(|b| **b != 0.0) {
             values.push(real(42, *bulge));
         }
     }
     if let Some(extrusion) = extrusion {
         values.extend(extrusion);
     }
-    Some(values)
+    Some(())
 }
 
 /// SPLINE のフィールド（ODS 5.4.1 の 20.4.40、R2000）。場合（scenario）が 1 ならノットと制御点、2 なら

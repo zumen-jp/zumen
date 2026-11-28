@@ -394,6 +394,22 @@ impl<'a> Bits<'a> {
         text
     }
 
+    /// T を呼び出し元の作業バッファーへ直接読む（並列復号でのレコードごとの一時確保を避ける）
+    pub(super) fn text_into(&mut self, units: &mut Vec<u16>, out: &mut Vec<u8>) -> Option<()> {
+        if self.release < Release::R2007 {
+            return self.code_page_text_into(out);
+        }
+        let Some(at) = self.strings else {
+            out.clear();
+            return Some(());
+        };
+        let pos = core::mem::replace(&mut self.pos, at);
+        let res = self.unicode_text_into(units, out);
+        self.strings = Some(self.pos);
+        self.pos = pos;
+        res
+    }
+
     /// R2007 からの文字列のストリームの次の TU のビット範囲を進めながら返す。ストリームがなければ空の範囲
     pub(super) fn next_tu_span(&mut self) -> Option<Range<usize>> {
         let Some(at) = self.strings else {
@@ -427,6 +443,24 @@ impl<'a> Bits<'a> {
         Some(String::from_utf16_lossy(&units).into_bytes())
     }
 
+    fn unicode_text_into(&mut self, units: &mut Vec<u16>, out: &mut Vec<u8>) -> Option<()> {
+        let len = usize::try_from(self.bs()?).ok()?;
+        units.clear();
+        for _ in 0..len {
+            units.push(self.rs()? as u16);
+        }
+        if units.last() == Some(&0) {
+            units.pop();
+        }
+        out.clear();
+        let mut utf8 = [0u8; 4];
+        for decoded in core::char::decode_utf16(units.iter().copied()) {
+            let ch = decoded.unwrap_or(char::REPLACEMENT_CHARACTER);
+            out.extend_from_slice(ch.encode_utf8(&mut utf8).as_bytes());
+        }
+        Some(())
+    }
+
     /// T（R2004 まで）。BS の長さと、コード・ページのバイト。長さは終わりの NUL を含むので、
     /// 末尾の NUL を 1 つ除く
     fn code_page_text(&mut self) -> Option<Vec<u8>> {
@@ -436,6 +470,18 @@ impl<'a> Bits<'a> {
             text.pop();
         }
         Some(text)
+    }
+
+    fn code_page_text_into(&mut self, out: &mut Vec<u8>) -> Option<()> {
+        let len = usize::try_from(self.bs()?).ok()?;
+        out.clear();
+        for _ in 0..len {
+            out.push(self.rc()?);
+        }
+        if out.last() == Some(&0) {
+            out.pop();
+        }
+        Some(())
     }
 
     /// `n` バイトを読み飛ばす

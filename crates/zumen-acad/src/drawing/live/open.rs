@@ -1842,53 +1842,63 @@ pub fn open_from_dwg_file(
         Replay,
     }
 
-    let classify_obj = |idx: usize, opt_obj: Option<Object>| -> DwgEntryPayload {
-        let Some(obj) = opt_obj else {
+    let classify_scratch = |idx: usize,
+                            has_obj: bool,
+                            scratch: &mut crate::dwg::single::DwgDecodeScratch|
+     -> DwgEntryPayload {
+        if !has_obj {
             return DwgEntryPayload::Empty;
-        };
+        }
+        {
+            let obj = scratch.object();
+            if obj.section == Section::Entities {
+                let rec_u32 = idx as u32;
+                let is_plain_candidate = matches!(
+                    obj.kind.as_slice(),
+                    b"LINE" | b"CIRCLE" | b"ARC" | b"LWPOLYLINE" | b"TEXT" | b"INSERT"
+                ) && (obj.kind != b"INSERT"
+                    || !obj
+                        .values
+                        .iter()
+                        .any(|v| v.code == 66 && matches!(v.data, Data::Int(n) if n != 0)))
+                    && !has_extension_or_paper_values(&obj.values);
+                if is_plain_candidate
+                    && let Some(plain) = try_lift_plain_entity(
+                        &obj.kind,
+                        &obj,
+                        Some(obj.values.as_slice()),
+                        cs,
+                        rec_u32,
+                        obj.origin,
+                        obj.handle(),
+                        Vec::new(),
+                        0,
+                    )
+                {
+                    let work_amount = amount(obj);
+                    let handle = obj.handle();
+                    let has_100 = obj.values.iter().any(|v| v.code == 100);
+                    return DwgEntryPayload::PlainModel {
+                        record: rec_u32,
+                        work_amount,
+                        handle,
+                        has_100,
+                        plain,
+                    };
+                }
+            }
+        }
+        let obj = scratch.take_object();
         if obj.section != Section::Entities {
-            return DwgEntryPayload::ShellObj {
+            DwgEntryPayload::ShellObj {
                 record: idx as u32,
                 obj,
-            };
-        }
-        let rec_u32 = idx as u32;
-        let is_plain_candidate = matches!(
-            obj.kind.as_slice(),
-            b"LINE" | b"CIRCLE" | b"ARC" | b"LWPOLYLINE" | b"TEXT" | b"INSERT"
-        ) && (obj.kind != b"INSERT"
-            || !obj
-                .values
-                .iter()
-                .any(|v| v.code == 66 && matches!(v.data, Data::Int(n) if n != 0)))
-            && !has_extension_or_paper_values(&obj.values);
-        if is_plain_candidate
-            && let Some(plain) = try_lift_plain_entity(
-                &obj.kind,
-                &&obj,
-                Some(obj.values.as_slice()),
-                cs,
-                rec_u32,
-                obj.origin,
-                obj.handle(),
-                Vec::new(),
-                0,
-            )
-        {
-            let work_amount = amount(&obj);
-            let handle = obj.handle();
-            let has_100 = obj.values.iter().any(|v| v.code == 100);
-            return DwgEntryPayload::PlainModel {
-                record: rec_u32,
-                work_amount,
-                handle,
-                has_100,
-                plain,
-            };
-        }
-        DwgEntryPayload::EntityObj {
-            record: rec_u32,
-            obj,
+            }
+        } else {
+            DwgEntryPayload::EntityObj {
+                record: idx as u32,
+                obj,
+            }
         }
     };
 
@@ -2015,25 +2025,31 @@ pub fn open_from_dwg_file(
         DwgEntryPayload::Empty => {}
     };
 
-    let decode_sequential = |idx: usize,
-                             cx: &mut Cx<'_>,
-                             pre_lift: &mut Diagnostics|
+    let mut main_scratch = crate::dwg::single::DwgDecodeScratch::new();
+    let mut decode_sequential = |idx: usize,
+                                 cx: &mut Cx<'_>,
+                                 pre_lift: &mut Diagnostics|
      -> Result<DwgEntryPayload, Error> {
         let mut local_diag = Diagnostics::with_max_places(usize::MAX);
-        let res = single.decode_record_open(
+        let res = single.decode_record_open_with_scratch(
             &file,
             idx,
+            &mut main_scratch,
             &mut Cx::new(cx.budget, &mut local_diag, cx.cancel),
         );
+        let has_obj = match res {
+            Ok(opt) => Ok(opt.is_some()),
+            Err(err) => Err(err),
+        };
         let diags = local_diag.into_vec();
         for d in &diags {
             cx.report(d.clone());
         }
-        let opt_obj = res?;
+        let has_obj = has_obj?;
         for d in diags {
             pre_lift.report(d);
         }
-        Ok(classify_obj(idx, opt_obj))
+        Ok(classify_scratch(idx, has_obj, &mut main_scratch))
     };
 
     let can_pipeline_dwg = !cfg!(target_arch = "wasm32")
@@ -2054,7 +2070,7 @@ pub fn open_from_dwg_file(
         let cancel = cx.cancel;
         let single_ref = &single;
         let file_ref = &file;
-        let classify_ref = &classify_obj;
+        let classify_ref = &classify_scratch;
         let worker_count = parts.max(2);
         const PIPE_CHUNK: usize = 512;
         std::thread::scope(|scope| -> Result<(), Error> {
@@ -2068,6 +2084,7 @@ pub fn open_from_dwg_file(
                 result_receivers.push(r_rx);
                 scope.spawn(move || {
                     let mut local_diag = Diagnostics::with_max_places(usize::MAX);
+                    let mut scratch = crate::dwg::single::DwgDecodeScratch::new();
                     while let Ok((sub_start, sub_end)) = t_rx.recv() {
                         let mut out = Vec::with_capacity(sub_end - sub_start);
                         for idx in sub_start..sub_end {
@@ -2076,17 +2093,21 @@ pub fn open_from_dwg_file(
                                 continue;
                             }
                             let mut local_budget = Budget::default();
-                            let res = single_ref.decode_record_open(
+                            let has_obj = match single_ref.decode_record_open_with_scratch(
                                 file_ref,
                                 idx,
+                                &mut scratch,
                                 &mut Cx::new(&mut local_budget, &mut local_diag, cancel),
-                            );
-                            match res {
-                                Ok(opt_obj) if local_diag.is_empty() => {
+                            ) {
+                                Ok(opt) => Ok(opt.is_some()),
+                                Err(err) => Err(err),
+                            };
+                            match has_obj {
+                                Ok(has_obj) if local_diag.is_empty() => {
                                     out.push(WorkerItem::Ready {
                                         work_delta: local_budget.used(Kind::Work),
                                         decoded_delta: local_budget.used(Kind::DecodedBytes),
-                                        payload: classify_ref(idx, opt_obj),
+                                        payload: classify_ref(idx, has_obj, &mut scratch),
                                     });
                                 }
                                 _ => {
@@ -2196,7 +2217,7 @@ pub fn open_from_dwg_file(
         let cancel = cx.cancel;
         let single_ref = &single;
         let file_ref = &file;
-        let classify_ref = &classify_obj;
+        let classify_ref = &classify_scratch;
         std::thread::scope(|scope| -> Result<(), Error> {
             let mut task_senders = Vec::with_capacity(parts);
             let mut result_receivers = Vec::with_capacity(parts);
@@ -2207,6 +2228,7 @@ pub fn open_from_dwg_file(
                 result_receivers.push(res_rx);
                 scope.spawn(move || {
                     let mut local_diag = Diagnostics::with_max_places(usize::MAX);
+                    let mut scratch = crate::dwg::single::DwgDecodeScratch::new();
                     while let Ok((sub_start, sub_end, snap_budget)) = task_rx.recv() {
                         let mut out = Vec::with_capacity(sub_end - sub_start);
                         for idx in sub_start..sub_end {
@@ -2215,13 +2237,17 @@ pub fn open_from_dwg_file(
                                 continue;
                             }
                             let mut local_budget = snap_budget.clone();
-                            let res = single_ref.decode_record_open(
+                            let has_obj = match single_ref.decode_record_open_with_scratch(
                                 file_ref,
                                 idx,
+                                &mut scratch,
                                 &mut Cx::new(&mut local_budget, &mut local_diag, cancel),
-                            );
-                            match res {
-                                Ok(opt_obj) if local_diag.is_empty() => {
+                            ) {
+                                Ok(opt) => Ok(opt.is_some()),
+                                Err(err) => Err(err),
+                            };
+                            match has_obj {
+                                Ok(has_obj) if local_diag.is_empty() => {
                                     let work_delta = local_budget
                                         .used(Kind::Work)
                                         .saturating_sub(snap_budget.used(Kind::Work));
@@ -2231,7 +2257,7 @@ pub fn open_from_dwg_file(
                                     out.push(WorkerItem::Ready {
                                         work_delta,
                                         decoded_delta,
-                                        payload: classify_ref(idx, opt_obj),
+                                        payload: classify_ref(idx, has_obj, &mut scratch),
                                     });
                                 }
                                 _ => {

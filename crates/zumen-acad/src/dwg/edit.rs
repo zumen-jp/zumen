@@ -29,17 +29,17 @@ use super::{
 
 /// オブジェクトのマップの 1 つのセクションの、データの大きさの上限。サンプルの DWG のセクションは、
 /// これを超えない（推定）
-const MAP_SECTION_LIMIT: usize = 2032;
+pub(super) const MAP_SECTION_LIMIT: usize = 2032;
 
 /// 補助のヘッダー（ODS 5.4.1 の 27 章）の始まりの 3 バイト
 const AUX_MAGIC: [u8; 3] = [0xFF, 0x77, 0x01];
 
 /// R2004 からのコンテナーの、補助のヘッダーのセクションの名前
-const AUX_HEADER: &[u8] = b"AcDb:AuxHeader";
+pub(super) const AUX_HEADER: &[u8] = b"AcDb:AuxHeader";
 
 /// R2000 の、補助のヘッダーを指すセクションの記録の番号。ODS 5.4.1 の 3.2.6 は 6 つ目の記録の意味を
 /// 不明とするが、サンプルではどれも補助のヘッダーを指す（推定、#739）
-const AUX_NUMBER: u8 = 5;
+pub(super) const AUX_NUMBER: u8 = 5;
 
 /// 補助のヘッダーの、HANDSEED の写し（RL）の位置（ODS 5.4.1 の 27 章、#739）。R2018 からは、保守の
 /// バージョンの 3 つのフィールドが RS から RL に広がるので、6 バイト後ろにある（サンプルから推定）。
@@ -51,7 +51,7 @@ fn aux_seed_at(aux: &[u8], release: Release) -> Option<usize> {
 
 /// 補助のヘッダーの HANDSEED の写しを `value` にする。写しは、0x7FFFFFFF より小さければその値、そうでなければ
 /// -1。補助のヘッダーの形でなければ `None`
-fn set_aux_handle_seed(aux: &mut [u8], release: Release, value: u64) -> Option<()> {
+pub(super) fn set_aux_handle_seed(aux: &mut [u8], release: Release, value: u64) -> Option<()> {
     let at = aux_seed_at(aux, release)?;
     let copy = u32::try_from(value)
         .ok()
@@ -432,7 +432,7 @@ pub(super) fn rewrite_header(
 }
 
 /// R2000 のファイルのヘッダーの、番号 `number` のセクションの記録の位置と大きさを書き直し、ヘッダーの CRC を直す
-fn set_locator(
+pub(super) fn set_locator(
     src: &mut [u8],
     locators: &mut [super::Locator],
     number: u8,
@@ -461,7 +461,12 @@ pub(super) fn put(src: &mut [u8], at: usize, bytes: &[u8]) -> Option<()> {
 
 /// バージョン `release` のハンドル `handle` のオブジェクトのデータ `data` を、大きさ（MS）と CRC を付けて `src` の
 /// 後ろに足す。R2010 からは、大きさは、データの初めのハンドルのストリームの大きさ（MC）を除いたバイトの数
-fn push_object(src: &mut Vec<u8>, handle: u64, data: &[u8], release: Release) -> Option<Entry> {
+pub(super) fn push_object(
+    src: &mut Vec<u8>,
+    handle: u64,
+    data: &[u8],
+    release: Release,
+) -> Option<Entry> {
     let entry = object_layout(src.len(), handle, data, release)?;
     let offset = src.len();
     push_modular_short(src, entry.data.len() as u64);
@@ -497,7 +502,7 @@ pub(super) fn object_layout(
 }
 
 /// バージョン `release` のデータの初めの型。R2010 からは、ハンドルのストリームの大きさ（MC）の後の BOT
-fn type_code(data: &[u8], release: Release) -> Option<u16> {
+pub(super) fn type_code(data: &[u8], release: Release) -> Option<u16> {
     let code = if release >= Release::R2010 {
         let (skip, _) = handle_bits(data, release)?;
         Bits::new(data.get(skip..)?).bot()
@@ -537,11 +542,12 @@ pub(super) fn object_map_len(entries: &[super::Entry]) -> Option<usize> {
 fn object_map_sections(entries: &[super::Entry], mut section: impl FnMut(&[u8])) {
     let mut order: Vec<_> = entries.iter().collect();
     order.sort_by_key(|entry| entry.handle);
-    let mut body = Vec::new();
+    let mut body = Vec::with_capacity(MAP_SECTION_LIMIT);
+    let mut pair = Vec::with_capacity(24);
     let (mut handle, mut location) = (0u64, 0i64);
     for entry in order {
         let offset = i64::try_from(entry.span.start).unwrap_or(i64::MAX);
-        let mut pair = Vec::new();
+        pair.clear();
         push_modular_char(&mut pair, (entry.handle - handle) as i64, false);
         push_modular_char(&mut pair, offset - location, true);
         if body.len() + pair.len() > MAP_SECTION_LIMIT {
@@ -560,7 +566,36 @@ fn object_map_sections(entries: &[super::Entry], mut section: impl FnMut(&[u8]))
     section(&[]);
 }
 
-fn push_map_section(out: &mut Vec<u8>, body: &[u8]) {
+/// ハンドル昇順に並んだ `(handle, offset)` の列から、オブジェクト・マップを `out` へ直接書く（`save_compact` 用）
+pub(super) fn push_object_map_sorted(
+    out: &mut Vec<u8>,
+    entries: impl IntoIterator<Item = (u64, usize)>,
+) {
+    let mut body = Vec::with_capacity(MAP_SECTION_LIMIT);
+    let mut pair = Vec::with_capacity(24);
+    let (mut handle, mut location) = (0u64, 0i64);
+    for (entry_handle, span_start) in entries {
+        let offset = i64::try_from(span_start).unwrap_or(i64::MAX);
+        pair.clear();
+        push_modular_char(&mut pair, (entry_handle - handle) as i64, false);
+        push_modular_char(&mut pair, offset - location, true);
+        if body.len() + pair.len() > MAP_SECTION_LIMIT {
+            push_map_section(out, &body);
+            body.clear();
+            pair.clear();
+            push_modular_char(&mut pair, entry_handle as i64, false);
+            push_modular_char(&mut pair, offset, true);
+        }
+        body.extend_from_slice(&pair);
+        (handle, location) = (entry_handle, offset);
+    }
+    if !body.is_empty() {
+        push_map_section(out, &body);
+    }
+    push_map_section(out, &[]);
+}
+
+pub(super) fn push_map_section(out: &mut Vec<u8>, body: &[u8]) {
     let start = out.len();
     out.extend_from_slice(&((body.len() + 2) as u16).to_be_bytes());
     out.extend_from_slice(body);

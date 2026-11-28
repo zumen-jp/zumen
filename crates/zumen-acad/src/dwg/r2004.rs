@@ -79,8 +79,20 @@ struct Section {
     data: Option<Vec<u8>>,
     /// ページの位置と、セクションの中の位置
     pages: Vec<(u64, u64)>,
+    /// 先頭から `max_size` 刻みで連続し、CRC 正常かつ後続ページから上書きされていないページ数。
+    /// `save_compact` の無再圧縮ページ流用で使う
+    full_prefix_pages: usize,
     /// `data` を置き換えたか
     replaced: bool,
+}
+
+/// `save_compact` でコンテナー内のセクションに適用する更新内容
+#[derive(Clone, Copy)]
+pub(super) enum CompactSection<'a> {
+    /// セクション全体を新しいバイト列で置き換える（`AcDb:Handles`・`AcDb:Header`・`AcDb:AuxHeader`）
+    Replace(&'a [u8]),
+    /// 既存セクション末尾へ `appended` を追記し、未変更の先頭フルページを無再圧縮で流用する
+    Append(&'a [u8]),
 }
 
 impl Container {
@@ -105,6 +117,7 @@ impl Container {
                 name,
                 data,
                 pages,
+                full_prefix_pages: section.full_prefix_pages,
                 replaced: section.replaced,
             });
         }
@@ -130,6 +143,7 @@ impl Container {
             .iter_mut()
             .find(|section| section.name == name && section.data.is_some())?;
         section.data = Some(data);
+        section.full_prefix_pages = 0;
         section.replaced = true;
         Some(())
     }
@@ -334,6 +348,7 @@ fn section_map(
             name,
             data: None,
             pages: places,
+            full_prefix_pages: 0,
             replaced: false,
         };
         if encrypted != 0 {
@@ -345,8 +360,11 @@ fn section_map(
         cx.check(Kind::DecodedBytes, size as u64)
             .map_err(|stop| stopped_at(cx, stop, Ref::at_bytes(at_span.start, at_span.end)))?;
         let mut data = vec![0; size];
-        for &(address, offset) in &section.pages {
-            let page = data_page(src, address, compressed == 2, max_size, cx)?;
+        let max_size_usize = usize::try_from(max_size).ok().filter(|&s| s > 0);
+        let mut full_prefix_pages = 0usize;
+        let mut prefix_open = max_size_usize.is_some();
+        for (idx, &(address, offset)) in section.pages.iter().enumerate() {
+            let (page, crc_ok) = data_page(src, address, compressed == 2, max_size, cx)?;
             let offset = usize::try_from(offset)
                 .ok()
                 .filter(|&offset| offset <= size)
@@ -355,21 +373,38 @@ fn section_map(
             if let (Some(to), Some(from)) = (data.get_mut(offset..offset + len), page.get(..len)) {
                 to.copy_from_slice(from);
             }
+            if let Some(ms) = max_size_usize {
+                if prefix_open
+                    && crc_ok
+                    && page.len() == ms
+                    && idx.checked_mul(ms) == Some(offset)
+                    && offset.checked_add(ms).is_some_and(|end| end <= size)
+                {
+                    full_prefix_pages += 1;
+                } else {
+                    prefix_open = false;
+                    let prefix_bytes = full_prefix_pages.saturating_mul(ms);
+                    if offset < prefix_bytes {
+                        full_prefix_pages = offset / ms;
+                    }
+                }
+            }
         }
+        section.full_prefix_pages = full_prefix_pages;
         section.data = Some(data);
         sections.push(section);
     }
     Ok(sections)
 }
 
-/// データのページのヘッダーを戻して型を確かめ、データを展開する
+/// データのページのヘッダーを戻して型を確かめ、データを展開する。2 つ目の値は CRC が一致したか
 fn data_page(
     src: &[u8],
     at: u64,
     compressed: bool,
     max_size: u32,
     cx: &mut Cx,
-) -> Result<Vec<u8>, Error> {
+) -> Result<(Vec<u8>, bool), Error> {
     let start = usize::try_from(at).unwrap_or(usize::MAX);
     let head = start
         .checked_add(DATA_PAGE_HEADER)
@@ -392,14 +427,17 @@ fn data_page(
     }
     plain[24..28].fill(0);
     let checksum = adler(0, data);
-    if checksum != field(7) || adler(checksum, &plain) != field(6) {
+    let crc_ok = checksum == field(7) && adler(checksum, &plain) == field(6);
+    if !crc_ok {
         cx.report(crc_invalid("data page", start..data_start + data.len()));
     }
     if !compressed {
-        return Ok(data.to_vec());
+        return Ok((data.to_vec(), crc_ok));
     }
     let size = usize::try_from(max_size).unwrap_or(usize::MAX);
-    decompress(data, size).ok_or_else(|| invalid(cx, "data page", start..data_start + data.len()))
+    let unpacked = decompress(data, size)
+        .ok_or_else(|| invalid(cx, "data page", start..data_start + data.len()))?;
+    Ok((unpacked, crc_ok))
 }
 
 /// ODS の 4 の圧縮（LZ77 の変形）を展開する。展開した大きさが `limit` を超えるか、データが壊れていれば `None`
@@ -680,6 +718,159 @@ fn push_rest(out: &mut Vec<u8>, mut rest: usize) {
     out.push(rest as u8);
 }
 
+/// `save_compact` 向けの高速な ODS-4 圧縮器。1 スロットの 16 KiB ハッシュ表をページ間で再利用し、
+/// 1 パスで直接出力する
+struct FastCompressor {
+    table: Vec<u32>,
+}
+
+impl FastCompressor {
+    const BITS: u32 = 12;
+
+    fn new() -> Self {
+        Self {
+            table: vec![u32::MAX; 1 << Self::BITS],
+        }
+    }
+
+    fn hash3(src: &[u8], at: usize) -> Option<usize> {
+        let &[a, b, c] = src.get(at..at.checked_add(3)?)? else {
+            return None;
+        };
+        let key = u32::from_le_bytes([a, b, c, 0]);
+        Some((key.wrapping_mul(0x9E37_79B1) >> (32 - Self::BITS)) as usize)
+    }
+
+    fn match_len(src: &[u8], cand: usize, pos: usize) -> usize {
+        let mut len = 3usize;
+        if pos - cand >= 8 {
+            while let (Some(a), Some(b)) = (
+                src.get(cand + len..cand + len + 8),
+                src.get(pos + len..pos + len + 8),
+            ) {
+                if let (Ok(a), Ok(b)) = (<[u8; 8]>::try_from(a), <[u8; 8]>::try_from(b)) {
+                    let diff = u64::from_le_bytes(a) ^ u64::from_le_bytes(b);
+                    if diff != 0 {
+                        len += (diff.trailing_zeros() / 8) as usize;
+                        return len;
+                    }
+                    len += 8;
+                } else {
+                    break;
+                }
+            }
+        }
+        while let (Some(&a), Some(&b)) = (src.get(cand + len), src.get(pos + len)) {
+            if a != b {
+                break;
+            }
+            len += 1;
+        }
+        len
+    }
+
+    /// `src`（4 バイト以上）を ODS-4 形式で `out` へ圧縮する
+    fn compress(&mut self, src: &[u8], out: &mut Vec<u8>) {
+        out.clear();
+        if src.len() < 4 {
+            return;
+        }
+        self.table.fill(u32::MAX);
+        for at in 0..4usize.min(src.len().saturating_sub(2)) {
+            if let (Some(h), Ok(pos32)) = (Self::hash3(src, at), u32::try_from(at))
+                && let Some(slot) = self.table.get_mut(h)
+            {
+                *slot = pos32;
+            }
+        }
+        let mut pending: Option<(usize, usize)> = None;
+        let mut lit_start: usize = 0;
+        let mut pos: usize = 4;
+        while pos + 3 <= src.len() {
+            let mut matched = None;
+            if let Some(h) = Self::hash3(src, pos)
+                && let Some(slot) = self.table.get_mut(h)
+            {
+                let cand = *slot;
+                if let Ok(pos32) = u32::try_from(pos) {
+                    *slot = pos32;
+                }
+                if cand != u32::MAX {
+                    let c = cand as usize;
+                    let dist = pos - c;
+                    if dist <= WINDOW
+                        && src
+                            .get(c..c + 3)
+                            .is_some_and(|a| src.get(pos..pos + 3) == Some(a))
+                    {
+                        matched = Some((Self::match_len(src, c, pos), dist));
+                    }
+                }
+            }
+            if let Some((len, dist)) = matched {
+                emit_pending(out, src, pending, lit_start, pos - lit_start);
+                pending = Some((len, dist));
+                let next_pos = pos + len;
+                if next_pos + 3 <= src.len()
+                    && let Some(tail_pos) = next_pos.checked_sub(2)
+                    && let (Some(h), Ok(tail32)) =
+                        (Self::hash3(src, tail_pos), u32::try_from(tail_pos))
+                    && let Some(slot) = self.table.get_mut(h)
+                {
+                    *slot = tail32;
+                }
+                pos = next_pos;
+                lit_start = pos;
+                continue;
+            }
+            pos += 1;
+        }
+        emit_pending(out, src, pending, lit_start, src.len() - lit_start);
+        // 終わりのマーカーの後ろに 0 を 2 バイト置く（AutoCAD 2027 互換、#345）
+        out.extend_from_slice(&[0x11, 0, 0]);
+    }
+}
+
+fn emit_pending(
+    out: &mut Vec<u8>,
+    src: &[u8],
+    pending: Option<(usize, usize)>,
+    lit_start: usize,
+    lit_len: usize,
+) {
+    let literals = src.get(lit_start..lit_start + lit_len).unwrap_or_default();
+    let Some((count, distance)) = pending else {
+        if lit_len >= 4 {
+            push_literal_length(out, lit_len);
+            out.extend_from_slice(literals);
+        }
+        return;
+    };
+    let offset = distance - 1;
+    let bits = if (1..=3).contains(&lit_len) {
+        lit_len as u8
+    } else {
+        0
+    };
+    if count <= 14 && offset <= 0x3FF {
+        out.push(((count as u8 + 1) << 4) | ((offset as u8 & 0x03) << 2) | bits);
+        out.push((offset >> 2) as u8);
+    } else {
+        if count <= 33 {
+            out.push(0x1E + count as u8);
+        } else {
+            out.push(0x20);
+            push_long_count(out, count - 0x21);
+        }
+        out.push(((offset as u8 & 0x3F) << 2) | bits);
+        out.push((offset >> 6) as u8);
+    }
+    if lit_len > 3 {
+        push_literal_length(out, lit_len);
+    }
+    out.extend_from_slice(literals);
+}
+
 /// コンテナーを組み直して書く。ページは元の位置の順に並べ、番号を 1 から振り直す。
 /// 置き換えていないセクションのページは `src` から写して、ヘッダーの隠しだけを新しい位置に合わせる。
 /// 置き換えたセクションは、元の初めのページの所で、新しいページに分けて圧縮する。
@@ -817,6 +1008,419 @@ pub(super) fn write(src: &[u8], container: &Container) -> Option<Vec<u8>> {
     Some(out)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum PageAction {
+    Copy(usize),
+    Replace,
+    AppendTail(usize),
+}
+
+/// 変更していないセクションと、`Append` 対象セクションの先頭フルページを無再圧縮で流用して
+/// R2004〜R2018 コンテナーを書き出す（`save_compact` 用）。
+/// `container` や展開済みセクション全体を複製せず、末尾ページと更新セクションだけを高速圧縮する。
+pub(super) fn write_compact(
+    src: &[u8],
+    container: &Container,
+    updates: &[(&[u8], CompactSection<'_>)],
+    cx: &mut Cx<'_>,
+) -> Result<Option<Vec<u8>>, Error> {
+    cx.check(Kind::Work, 1)
+        .map_err(|stop| super::stopped(cx, stop))?;
+    let Some(header_prefix) = src.get(..PAGES_START as usize) else {
+        return Ok(None);
+    };
+    let mut section_updates: Vec<Option<CompactSection<'_>>> = vec![None; container.sections.len()];
+    for &(name, ref update) in updates {
+        let Some(index) = container
+            .sections
+            .iter()
+            .position(|section| section.name == name && section.data.is_some())
+        else {
+            return Ok(None);
+        };
+        let Some(slot) = section_updates.get_mut(index) else {
+            return Ok(None);
+        };
+        *slot = Some(match *update {
+            CompactSection::Replace(bytes) => CompactSection::Replace(bytes),
+            CompactSection::Append(bytes) => CompactSection::Append(bytes),
+        });
+    }
+    let mut order: Vec<(u64, usize, PageAction)> = Vec::new();
+    for (index, section) in container.sections.iter().enumerate() {
+        match section_updates.get(index).and_then(|u| u.as_ref()) {
+            None => {
+                for (page, &(address, _)) in section.pages.iter().enumerate() {
+                    order.push((address, index, PageAction::Copy(page)));
+                }
+            }
+            Some(CompactSection::Replace(_)) => {
+                let first = section.pages.iter().map(|&(address, _)| address).min();
+                order.push((first.unwrap_or(u64::MAX), index, PageAction::Replace));
+            }
+            Some(CompactSection::Append(_)) => {
+                let reuse = section.full_prefix_pages.min(section.pages.len());
+                for page in 0..reuse {
+                    if let Some(&(address, _)) = section.pages.get(page) {
+                        order.push((address, index, PageAction::Copy(page)));
+                    }
+                }
+                let anchor = section
+                    .pages
+                    .get(reuse)
+                    .map(|&(address, _)| address)
+                    .or_else(|| {
+                        section
+                            .pages
+                            .last()
+                            .map(|&(address, _)| address.saturating_add(1))
+                    })
+                    .unwrap_or(u64::MAX);
+                order.push((anchor, index, PageAction::AppendTail(reuse)));
+            }
+        }
+    }
+    order.sort_unstable();
+    let mut copied_total: u64 = PAGES_START;
+    for &(_, index, action) in &order {
+        if let PageAction::Copy(page) = action {
+            let Some(section) = container.sections.get(index) else {
+                return Ok(None);
+            };
+            let Some(&(address, _)) = section.pages.get(page) else {
+                return Ok(None);
+            };
+            let Some(page_size) = copied_data_page_size(src, address) else {
+                return Ok(None);
+            };
+            let Some(next) = copied_total.checked_add(u64::from(page_size)) else {
+                return Ok(None);
+            };
+            copied_total = next;
+        }
+    }
+    cx.check(Kind::DecodedBytes, copied_total)
+        .map_err(|stop| super::stopped(cx, stop))?;
+    let Ok(initial_cap) = usize::try_from(copied_total) else {
+        return Ok(None);
+    };
+    let mut out = Vec::with_capacity(initial_cap);
+    out.extend_from_slice(header_prefix);
+
+    let mut map: Vec<(u32, u32)> = Vec::with_capacity(order.len() + 16);
+    let mut lists: Vec<Vec<(u32, u32, u64)>> = vec![Vec::new(); container.sections.len()];
+    let mut moved: Vec<(u64, u64)> = Vec::new();
+    let mut fast = FastCompressor::new();
+    let mut plain = Vec::new();
+    let mut packed = Vec::new();
+
+    for (old, index, action) in order {
+        let Some(section) = container.sections.get(index) else {
+            return Ok(None);
+        };
+        let Some(list) = lists.get_mut(index) else {
+            return Ok(None);
+        };
+        match action {
+            PageAction::Copy(page) => {
+                cx.check(Kind::Work, 1)
+                    .map_err(|stop| super::stopped(cx, stop))?;
+                let Some(&(address, offset)) = section.pages.get(page) else {
+                    return Ok(None);
+                };
+                let new = out.len() as u64;
+                let Some((size, data)) = copy_data_page(src, address, &mut out) else {
+                    return Ok(None);
+                };
+                let Ok(page_num) = u32::try_from(map.len() + 1) else {
+                    return Ok(None);
+                };
+                map.push((page_num, size));
+                list.push((page_num, data, offset));
+                moved.push((address, new));
+            }
+            PageAction::Replace => {
+                if old != u64::MAX {
+                    moved.push((old, out.len() as u64));
+                }
+                let Some(CompactSection::Replace(bytes)) =
+                    section_updates.get(index).and_then(|u| u.as_ref())
+                else {
+                    return Ok(None);
+                };
+                let [_, max_size, _, compressed, id] = core::array::from_fn(|i| {
+                    le32(&section.description, 8 + i * 4).unwrap_or_default()
+                });
+                let Some(max_size) = usize::try_from(max_size).ok().filter(|&s| s > 0) else {
+                    return Ok(None);
+                };
+                if compressed == 2 && max_size < 4 {
+                    return Ok(None);
+                }
+                for (part, chunk) in bytes.chunks(max_size).enumerate() {
+                    cx.check(Kind::Work, 1)
+                        .map_err(|stop| super::stopped(cx, stop))?;
+                    plain.clear();
+                    plain.extend_from_slice(chunk);
+                    plain.resize(max_size, 0);
+                    let data: &[u8] = if compressed == 2 {
+                        fast.compress(&plain, &mut packed);
+                        &packed
+                    } else {
+                        &plain
+                    };
+                    let page_bytes = round_up(DATA_PAGE_HEADER + data.len());
+                    cx.check(Kind::DecodedBytes, page_bytes as u64)
+                        .map_err(|stop| super::stopped(cx, stop))?;
+                    let Some(offset_usize) = part.checked_mul(max_size) else {
+                        return Ok(None);
+                    };
+                    let offset = offset_usize as u64;
+                    let Some(size) = push_data_page(&mut out, id, offset, data) else {
+                        return Ok(None);
+                    };
+                    let Ok(page_num) = u32::try_from(map.len() + 1) else {
+                        return Ok(None);
+                    };
+                    map.push((page_num, size));
+                    let Ok(data_len) = u32::try_from(data.len()) else {
+                        return Ok(None);
+                    };
+                    list.push((page_num, data_len, offset));
+                }
+            }
+            PageAction::AppendTail(reuse) => {
+                if reuse == 0 && old != u64::MAX {
+                    moved.push((old, out.len() as u64));
+                }
+                let Some(CompactSection::Append(appended)) =
+                    section_updates.get(index).and_then(|u| u.as_ref())
+                else {
+                    return Ok(None);
+                };
+                let [_, max_size, _, compressed, id] = core::array::from_fn(|i| {
+                    le32(&section.description, 8 + i * 4).unwrap_or_default()
+                });
+                let Some(max_size) = usize::try_from(max_size).ok().filter(|&s| s > 0) else {
+                    return Ok(None);
+                };
+                if compressed == 2 && max_size < 4 {
+                    return Ok(None);
+                }
+                let Some(orig) = section.data.as_deref() else {
+                    return Ok(None);
+                };
+                let Some(prefix_bytes) = reuse.checked_mul(max_size) else {
+                    return Ok(None);
+                };
+                let Some(tail) = orig.get(prefix_bytes..) else {
+                    return Ok(None);
+                };
+                let Some(total_remaining) = tail.len().checked_add(appended.len()) else {
+                    return Ok(None);
+                };
+                let mut part = reuse;
+                let mut written = 0usize;
+                while written < total_remaining {
+                    cx.check(Kind::Work, 1)
+                        .map_err(|stop| super::stopped(cx, stop))?;
+                    let take = (total_remaining - written).min(max_size);
+                    plain.clear();
+                    if written < tail.len() {
+                        let from_tail = (tail.len() - written).min(take);
+                        let Some(slice) = tail.get(written..written + from_tail) else {
+                            return Ok(None);
+                        };
+                        plain.extend_from_slice(slice);
+                        let from_app = take - from_tail;
+                        if from_app > 0 {
+                            let Some(slice) = appended.get(..from_app) else {
+                                return Ok(None);
+                            };
+                            plain.extend_from_slice(slice);
+                        }
+                    } else {
+                        let app_off = written - tail.len();
+                        let Some(slice) = appended.get(app_off..app_off + take) else {
+                            return Ok(None);
+                        };
+                        plain.extend_from_slice(slice);
+                    }
+                    plain.resize(max_size, 0);
+                    let data: &[u8] = if compressed == 2 {
+                        fast.compress(&plain, &mut packed);
+                        &packed
+                    } else {
+                        &plain
+                    };
+                    let page_bytes = round_up(DATA_PAGE_HEADER + data.len());
+                    cx.check(Kind::DecodedBytes, page_bytes as u64)
+                        .map_err(|stop| super::stopped(cx, stop))?;
+                    let Some(offset_usize) = part.checked_mul(max_size) else {
+                        return Ok(None);
+                    };
+                    let offset = offset_usize as u64;
+                    let Some(size) = push_data_page(&mut out, id, offset, data) else {
+                        return Ok(None);
+                    };
+                    let Ok(page_num) = u32::try_from(map.len() + 1) else {
+                        return Ok(None);
+                    };
+                    map.push((page_num, size));
+                    let Ok(data_len) = u32::try_from(data.len()) else {
+                        return Ok(None);
+                    };
+                    list.push((page_num, data_len, offset));
+                    written += take;
+                    part += 1;
+                }
+            }
+        }
+    }
+
+    cx.check(Kind::Work, container.sections.len() as u64 + 1)
+        .map_err(|stop| super::stopped(cx, stop))?;
+    let mut section_map = container.map_head.to_vec();
+    for ((section, list), update) in container.sections.iter().zip(&lists).zip(&section_updates) {
+        let mut description = section.description;
+        let size = match update {
+            Some(CompactSection::Replace(bytes)) => bytes.len() as u64,
+            Some(CompactSection::Append(appended)) => {
+                let Some(orig) = section.data.as_deref() else {
+                    return Ok(None);
+                };
+                let Some(total) = orig.len().checked_add(appended.len()) else {
+                    return Ok(None);
+                };
+                total as u64
+            }
+            None => {
+                let Some(orig_size) = le64(&description, 0) else {
+                    return Ok(None);
+                };
+                orig_size
+            }
+        };
+        description[..8].copy_from_slice(&size.to_le_bytes());
+        let Ok(page_count) = u32::try_from(list.len()) else {
+            return Ok(None);
+        };
+        description[8..12].copy_from_slice(&page_count.to_le_bytes());
+        section_map.extend_from_slice(&description);
+        for &(number, size, offset) in list {
+            section_map.extend_from_slice(&number.to_le_bytes());
+            section_map.extend_from_slice(&size.to_le_bytes());
+            section_map.extend_from_slice(&offset.to_le_bytes());
+        }
+    }
+    let Ok(section_map_id) = u32::try_from(map.len() + 1) else {
+        return Ok(None);
+    };
+    let page = system_page_bytes_fast(&mut fast, SECTION_MAP_TYPE, &section_map, &mut packed);
+    let size = round_up(page.len());
+    cx.check(Kind::DecodedBytes, size as u64)
+        .map_err(|stop| super::stopped(cx, stop))?;
+    out.extend_from_slice(&page);
+    out.resize(out.len() + size - page.len(), 0);
+    let Ok(sec_map_size) = u32::try_from(size) else {
+        return Ok(None);
+    };
+    map.push((section_map_id, sec_map_size));
+
+    let page_map_id = section_map_id + 1;
+    let page_map_at = out.len();
+    let mut page_size = 0x20;
+    let mut page = Vec::new();
+    let mut entries = Vec::with_capacity((map.len() + 1) * 8);
+    for _ in 0..8 {
+        cx.check(Kind::Work, 1)
+            .map_err(|stop| super::stopped(cx, stop))?;
+        entries.clear();
+        for &(number, size) in map.iter().chain([&(page_map_id, page_size)]) {
+            entries.extend_from_slice(&number.to_le_bytes());
+            entries.extend_from_slice(&size.to_le_bytes());
+        }
+        page = system_page_bytes_fast(&mut fast, PAGE_MAP_TYPE, &entries, &mut packed);
+        let Ok(size) = u32::try_from(round_up(page.len() + SYSTEM_PAGE_HEADER)) else {
+            return Ok(None);
+        };
+        if size == page_size {
+            break;
+        }
+        page_size = size;
+    }
+    let tail_bytes = (page.len() + EMPTY_PAGE.len() + container.header.len()) as u64;
+    cx.check(Kind::DecodedBytes, tail_bytes)
+        .map_err(|stop| super::stopped(cx, stop))?;
+    out.extend_from_slice(&page);
+    out.extend_from_slice(&EMPTY_PAGE);
+    let second = out.len() as u64;
+    let mut header = container.header;
+    let pages_start = PAGES_START;
+    let page_map_at = page_map_at as u64;
+    for (at, value) in [
+        (0x28, page_map_id),
+        (0x40, page_map_id),
+        (0x50, page_map_id),
+        (0x5C, section_map_id),
+        (0x60, page_map_id),
+        (0x68, 0),
+    ] {
+        if put(&mut header, at, &value.to_le_bytes()).is_none() {
+            return Ok(None);
+        }
+    }
+    for (at, value) in [
+        (0x2C, page_map_at + u64::from(page_size) - pages_start),
+        (0x34, second),
+        (0x54, page_map_at - pages_start),
+    ] {
+        if put(&mut header, at, &value.to_le_bytes()).is_none() {
+            return Ok(None);
+        }
+    }
+    let crc = crc32(&header);
+    if put(&mut header, 0x68, &crc.to_le_bytes()).is_none() {
+        return Ok(None);
+    }
+    let encrypted = crypt(&header);
+    if put(&mut out, HEADER.start, &encrypted).is_none() {
+        return Ok(None);
+    }
+    out.extend_from_slice(&encrypted);
+    for at in [0x0D, 0x20] {
+        let Some(raw) = le32(&out, at) else {
+            return Ok(None);
+        };
+        let value = u64::from(raw);
+        let found = moved
+            .iter()
+            .find(|&&(old, _)| old + DATA_PAGE_HEADER as u64 == value);
+        if let Some(&(_, new)) = found {
+            let Ok(new) = u32::try_from(new + DATA_PAGE_HEADER as u64) else {
+                return Ok(None);
+            };
+            if put(&mut out, at, &new.to_le_bytes()).is_none() {
+                return Ok(None);
+            }
+        }
+    }
+    cx.check(Kind::Work, 0)
+        .map_err(|stop| super::stopped(cx, stop))?;
+    Ok(Some(out))
+}
+
+fn copied_data_page_size(src: &[u8], at: u64) -> Option<u32> {
+    let start = usize::try_from(at).ok()?;
+    let head = src.get(start..start.checked_add(DATA_PAGE_HEADER)?)?;
+    let old = DATA_PAGE_MASK ^ at as u32;
+    let size = le32(head, 8)? ^ old;
+    let data_start = start + DATA_PAGE_HEADER;
+    let data_len = usize::try_from(size).ok()?;
+    let _ = src.get(data_start..data_start.checked_add(data_len)?)?;
+    u32::try_from(round_up(DATA_PAGE_HEADER + data_len)).ok()
+}
+
 /// データのページを `src` の `at` から `out` の終わりに写し、ヘッダーを新しい位置で隠し直す。
 /// ページの大きさとデータの大きさを返す
 fn copy_data_page(src: &[u8], at: u64, out: &mut Vec<u8>) -> Option<(u32, u32)> {
@@ -870,17 +1474,31 @@ fn push_data_page(out: &mut Vec<u8>, id: u32, offset: u64, data: &[u8]) -> Optio
 /// マップのページ（ヘッダーと圧縮したデータ）を作る。後ろは埋めない
 fn system_page_bytes(kind: u32, data: &[u8]) -> Vec<u8> {
     let compressed = compress(data);
-    let mut fields = [kind, data.len() as u32, compressed.len() as u32, 2, 0];
-    let head: Vec<u8> = fields
-        .iter()
-        .flat_map(|field| field.to_le_bytes())
-        .collect();
-    fields[4] = adler(adler(0, &head), &compressed);
-    let mut page: Vec<u8> = fields
-        .iter()
-        .flat_map(|field| field.to_le_bytes())
-        .collect();
-    page.extend_from_slice(&compressed);
+    system_page_frame(kind, data.len() as u32, &compressed)
+}
+
+fn system_page_bytes_fast(
+    fast: &mut FastCompressor,
+    kind: u32,
+    data: &[u8],
+    packed: &mut Vec<u8>,
+) -> Vec<u8> {
+    fast.compress(data, packed);
+    system_page_frame(kind, data.len() as u32, packed)
+}
+
+fn system_page_frame(kind: u32, plain_len: u32, compressed: &[u8]) -> Vec<u8> {
+    let mut fields = [kind, plain_len, compressed.len() as u32, 2, 0];
+    let mut head = [0u8; SYSTEM_PAGE_HEADER];
+    for (out, field) in head.as_chunks_mut::<4>().0.iter_mut().zip(fields) {
+        *out = field.to_le_bytes();
+    }
+    fields[4] = adler(adler(0, &head), compressed);
+    let mut page = Vec::with_capacity(SYSTEM_PAGE_HEADER + compressed.len());
+    for field in fields {
+        page.extend_from_slice(&field.to_le_bytes());
+    }
+    page.extend_from_slice(compressed);
     page
 }
 
@@ -972,6 +1590,7 @@ mod tests {
             name: name.to_vec(),
             data: Some(data),
             pages: Vec::new(),
+            full_prefix_pages: 0,
             replaced: true,
         }
     }
@@ -1095,5 +1714,171 @@ mod tests {
         }
         // 受け取った図面には R2004 からの DWG がある
         assert!(received.is_none() || seen > 0);
+    }
+
+    #[test]
+    fn fast_compressor_roundtrips_all_patterns_and_lengths() {
+        let mut text = Vec::new();
+        let mut seed: u32 = 13;
+        for i in 0..0xA000u32 {
+            seed = seed.wrapping_mul(0x343FD).wrapping_add(0x0026_9EC3);
+            text.push(match i / 0x1000 {
+                0 | 5 => (seed >> 16) as u8,
+                1 | 6 => b"AcDb:AcDbObjects"[i as usize % 16],
+                2 => 0,
+                3 => (i % 2) as u8,
+                4 => (i % 7) as u8,
+                _ => (i % 251) as u8,
+            });
+        }
+        let mut fast = FastCompressor::new();
+        let mut packed = Vec::new();
+        for len in [
+            4,
+            5,
+            18,
+            19,
+            20,
+            33,
+            34,
+            288,
+            289,
+            300,
+            0x1000,
+            0x4000,
+            0x7400,
+            text.len(),
+        ] {
+            let src = &text[..len];
+            fast.compress(src, &mut packed);
+            assert!(
+                packed.ends_with(&[0x11, 0, 0]),
+                "missing EOF marker for {len}"
+            );
+            assert_eq!(
+                decompress(&packed, src.len()).as_deref(),
+                Some(src),
+                "roundtrip mismatch for {len}"
+            );
+        }
+        fast.compress(&[0; 0x7400], &mut packed);
+        assert!(
+            packed.len() < 0x100,
+            "zero page did not compress: {}",
+            packed.len()
+        );
+        assert_eq!(
+            decompress(&packed, 0x7400).as_deref(),
+            Some(&[0; 0x7400][..])
+        );
+    }
+
+    #[test]
+    fn write_compact_reuses_prefix_pages_and_respects_budget_and_crc() {
+        use zumen_base::{Limit, Limits, Stop};
+
+        let mut header = [0; 0x6C];
+        header[..HEADER_MAGIC.len()].copy_from_slice(HEADER_MAGIC);
+        let mut map_head = [0; SECTION_MAP_HEAD];
+        for (i, value) in [3, 2, 0x7400, 0, 3].into_iter().enumerate() {
+            map_head[i * 4..i * 4 + 4].copy_from_slice(&u32::to_le_bytes(value));
+        }
+        // 2 フルページ + 末尾半端ページ（2 * 0x7400 + 0x1234）
+        let objects: Vec<u8> = (0..(2 * 0x7400 + 0x1234) as u32)
+            .map(|i| ((i.wrapping_mul(31) ^ (i >> 7)) & 0xFF) as u8)
+            .collect();
+        let container = Container {
+            header,
+            map_head,
+            sections: vec![
+                section(b"", 0x7400, 2, 0, Vec::new()),
+                section(b"AcDb:SummaryInfo", 0x80, 1, 1, b"summary".to_vec()),
+                section(b"AcDb:AcDbObjects", 0x7400, 2, 2, objects.clone()),
+            ],
+        };
+        let mut src = vec![0; PAGES_START as usize];
+        src[..6].copy_from_slice(b"AC1032");
+        let base_bytes = write(&src, &container).unwrap();
+        let (parsed, diag) = read_all(&base_bytes);
+        assert!(diag.is_empty(), "{diag:?}");
+        assert_eq!(parsed.sections[2].pages.len(), 3);
+        assert_eq!(parsed.sections[2].full_prefix_pages, 2);
+
+        let appended: Vec<u8> = (0..0x2000u32).map(|i| (i % 199) as u8).collect();
+        let mut budget = Budget::default();
+        let mut diag = Diagnostics::new();
+        let cancel = CancelToken::new();
+        let compact = write_compact(
+            &base_bytes,
+            &parsed,
+            &[(b"AcDb:AcDbObjects", CompactSection::Append(&appended))],
+            &mut Cx::new(&mut budget, &mut diag, &cancel),
+        )
+        .unwrap()
+        .unwrap();
+        assert!(diag.is_empty(), "{diag:?}");
+        let (reloaded, diag) = read_all(&compact);
+        assert!(diag.is_empty(), "{diag:?}");
+        let mut expected = objects.clone();
+        expected.extend_from_slice(&appended);
+        assert_eq!(
+            reloaded.section(b"AcDb:AcDbObjects"),
+            Some(expected.as_slice())
+        );
+        assert_eq!(reloaded.section(b"AcDb:SummaryInfo"), Some(&b"summary"[..]));
+        // 追記で 3 ページ目が満杯になり、再読時は full_prefix_pages == 2（末尾は 0x3234 < 0x7400）
+        assert_eq!(reloaded.sections[2].full_prefix_pages, 2);
+
+        // 先頭ページ 0 の CRC を意図的に壊した入力では、full_prefix_pages == 0 となり再符号化される
+        let mut broken = base_bytes.clone();
+        let page0_addr = parsed.sections[2].pages[0].0 as usize;
+        broken[page0_addr + 28] ^= 0xFF;
+        let (broken_parsed, broken_diag) = read_all(&broken);
+        assert!(!broken_diag.is_empty());
+        assert_eq!(broken_parsed.sections[2].full_prefix_pages, 0);
+        let repaired = write_compact(
+            &broken,
+            &broken_parsed,
+            &[(b"AcDb:AcDbObjects", CompactSection::Append(&appended))],
+            &mut Cx::new(&mut Budget::default(), &mut Diagnostics::new(), &cancel),
+        )
+        .unwrap()
+        .unwrap();
+        let (repaired_back, repaired_diag) = read_all(&repaired);
+        assert!(repaired_diag.is_empty(), "{repaired_diag:?}");
+        assert_eq!(
+            repaired_back.section(b"AcDb:AcDbObjects"),
+            Some(expected.as_slice())
+        );
+
+        // 予算境界と中断の原子性
+        for kind in [Kind::Work, Kind::DecodedBytes] {
+            let needed = budget.used(kind);
+            assert!(needed > 0);
+            let mut tight = Budget::new(Limits::default().with(kind, Limit::Finite(needed - 1)));
+            let mut d = Diagnostics::new();
+            let err = write_compact(
+                &base_bytes,
+                &parsed,
+                &[(b"AcDb:AcDbObjects", CompactSection::Append(&appended))],
+                &mut Cx::new(&mut tight, &mut d, &cancel),
+            );
+            assert!(matches!(err, Err(Error::Stopped(_))));
+            assert!(d.iter().any(|item| item.code() == kind.exceeded_code()));
+        }
+        cancel.cancel();
+        let mut b = Budget::default();
+        let mut d = Diagnostics::new();
+        assert_eq!(
+            write_compact(
+                &base_bytes,
+                &parsed,
+                &[(b"AcDb:AcDbObjects", CompactSection::Append(&appended))],
+                &mut Cx::new(&mut b, &mut d, &cancel),
+            ),
+            Err(Error::Stopped(Stop::Cancelled))
+        );
+        assert_eq!(b.used(Kind::Work), 0);
+        assert_eq!(b.used(Kind::DecodedBytes), 0);
     }
 }

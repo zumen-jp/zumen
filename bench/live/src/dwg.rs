@@ -317,163 +317,202 @@ pub(crate) fn scan_dwg_range(
     let mut ent_family = Vec::new();
     let mut plain = PlainSummary::default();
     let mut has_spatial_filter = false;
-    let mut entities = Vec::new();
+    let mut entities = Vec::with_capacity(range.len());
 
     let mut budget = Budget::default();
     let mut diag = Diagnostics::new();
     let cancel = CancelToken::new();
     let mut cx = Cx::new(&mut budget, &mut diag, &cancel);
+    let mut scratch = zumen_acad::dwg::single::DwgDecodeScratch::new();
 
     for rec in range {
-        let Some(obj) = single.decode_record(file, rec, &mut cx) else {
-            continue;
-        };
-        let rec32 = rec as u32;
-        let obj_handle = obj.handle();
-
-        if matches!(
-            obj.section,
-            Section::Tables | Section::Blocks | Section::Entities | Section::Objects
-        ) {
-            let has_102 = obj.values.iter().any(|v| v.code == 102);
-            if has_102 || obj.kind == b"DICTIONARY" {
-                collect_forget_refs_in_values(&obj.kind, &obj.values, rec32, &mut forget_refs);
-            }
-        }
-
-        if let Some(&table_kind) = TABLE_KINDS.iter().find(|&&tk| tk == obj.kind.as_slice())
-            && let Some(Data::Text(raw_name)) = obj.first(2)
+        if single
+            .decode_record_with_scratch(file, rec, &mut scratch, &mut cx)
+            .is_none()
         {
-            table_raw_names.push((table_kind, raw_name.clone()));
+            continue;
         }
+        let rec32 = rec as u32;
+        enum Action {
+            Done,
+            TakeTable,
+            TakeBlock,
+            TakeObject,
+            TakePaper { owner: Option<u64> },
+            TakeOtherLifted,
+        }
+        let obj_handle;
+        let action = {
+            let obj = scratch.object();
+            obj_handle = obj.handle();
 
-        match obj.section {
-            Section::Tables => {
-                if let Some(h) = obj_handle {
-                    non_ent_handles.push((rec32, h));
-                }
-                cat_items.push((0, obj.kind, obj.values, obj.origin, rec32));
-            }
-            Section::Blocks => {
-                if let Some(h) = obj_handle {
-                    non_ent_handles.push((rec32, h));
-                }
-                cat_items.push((1, obj.kind, obj.values, obj.origin, rec32));
-            }
-            Section::Objects => {
-                if let Some(h) = obj_handle {
-                    non_ent_handles.push((rec32, h));
-                    object_handles.push((h, rec32));
-                }
-                if obj.kind == b"SPATIAL_FILTER" {
-                    has_spatial_filter = true;
-                }
-                if single::is_catalog_object(&obj.kind) || obj.kind == b"XRECORD" {
-                    cat_items.push((2, obj.kind, obj.values, obj.origin, rec32));
+            if matches!(
+                obj.section,
+                Section::Tables | Section::Blocks | Section::Entities | Section::Objects
+            ) {
+                let has_102 = obj.values.iter().any(|v| v.code == 102);
+                if has_102 || obj.kind == b"DICTIONARY" {
+                    collect_forget_refs_in_values(&obj.kind, &obj.values, rec32, &mut forget_refs);
                 }
             }
-            Section::Entities => {
-                if let Some(role) = single::followed_object(&obj) {
-                    plain.feed(role);
-                    ent_family.push((rec32, role));
-                } else {
-                    plain.feed_non_family();
-                }
 
-                if let Some(slice_kind) = Kind::of(&obj.kind) {
-                    match lift::lift_values(
-                        charset,
-                        slice_kind,
-                        obj_handle,
-                        &obj.values,
-                        &mut pools,
-                    ) {
-                        Lift::Element(lifted) => {
-                            let has_xdict = slice_kind == Kind::Insert
-                                && obj.values.iter().any(|v| v.code == 102)
-                                && obj.values.iter().any(|v| v.code == 360);
-                            entities.push(DwgEntityItem::Lifted {
-                                rec: rec32,
-                                lifted,
-                                has_xdict,
-                            });
-                        }
-                        Lift::Paper => {
-                            let owner = first_owner_in_values(&obj.values);
-                            entities.push(DwgEntityItem::Paper {
-                                rec: rec32,
-                                handle: obj_handle,
-                                owner,
-                                kind: obj.kind,
-                                values: obj.values,
-                                origin: obj.origin,
-                            });
-                        }
-                        Lift::Not(reason) => {
-                            entities.push(DwgEntityItem::Dropped {
-                                rec: rec32,
-                                handle: obj_handle,
-                                reason,
-                            });
-                        }
+            if let Some(&table_kind) = TABLE_KINDS.iter().find(|&&tk| tk == obj.kind.as_slice())
+                && let Some(Data::Text(raw_name)) = obj.first(2)
+            {
+                table_raw_names.push((table_kind, raw_name.clone()));
+            }
+
+            match obj.section {
+                Section::Tables => {
+                    if let Some(h) = obj_handle {
+                        non_ent_handles.push((rec32, h));
                     }
-                } else if obj.kind == b"ATTRIB" {
-                    if is_paper_values(&obj.values) {
-                        let owner = first_owner_in_values(&obj.values);
-                        entities.push(DwgEntityItem::Paper {
-                            rec: rec32,
-                            handle: obj_handle,
-                            owner,
-                            kind: obj.kind,
-                            values: obj.values,
-                            origin: obj.origin,
-                        });
+                    Action::TakeTable
+                }
+                Section::Blocks => {
+                    if let Some(h) = obj_handle {
+                        non_ent_handles.push((rec32, h));
+                    }
+                    Action::TakeBlock
+                }
+                Section::Objects => {
+                    if let Some(h) = obj_handle {
+                        non_ent_handles.push((rec32, h));
+                        object_handles.push((h, rec32));
+                    }
+                    if obj.kind == b"SPATIAL_FILTER" {
+                        has_spatial_filter = true;
+                    }
+                    if single::is_catalog_object(&obj.kind) || obj.kind == b"XRECORD" {
+                        Action::TakeObject
                     } else {
-                        let lifted = lift::attrib_values(
+                        Action::Done
+                    }
+                }
+                Section::Entities => {
+                    if let Some(role) = single::followed_object(obj) {
+                        plain.feed(role);
+                        ent_family.push((rec32, role));
+                    } else {
+                        plain.feed_non_family();
+                    }
+
+                    if let Some(slice_kind) = Kind::of(&obj.kind) {
+                        match lift::lift_values(
                             charset,
+                            slice_kind,
                             obj_handle,
                             &obj.values,
-                            rec32,
                             &mut pools,
-                        );
-                        entities.push(DwgEntityItem::Attrib {
+                        ) {
+                            Lift::Element(lifted) => {
+                                let has_xdict = slice_kind == Kind::Insert
+                                    && obj.values.iter().any(|v| v.code == 102)
+                                    && obj.values.iter().any(|v| v.code == 360);
+                                entities.push(DwgEntityItem::Lifted {
+                                    rec: rec32,
+                                    lifted,
+                                    has_xdict,
+                                });
+                                Action::Done
+                            }
+                            Lift::Paper => Action::TakePaper {
+                                owner: first_owner_in_values(&obj.values),
+                            },
+                            Lift::Not(reason) => {
+                                entities.push(DwgEntityItem::Dropped {
+                                    rec: rec32,
+                                    handle: obj_handle,
+                                    reason,
+                                });
+                                Action::Done
+                            }
+                        }
+                    } else if obj.kind == b"ATTRIB" {
+                        if is_paper_values(&obj.values) {
+                            Action::TakePaper {
+                                owner: first_owner_in_values(&obj.values),
+                            }
+                        } else {
+                            let lifted = lift::attrib_values(
+                                charset,
+                                obj_handle,
+                                &obj.values,
+                                rec32,
+                                &mut pools,
+                            );
+                            entities.push(DwgEntityItem::Attrib {
+                                rec: rec32,
+                                handle: obj_handle,
+                                lift: lifted,
+                            });
+                            Action::Done
+                        }
+                    } else if is_paper_values(&obj.values) {
+                        Action::TakePaper {
+                            owner: first_owner_in_values(&obj.values),
+                        }
+                    } else if obj.kind == b"SEQEND" {
+                        entities.push(DwgEntityItem::Other {
                             rec: rec32,
                             handle: obj_handle,
-                            lift: lifted,
+                            other_kind: DwgOtherKind::Seqend,
+                            payload: None,
                         });
-                    }
-                } else if is_paper_values(&obj.values) {
-                    let owner = first_owner_in_values(&obj.values);
-                    entities.push(DwgEntityItem::Paper {
-                        rec: rec32,
-                        handle: obj_handle,
-                        owner,
-                        kind: obj.kind,
-                        values: obj.values,
-                        origin: obj.origin,
-                    });
-                } else {
-                    let other_kind = if obj.kind == b"SEQEND" {
-                        DwgOtherKind::Seqend
+                        Action::Done
                     } else if single::is_other_lifted_entity(&obj.kind) {
-                        DwgOtherKind::Lifted
+                        Action::TakeOtherLifted
                     } else {
-                        DwgOtherKind::Other
-                    };
-                    let payload = (other_kind == DwgOtherKind::Lifted)
-                        .then_some((obj.kind, obj.values, obj.origin));
-                    entities.push(DwgEntityItem::Other {
-                        rec: rec32,
-                        handle: obj_handle,
-                        other_kind,
-                        payload,
-                    });
+                        entities.push(DwgEntityItem::Other {
+                            rec: rec32,
+                            handle: obj_handle,
+                            other_kind: DwgOtherKind::Other,
+                            payload: None,
+                        });
+                        Action::Done
+                    }
+                }
+                Section::Classes | Section::Other(_) => {
+                    if let Some(h) = obj_handle {
+                        non_ent_handles.push((rec32, h));
+                    }
+                    Action::Done
                 }
             }
-            Section::Classes | Section::Other(_) => {
-                if let Some(h) = obj_handle {
-                    non_ent_handles.push((rec32, h));
-                }
+        };
+        match action {
+            Action::Done => {}
+            Action::TakeTable => {
+                let obj = scratch.take_object();
+                cat_items.push((0, obj.kind, obj.values, obj.origin, rec32));
+            }
+            Action::TakeBlock => {
+                let obj = scratch.take_object();
+                cat_items.push((1, obj.kind, obj.values, obj.origin, rec32));
+            }
+            Action::TakeObject => {
+                let obj = scratch.take_object();
+                cat_items.push((2, obj.kind, obj.values, obj.origin, rec32));
+            }
+            Action::TakePaper { owner } => {
+                let obj = scratch.take_object();
+                entities.push(DwgEntityItem::Paper {
+                    rec: rec32,
+                    handle: obj_handle,
+                    owner,
+                    kind: obj.kind,
+                    values: obj.values,
+                    origin: obj.origin,
+                });
+            }
+            Action::TakeOtherLifted => {
+                let obj = scratch.take_object();
+                entities.push(DwgEntityItem::Other {
+                    rec: rec32,
+                    handle: obj_handle,
+                    other_kind: DwgOtherKind::Lifted,
+                    payload: Some((obj.kind, obj.values, obj.origin)),
+                });
             }
         }
     }
