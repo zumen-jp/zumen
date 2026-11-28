@@ -5,11 +5,13 @@
 //! 非エンティティの殻 [`AcadDb`] の上で既存の [`Lifter`] をそのまま通すことで、診断・ID・ハッシュ・拡張情報の
 //! 100% 一致を保ったままメモリ常駐量と開く時間を抑える。
 
+mod notes;
 mod pending;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+pub(super) use notes::{LiftNotes, NotedPlaces, same_entity};
 use pending::{BATCH_PAGES, PAGE_ROWS, Pending};
 
 use zumen_base::{Budget, Cx, Diagnostic, Diagnostics, Key, Kind, Limit, Ref, codes};
@@ -150,15 +152,19 @@ pub struct LiveState {
     pub non_table_max_handle: Option<u64>,
     /// DWG のオブジェクト復号・ヘッダー読み取りで出た変換前の診断（開いたファイルの位置）
     pub dwg_object_diagnostics: Vec<Diagnostic>,
-    /// 開いたときの変換の診断（DWG のオブジェクト復号診断＋ヘッダー・表・図形の変換診断）。届いた順にまとめ、
-    /// 場所は開いたファイルの位置。[`Self::to_drawing`] は、場所を今の保存の位置へ移して同じ順で報告する。
-    /// 差分の経路は、診断の出た図形を変えず（[`Self::noted`]）、表とヘッダーも変えない。作り直す経路は開き直すので、変わった文書の診断になる
-    pub lift_diagnostics: Vec<Diagnostic>,
-    /// `lift_diagnostics` の場所が指すレコードの番号（開いたファイルの位置）
+    /// 開いたときの変換の診断（DWG のオブジェクト復号診断＋ヘッダー・表・図形の変換診断）。届いた順に、図形より前・
+    /// 図形ごと・図形より後に分けて持ち、場所は開いたファイルの位置。[`Self::to_drawing`] は、まとめ直してから場所を
+    /// 今の保存の位置へ移し、同じ順で報告する。差分の経路は、モデル空間の行の図形を変えたときにその図形の分だけを
+    /// 差し替え（[`LiftNotes::set_row`]）、ほかの診断の出た図形（[`Self::noted`]）と表とヘッダーは変えない。
+    /// 作り直す経路は開き直すので、変わった文書の診断になる
+    pub lift_notes: LiftNotes,
+    /// `lift_notes` の場所のうち、行になった図形が自分を指す場所を除いたもの
+    pub noted_elsewhere: NotedPlaces,
+    /// `lift_notes` の場所が指すレコードの番号（開いたファイルの位置）
     pub noted_records: BTreeSet<u64>,
-    /// `lift_diagnostics` の場所が指すハンドル
+    /// `lift_notes` の場所が指すハンドル
     pub noted_handles: BTreeSet<u64>,
-    /// `lift_diagnostics` の場所が指す開始バイト位置（ハンドルを持たない DWG 診断用）
+    /// `lift_notes` の場所が指す開始バイト位置（ハンドルを持たない DWG 診断用）
     pub noted_byte_starts: BTreeSet<u64>,
 }
 
@@ -444,8 +450,8 @@ impl LiveState {
             LiveBacking::Dwg(dwg) => dwg.source_mapper(cx)?,
             _ => None,
         };
-        for diagnostic in &self.lift_diagnostics {
-            cx.report(diagnostic.clone().map_places(|place| {
+        for diagnostic in self.lift_notes.merged() {
+            cx.report(diagnostic.map_places(|place| {
                 if let Some(mapper) = &dxf_mapper {
                     mapper.remap_ref(place);
                 }
@@ -2658,7 +2664,7 @@ struct EntityPassInputs<'a> {
 }
 
 /// 図面モデルへの変換と同じ順で常駐の状態を作る。変換の診断を別の収集先に集めて呼び出し元へ同じ順で移し、
-/// 状態にも持つ（[`LiveState::lift_diagnostics`]）。届いた順にまとめる収集先へ移すので、件数・場所・順は
+/// 状態にも持つ（[`LiveState::lift_notes`]）。届いた順にまとめる収集先へ移すので、件数・場所・順は
 /// 1 件ずつ報告したときと同じになり、そのような収集先への報告は予算を使わない
 #[allow(clippy::too_many_arguments)]
 fn finish_live_open(
@@ -2706,6 +2712,7 @@ fn finish_live_open_with_pre_diags(
     cx: &mut Cx<'_>,
 ) -> Result<LiveState, Error> {
     let mut lifted = Diagnostics::with_max_places(usize::MAX);
+    let mut notes = LiftNotes::default();
     let result = lift_live_state(
         shell_db,
         shell_record_ids,
@@ -2717,22 +2724,21 @@ fn finish_live_open_with_pre_diags(
         entity_source,
         decode_general,
         backing,
+        &mut notes,
         &mut Cx::new(cx.budget, &mut lifted, cx.cancel),
     );
-    let lift_diagnostics = lifted.into_vec();
-    for diagnostic in &lift_diagnostics {
-        cx.report(diagnostic.clone());
+    // 収集先に残るのは、図形より後の分。図形より前で止まったときは、前の分がここに残る
+    notes.tail = lifted.into_vec();
+    for diagnostic in notes.merged() {
+        cx.report(diagnostic);
     }
     let mut state = result?;
-    let mut combined = Diagnostics::with_max_places(usize::MAX);
-    for d in &pre_lift_diags {
-        combined.report(d.clone());
+    let mut head = Diagnostics::with_max_places(usize::MAX);
+    for diagnostic in pre_lift_diags.iter().chain(&notes.head) {
+        head.report(diagnostic.clone());
     }
-    for d in lift_diagnostics {
-        combined.report(d);
-    }
-    let all_lift_diagnostics = combined.into_vec();
-    for place in all_lift_diagnostics.iter().flat_map(Diagnostic::places) {
+    notes.head = head.into_vec();
+    for place in notes.iter().flat_map(Diagnostic::places) {
         if let Some(record) = place.record() {
             state.noted_records.insert(record);
         }
@@ -2743,8 +2749,32 @@ fn finish_live_open_with_pre_diags(
             state.noted_byte_starts.insert(bytes.start);
         }
     }
+    // 行になった図形の診断のうち、その図形自身を指す場所は、その図形を変えるときに差し替えられる。
+    // ほかの場所はすべて、差分の経路で変えない図形として覚える
+    let mut elsewhere = NotedPlaces::default();
+    for place in notes
+        .head
+        .iter()
+        .chain(&notes.tail)
+        .flat_map(Diagnostic::places)
+    {
+        elsewhere.insert(place);
+    }
+    for (&(index, is_row), diagnostics) in &notes.entities {
+        let own = is_row
+            .then(|| RowId::from_index(index))
+            .flatten()
+            .and_then(|row| state.table.row(row))
+            .map(LiveRow::source_ref);
+        for place in diagnostics.iter().flat_map(Diagnostic::places) {
+            if !own.as_ref().is_some_and(|own| same_entity(own, place)) {
+                elsewhere.insert(place);
+            }
+        }
+    }
+    state.noted_elsewhere = elsewhere;
     state.dwg_object_diagnostics = pre_lift_diags;
-    state.lift_diagnostics = all_lift_diagnostics;
+    state.lift_notes = notes;
     Ok(state)
 }
 
@@ -2760,6 +2790,7 @@ fn lift_live_state(
     entity_source: impl Fn(usize) -> Ref,
     decode_general: impl Fn(usize, &mut Cx<'_>) -> Option<(u32, Object)>,
     backing: LiveBacking,
+    notes: &mut LiftNotes,
     cx: &mut Cx<'_>,
 ) -> Result<LiveState, Error> {
     let shell_db = &shell_db_owned;
@@ -2974,7 +3005,14 @@ fn lift_live_state(
     };
 
     let mut sheet_insert_followers: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    // ここまでの診断（ヘッダー・表）を図形より前の分として取り分ける。収集先は空にして、図形より後の分を受ける
+    notes.head = core::mem::replace(cx.diag, Diagnostics::with_max_places(usize::MAX)).into_vec();
+    // 診断を集めている図形の（その前にできた行の数、図形の順）
+    let mut noting: Option<usize> = None;
     for ent_pos in 0..inputs.count {
+        // 前の図形の診断を、その図形の分として取り分ける（[`LiftNotes`]）。途中で止まったときは収集先に残り、
+        // 図形より後の分として同じ順で報告される
+        notes.take_entity(noting.take(), rows.len(), cx.diag);
         if let Some((record, layers_before, line_types_before)) = pending_new.take() {
             layer_notes.note_new(layer_table, layers_before, catalog.layers.len(), record);
             line_type_notes.note_new(
@@ -2988,6 +3026,7 @@ fn lift_live_state(
             continue;
         };
         pending_new = Some((rec_u32, catalog.layers.len(), catalog.line_types.len()));
+        noting = Some(rows.len());
         if let Err(stop) = cx.check(Kind::Work, work_amt) {
             cx.report(stop.to_diagnostic().at(entity_source(ent_pos)));
             return Err(Error::Stopped(stop));
@@ -3189,6 +3228,7 @@ fn lift_live_state(
             non_table_max_handle = Some(non_table_max_handle.map_or(h, |m| m.max(h)));
         }
     }
+    notes.take_entity(noting.take(), rows.len(), cx.diag);
 
     if let Some((record, layers_before, line_types_before)) = pending_new.take() {
         layer_notes.note_new(layer_table, layers_before, catalog.layers.len(), record);
@@ -3824,7 +3864,8 @@ fn lift_live_state(
         forget_referenced_handles,
         non_table_max_handle,
         dwg_object_diagnostics: Vec::new(),
-        lift_diagnostics: Vec::new(),
+        lift_notes: LiftNotes::default(),
+        noted_elsewhere: NotedPlaces::default(),
         noted_records: BTreeSet::new(),
         noted_handles: BTreeSet::new(),
         noted_byte_starts: BTreeSet::new(),

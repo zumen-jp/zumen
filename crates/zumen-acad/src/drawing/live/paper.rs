@@ -604,7 +604,8 @@ pub(super) fn resolve_entity_owned_xdict(
     }
     let mut out = Vec::with_capacity(owned.len());
     for (pos, h) in owned {
-        if staged_removed_shell.contains(&pos) {
+        // 開いたときに変換の診断が出たオブジェクトを除くと、保持した診断が古くなる
+        if staged_removed_shell.contains(&pos) || state.noted_elsewhere.contains_handle(h) {
             return Ok(None);
         }
         let Some(rec_id) = state.shell_record_ids.get(pos).copied().flatten() else {

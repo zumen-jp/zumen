@@ -283,7 +283,7 @@ fn element_lift_diagnostics_follow_edits_like_reading_the_saved_file() {
     let last_noted = *noted.last().unwrap();
     let model = fresh_cx(|cx| opened.reference.lift(cx)).0.unwrap();
     let mut shifted = false;
-    let mut gated = false;
+    let mut removed_noted = false;
     for element in &model.spaces[0].elements {
         let (Some(Key::Handle(handle)), Some(record)) =
             (element.source.key(), element.source.record())
@@ -306,26 +306,261 @@ fn element_lift_diagnostics_follow_edits_like_reading_the_saved_file() {
                 &CancelToken::new(),
             ),
         );
-        if result.is_err() {
+        if result.is_err() || rereads {
             continue;
         }
         if noted.contains(&record) {
-            // 診断の出た図形を差分の経路で除くと、保持した診断が古くなるので構造経路に任せる
-            assert!(rereads);
-            gated = true;
-        }
-        if rereads || record > last_noted {
+            // 診断の出た図形を差分の経路で除くと、その図形の診断も除かれる
+            removed_noted = true;
+        } else if record > last_noted {
             continue;
+        } else {
+            // 診断の出た図形より前を差分の経路で除くと、診断の場所のレコードの番号がずれる
+            shifted = true;
         }
-        // 診断の出た図形より前を差分の経路で除くと、診断の場所のレコードの番号がずれる
-        shifted = true;
         for threads in [1, 4] {
             let mut pair = DxfPair::open(&input, threads);
             pair.apply(remove.clone());
         }
     }
     assert!(shifted);
-    assert!(gated);
+    assert!(removed_noted);
+}
+
+/// 開いたときに変換の診断が出たモデル空間の行を、除く・動かす・書式を変える・同じ形で置き換える。
+/// 通った変更は、結果・診断・保存したバイト列・取り消しとやり直しが書き戻しの参照と一致する（[`AcadPair::apply`]）。
+/// 読み直さずに当たった変更の数を、変更の種類ごと（除く・動かす・書式・置き換え）に返す
+fn edit_noted_rows<C: Codec>(bytes: &[u8]) -> [usize; 4]
+where
+    C::File: Lift<Drawing2D> + Apply<Changes, Output = Vec<Applied>>,
+{
+    let opened = AcadPair::<C>::open(bytes, 1);
+    let model = fresh_cx(|cx| opened.reference.lift(cx)).0.unwrap();
+    let mut fast = [0; 4];
+    for element in &model.spaces[0].elements {
+        let Some(Key::Handle(handle)) = element.source.key() else {
+            continue;
+        };
+        let Some(row) = opened.live.table().find_handle(handle) else {
+            continue;
+        };
+        if opened.live.state.lift_notes.of_row(row).is_none() {
+            continue;
+        }
+        let target = opened.seen(handle);
+        let edits = [
+            Edit::Remove {
+                target: target.clone(),
+            },
+            Edit::Transform {
+                target: target.clone(),
+                transform: Affine::translation(1.0, 2.0),
+            },
+            Edit::Restyle {
+                target: target.clone(),
+                style: Restyle {
+                    color: Some(Inherit::Own(zumen_drawing::Color {
+                        code: Some(zumen_drawing::ColorCode {
+                            system: zumen_drawing::ColorSystem::Aci,
+                            value: 5,
+                        }),
+                        rgb: None,
+                    })),
+                    ..Restyle::default()
+                },
+            },
+            Edit::Replace {
+                target,
+                element: Box::new(Placed::Model(element.clone())),
+            },
+        ];
+        for (kind, edit) in edits.into_iter().enumerate() {
+            let changes = Changes {
+                document: None,
+                edits: vec![edit.clone()],
+            };
+            let mut probe = opened.live.clone();
+            let ((result, rereads), _) = fresh_cx(|cx| probe.apply_rereading(&changes, cx));
+            if result.is_err() {
+                continue;
+            }
+            if !rereads && let Some(count) = fast.get_mut(kind) {
+                *count += 1;
+            }
+            for threads in [1, 4] {
+                AcadPair::<C>::open(bytes, threads).apply(edit.clone());
+            }
+        }
+    }
+    fast
+}
+
+/// 拡張辞書を持つ線・点・円を足した ASCII の DXF。辞書の項目は図面モデルへ移さない名前なので、開くと
+/// それぞれの図形に `dxf.extension-dictionary.unsupported` が出る。元の入力の寸法にも同じ診断が出る
+fn noted_general_shapes_dxf() -> Vec<u8> {
+    let input = String::from_utf8(synthetic_associative_dxf()).unwrap();
+    let mut entities = String::new();
+    let mut objects = String::new();
+    for (handle, kind, class, body) in [
+        (
+            0x110_u64,
+            "LINE",
+            "AcDbLine",
+            " 10\n1.0\n 20\n5.0\n 30\n0.0\n 11\n9.0\n 21\n6.0\n 31\n0.0\n",
+        ),
+        (
+            0x113,
+            "POINT",
+            "AcDbPoint",
+            " 10\n3.0\n 20\n7.0\n 30\n0.0\n",
+        ),
+        (
+            0x116,
+            "CIRCLE",
+            "AcDbCircle",
+            " 10\n20.0\n 20\n12.0\n 30\n0.0\n 40\n2.5\n",
+        ),
+    ] {
+        let dictionary = handle + 1;
+        let record = handle + 2;
+        entities.push_str(&format!(
+            "  0\n{kind}\n  5\n{handle:X}\n102\n{{ACAD_XDICTIONARY\n360\n{dictionary:X}\n102\n}}\n\
+             330\n41\n100\nAcDbEntity\n  8\n0\n100\n{class}\n{body}"
+        ));
+        objects.push_str(&format!(
+            "  0\nDICTIONARY\n  5\n{dictionary:X}\n330\n{handle:X}\n100\nAcDbDictionary\n281\n1\n\
+             \x20 3\nACAD_XREC_ROUNDTRIP\n360\n{record:X}\n\
+             \x20 0\nXRECORD\n  5\n{record:X}\n330\n{dictionary:X}\n100\nAcDbXrecord\n280\n1\n  1\nnote\n"
+        ));
+    }
+    let (before, after) = input.split_once("  0\nDIMENSION\n").unwrap();
+    let (after, _) = after.rsplit_once("  0\nENDSEC\n  0\nEOF\n").unwrap();
+    format!("{before}{entities}  0\nDIMENSION\n{after}{objects}  0\nENDSEC\n  0\nEOF\n")
+        .into_bytes()
+}
+
+/// 開いたときに変換の診断が出た行を、読み直さずに変える。寸法は匿名ブロックを作り直す経路、線・点・円は
+/// レコードを書き換える経路を通る。数は、読み直さずに当たった変更（除く・動かす・書式・置き換え）
+#[test]
+fn noted_rows_take_edits_without_rereading() {
+    assert_eq!(
+        edit_noted_rows::<Dxf>(&synthetic_associative_dxf()),
+        [1, 1, 1, 1]
+    );
+    assert_eq!(
+        edit_noted_rows::<Dxf>(&noted_general_shapes_dxf()),
+        [4, 4, 4, 4]
+    );
+    // 公開サンプルの寸法 6 つ。寸法を除く変更は書き戻しの参照が断り、引出線を落とした弧長寸法は動かせない。
+    // R2004 は、寸法の 1 つの匿名ブロックの中の文字にも診断が出ている。その寸法を動かすと、診断の出た部品を
+    // 作り直すので、読み直しに回る
+    for (name, fast) in [
+        ("zumen-arcdim-r2004_ascii.dxf", [0, 4, 6, 6]),
+        ("zumen-arcdim-r2018_ascii.dxf", [0, 5, 6, 6]),
+    ] {
+        assert_eq!(edit_noted_rows::<Dxf>(&dwg_sample(name)), fast, "{name}");
+    }
+    for (name, fast) in [
+        ("zumen-arcdim-r2004.dwg", [0, 4, 6, 6]),
+        ("zumen-arcdim-r2018.dwg", [0, 5, 6, 6]),
+    ] {
+        assert_eq!(edit_noted_rows::<Dwg>(&dwg_sample(name)), fast, "{name}");
+    }
+}
+
+/// 診断の出た行への変更を重ね、取り消しとやり直しを通しても、変換の診断は保存を読み直したときと同じになる
+#[test]
+fn noted_row_diagnostics_follow_a_series_of_edits_and_undo() {
+    let input = noted_general_shapes_dxf();
+    let moved = Affine::translation(3.0, -1.0);
+    for threads in [1, 4] {
+        let mut pair = DxfPair::open(&input, threads);
+        let (opened, opened_diag) = fresh_cx(|cx| pair.live.drawing(cx));
+        let opened = opened.unwrap();
+        let steps: [fn(&DxfPair, Affine) -> Vec<Edit>; 4] = [
+            |pair, moved| {
+                vec![Edit::Transform {
+                    target: pair.seen(0x110),
+                    transform: moved,
+                }]
+            },
+            // 診断の出た行 2 つを 1 回の変更で変える
+            |pair, moved| {
+                vec![
+                    Edit::Restyle {
+                        target: pair.seen(0x113),
+                        style: Restyle {
+                            line_type_scale: Some(2.0),
+                            ..Restyle::default()
+                        },
+                    },
+                    Edit::Transform {
+                        target: pair.seen(0x116),
+                        transform: moved,
+                    },
+                ]
+            },
+            |pair, _| {
+                vec![Edit::Remove {
+                    target: pair.seen(0x110),
+                }]
+            },
+            // 診断の出た行を除き、診断の出ていない行を動かす
+            |pair, moved| {
+                vec![
+                    Edit::Remove {
+                        target: pair.seen(0x113),
+                    },
+                    Edit::Transform {
+                        target: pair.seen(0x101),
+                        transform: moved,
+                    },
+                ]
+            },
+        ];
+        for step in steps {
+            let edits = step(&pair, moved);
+            let changes = Changes {
+                document: None,
+                edits: edits.clone(),
+            };
+            let mut probe = pair.live.clone();
+            let ((result, rereads), _) = fresh_cx(|cx| probe.apply_rereading(&changes, cx));
+            result.unwrap();
+            assert!(!rereads, "{changes:?}");
+            pair.apply_edits(edits);
+        }
+        let after = fresh_cx(|cx| pair.live.drawing(cx));
+        for _ in 0..steps.len() {
+            assert!(fresh_cx(|cx| pair.live.undo(cx)).0.unwrap());
+        }
+        let (undone, undone_diag) = fresh_cx(|cx| pair.live.drawing(cx));
+        assert_eq!(undone.unwrap(), opened);
+        assert_eq!(undone_diag, opened_diag);
+        for _ in 0..steps.len() {
+            assert!(fresh_cx(|cx| pair.live.redo(cx)).0.unwrap());
+        }
+        assert_eq!(fresh_cx(|cx| pair.live.drawing(cx)), after);
+        pair.assert_model();
+    }
+}
+
+/// 診断の出た行への変更は、どの予算で止まっても文書を変えない
+#[test]
+fn noted_row_edits_share_budget_and_cancellation() {
+    let mut pair = DxfPair::open(&noted_general_shapes_dxf(), 1);
+    pair.apply_with_budgets(Edit::Transform {
+        target: pair.seen(0x110),
+        transform: Affine::translation(1.0, 2.0),
+    });
+    pair.apply_with_budgets(Edit::Remove {
+        target: pair.seen(0x113),
+    });
+    let mut pair = DwgPair::open(&dwg_sample("zumen-arcdim-r2018.dwg"), 1);
+    pair.apply_with_budgets(Edit::Transform {
+        target: pair.seen(0x2DA),
+        transform: Affine::translation(1.0, 2.0),
+    });
 }
 
 #[test]
@@ -509,7 +744,8 @@ where
     }
 
     fn apply_changes(&mut self, changes: Changes) -> Vec<Applied> {
-        let before = fresh_cx(|cx| self.live.drawing(cx)).0.unwrap();
+        let (before, before_diag) = fresh_cx(|cx| self.live.drawing(cx));
+        let before = before.unwrap();
         let before_bytes = fresh_cx(|cx| self.live.save(cx)).0.unwrap();
         let (actual, diagnostics) = fresh_cx(|cx| self.live.apply(&changes, cx));
         let (expected, expected_diag) = fresh_cx(|cx| self.reference.apply(&changes, cx));
@@ -526,7 +762,10 @@ where
         assert_eq!(saved, expected_bytes);
         self.assert_model();
         assert!(fresh_cx(|cx| self.live.undo(cx)).0.unwrap());
-        assert_eq!(fresh_cx(|cx| self.live.drawing(cx)).0.unwrap(), before);
+        // 取り消したあとは、変換の診断も変更の前に戻る
+        let (undone, undone_diag) = fresh_cx(|cx| self.live.drawing(cx));
+        assert_eq!(undone.unwrap(), before);
+        assert_eq!(undone_diag, before_diag);
         assert_eq!(fresh_cx(|cx| self.live.save(cx)).0.unwrap(), before_bytes);
         assert!(fresh_cx(|cx| self.live.redo(cx)).0.unwrap());
         assert_eq!(fresh_cx(|cx| self.live.save(cx)).0.unwrap(), saved);

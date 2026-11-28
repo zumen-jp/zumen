@@ -34,7 +34,7 @@ use super::backing::{
     DwgBornRecord, DwgRecordPatch, DwgStepPatch, DxfStepPatch, LiveBacking, LiveFormat,
 };
 use super::implicit::{INACTIVE, RefDelta};
-use super::open::{LiveState, collect_row_dep_sources, open_dxf, open_from_dwg_file};
+use super::open::{LiveState, collect_row_dep_sources, open_dxf, open_from_dwg_file, same_entity};
 use super::paper::{
     SheetAction, StagedSheetPlan, apply_sheet_actions, resolve_entity_owned_xdict,
     stage_block_element_dwg, stage_block_element_dxf, stage_paper_add_dwg, stage_paper_add_dxf,
@@ -107,8 +107,13 @@ pub struct FastEntry {
     symbols: Option<Box<SymbolStep>>,
     shell_ops: Vec<ShellOp>,
     model_ref_delta: ModelRefDelta,
+    /// 開いたときの変換の診断を差し替えた行の `(行, 前, 後)`（[`super::open::LiftNotes`]）
+    notes: Vec<RowNoteChange>,
     approx_bytes: usize,
 }
+
+/// 行の変換の診断の差し替え `(行, 前, 後)`。`None` は診断がないことを表す
+type RowNoteChange = (RowId, Option<Vec<Diagnostic>>, Option<Vec<Diagnostic>>);
 
 /// 暗黙の画層・線種の並びを変えた高速編集の、カタログの前後と参照の増減
 #[derive(Clone)]
@@ -383,6 +388,9 @@ impl LiveJournal {
                 }
                 state.apply_shell_ops(&fast.shell_ops, false);
                 state.model_refs.apply_delta(&fast.model_ref_delta, false);
+                for (row, before, _) in fast.notes.iter().rev() {
+                    state.lift_notes.set_row(*row, before.clone());
+                }
                 state.point_style = fast.before_point_style;
                 state
                     .dirty_symbols
@@ -517,6 +525,9 @@ impl LiveJournal {
                 }
                 state.apply_shell_ops(&fast.shell_ops, true);
                 state.model_refs.apply_delta(&fast.model_ref_delta, true);
+                for (row, _, after) in &fast.notes {
+                    state.lift_notes.set_row(*row, after.clone());
+                }
                 state.point_style = fast.after_point_style;
                 state
                     .dirty_symbols
@@ -882,6 +893,7 @@ fn stage_lift_model_entity(
     kind: &[u8],
     values: Vec<Value>,
     followers: &[FollowerRecordData],
+    notes: Option<&mut Vec<Diagnostic>>,
     cx: &mut Cx<'_>,
 ) -> Result<Option<(StagedLifted, Element<ModelPoint>)>, Error> {
     stage_lift_model_entity_in(
@@ -895,10 +907,15 @@ fn stage_lift_model_entity(
         kind,
         values,
         followers,
+        notes,
         cx,
     )
 }
 
+/// 図形を持ち上げて、行にする前の形で返す。構造経路に任せるときは `None`。
+///
+/// 変換の診断が出たとき、`notes` がなければ構造経路に任せる。`notes` があれば診断をそこへ返して続ける
+/// （開いたときに診断の出ていた行を変えるときに使い、呼び出し元がその行の診断を差し替える）
 #[allow(clippy::too_many_arguments)]
 pub(super) fn stage_lift_model_entity_in(
     state: &LiveState,
@@ -911,6 +928,7 @@ pub(super) fn stage_lift_model_entity_in(
     kind: &[u8],
     values: Vec<Value>,
     followers: &[FollowerRecordData],
+    notes: Option<&mut Vec<Diagnostic>>,
     cx: &mut Cx<'_>,
 ) -> Result<Option<(StagedLifted, Element<ModelPoint>)>, Error> {
     check_lift_values(&values, cx)?;
@@ -1084,7 +1102,12 @@ pub(super) fn stage_lift_model_entity_in(
         .collect();
     let child_refs: Vec<&Object> = child_objs.iter().map(|(_, o)| o).collect();
 
-    let mut diag = Diagnostics::new();
+    // 診断を返すときは、開くときと同じく場所を落とさずに集める
+    let mut diag = if notes.is_some() {
+        Diagnostics::with_max_places(usize::MAX)
+    } else {
+        Diagnostics::new()
+    };
     let (lifted_ok, stopped) = {
         let mut local_cx = Cx::new(cx.budget, &mut diag, cx.cancel);
         if extension_work(db, &main_obj, &mut local_cx).is_err() {
@@ -1099,8 +1122,11 @@ pub(super) fn stage_lift_model_entity_in(
         cx.report(stop.to_diagnostic());
         return Err(Error::Stopped(stop));
     }
-    if !lifted_ok || !diag.is_empty() {
+    if !lifted_ok || (notes.is_none() && !diag.is_empty()) {
         return Ok(None);
+    }
+    if let Some(notes) = notes {
+        notes.extend(diag.into_vec());
     }
     // 新しい暗黙画層・線種を増やす変更は構造経路に任せる
     if out.layers.len() != init_layer_len || out.line_types.len() != init_lt_len {
@@ -1266,7 +1292,9 @@ fn check_point_style_change(
 
 pub(super) type SeenTargetRow = (RowId, LiveRow, Element<ModelPoint>);
 
-pub(super) fn check_target_seen(
+/// 対象の行を確かめる。開いたときの変換の診断がその行自身を指すものだけなら通す。通した行を変える側は、
+/// その行の診断を差し替える（[`stage_row_notes`]）。ほかの図形・表・ヘッダーの診断が指す行は構造経路に任せる
+pub(super) fn check_target_own_notes(
     state: &LiveState,
     target: &Seen,
     single_edit: bool,
@@ -1305,10 +1333,33 @@ pub(super) fn check_target_seen(
         }
         return Ok(Err(FastAttempt::Fallback));
     }
-    if state.shared_sources.contains(&was.source) || state.noted(&was.source) {
+    if state.shared_sources.contains(&was.source) || state.noted_elsewhere.contains(&was.source) {
         return Ok(Err(FastAttempt::Fallback));
     }
     Ok(Ok((row_id, row, was)))
+}
+
+/// 診断の出ていた行を持ち上げ直した診断を、その行の新しい診断として積む。`relifted` が `None` の行
+/// （診断の出ていなかった行）は何もしない。場所がその行の出所でない診断があれば偽を返し、構造経路に任せる
+pub(super) fn stage_row_notes(
+    staged: &mut BTreeMap<RowId, Option<Vec<Diagnostic>>>,
+    row_id: RowId,
+    row: &LiveRow,
+    relifted: Option<Vec<Diagnostic>>,
+) -> bool {
+    let Some(after) = relifted else {
+        return true;
+    };
+    let own = row.source_ref();
+    if after
+        .iter()
+        .flat_map(Diagnostic::places)
+        .any(|place| !same_entity(&own, place))
+    {
+        return false;
+    }
+    staged.insert(row_id, (!after.is_empty()).then_some(after));
+    true
 }
 
 pub(super) type StagedSymbolEdit = (u32, u32, Element<ModelPoint>, Element<ModelPoint>);
@@ -1358,6 +1409,8 @@ fn try_apply_fast(
     let dwg_gate = !matches!(state.backing, LiveBacking::Dxf(_));
     let mut seen_targets: BTreeSet<&str> = BTreeSet::new();
     let mut row_actions: Vec<StagedRowAction> = Vec::with_capacity(changes.edits.len());
+    // 開いたときに変換の診断が出ていた行の、変えたあとの診断（除く行は `None`）
+    let mut staged_notes: BTreeMap<RowId, Option<Vec<Diagnostic>>> = BTreeMap::new();
     let mut symbol_edits: Vec<StagedSymbolEdit> = Vec::new();
     let mut sheet_plan = StagedSheetPlan::default();
     let mut staged_shell_ops: Vec<ShellOp> = Vec::new();
@@ -1614,7 +1667,7 @@ fn try_apply_fast(
                             return FastAttempt::Fallback;
                         }
                         let (row_id, row, _) =
-                            match check_target_seen(state, target, single_edit, cx) {
+                            match check_target_own_notes(state, target, single_edit, cx) {
                                 Ok(Ok(found)) => found,
                                 Ok(Err(fb)) => return fb,
                                 Err(e) => return FastAttempt::Err(e),
@@ -1683,6 +1736,9 @@ fn try_apply_fast(
                             );
                         }
                         // 除いた図形は図面の範囲を変えない（範囲は狭めない）
+                        if state.lift_notes.of_row(row_id).is_some() {
+                            staged_notes.insert(row_id, None);
+                        }
                         row_actions.push(StagedRowAction::Remove { row_id });
                         applied_out.push(Applied {
                             id: None,
@@ -1694,7 +1750,7 @@ fn try_apply_fast(
                             return FastAttempt::Fallback;
                         }
                         let (row_id, row, was) =
-                            match check_target_seen(state, target, single_edit, cx) {
+                            match check_target_own_notes(state, target, single_edit, cx) {
                                 Ok(Ok(found)) => found,
                                 Ok(Err(fb)) => return fb,
                                 Err(e) => return FastAttempt::Err(e),
@@ -1798,6 +1854,7 @@ fn try_apply_fast(
                             follower_tuples.push((f_rec, fo, fh, b"ATTRIB".to_vec(), new_fv));
                         }
 
+                        let mut relifted = state.lift_notes.of_row(row_id).map(|_| Vec::new());
                         let (lifted, after_el) = match stage_lift_model_entity(
                             state,
                             row.record,
@@ -1808,6 +1865,7 @@ fn try_apply_fast(
                             &kind_vec,
                             new_vals.clone(),
                             &follower_tuples,
+                            relifted.as_mut(),
                             cx,
                         ) {
                             Ok(Some(lifted)) => lifted,
@@ -1866,6 +1924,9 @@ fn try_apply_fast(
                             Ok(ap) => ap,
                             Err(e) => return FastAttempt::Err(e),
                         };
+                        if !stage_row_notes(&mut staged_notes, row_id, &row, relifted) {
+                            return FastAttempt::Fallback;
+                        }
                         row_actions.push(StagedRowAction::Update { row_id, lifted });
                         applied_out.push(ap);
                     }
@@ -1876,7 +1937,7 @@ fn try_apply_fast(
                             return FastAttempt::Fallback;
                         }
                         let (row_id, row, was) =
-                            match check_target_seen(state, target, single_edit, cx) {
+                            match check_target_own_notes(state, target, single_edit, cx) {
                                 Ok(Ok(found)) => found,
                                 Ok(Err(fb)) => return fb,
                                 Err(e) => return FastAttempt::Err(e),
@@ -1963,6 +2024,7 @@ fn try_apply_fast(
                             };
                             follower_tuples.push((f_rec, fo, fh, fk, fv));
                         }
+                        let mut relifted = state.lift_notes.of_row(row_id).map(|_| Vec::new());
                         let (lifted, after_el) = match stage_lift_model_entity(
                             state,
                             row.record,
@@ -1973,6 +2035,7 @@ fn try_apply_fast(
                             &kind_vec,
                             new_vals.clone(),
                             &follower_tuples,
+                            relifted.as_mut(),
                             cx,
                         ) {
                             Ok(Some(lifted)) => lifted,
@@ -2031,6 +2094,9 @@ fn try_apply_fast(
                             Ok(ap) => ap,
                             Err(e) => return FastAttempt::Err(e),
                         };
+                        if !stage_row_notes(&mut staged_notes, row_id, &row, relifted) {
+                            return FastAttempt::Fallback;
+                        }
                         row_actions.push(StagedRowAction::Update { row_id, lifted });
                         applied_out.push(ap);
                     }
@@ -2044,7 +2110,7 @@ fn try_apply_fast(
                             return FastAttempt::Fallback;
                         };
                         let (row_id, row, was) =
-                            match check_target_seen(state, target, single_edit, cx) {
+                            match check_target_own_notes(state, target, single_edit, cx) {
                                 Ok(Ok(found)) => found,
                                 Ok(Err(fb)) => return fb,
                                 Err(e) => return FastAttempt::Err(e),
@@ -2150,6 +2216,7 @@ fn try_apply_fast(
                             follower_tuples.push((f_rec, fo, fh, b"ATTRIB".to_vec(), final_fv));
                         }
 
+                        let mut relifted = state.lift_notes.of_row(row_id).map(|_| Vec::new());
                         let (lifted, after_el) = match stage_lift_model_entity(
                             state,
                             row.record,
@@ -2160,6 +2227,7 @@ fn try_apply_fast(
                             &kind_vec,
                             new_vals.clone(),
                             &follower_tuples,
+                            relifted.as_mut(),
                             cx,
                         ) {
                             Ok(Some(lifted)) => lifted,
@@ -2218,6 +2286,9 @@ fn try_apply_fast(
                             Ok(ap) => ap,
                             Err(e) => return FastAttempt::Err(e),
                         };
+                        if !stage_row_notes(&mut staged_notes, row_id, &row, relifted) {
+                            return FastAttempt::Fallback;
+                        }
                         row_actions.push(StagedRowAction::Update { row_id, lifted });
                         applied_out.push(ap);
                     }
@@ -2291,6 +2362,7 @@ fn try_apply_fast(
                             main_kind,
                             main_vals.clone(),
                             &follower_tuples,
+                            None,
                             cx,
                         ) {
                             Ok(Some(lifted)) => lifted,
@@ -2767,7 +2839,7 @@ fn try_apply_fast(
                             return FastAttempt::Fallback;
                         }
                         let (row_id, row, _) =
-                            match check_target_seen(state, target, single_edit, cx) {
+                            match check_target_own_notes(state, target, single_edit, cx) {
                                 Ok(Ok(found)) => found,
                                 Ok(Err(fb)) => return fb,
                                 Err(e) => return FastAttempt::Err(e),
@@ -2874,6 +2946,9 @@ fn try_apply_fast(
                                 -1,
                             );
                         }
+                        if state.lift_notes.of_row(row_id).is_some() {
+                            staged_notes.insert(row_id, None);
+                        }
                         row_actions.push(StagedRowAction::Remove { row_id });
                         applied_out.push(Applied {
                             id: None,
@@ -2885,7 +2960,7 @@ fn try_apply_fast(
                             return FastAttempt::Fallback;
                         }
                         let (row_id, row, was) =
-                            match check_target_seen(state, target, single_edit, cx) {
+                            match check_target_own_notes(state, target, single_edit, cx) {
                                 Ok(Ok(found)) => found,
                                 Ok(Err(fb)) => return fb,
                                 Err(e) => return FastAttempt::Err(e),
@@ -3069,6 +3144,7 @@ fn try_apply_fast(
                             ));
                         }
 
+                        let mut relifted = state.lift_notes.of_row(row_id).map(|_| Vec::new());
                         let (lifted, after_el) = match stage_lift_model_entity(
                             state,
                             row.record,
@@ -3079,6 +3155,7 @@ fn try_apply_fast(
                             &kind_vec,
                             settled_vals.clone(),
                             &follower_tuples,
+                            relifted.as_mut(),
                             cx,
                         ) {
                             Ok(Some(lifted)) => lifted,
@@ -3137,6 +3214,9 @@ fn try_apply_fast(
                             Ok(ap) => ap,
                             Err(e) => return FastAttempt::Err(e),
                         };
+                        if !stage_row_notes(&mut staged_notes, row_id, &row, relifted) {
+                            return FastAttempt::Fallback;
+                        }
                         row_actions.push(StagedRowAction::Update { row_id, lifted });
                         applied_out.push(ap);
                     }
@@ -3147,7 +3227,7 @@ fn try_apply_fast(
                             return FastAttempt::Fallback;
                         }
                         let (row_id, row, was) =
-                            match check_target_seen(state, target, single_edit, cx) {
+                            match check_target_own_notes(state, target, single_edit, cx) {
                                 Ok(Ok(found)) => found,
                                 Ok(Err(fb)) => return fb,
                                 Err(e) => return FastAttempt::Err(e),
@@ -3259,6 +3339,7 @@ fn try_apply_fast(
                             let fo = dwg_follower_origin(dwg, f_rec);
                             follower_tuples.push((f_rec, fo, fh, fk, fv));
                         }
+                        let mut relifted = state.lift_notes.of_row(row_id).map(|_| Vec::new());
                         let (lifted, after_el) = match stage_lift_model_entity(
                             state,
                             row.record,
@@ -3269,6 +3350,7 @@ fn try_apply_fast(
                             &kind_vec,
                             settled_vals.clone(),
                             &follower_tuples,
+                            relifted.as_mut(),
                             cx,
                         ) {
                             Ok(Some(lifted)) => lifted,
@@ -3327,6 +3409,9 @@ fn try_apply_fast(
                             Ok(ap) => ap,
                             Err(e) => return FastAttempt::Err(e),
                         };
+                        if !stage_row_notes(&mut staged_notes, row_id, &row, relifted) {
+                            return FastAttempt::Fallback;
+                        }
                         row_actions.push(StagedRowAction::Update { row_id, lifted });
                         applied_out.push(ap);
                     }
@@ -3340,7 +3425,7 @@ fn try_apply_fast(
                             return FastAttempt::Fallback;
                         };
                         let (row_id, row, was) =
-                            match check_target_seen(state, target, single_edit, cx) {
+                            match check_target_own_notes(state, target, single_edit, cx) {
                                 Ok(Ok(found)) => found,
                                 Ok(Err(fb)) => return fb,
                                 Err(e) => return FastAttempt::Err(e),
@@ -3531,6 +3616,7 @@ fn try_apply_fast(
                             ));
                         }
 
+                        let mut relifted = state.lift_notes.of_row(row_id).map(|_| Vec::new());
                         let (lifted, after_el) = match stage_lift_model_entity(
                             state,
                             row.record,
@@ -3541,6 +3627,7 @@ fn try_apply_fast(
                             &kind_vec,
                             settled_vals.clone(),
                             &follower_tuples,
+                            relifted.as_mut(),
                             cx,
                         ) {
                             Ok(Some(lifted)) => lifted,
@@ -3599,6 +3686,9 @@ fn try_apply_fast(
                             Ok(ap) => ap,
                             Err(e) => return FastAttempt::Err(e),
                         };
+                        if !stage_row_notes(&mut staged_notes, row_id, &row, relifted) {
+                            return FastAttempt::Fallback;
+                        }
                         row_actions.push(StagedRowAction::Update { row_id, lifted });
                         applied_out.push(ap);
                     }
@@ -3703,6 +3793,7 @@ fn try_apply_fast(
                             main_kind,
                             main_vals.clone(),
                             &follower_tuples,
+                            None,
                             cx,
                         ) {
                             Ok(Some(lifted)) => lifted,
@@ -3865,6 +3956,17 @@ fn try_apply_fast(
             })
         }
     };
+
+    staged_notes.append(&mut parts_work.row_notes);
+    // 診断の出ていた行を、診断を差し替えずに変える・除く段取りは、保持した診断が古くなるので構造経路に任せる
+    if row_actions.iter().any(|action| match action {
+        StagedRowAction::Update { row_id, .. } | StagedRowAction::Remove { row_id } => {
+            state.lift_notes.of_row(*row_id).is_some() && !staged_notes.contains_key(row_id)
+        }
+        StagedRowAction::Born { .. } => false,
+    }) {
+        return FastAttempt::Fallback;
+    }
 
     let Some((sheet_actions, non_model_drafts_change, sheet_followers_added)) =
         sheet_plan.finalize(state)
@@ -4349,6 +4451,10 @@ fn try_apply_fast(
     }
     state.apply_shell_ops(&shell_ops, true);
     state.model_refs.apply_delta(&model_ref_delta, true);
+    let notes: Vec<RowNoteChange> = staged_notes
+        .into_iter()
+        .map(|(row, after)| (row, state.lift_notes.set_row(row, after.clone()), after))
+        .collect();
 
     let drafts_bytes = non_model_drafts_change
         .as_ref()
@@ -4367,6 +4473,13 @@ fn try_apply_fast(
         + symbol_step.as_ref().map_or(0, SymbolStep::approx_bytes)
         + shell_ops.iter().map(ShellOp::approx_bytes).sum::<usize>()
         + model_ref_delta.approx_bytes()
+        + notes
+            .iter()
+            .map(|(_, before, after)| {
+                let count = |side: &Option<Vec<Diagnostic>>| side.as_ref().map_or(0, Vec::len);
+                32 + (count(before) + count(after)) * 256
+            })
+            .sum::<usize>()
         + 64;
     journal.push_entry(JournalEntry::Fast(Box::new(FastEntry {
         step: step_history,
@@ -4382,6 +4495,7 @@ fn try_apply_fast(
         symbols: symbol_step.map(Box::new),
         shell_ops,
         model_ref_delta,
+        notes,
         approx_bytes,
     })));
 

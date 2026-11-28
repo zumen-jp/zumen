@@ -23,11 +23,13 @@ use super::super::apply::{
     Born, BornRecord, EntityClasses, Frame, InSpace, OnSheet, Target, carried, entity_removal,
     moving_xdata, next_handle_from, table_resources,
 };
-use super::super::{BLOCK, FIT_DATA, Home, Lifter, MODEL, Out, PaperFrame, SHEET, TABLE_CONTENT};
+use super::super::{
+    BLOCK, FIT_DATA, Home, Lifter, MODEL, Out, PaperFrame, SHEET, TABLE_CONTENT, source,
+};
 use super::backing::{DwgBornRecord, DwgLiveBacking, DwgRecordPatch, DxfLiveBacking, DxfRecordOp};
 use super::edit::{
-    FastAttempt, StagedRowAction, check_target_seen, dxf_seed_from_values, record_dwg_diff,
-    row_origin, stage_dxf_record_op, stage_lift_model_entity_in,
+    FastAttempt, StagedRowAction, check_target_own_notes, dxf_seed_from_values, record_dwg_diff,
+    row_origin, stage_dxf_record_op, stage_lift_model_entity_in, stage_row_notes,
 };
 use super::open::LiveState;
 use super::paper::{
@@ -276,6 +278,8 @@ pub(super) struct PartsWork {
     pub(super) dxf_resources_prepared: bool,
     /// DXF で `ACAD_TABLE` の件数が変わったか（`CLASS` 91 の更新が必要）
     pub(super) dxf_table_count_changed: bool,
+    /// 開いたときに変換の診断が出ていた行を作り直したあとの、その行の診断
+    pub(super) row_notes: BTreeMap<RowId, Option<Vec<Diagnostic>>>,
 }
 
 impl PartsWork {
@@ -293,6 +297,7 @@ impl PartsWork {
             dwg_tables: None,
             dxf_resources_prepared: false,
             dxf_table_count_changed: false,
+            row_notes: BTreeMap::new(),
         }
     }
 
@@ -344,6 +349,10 @@ impl PartsWork {
         let _ = self.ensure_shell(state);
         let rec_id = self.shell_rec_ids.get(pos).copied().flatten()?;
         let obj = self.shell.as_ref()?.objects().get(pos)?.clone();
+        // 開いたときに変換の診断が出た部品を除くと、保持した診断が古くなる。構造経路に任せる
+        if state.noted_elsewhere.contains(&source(&obj)) {
+            return None;
+        }
         self.shell.as_mut()?.tombstone_at(pos);
         if let Some(slot) = self.shell_rec_ids.get_mut(pos) {
             *slot = None;
@@ -1224,6 +1233,7 @@ pub(super) fn stage_parts_add_dxf(
             &main_kind,
             main_vals,
             &[],
+            None,
             cx,
         )?
         else {
@@ -1759,6 +1769,7 @@ pub(super) fn stage_parts_add_dwg(
             &main_kind,
             main_vals,
             &[],
+            None,
             cx,
         )?
         else {
@@ -1789,7 +1800,7 @@ pub(super) fn check_model_parts_edit(
     if state.catalog.has_implicit {
         return Ok(Err(FastAttempt::Fallback));
     }
-    let (row_id, row, was) = match check_target_seen(state, target, single_edit, cx)? {
+    let (row_id, row, was) = match check_target_own_notes(state, target, single_edit, cx)? {
         Ok(found) => found,
         Err(fb) => return Ok(Err(fb)),
     };
@@ -1999,6 +2010,7 @@ pub(super) fn try_stage_dwg_moved_table(
                 &kind_vec,
                 settled_vals.clone(),
                 &[],
+                None,
                 cx,
             )?
             else {
@@ -2654,6 +2666,7 @@ pub(super) fn stage_deferred_rebuilds_dxf(
 
         let applied = match rebuild {
             DeferredPartsRebuild::Model { row_id, row, .. } => {
+                let mut relifted = state.lift_notes.of_row(row_id).map(|_| Vec::new());
                 let Some((lifted, after_el)) = stage_lift_model_entity_in(
                     state,
                     work_shell,
@@ -2665,11 +2678,15 @@ pub(super) fn stage_deferred_rebuilds_dxf(
                     &kind_vec,
                     new_vals,
                     &[],
+                    relifted.as_mut(),
                     cx,
                 )?
                 else {
                     return Ok(Err(FastAttempt::Fallback));
                 };
+                if !stage_row_notes(&mut parts.row_notes, row_id, &row, relifted) {
+                    return Ok(Err(FastAttempt::Fallback));
+                }
                 let hash = Hash::element_checked(&after_el, cx).map_err(|stop| {
                     cx.report(stop.to_diagnostic());
                     Error::Stopped(stop)
@@ -3185,6 +3202,10 @@ pub(super) fn stage_deferred_rebuilds_dwg(
                 .or_default()
                 .insert(m_h);
             for (pos, rec_u32, h, owner) in group_info {
+                // 開いたときに変換の診断が出た部品を除くと、保持した診断が古くなる。構造経路に任せる
+                if state.noted_elsewhere.contains_handle(h) {
+                    return Ok(Err(FastAttempt::Fallback));
+                }
                 let _ =
                     parts.tombstone_shell_pos(state, pos, staged_removed_shell, staged_shell_ops);
                 removed_records.push(rec_u32);
@@ -3350,6 +3371,7 @@ pub(super) fn stage_deferred_rebuilds_dwg(
 
         let applied = match rebuild {
             DeferredPartsRebuild::Model { row_id, row, .. } => {
+                let mut relifted = state.lift_notes.of_row(row_id).map(|_| Vec::new());
                 let Some((lifted, after_el)) = stage_lift_model_entity_in(
                     state,
                     work_shell,
@@ -3361,11 +3383,15 @@ pub(super) fn stage_deferred_rebuilds_dwg(
                     &kind_vec,
                     settled_main_vals,
                     &[],
+                    relifted.as_mut(),
                     cx,
                 )?
                 else {
                     return Ok(Err(FastAttempt::Fallback));
                 };
+                if !stage_row_notes(&mut parts.row_notes, row_id, &row, relifted) {
+                    return Ok(Err(FastAttempt::Fallback));
+                }
                 let hash = Hash::element_checked(&after_el, cx).map_err(|stop| {
                     cx.report(stop.to_diagnostic());
                     Error::Stopped(stop)
