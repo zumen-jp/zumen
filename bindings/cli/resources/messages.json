@@ -55,7 +55,10 @@
         { "$ref": "#/$defs/scene3d_export_request" },
         { "$ref": "#/$defs/drawing_diff_request" },
         { "$ref": "#/$defs/extract_tables_request" },
-        { "$ref": "#/$defs/tiles3d_export_request" }
+        { "$ref": "#/$defs/tiles3d_export_request" },
+        { "$ref": "#/$defs/l1_records_request" },
+        { "$ref": "#/$defs/l1_record_request" },
+        { "$ref": "#/$defs/l1_apply_request" }
       ]
     },
     "request_common": {
@@ -7862,6 +7865,553 @@
         "decimal_separator": { "description": "小数点の文字", "type": "string" }
       },
       "required": ["group_separator", "decimal_separator"],
+      "additionalProperties": false
+    },
+    "l1_records_request": {
+      "description": "開いた DXF・DWG・JWW・SXF・IFC の L1 ファイルモデルのレコード一覧をページで返す（決定 0008・0012）。未知レコードも含めて元の順で返し、出所のセクション・種類・キーで絞り込める。マイナーバージョン 126 から",
+      "type": "object",
+      "allOf": [{ "$ref": "#/$defs/request_common" }],
+      "properties": {
+        "op": { "description": "op の名前", "const": "l1_records" },
+        "doc": { "description": "文書の名前。open または create で開いた DXF・DWG・JWW・SXF・IFC の文書", "type": "string" },
+        "offset": {
+          "description": "絞り込んだ後の、返す最初の位置。前の応答の next_offset を渡す。書かなければ 0",
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "description": "返すレコードの数の上限。書かなければ 1000",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "section": {
+          "description": "絞り込むセクション・コンテナーの名前（DXF の ENTITIES・OBJECTS、DWG の ENTITIES・TABLES、JWW の header・entities・block/N、SXF・IFC の HEADER・DATA など）。ASCII の大文字と小文字を区別しない",
+          "type": "string"
+        },
+        "kinds": {
+          "description": "絞り込むレコードの種類の名前（LINE・XRECORD・CDataSen・line_feature・IFCWALL など）。一覧内は OR、ASCII の大文字と小文字を区別しない。空の一覧なら結果は空",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "handle": {
+          "description": "絞り込む AutoCAD のハンドル。接頭辞なし、1〜16 桁の 16 進の文字列。大文字と小文字を区別せず数値で比べる。instance とは同時に指定できない",
+          "type": "string"
+        },
+        "instance": {
+          "description": "絞り込む STEP・SXF・IFC のインスタンスの番号（#n の n）。1〜20 桁の符号なし 64 bit 整数の 10 進文字列。handle とは同時に指定できない",
+          "type": "string"
+        }
+      },
+      "required": ["op", "doc"],
+      "unevaluatedProperties": false
+    },
+    "l1_records_result": {
+      "description": "L1 ファイルモデルのレコード一覧。offset から limit 個まで",
+      "type": "object",
+      "properties": {
+        "doc": { "description": "文書の名前", "type": "string" },
+        "format": { "description": "形式の名前（dxf・dwg・jww・sxf・ifc）", "type": "string" },
+        "hash": { "description": "現在の文書のハッシュ。l1_apply の前提条件に使う", "type": "string" },
+        "items": {
+          "description": "レコードの要約。文書の元の順",
+          "type": "array",
+          "items": { "$ref": "#/$defs/l1_record_summary" }
+        },
+        "total": { "description": "絞り込んだ後のレコードの総数", "type": "integer", "minimum": 0 },
+        "next_offset": { "description": "続きの最初の位置。続きがなければ持たない", "type": "integer", "minimum": 0 }
+      },
+      "required": ["doc", "format", "hash", "items", "total"],
+      "additionalProperties": false
+    },
+    "l1_record_summary": {
+      "description": "L1 ファイルモデルの 1 つのレコードの要約",
+      "type": "object",
+      "properties": {
+        "record": { "description": "L1 のレコード番号（0 から数える）", "type": "integer", "minimum": 0 },
+        "kind": { "description": "形式が決めるレコードの種類（LINE・XRECORD・CDataSen・line_feature・IFCWALL など）", "type": "string" },
+        "section": { "description": "属するセクションまたはコンテナー。なければ持たない", "type": "string" },
+        "key": { "description": "形式固有の識別キー（ハンドル・インスタンス番号・名前・親ブロック・型番号など）。なければ持たない", "$ref": "#/$defs/l1_record_key" },
+        "bytes": { "description": "元のバイト範囲（start から end の手前まで）。R2004 以降の DWG は展開した AcDb:AcDbObjects セクション内の位置", "$ref": "#/$defs/byte_range" },
+        "size": { "description": "レコードの原本バイト長（バイト）", "type": "integer", "minimum": 0 },
+        "hash": { "description": "レコードの原本バイト列のハッシュ（l1: と 32 桁の 16 進）。l1_apply の前提条件に使う", "type": "string" }
+      },
+      "required": ["record", "kind", "size", "hash"],
+      "additionalProperties": false
+    },
+    "l1_record_key": {
+      "description": "L1 レコードの形式固有キー",
+      "type": "object",
+      "properties": {
+        "handle": { "description": "AutoCAD のハンドル。接頭辞なしの大文字の 16 進", "type": "string" },
+        "instance": { "description": "STEP・SXF・IFC のインスタンス番号（#n の n）。10 進文字列", "type": "string" },
+        "name": { "description": "セクション・表・ブロック・画像などの名前", "type": "string" },
+        "block": { "description": "JWW でブロック定義の中に属するときの親ブロック定義のレコード番号", "type": "integer", "minimum": 0 },
+        "type_code": { "description": "DWG のオブジェクト型番号（BS）", "type": "integer", "minimum": 0, "maximum": 65535 }
+      },
+      "additionalProperties": false
+    },
+    "l1_record_request": {
+      "description": "開いた DXF・DWG・JWW・SXF・IFC の指定した L1 レコードの生フィールド一覧と原本バイト列（文字コード変換なし）を返す（決定 0008・0012）。マイナーバージョン 126 から",
+      "type": "object",
+      "allOf": [{ "$ref": "#/$defs/request_common" }],
+      "properties": {
+        "op": { "description": "op の名前", "const": "l1_record" },
+        "doc": { "description": "文書の名前。open または create で開いた DXF・DWG・JWW・SXF・IFC の文書", "type": "string" },
+        "record": { "description": "L1 のレコード番号（0 から数える）", "type": "integer", "minimum": 0 }
+      },
+      "required": ["op", "doc", "record"],
+      "unevaluatedProperties": false
+    },
+    "l1_record_result": {
+      "description": "L1 レコードの生フィールドと原本バイト列",
+      "type": "object",
+      "properties": {
+        "doc": { "description": "文書の名前", "type": "string" },
+        "format": { "description": "形式の名前（dxf・dwg・jww・sxf・ifc）", "type": "string" },
+        "hash": { "description": "現在の文書のハッシュ", "type": "string" },
+        "summary": { "description": "レコードの要約（番号・種類・キー・範囲・サイズ・レコードハッシュ）", "$ref": "#/$defs/l1_record_summary" },
+        "raw_bytes": { "description": "文字コード変換を行わない原本バイト列。1 バイトを小文字の 16 進 2 桁にした文字列", "type": "string" },
+        "data": { "description": "形式固有の生フィールド一覧", "$ref": "#/$defs/l1_record_data" }
+      },
+      "required": ["doc", "format", "hash", "summary", "raw_bytes", "data"],
+      "additionalProperties": false
+    },
+    "l1_record_data": {
+      "description": "形式ごとの L1 レコードの生フィールド表現",
+      "oneOf": [
+        { "$ref": "#/$defs/l1_dxf_record" },
+        { "$ref": "#/$defs/l1_dwg_record" },
+        { "$ref": "#/$defs/l1_jww_record" },
+        { "$ref": "#/$defs/l1_step_record" }
+      ]
+    },
+    "l1_dxf_record": {
+      "description": "DXF レコードのグループコードと生値の一覧",
+      "type": "object",
+      "properties": {
+        "kind": { "description": "データ表現の種類", "const": "dxf" },
+        "binary": { "description": "バイナリ DXF か", "type": "boolean" },
+        "tags": {
+          "description": "レコード内のタグ。元の順",
+          "type": "array",
+          "items": { "$ref": "#/$defs/l1_dxf_tag" }
+        }
+      },
+      "required": ["kind", "binary", "tags"],
+      "additionalProperties": false
+    },
+    "l1_dxf_tag": {
+      "description": "DXF・DWG のグループコードと生の値",
+      "type": "object",
+      "properties": {
+        "code": { "description": "グループコード", "type": "integer", "minimum": -32768, "maximum": 32767 },
+        "value_hex": { "description": "値の生バイト列（改行を含まない）。1 バイトを小文字の 16 進 2 桁にした文字列", "type": "string" },
+        "value_text": { "description": "値の生バイト列が妥当な UTF-8 のときだけ添える文字列。UTF-8 でないバイト列では持たない", "type": "string" },
+        "bytes": { "description": "ASCII DXF における元のバイト範囲（グループコードの行頭から値の改行末尾まで）。バイナリ DXF と DWG では持たない", "$ref": "#/$defs/byte_range" }
+      },
+      "required": ["code", "value_hex"],
+      "additionalProperties": false
+    },
+    "l1_dwg_record": {
+      "description": "DWG オブジェクトレコードの生データと復号フィールド",
+      "type": "object",
+      "properties": {
+        "kind": { "description": "データ表現の種類", "const": "dwg" },
+        "version": { "description": "DWG のバージョン文字列（AC1015・AC1018・AC1021・AC1024・AC1027・AC1032 など）", "type": "string" },
+        "code_page": { "description": "ヘッダーの $DWGCODEPAGE の数値", "type": "integer", "minimum": 0, "maximum": 65535 },
+        "handle": { "description": "オブジェクトのハンドル（大文字の 16 進）", "type": "string" },
+        "type_code": { "description": "オブジェクトの型番号（BS）", "type": "integer", "minimum": 0, "maximum": 65535 },
+        "handles_bit_offset": { "description": "R2010 以降のハンドルストリーム開始ビット位置。R2007 以前では持たない", "type": "integer", "minimum": 0 },
+        "object_data_hex": { "description": "大きさ（MS）の後から CRC の前までのオブジェクトデータ。1 バイトを小文字の 16 進 2 桁にした文字列。l1_apply の body_hex に渡せる", "type": "string" },
+        "tags": {
+          "description": "共有オブジェクト表へ復号できたグループコードと生値の一覧。未対応・破損オブジェクトでは空または最小限",
+          "type": "array",
+          "items": { "$ref": "#/$defs/l1_dxf_tag" }
+        }
+      },
+      "required": ["kind", "version", "code_page", "handle", "type_code", "object_data_hex"],
+      "additionalProperties": false
+    },
+    "l1_jww_record": {
+      "description": "JWW レコードの構造化フィールドと本体バイト列",
+      "type": "object",
+      "properties": {
+        "kind": { "description": "データ表現の種類", "const": "jww" },
+        "version": { "description": "JWW のバージョン番号", "type": "integer", "minimum": 0 },
+        "record_kind": { "description": "JWW レコードの分類", "$ref": "#/$defs/l1_jww_record_kind" },
+        "class_name": { "description": "MFC CArchive のクラス名（図形・ブロック定義のみ）", "type": "string" },
+        "class_schema": { "description": "MFC CArchive のスキーマ番号（図形・ブロック定義のみ）", "type": "integer", "minimum": 0, "maximum": 65535 },
+        "tag_kind": { "description": "MFC CArchive のタグ形式（図形・ブロック定義のみ）", "$ref": "#/$defs/l1_jww_tag_kind" },
+        "block_record": { "description": "ブロック定義内の図形のときの親ブロック定義のレコード番号", "type": "integer", "minimum": 0 },
+        "body_bytes": { "description": "本体部分の元のバイト範囲（図形・ブロック定義はタグの後ろ）", "$ref": "#/$defs/byte_range" },
+        "body_hex": { "description": "本体部分の生バイト列（小文字 16 進）。図形の本体の置き換えでは l1_apply の body_hex に渡せる", "type": "string" },
+        "fields": {
+          "description": "レコード先頭から読めた生フィールドの一覧",
+          "type": "array",
+          "items": { "$ref": "#/$defs/l1_named_field" }
+        }
+      },
+      "required": ["kind", "version", "record_kind", "body_bytes", "body_hex"],
+      "additionalProperties": false
+    },
+    "l1_jww_record_kind": {
+      "description": "JWW レコードの種類",
+      "type": "string",
+      "enum": ["header", "entity", "block", "null", "image_count", "image", "trailer"]
+    },
+    "l1_jww_tag_kind": {
+      "description": "JWW の MFC CArchive オブジェクトタグの形式",
+      "type": "string",
+      "enum": ["new", "known", "big"]
+    },
+    "l1_named_field": {
+      "description": "名前つきの生フィールド",
+      "type": "object",
+      "properties": {
+        "name": { "description": "フィールドの名前", "type": "string" },
+        "value": { "description": "フィールドの生値", "$ref": "#/$defs/l1_field_value" }
+      },
+      "required": ["name", "value"],
+      "additionalProperties": false
+    },
+    "l1_field_value": {
+      "description": "構造化生フィールドの値",
+      "oneOf": [
+        { "$ref": "#/$defs/l1_field_int" },
+        { "$ref": "#/$defs/l1_field_float" },
+        { "$ref": "#/$defs/l1_field_text" },
+        { "$ref": "#/$defs/l1_field_bytes" }
+      ]
+    },
+    "l1_field_int": {
+      "description": "整数フィールド",
+      "type": "object",
+      "properties": {
+        "kind": { "description": "値の型", "const": "int" },
+        "value": { "description": "整数の値", "type": "integer" }
+      },
+      "required": ["kind", "value"],
+      "additionalProperties": false
+    },
+    "l1_field_float": {
+      "description": "実数フィールド",
+      "type": "object",
+      "properties": {
+        "kind": { "description": "値の型", "const": "float" },
+        "value": { "description": "有限の実数の値", "type": "number" }
+      },
+      "required": ["kind", "value"],
+      "additionalProperties": false
+    },
+    "l1_field_text": {
+      "description": "UTF-8 文字列フィールド",
+      "type": "object",
+      "properties": {
+        "kind": { "description": "値の型", "const": "text" },
+        "value": { "description": "文字列の値", "type": "string" }
+      },
+      "required": ["kind", "value"],
+      "additionalProperties": false
+    },
+    "l1_field_bytes": {
+      "description": "生バイト列フィールド",
+      "type": "object",
+      "properties": {
+        "kind": { "description": "値の型", "const": "bytes" },
+        "hex": { "description": "1 バイトを小文字の 16 進 2 桁にした文字列", "type": "string" }
+      },
+      "required": ["kind", "hex"],
+      "additionalProperties": false
+    },
+    "l1_step_record": {
+      "description": "ISO 10303-21（SXF の SFC・P21 および IFC）のレコードの生構造とパラメーター一覧",
+      "type": "object",
+      "properties": {
+        "kind": { "description": "データ表現の種類", "const": "step" },
+        "mode": { "description": "STEP の方言", "$ref": "#/$defs/l1_step_mode" },
+        "form": { "description": "レコードの形", "$ref": "#/$defs/l1_step_form" },
+        "instance": { "description": "インスタンス番号（#n の n）。ヘッダー文と語では持たない", "type": "string" },
+        "sfc_marker": { "description": "SFC のフィーチャコメントの開始マーカー（/*SXF・/*SXF3・/*SXF3.1）。通常の文では持たない", "type": "string" },
+        "parts": {
+          "description": "レコードを構成する部分（名前と引数）。語と通常実体は 1 件、複合インスタンスは書いた順",
+          "type": "array",
+          "items": { "$ref": "#/$defs/l1_step_part" }
+        }
+      },
+      "required": ["kind", "mode", "form", "parts"],
+      "additionalProperties": false
+    },
+    "l1_step_mode": {
+      "description": "ISO 10303-21 ベース形式の区分",
+      "type": "string",
+      "enum": ["ifc", "sxf_p21", "sxf_sfc"]
+    },
+    "l1_step_form": {
+      "description": "STEP レコードの形",
+      "type": "string",
+      "enum": ["keyword", "entity", "complex"]
+    },
+    "l1_step_quote": {
+      "description": "STEP・SFC 文字列の囲み方",
+      "type": "string",
+      "enum": ["plain", "backslash"]
+    },
+    "l1_step_part": {
+      "description": "STEP レコードの 1 つの部分（実体名・語名と引数の一覧）",
+      "type": "object",
+      "properties": {
+        "name": { "description": "実体名・フィーチャ名・語名", "type": "string" },
+        "args": {
+          "description": "パラメーターの一覧。元の順",
+          "type": "array",
+          "items": { "$ref": "#/$defs/l1_step_value" }
+        }
+      },
+      "required": ["name", "args"],
+      "additionalProperties": false
+    },
+    "l1_step_value": {
+      "description": "STEP・SFC の生のパラメーター値（文字コード変換・エスケープ展開を行わない）",
+      "oneOf": [
+        { "$ref": "#/$defs/l1_step_null" },
+        { "$ref": "#/$defs/l1_step_derived" },
+        { "$ref": "#/$defs/l1_step_ref" },
+        { "$ref": "#/$defs/l1_step_enum" },
+        { "$ref": "#/$defs/l1_step_text" },
+        { "$ref": "#/$defs/l1_step_number" },
+        { "$ref": "#/$defs/l1_step_binary" },
+        { "$ref": "#/$defs/l1_step_typed" },
+        { "$ref": "#/$defs/l1_step_list" },
+        { "$ref": "#/$defs/l1_step_token" }
+      ]
+    },
+    "l1_step_null": {
+      "description": "省略値（$）",
+      "type": "object",
+      "properties": {
+        "kind": { "description": "値の型", "const": "null" }
+      },
+      "required": ["kind"],
+      "additionalProperties": false
+    },
+    "l1_step_derived": {
+      "description": "導出値（*）",
+      "type": "object",
+      "properties": {
+        "kind": { "description": "値の型", "const": "derived" }
+      },
+      "required": ["kind"],
+      "additionalProperties": false
+    },
+    "l1_step_ref": {
+      "description": "インスタンス参照（#n）",
+      "type": "object",
+      "properties": {
+        "kind": { "description": "値の型", "const": "ref" },
+        "instance": { "description": "参照先のインスタンス番号（10 進文字列）", "type": "string" }
+      },
+      "required": ["kind", "instance"],
+      "additionalProperties": false
+    },
+    "l1_step_enum": {
+      "description": "列挙値（.E.）",
+      "type": "object",
+      "properties": {
+        "kind": { "description": "値の型", "const": "enum" },
+        "value": { "description": "ドットの内側の名前", "type": "string" }
+      },
+      "required": ["kind", "value"],
+      "additionalProperties": false
+    },
+    "l1_step_text": {
+      "description": "文字列リテラル。出力では raw_hex と quote を必ず返し、妥当な UTF-8 なら raw_text も添える。入力では raw_hex か raw_text のどちらか一方を指定する",
+      "type": "object",
+      "properties": {
+        "kind": { "description": "値の型", "const": "text" },
+        "raw_hex": { "description": "囲みの内側の生バイト列（小文字 16 進、エスケープ展開なし）", "type": "string" },
+        "raw_text": { "description": "囲みの内側の UTF-8 文字列（エスケープ展開なし）", "type": "string" },
+        "quote": { "description": "囲み方。省略時は plain", "$ref": "#/$defs/l1_step_quote" }
+      },
+      "required": ["kind"],
+      "additionalProperties": false
+    },
+    "l1_step_number": {
+      "description": "数値トークン（元の表記のまま）",
+      "type": "object",
+      "properties": {
+        "kind": { "description": "値の型", "const": "number" },
+        "raw": { "description": "数値の元の表記", "type": "string" }
+      },
+      "required": ["kind", "raw"],
+      "additionalProperties": false
+    },
+    "l1_step_binary": {
+      "description": "バイナリリテラル（\"...\" の内側）",
+      "type": "object",
+      "properties": {
+        "kind": { "description": "値の型", "const": "binary" },
+        "raw": { "description": "引用符の内側の 16 進表記", "type": "string" }
+      },
+      "required": ["kind", "raw"],
+      "additionalProperties": false
+    },
+    "l1_step_typed": {
+      "description": "型つきパラメーター（TYPE_NAME(...)）",
+      "type": "object",
+      "properties": {
+        "kind": { "description": "値の型", "const": "typed" },
+        "name": { "description": "型の名前", "type": "string" },
+        "args": {
+          "description": "内側の引数一覧",
+          "type": "array",
+          "items": { "$ref": "#/$defs/l1_step_value" }
+        }
+      },
+      "required": ["kind", "name", "args"],
+      "additionalProperties": false
+    },
+    "l1_step_list": {
+      "description": "リストパラメーター（(...)）",
+      "type": "object",
+      "properties": {
+        "kind": { "description": "値の型", "const": "list" },
+        "items": {
+          "description": "要素の一覧",
+          "type": "array",
+          "items": { "$ref": "#/$defs/l1_step_value" }
+        }
+      },
+      "required": ["kind", "items"],
+      "additionalProperties": false
+    },
+    "l1_step_token": {
+      "description": "SFC フィーチャコメント内の囲まない値。出力では raw_hex を必ず返し、妥当な UTF-8 なら raw_text も添える。入力では raw_hex か raw_text のどちらか一方を指定する",
+      "type": "object",
+      "properties": {
+        "kind": { "description": "値の型", "const": "token" },
+        "raw_hex": { "description": "生バイト列（小文字 16 進）", "type": "string" },
+        "raw_text": { "description": "UTF-8 文字列", "type": "string" }
+      },
+      "required": ["kind"],
+      "additionalProperties": false
+    },
+    "l1_apply_request": {
+      "description": "開いた DXF・DWG・JWW・SXF・IFC の L1 ファイルモデルに、文書ハッシュとレコードハッシュを前提条件とした低水準変更をトランザクションで原子的に適用する（決定 0008・0012）。未変更レコードは元のバイト列を保ち、失敗・予算超過・中断では文書を一切変えない。成功後は L2 キャッシュと常駐文書エンジンを安全に破棄・再同期し、書き戻したファイルを blobs の file で返す。マイナーバージョン 126 から",
+      "type": "object",
+      "allOf": [{ "$ref": "#/$defs/request_common" }],
+      "properties": {
+        "op": { "description": "op の名前", "const": "l1_apply" },
+        "doc": { "description": "文書の名前。open または create で開いた DXF・DWG・JWW・SXF・IFC の文書", "type": "string" },
+        "hash": { "description": "変更前の文書ハッシュ。現在の文書ハッシュと一致しないときは何も変えずに失敗する", "type": "string" },
+        "edits": {
+          "description": "1 つのトランザクションで原子的に適用する L1 変更の一覧。レコード番号はすべて変更前の文書の位置で指す",
+          "type": "array",
+          "items": { "$ref": "#/$defs/l1_edit" }
+        }
+      },
+      "required": ["op", "doc", "hash", "edits"],
+      "unevaluatedProperties": false
+    },
+    "l1_edit": {
+      "description": "L1 トランザクションの 1 件の変更（置換・削除・挿入）",
+      "oneOf": [
+        { "$ref": "#/$defs/l1_replace_edit" },
+        { "$ref": "#/$defs/l1_remove_edit" },
+        { "$ref": "#/$defs/l1_insert_edit" }
+      ]
+    },
+    "l1_replace_edit": {
+      "description": "既存の L1 レコードを置換する。元のレコード番号とレコードハッシュが一致しないときは失敗する。raw_bytes_hex・body_hex・dxf_tags・step のうち形式に対応する 1 つだけを指定する",
+      "type": "object",
+      "properties": {
+        "kind": { "description": "変更の種類", "const": "replace" },
+        "record": { "description": "置換する元の L1 レコード番号（0 から数える）", "type": "integer", "minimum": 0 },
+        "hash": { "description": "置換するレコードの期待するレコードハッシュ（l1:...）", "type": "string" },
+        "raw_bytes_hex": { "description": "レコード全体の新しい原本バイト列（小文字・大文字 16 進）。DXF・SXF・IFC・JWW（ヘッダー・画像・末尾）に使う", "type": "string" },
+        "body_hex": { "description": "枠やタグを除いた本体バイト列（16 進）。DWG のオブジェクトデータ（MS の後から CRC の前まで）と、JWW の図形・ブロック定義の本体に使う", "type": "string" },
+        "dxf_tags": {
+          "description": "DXF（ASCII・バイナリ）または対応する DWG レコードの新しいタグ一覧。先頭タグ（コード 0）の種類は元のレコードと一致させる",
+          "type": "array",
+          "items": { "$ref": "#/$defs/l1_dxf_tag_input" }
+        },
+        "step": { "description": "SXF・IFC レコードの新しい STEP 構造とパラメーター", "$ref": "#/$defs/l1_step_edit" }
+      },
+      "required": ["kind", "record", "hash"],
+      "additionalProperties": false
+    },
+    "l1_remove_edit": {
+      "description": "既存の L1 レコードを削除する。構造を区切るレコードは削除できない",
+      "type": "object",
+      "properties": {
+        "kind": { "description": "変更の種類", "const": "remove" },
+        "record": { "description": "削除する元の L1 レコード番号（0 から数える）", "type": "integer", "minimum": 0 },
+        "hash": { "description": "削除するレコードの期待するレコードハッシュ（l1:...）", "type": "string" }
+      },
+      "required": ["kind", "record", "hash"],
+      "additionalProperties": false
+    },
+    "l1_insert_edit": {
+      "description": "新しい L1 レコードを挿入する。raw_bytes_hex・body_hex・dxf_tags・step のうち形式に対応する 1 つだけを指定する",
+      "type": "object",
+      "properties": {
+        "kind": { "description": "変更の種類", "const": "insert" },
+        "before": { "description": "挿入位置（この元のレコード番号の手前に挿入する）。DXF では必須、DWG・JWW・SXF・IFC では省略すると末尾（DATA の ENDSEC の手前など）に足す", "type": "integer", "minimum": 0 },
+        "raw_bytes_hex": { "description": "挿入するレコード全体の生バイト列（16 進）。DXF・SXF・IFC に使う", "type": "string" },
+        "body_hex": { "description": "挿入する本体バイト列（16 進）。DWG のオブジェクトデータと JWW の図形本体に使う", "type": "string" },
+        "dxf_tags": {
+          "description": "DXF に挿入するレコードのタグ一覧。最初のタグはグループコード 0、ほかは 0 以外にする",
+          "type": "array",
+          "items": { "$ref": "#/$defs/l1_dxf_tag_input" }
+        },
+        "step": { "description": "SXF・IFC に挿入する STEP レコードの構造とパラメーター", "$ref": "#/$defs/l1_step_edit" },
+        "handle": { "description": "DWG に挿入するオブジェクトの新しいハンドル（接頭辞なしの 16 進）。既存のハンドルと重複させない", "type": "string" },
+        "class_name": { "description": "JWW に挿入する図形の MFC CArchive クラス名（CDataSen など）", "type": "string" },
+        "class_schema": { "description": "JWW に挿入する図形の MFC CArchive スキーマ番号。省略時は既存のクラス定義から引く", "type": "integer", "minimum": 0, "maximum": 65535 },
+        "block_record": { "description": "JWW でブロック定義の中に挿入するときの親ブロック定義のレコード番号", "type": "integer", "minimum": 0 }
+      },
+      "required": ["kind"],
+      "additionalProperties": false
+    },
+    "l1_dxf_tag_input": {
+      "description": "DXF・DWG のタグの入力。value_hex か value_text のどちらか一方を指定する",
+      "type": "object",
+      "properties": {
+        "code": { "description": "グループコード", "type": "integer", "minimum": -32768, "maximum": 32767 },
+        "value_hex": { "description": "値の生バイト列（16 進、改行不可）", "type": "string" },
+        "value_text": { "description": "値の UTF-8 文字列（改行不可）", "type": "string" }
+      },
+      "required": ["code"],
+      "additionalProperties": false
+    },
+    "l1_step_edit": {
+      "description": "SXF・IFC の STEP レコードの構造化入力",
+      "type": "object",
+      "properties": {
+        "instance": { "description": "インスタンス番号（#n の n、10 進文字列）。DATA 内の実体や SFC フィーチャでは指定し、HEADER 文では省略する", "type": "string" },
+        "sfc_marker": { "description": "SFC のフィーチャコメントの開始マーカー（/*SXF・/*SXF3・/*SXF3.1）。通常の STEP 文では省略する", "type": "string" },
+        "form": { "description": "レコードの形。省略時は parts が 1 件なら entity、2 件以上なら complex", "$ref": "#/$defs/l1_step_form" },
+        "parts": {
+          "description": "部分（名前と引数）の一覧。1 件以上",
+          "type": "array",
+          "items": { "$ref": "#/$defs/l1_step_part" }
+        }
+      },
+      "required": ["parts"],
+      "additionalProperties": false
+    },
+    "l1_apply_result": {
+      "description": "L1 トランザクション編集の結果。書き戻したファイルは blobs の file で返す",
+      "type": "object",
+      "properties": {
+        "doc": { "description": "文書の名前", "type": "string" },
+        "format": { "description": "形式の名前（dxf・dwg・jww・sxf・ifc）", "type": "string" },
+        "hash": { "description": "書き戻した後の新しい文書ハッシュ", "type": "string" },
+        "applied": { "description": "適用した変更の件数", "type": "integer", "minimum": 0 },
+        "record_count": { "description": "書き戻した後の L1 レコード総数", "type": "integer", "minimum": 0 },
+        "records_shifted": { "description": "挿入または削除により元のレコード番号がずれたか", "type": "boolean" }
+      },
+      "required": ["doc", "format", "hash", "applied", "record_count", "records_shifted"],
       "additionalProperties": false
     }
   }

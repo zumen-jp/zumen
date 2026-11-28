@@ -26,6 +26,7 @@ mod edit;
 mod express;
 #[cfg(feature = "ids")]
 mod ids;
+pub mod l1_api;
 #[cfg(feature = "building")]
 mod live;
 #[cfg(feature = "building")]

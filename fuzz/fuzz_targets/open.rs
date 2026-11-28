@@ -136,6 +136,106 @@ fn read(calls: &mut Calls, doc: &str, depth: Depth) {
             }
         }
     }
+    if depth == Depth::Source {
+        read_l1(calls, doc);
+    }
+}
+
+/// 開いた DXF・DWG・JWW・SXF・IFC の L1 API（`l1_records`・`l1_record`・`l1_apply`）を通す（#942）
+fn read_l1(calls: &mut Calls, doc: &str) {
+    let list = calls.call("l1_records", |out| {
+        field(out, "doc", doc);
+        out.key("limit");
+        out.uint(8);
+    });
+    if !list.ok {
+        return;
+    }
+    let Some(format) = list.text("/format").map(str::to_string) else {
+        return;
+    };
+    let Some(doc_hash) = list.text("/hash").map(str::to_string) else {
+        return;
+    };
+    let items: Vec<(u64, String)> = list
+        .items("/items")
+        .iter()
+        .take(4)
+        .filter_map(|item| {
+            let rec = count(item, "/record")?;
+            let hash = text(item, "/hash")?.to_string();
+            Some((rec, hash))
+        })
+        .collect();
+    let mut replace_target: Option<(u64, String, &'static str, String)> = None;
+    for &(rec, ref rec_hash) in &items {
+        let detail = calls.call("l1_record", |out| {
+            field(out, "doc", doc);
+            out.key("record");
+            out.uint(rec);
+        });
+        if detail.ok && replace_target.is_none() {
+            let candidate = match format.as_str() {
+                "dwg" => detail
+                    .text("/data/object_data_hex")
+                    .map(|hex| ("body_hex", hex.to_string())),
+                "jww" => {
+                    if matches!(detail.text("/data/record_kind"), Some("entity" | "block")) {
+                        detail
+                            .text("/data/body_hex")
+                            .map(|hex| ("body_hex", hex.to_string()))
+                    } else {
+                        detail
+                            .text("/raw_bytes")
+                            .map(|hex| ("raw_bytes_hex", hex.to_string()))
+                    }
+                }
+                _ => detail
+                    .text("/raw_bytes")
+                    .map(|hex| ("raw_bytes_hex", hex.to_string())),
+            };
+            if let Some((payload_key, hex)) = candidate {
+                replace_target = Some((rec, rec_hash.clone(), payload_key, hex));
+            }
+        }
+    }
+    // 古い文書ハッシュでのロールバック経路を通す
+    calls.call("l1_apply", |out| {
+        field(out, "doc", doc);
+        field(out, "hash", "v2:00000000000000000000000000000000");
+        out.key("edits");
+        out.begin_array();
+        out.end_array();
+    });
+    // 1 件のレコードに対する同一内容の置換（書き戻し・再読・L2 再同期）を通す
+    if let Some((rec, rec_hash, payload_key, hex)) = replace_target {
+        let applied = calls.call("l1_apply", |out| {
+            field(out, "doc", doc);
+            field(out, "hash", &doc_hash);
+            out.key("edits");
+            out.begin_array();
+            out.begin_object();
+            field(out, "kind", "replace");
+            out.key("record");
+            out.uint(rec);
+            field(out, "hash", &rec_hash);
+            field(out, payload_key, &hex);
+            out.end_object();
+            out.end_array();
+        });
+        if applied.ok {
+            calls.call("l1_records", |out| {
+                field(out, "doc", doc);
+                out.key("limit");
+                out.uint(4);
+            });
+            if format == "ifc" {
+                calls.call("building", |out| field(out, "doc", doc));
+            } else {
+                calls.call("drawing", |out| field(out, "doc", doc));
+            }
+        }
+    }
 }
 
 /// 図面の文書を読み、空間と用紙をシーンにする

@@ -4431,3 +4431,35 @@ params = { reason = "key" }
 group-by = ["reason"]
 since = "0.4.0"
 status = "active"
+
+[codes."l1.record.missing"]
+description = "名指しした L1 のレコードの番号が文書にない"
+severity = "error"
+params = { record = "uint" }
+group-by = ["record"]
+since = "0.4.0"
+status = "active"
+
+[codes."l1.record.stale"]
+description = "L1 の変更が名指ししたレコードのハッシュが、今の文書の内容と一致しない"
+severity = "error"
+params = { record = "uint" }
+group-by = ["record"]
+since = "0.4.0"
+status = "active"
+
+[codes."l1.edit.unsupported"]
+description = "指定した形式・レコードに対する L1 の変更操作を受け付けられない"
+severity = "error"
+params = { format = "text", edit = "text", reason = "text" }
+group-by = ["format", "edit", "reason"]
+since = "0.4.0"
+status = "active"
+
+[codes."l1.edit.invalid"]
+description = "L1 の変更に与えた生の値・バイト列・構文が形式の規則に合わず適用できない"
+severity = "error"
+params = { format = "text", reason = "text" }
+group-by = ["format", "reason"]
+since = "0.4.0"
+status = "active"

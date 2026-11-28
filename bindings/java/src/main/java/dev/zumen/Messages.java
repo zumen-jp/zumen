@@ -306,6 +306,21 @@ public final class Messages {
         public Tiles3dExportRequest asTiles3dExportRequest() {
             return "tiles3d_export".equals(json.get("op")) ? new Tiles3dExportRequest(json) : null;
         }
+
+        /** op が l1_records の形なら、そのビュー。違えば null */
+        public L1RecordsRequest asL1RecordsRequest() {
+            return "l1_records".equals(json.get("op")) ? new L1RecordsRequest(json) : null;
+        }
+
+        /** op が l1_record の形なら、そのビュー。違えば null */
+        public L1RecordRequest asL1RecordRequest() {
+            return "l1_record".equals(json.get("op")) ? new L1RecordRequest(json) : null;
+        }
+
+        /** op が l1_apply の形なら、そのビュー。違えば null */
+        public L1ApplyRequest asL1ApplyRequest() {
+            return "l1_apply".equals(json.get("op")) ? new L1ApplyRequest(json) : null;
+        }
     }
 
     /** どの op の要求にも置けるフィールド */
@@ -34717,6 +34732,2590 @@ public final class Messages {
         }
     }
 
+    /** 開いた DXF・DWG・JWW・SXF・IFC の L1 ファイルモデルのレコード一覧をページで返す（決定 0008・0012）。未知レコードも含めて元の順で返し、出所のセクション・種類・キーで絞り込める。マイナーバージョン 126 から */
+    public static final class L1RecordsRequest extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1RecordsRequest(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1RecordsRequest of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1RecordsRequest(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public L1RecordsRequest() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("op", "l1_records");
+        }
+
+        /** メッセージのスキーマのメジャーバージョン。今は 1 */
+        public Long getV() {
+            return Json.read(json.get("v"), Json::integer);
+        }
+
+        /** {@link #getV()} を書く。null ならフィールドを除く */
+        public L1RecordsRequest withV(Long value) {
+            put("v", value);
+            return this;
+        }
+
+        /** 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010） */
+        public Budget getBudget() {
+            return Json.read(json.get("budget"), Budget::of);
+        }
+
+        /** {@link #getBudget()} を書く。null ならフィールドを除く */
+        public L1RecordsRequest withBudget(Budget value) {
+            put("budget", value);
+            return this;
+        }
+
+        /** 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010） */
+        public Boolean getPartial() {
+            return Json.read(json.get("partial"), Json::bool);
+        }
+
+        /** {@link #getPartial()} を書く。null ならフィールドを除く */
+        public L1RecordsRequest withPartial(Boolean value) {
+            put("partial", value);
+            return this;
+        }
+
+        /** 診断ごとに返す場所の数。書かなければ 16（決定 0009） */
+        public Long getMaxPlaces() {
+            return Json.read(json.get("max_places"), Json::integer);
+        }
+
+        /** {@link #getMaxPlaces()} を書く。null ならフィールドを除く */
+        public L1RecordsRequest withMaxPlaces(Long value) {
+            put("max_places", value);
+            return this;
+        }
+
+        /** 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010） */
+        public Long getTimeLimitMs() {
+            return Json.read(json.get("time_limit_ms"), Json::integer);
+        }
+
+        /** {@link #getTimeLimitMs()} を書く。null ならフィールドを除く */
+        public L1RecordsRequest withTimeLimitMs(Long value) {
+            put("time_limit_ms", value);
+            return this;
+        }
+
+        /** op の名前 */
+        public String getOp() {
+            return Json.read(json.get("op"), Json::string);
+        }
+
+        /** {@link #getOp()} を書く。null ならフィールドを除く */
+        public L1RecordsRequest withOp(String value) {
+            put("op", value);
+            return this;
+        }
+
+        /** 文書の名前。open または create で開いた DXF・DWG・JWW・SXF・IFC の文書 */
+        public String getDoc() {
+            return Json.read(json.get("doc"), Json::string);
+        }
+
+        /** {@link #getDoc()} を書く。null ならフィールドを除く */
+        public L1RecordsRequest withDoc(String value) {
+            put("doc", value);
+            return this;
+        }
+
+        /** 絞り込んだ後の、返す最初の位置。前の応答の next_offset を渡す。書かなければ 0 */
+        public Long getOffset() {
+            return Json.read(json.get("offset"), Json::integer);
+        }
+
+        /** {@link #getOffset()} を書く。null ならフィールドを除く */
+        public L1RecordsRequest withOffset(Long value) {
+            put("offset", value);
+            return this;
+        }
+
+        /** 返すレコードの数の上限。書かなければ 1000 */
+        public Long getLimit() {
+            return Json.read(json.get("limit"), Json::integer);
+        }
+
+        /** {@link #getLimit()} を書く。null ならフィールドを除く */
+        public L1RecordsRequest withLimit(Long value) {
+            put("limit", value);
+            return this;
+        }
+
+        /** 絞り込むセクション・コンテナーの名前（DXF の ENTITIES・OBJECTS、DWG の ENTITIES・TABLES、JWW の header・entities・block/N、SXF・IFC の HEADER・DATA など）。ASCII の大文字と小文字を区別しない */
+        public String getSection() {
+            return Json.read(json.get("section"), Json::string);
+        }
+
+        /** {@link #getSection()} を書く。null ならフィールドを除く */
+        public L1RecordsRequest withSection(String value) {
+            put("section", value);
+            return this;
+        }
+
+        /** 絞り込むレコードの種類の名前（LINE・XRECORD・CDataSen・line_feature・IFCWALL など）。一覧内は OR、ASCII の大文字と小文字を区別しない。空の一覧なら結果は空 */
+        public List<String> getKinds() {
+            return Json.read(json.get("kinds"), v0 -> Json.list(v0, Json::string));
+        }
+
+        /** {@link #getKinds()} を書く。null ならフィールドを除く */
+        public L1RecordsRequest withKinds(List<String> value) {
+            put("kinds", value);
+            return this;
+        }
+
+        /** 絞り込む AutoCAD のハンドル。接頭辞なし、1〜16 桁の 16 進の文字列。大文字と小文字を区別せず数値で比べる。instance とは同時に指定できない */
+        public String getHandle() {
+            return Json.read(json.get("handle"), Json::string);
+        }
+
+        /** {@link #getHandle()} を書く。null ならフィールドを除く */
+        public L1RecordsRequest withHandle(String value) {
+            put("handle", value);
+            return this;
+        }
+
+        /** 絞り込む STEP・SXF・IFC のインスタンスの番号（#n の n）。1〜20 桁の符号なし 64 bit 整数の 10 進文字列。handle とは同時に指定できない */
+        public String getInstance() {
+            return Json.read(json.get("instance"), Json::string);
+        }
+
+        /** {@link #getInstance()} を書く。null ならフィールドを除く */
+        public L1RecordsRequest withInstance(String value) {
+            put("instance", value);
+            return this;
+        }
+    }
+
+    /** L1 ファイルモデルのレコード一覧。offset から limit 個まで */
+    public static final class L1RecordsResult extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1RecordsResult(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1RecordsResult of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1RecordsResult(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public L1RecordsResult() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 文書の名前 */
+        public String getDoc() {
+            return Json.read(json.get("doc"), Json::string);
+        }
+
+        /** {@link #getDoc()} を書く。null ならフィールドを除く */
+        public L1RecordsResult withDoc(String value) {
+            put("doc", value);
+            return this;
+        }
+
+        /** 形式の名前（dxf・dwg・jww・sxf・ifc） */
+        public String getFormat() {
+            return Json.read(json.get("format"), Json::string);
+        }
+
+        /** {@link #getFormat()} を書く。null ならフィールドを除く */
+        public L1RecordsResult withFormat(String value) {
+            put("format", value);
+            return this;
+        }
+
+        /** 現在の文書のハッシュ。l1_apply の前提条件に使う */
+        public String getHash() {
+            return Json.read(json.get("hash"), Json::string);
+        }
+
+        /** {@link #getHash()} を書く。null ならフィールドを除く */
+        public L1RecordsResult withHash(String value) {
+            put("hash", value);
+            return this;
+        }
+
+        /** レコードの要約。文書の元の順 */
+        public List<L1RecordSummary> getItems() {
+            return Json.read(json.get("items"), v0 -> Json.list(v0, L1RecordSummary::of));
+        }
+
+        /** {@link #getItems()} を書く。null ならフィールドを除く */
+        public L1RecordsResult withItems(List<L1RecordSummary> value) {
+            put("items", value);
+            return this;
+        }
+
+        /** 絞り込んだ後のレコードの総数 */
+        public Long getTotal() {
+            return Json.read(json.get("total"), Json::integer);
+        }
+
+        /** {@link #getTotal()} を書く。null ならフィールドを除く */
+        public L1RecordsResult withTotal(Long value) {
+            put("total", value);
+            return this;
+        }
+
+        /** 続きの最初の位置。続きがなければ持たない */
+        public Long getNextOffset() {
+            return Json.read(json.get("next_offset"), Json::integer);
+        }
+
+        /** {@link #getNextOffset()} を書く。null ならフィールドを除く */
+        public L1RecordsResult withNextOffset(Long value) {
+            put("next_offset", value);
+            return this;
+        }
+    }
+
+    /** L1 ファイルモデルの 1 つのレコードの要約 */
+    public static final class L1RecordSummary extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1RecordSummary(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1RecordSummary of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1RecordSummary(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public L1RecordSummary() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** L1 のレコード番号（0 から数える） */
+        public Long getRecord() {
+            return Json.read(json.get("record"), Json::integer);
+        }
+
+        /** {@link #getRecord()} を書く。null ならフィールドを除く */
+        public L1RecordSummary withRecord(Long value) {
+            put("record", value);
+            return this;
+        }
+
+        /** 形式が決めるレコードの種類（LINE・XRECORD・CDataSen・line_feature・IFCWALL など） */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public L1RecordSummary withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** 属するセクションまたはコンテナー。なければ持たない */
+        public String getSection() {
+            return Json.read(json.get("section"), Json::string);
+        }
+
+        /** {@link #getSection()} を書く。null ならフィールドを除く */
+        public L1RecordSummary withSection(String value) {
+            put("section", value);
+            return this;
+        }
+
+        /** 形式固有の識別キー（ハンドル・インスタンス番号・名前・親ブロック・型番号など）。なければ持たない */
+        public L1RecordKey getKey() {
+            return Json.read(json.get("key"), L1RecordKey::of);
+        }
+
+        /** {@link #getKey()} を書く。null ならフィールドを除く */
+        public L1RecordSummary withKey(L1RecordKey value) {
+            put("key", value);
+            return this;
+        }
+
+        /** 元のバイト範囲（start から end の手前まで）。R2004 以降の DWG は展開した AcDb:AcDbObjects セクション内の位置 */
+        public ByteRange getBytes() {
+            return Json.read(json.get("bytes"), ByteRange::of);
+        }
+
+        /** {@link #getBytes()} を書く。null ならフィールドを除く */
+        public L1RecordSummary withBytes(ByteRange value) {
+            put("bytes", value);
+            return this;
+        }
+
+        /** レコードの原本バイト長（バイト） */
+        public Long getSize() {
+            return Json.read(json.get("size"), Json::integer);
+        }
+
+        /** {@link #getSize()} を書く。null ならフィールドを除く */
+        public L1RecordSummary withSize(Long value) {
+            put("size", value);
+            return this;
+        }
+
+        /** レコードの原本バイト列のハッシュ（l1: と 32 桁の 16 進）。l1_apply の前提条件に使う */
+        public String getHash() {
+            return Json.read(json.get("hash"), Json::string);
+        }
+
+        /** {@link #getHash()} を書く。null ならフィールドを除く */
+        public L1RecordSummary withHash(String value) {
+            put("hash", value);
+            return this;
+        }
+    }
+
+    /** L1 レコードの形式固有キー */
+    public static final class L1RecordKey extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1RecordKey(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1RecordKey of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1RecordKey(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public L1RecordKey() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** AutoCAD のハンドル。接頭辞なしの大文字の 16 進 */
+        public String getHandle() {
+            return Json.read(json.get("handle"), Json::string);
+        }
+
+        /** {@link #getHandle()} を書く。null ならフィールドを除く */
+        public L1RecordKey withHandle(String value) {
+            put("handle", value);
+            return this;
+        }
+
+        /** STEP・SXF・IFC のインスタンス番号（#n の n）。10 進文字列 */
+        public String getInstance() {
+            return Json.read(json.get("instance"), Json::string);
+        }
+
+        /** {@link #getInstance()} を書く。null ならフィールドを除く */
+        public L1RecordKey withInstance(String value) {
+            put("instance", value);
+            return this;
+        }
+
+        /** セクション・表・ブロック・画像などの名前 */
+        public String getName() {
+            return Json.read(json.get("name"), Json::string);
+        }
+
+        /** {@link #getName()} を書く。null ならフィールドを除く */
+        public L1RecordKey withName(String value) {
+            put("name", value);
+            return this;
+        }
+
+        /** JWW でブロック定義の中に属するときの親ブロック定義のレコード番号 */
+        public Long getBlock() {
+            return Json.read(json.get("block"), Json::integer);
+        }
+
+        /** {@link #getBlock()} を書く。null ならフィールドを除く */
+        public L1RecordKey withBlock(Long value) {
+            put("block", value);
+            return this;
+        }
+
+        /** DWG のオブジェクト型番号（BS） */
+        public Long getTypeCode() {
+            return Json.read(json.get("type_code"), Json::integer);
+        }
+
+        /** {@link #getTypeCode()} を書く。null ならフィールドを除く */
+        public L1RecordKey withTypeCode(Long value) {
+            put("type_code", value);
+            return this;
+        }
+    }
+
+    /** 開いた DXF・DWG・JWW・SXF・IFC の指定した L1 レコードの生フィールド一覧と原本バイト列（文字コード変換なし）を返す（決定 0008・0012）。マイナーバージョン 126 から */
+    public static final class L1RecordRequest extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1RecordRequest(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1RecordRequest of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1RecordRequest(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public L1RecordRequest() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("op", "l1_record");
+        }
+
+        /** メッセージのスキーマのメジャーバージョン。今は 1 */
+        public Long getV() {
+            return Json.read(json.get("v"), Json::integer);
+        }
+
+        /** {@link #getV()} を書く。null ならフィールドを除く */
+        public L1RecordRequest withV(Long value) {
+            put("v", value);
+            return this;
+        }
+
+        /** 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010） */
+        public Budget getBudget() {
+            return Json.read(json.get("budget"), Budget::of);
+        }
+
+        /** {@link #getBudget()} を書く。null ならフィールドを除く */
+        public L1RecordRequest withBudget(Budget value) {
+            put("budget", value);
+            return this;
+        }
+
+        /** 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010） */
+        public Boolean getPartial() {
+            return Json.read(json.get("partial"), Json::bool);
+        }
+
+        /** {@link #getPartial()} を書く。null ならフィールドを除く */
+        public L1RecordRequest withPartial(Boolean value) {
+            put("partial", value);
+            return this;
+        }
+
+        /** 診断ごとに返す場所の数。書かなければ 16（決定 0009） */
+        public Long getMaxPlaces() {
+            return Json.read(json.get("max_places"), Json::integer);
+        }
+
+        /** {@link #getMaxPlaces()} を書く。null ならフィールドを除く */
+        public L1RecordRequest withMaxPlaces(Long value) {
+            put("max_places", value);
+            return this;
+        }
+
+        /** 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010） */
+        public Long getTimeLimitMs() {
+            return Json.read(json.get("time_limit_ms"), Json::integer);
+        }
+
+        /** {@link #getTimeLimitMs()} を書く。null ならフィールドを除く */
+        public L1RecordRequest withTimeLimitMs(Long value) {
+            put("time_limit_ms", value);
+            return this;
+        }
+
+        /** op の名前 */
+        public String getOp() {
+            return Json.read(json.get("op"), Json::string);
+        }
+
+        /** {@link #getOp()} を書く。null ならフィールドを除く */
+        public L1RecordRequest withOp(String value) {
+            put("op", value);
+            return this;
+        }
+
+        /** 文書の名前。open または create で開いた DXF・DWG・JWW・SXF・IFC の文書 */
+        public String getDoc() {
+            return Json.read(json.get("doc"), Json::string);
+        }
+
+        /** {@link #getDoc()} を書く。null ならフィールドを除く */
+        public L1RecordRequest withDoc(String value) {
+            put("doc", value);
+            return this;
+        }
+
+        /** L1 のレコード番号（0 から数える） */
+        public Long getRecord() {
+            return Json.read(json.get("record"), Json::integer);
+        }
+
+        /** {@link #getRecord()} を書く。null ならフィールドを除く */
+        public L1RecordRequest withRecord(Long value) {
+            put("record", value);
+            return this;
+        }
+    }
+
+    /** L1 レコードの生フィールドと原本バイト列 */
+    public static final class L1RecordResult extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1RecordResult(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1RecordResult of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1RecordResult(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public L1RecordResult() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 文書の名前 */
+        public String getDoc() {
+            return Json.read(json.get("doc"), Json::string);
+        }
+
+        /** {@link #getDoc()} を書く。null ならフィールドを除く */
+        public L1RecordResult withDoc(String value) {
+            put("doc", value);
+            return this;
+        }
+
+        /** 形式の名前（dxf・dwg・jww・sxf・ifc） */
+        public String getFormat() {
+            return Json.read(json.get("format"), Json::string);
+        }
+
+        /** {@link #getFormat()} を書く。null ならフィールドを除く */
+        public L1RecordResult withFormat(String value) {
+            put("format", value);
+            return this;
+        }
+
+        /** 現在の文書のハッシュ */
+        public String getHash() {
+            return Json.read(json.get("hash"), Json::string);
+        }
+
+        /** {@link #getHash()} を書く。null ならフィールドを除く */
+        public L1RecordResult withHash(String value) {
+            put("hash", value);
+            return this;
+        }
+
+        /** レコードの要約（番号・種類・キー・範囲・サイズ・レコードハッシュ） */
+        public L1RecordSummary getSummary() {
+            return Json.read(json.get("summary"), L1RecordSummary::of);
+        }
+
+        /** {@link #getSummary()} を書く。null ならフィールドを除く */
+        public L1RecordResult withSummary(L1RecordSummary value) {
+            put("summary", value);
+            return this;
+        }
+
+        /** 文字コード変換を行わない原本バイト列。1 バイトを小文字の 16 進 2 桁にした文字列 */
+        public String getRawBytes() {
+            return Json.read(json.get("raw_bytes"), Json::string);
+        }
+
+        /** {@link #getRawBytes()} を書く。null ならフィールドを除く */
+        public L1RecordResult withRawBytes(String value) {
+            put("raw_bytes", value);
+            return this;
+        }
+
+        /** 形式固有の生フィールド一覧 */
+        public L1RecordData getData() {
+            return Json.read(json.get("data"), L1RecordData::of);
+        }
+
+        /** {@link #getData()} を書く。null ならフィールドを除く */
+        public L1RecordResult withData(L1RecordData value) {
+            put("data", value);
+            return this;
+        }
+    }
+
+    /** 形式ごとの L1 レコードの生フィールド表現 */
+    public static final class L1RecordData extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1RecordData(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1RecordData of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1RecordData(json);
+        }
+
+        /** kind が dxf の形なら、そのビュー。違えば null */
+        public L1DxfRecord asL1DxfRecord() {
+            return "dxf".equals(json.get("kind")) ? new L1DxfRecord(json) : null;
+        }
+
+        /** kind が dwg の形なら、そのビュー。違えば null */
+        public L1DwgRecord asL1DwgRecord() {
+            return "dwg".equals(json.get("kind")) ? new L1DwgRecord(json) : null;
+        }
+
+        /** kind が jww の形なら、そのビュー。違えば null */
+        public L1JwwRecord asL1JwwRecord() {
+            return "jww".equals(json.get("kind")) ? new L1JwwRecord(json) : null;
+        }
+
+        /** kind が step の形なら、そのビュー。違えば null */
+        public L1StepRecord asL1StepRecord() {
+            return "step".equals(json.get("kind")) ? new L1StepRecord(json) : null;
+        }
+    }
+
+    /** DXF レコードのグループコードと生値の一覧 */
+    public static final class L1DxfRecord extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1DxfRecord(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1DxfRecord of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1DxfRecord(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public L1DxfRecord() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("kind", "dxf");
+        }
+
+        /** データ表現の種類 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public L1DxfRecord withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** バイナリ DXF か */
+        public Boolean getBinary() {
+            return Json.read(json.get("binary"), Json::bool);
+        }
+
+        /** {@link #getBinary()} を書く。null ならフィールドを除く */
+        public L1DxfRecord withBinary(Boolean value) {
+            put("binary", value);
+            return this;
+        }
+
+        /** レコード内のタグ。元の順 */
+        public List<L1DxfTag> getTags() {
+            return Json.read(json.get("tags"), v0 -> Json.list(v0, L1DxfTag::of));
+        }
+
+        /** {@link #getTags()} を書く。null ならフィールドを除く */
+        public L1DxfRecord withTags(List<L1DxfTag> value) {
+            put("tags", value);
+            return this;
+        }
+    }
+
+    /** DXF・DWG のグループコードと生の値 */
+    public static final class L1DxfTag extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1DxfTag(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1DxfTag of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1DxfTag(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public L1DxfTag() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** グループコード */
+        public Long getCode() {
+            return Json.read(json.get("code"), Json::integer);
+        }
+
+        /** {@link #getCode()} を書く。null ならフィールドを除く */
+        public L1DxfTag withCode(Long value) {
+            put("code", value);
+            return this;
+        }
+
+        /** 値の生バイト列（改行を含まない）。1 バイトを小文字の 16 進 2 桁にした文字列 */
+        public String getValueHex() {
+            return Json.read(json.get("value_hex"), Json::string);
+        }
+
+        /** {@link #getValueHex()} を書く。null ならフィールドを除く */
+        public L1DxfTag withValueHex(String value) {
+            put("value_hex", value);
+            return this;
+        }
+
+        /** 値の生バイト列が妥当な UTF-8 のときだけ添える文字列。UTF-8 でないバイト列では持たない */
+        public String getValueText() {
+            return Json.read(json.get("value_text"), Json::string);
+        }
+
+        /** {@link #getValueText()} を書く。null ならフィールドを除く */
+        public L1DxfTag withValueText(String value) {
+            put("value_text", value);
+            return this;
+        }
+
+        /** ASCII DXF における元のバイト範囲（グループコードの行頭から値の改行末尾まで）。バイナリ DXF と DWG では持たない */
+        public ByteRange getBytes() {
+            return Json.read(json.get("bytes"), ByteRange::of);
+        }
+
+        /** {@link #getBytes()} を書く。null ならフィールドを除く */
+        public L1DxfTag withBytes(ByteRange value) {
+            put("bytes", value);
+            return this;
+        }
+    }
+
+    /** DWG オブジェクトレコードの生データと復号フィールド */
+    public static final class L1DwgRecord extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1DwgRecord(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1DwgRecord of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1DwgRecord(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public L1DwgRecord() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("kind", "dwg");
+        }
+
+        /** データ表現の種類 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public L1DwgRecord withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** DWG のバージョン文字列（AC1015・AC1018・AC1021・AC1024・AC1027・AC1032 など） */
+        public String getVersion() {
+            return Json.read(json.get("version"), Json::string);
+        }
+
+        /** {@link #getVersion()} を書く。null ならフィールドを除く */
+        public L1DwgRecord withVersion(String value) {
+            put("version", value);
+            return this;
+        }
+
+        /** ヘッダーの $DWGCODEPAGE の数値 */
+        public Long getCodePage() {
+            return Json.read(json.get("code_page"), Json::integer);
+        }
+
+        /** {@link #getCodePage()} を書く。null ならフィールドを除く */
+        public L1DwgRecord withCodePage(Long value) {
+            put("code_page", value);
+            return this;
+        }
+
+        /** オブジェクトのハンドル（大文字の 16 進） */
+        public String getHandle() {
+            return Json.read(json.get("handle"), Json::string);
+        }
+
+        /** {@link #getHandle()} を書く。null ならフィールドを除く */
+        public L1DwgRecord withHandle(String value) {
+            put("handle", value);
+            return this;
+        }
+
+        /** オブジェクトの型番号（BS） */
+        public Long getTypeCode() {
+            return Json.read(json.get("type_code"), Json::integer);
+        }
+
+        /** {@link #getTypeCode()} を書く。null ならフィールドを除く */
+        public L1DwgRecord withTypeCode(Long value) {
+            put("type_code", value);
+            return this;
+        }
+
+        /** R2010 以降のハンドルストリーム開始ビット位置。R2007 以前では持たない */
+        public Long getHandlesBitOffset() {
+            return Json.read(json.get("handles_bit_offset"), Json::integer);
+        }
+
+        /** {@link #getHandlesBitOffset()} を書く。null ならフィールドを除く */
+        public L1DwgRecord withHandlesBitOffset(Long value) {
+            put("handles_bit_offset", value);
+            return this;
+        }
+
+        /** 大きさ（MS）の後から CRC の前までのオブジェクトデータ。1 バイトを小文字の 16 進 2 桁にした文字列。l1_apply の body_hex に渡せる */
+        public String getObjectDataHex() {
+            return Json.read(json.get("object_data_hex"), Json::string);
+        }
+
+        /** {@link #getObjectDataHex()} を書く。null ならフィールドを除く */
+        public L1DwgRecord withObjectDataHex(String value) {
+            put("object_data_hex", value);
+            return this;
+        }
+
+        /** 共有オブジェクト表へ復号できたグループコードと生値の一覧。未対応・破損オブジェクトでは空または最小限 */
+        public List<L1DxfTag> getTags() {
+            return Json.read(json.get("tags"), v0 -> Json.list(v0, L1DxfTag::of));
+        }
+
+        /** {@link #getTags()} を書く。null ならフィールドを除く */
+        public L1DwgRecord withTags(List<L1DxfTag> value) {
+            put("tags", value);
+            return this;
+        }
+    }
+
+    /** JWW レコードの構造化フィールドと本体バイト列 */
+    public static final class L1JwwRecord extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1JwwRecord(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1JwwRecord of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1JwwRecord(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public L1JwwRecord() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("kind", "jww");
+        }
+
+        /** データ表現の種類 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public L1JwwRecord withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** JWW のバージョン番号 */
+        public Long getVersion() {
+            return Json.read(json.get("version"), Json::integer);
+        }
+
+        /** {@link #getVersion()} を書く。null ならフィールドを除く */
+        public L1JwwRecord withVersion(Long value) {
+            put("version", value);
+            return this;
+        }
+
+        /** JWW レコードの分類 */
+        public String getRecordKind() {
+            return Json.read(json.get("record_kind"), Json::string);
+        }
+
+        /** {@link #getRecordKind()} を書く。null ならフィールドを除く */
+        public L1JwwRecord withRecordKind(String value) {
+            put("record_kind", value);
+            return this;
+        }
+
+        /** MFC CArchive のクラス名（図形・ブロック定義のみ） */
+        public String getClassName() {
+            return Json.read(json.get("class_name"), Json::string);
+        }
+
+        /** {@link #getClassName()} を書く。null ならフィールドを除く */
+        public L1JwwRecord withClassName(String value) {
+            put("class_name", value);
+            return this;
+        }
+
+        /** MFC CArchive のスキーマ番号（図形・ブロック定義のみ） */
+        public Long getClassSchema() {
+            return Json.read(json.get("class_schema"), Json::integer);
+        }
+
+        /** {@link #getClassSchema()} を書く。null ならフィールドを除く */
+        public L1JwwRecord withClassSchema(Long value) {
+            put("class_schema", value);
+            return this;
+        }
+
+        /** MFC CArchive のタグ形式（図形・ブロック定義のみ） */
+        public String getTagKind() {
+            return Json.read(json.get("tag_kind"), Json::string);
+        }
+
+        /** {@link #getTagKind()} を書く。null ならフィールドを除く */
+        public L1JwwRecord withTagKind(String value) {
+            put("tag_kind", value);
+            return this;
+        }
+
+        /** ブロック定義内の図形のときの親ブロック定義のレコード番号 */
+        public Long getBlockRecord() {
+            return Json.read(json.get("block_record"), Json::integer);
+        }
+
+        /** {@link #getBlockRecord()} を書く。null ならフィールドを除く */
+        public L1JwwRecord withBlockRecord(Long value) {
+            put("block_record", value);
+            return this;
+        }
+
+        /** 本体部分の元のバイト範囲（図形・ブロック定義はタグの後ろ） */
+        public ByteRange getBodyBytes() {
+            return Json.read(json.get("body_bytes"), ByteRange::of);
+        }
+
+        /** {@link #getBodyBytes()} を書く。null ならフィールドを除く */
+        public L1JwwRecord withBodyBytes(ByteRange value) {
+            put("body_bytes", value);
+            return this;
+        }
+
+        /** 本体部分の生バイト列（小文字 16 進）。図形の本体の置き換えでは l1_apply の body_hex に渡せる */
+        public String getBodyHex() {
+            return Json.read(json.get("body_hex"), Json::string);
+        }
+
+        /** {@link #getBodyHex()} を書く。null ならフィールドを除く */
+        public L1JwwRecord withBodyHex(String value) {
+            put("body_hex", value);
+            return this;
+        }
+
+        /** レコード先頭から読めた生フィールドの一覧 */
+        public List<L1NamedField> getFields() {
+            return Json.read(json.get("fields"), v0 -> Json.list(v0, L1NamedField::of));
+        }
+
+        /** {@link #getFields()} を書く。null ならフィールドを除く */
+        public L1JwwRecord withFields(List<L1NamedField> value) {
+            put("fields", value);
+            return this;
+        }
+    }
+
+    /**
+     * JWW レコードの種類
+     *
+     * 列挙の値。知らない値も受け取る
+     */
+    public static final class L1JwwRecordKind {
+        private L1JwwRecordKind() {}
+
+        public static final String HEADER = "header";
+
+        public static final String ENTITY = "entity";
+
+        public static final String BLOCK = "block";
+
+        public static final String NULL = "null";
+
+        public static final String IMAGE_COUNT = "image_count";
+
+        public static final String IMAGE = "image";
+
+        public static final String TRAILER = "trailer";
+    }
+
+    /**
+     * JWW の MFC CArchive オブジェクトタグの形式
+     *
+     * 列挙の値。知らない値も受け取る
+     */
+    public static final class L1JwwTagKind {
+        private L1JwwTagKind() {}
+
+        public static final String NEW = "new";
+
+        public static final String KNOWN = "known";
+
+        public static final String BIG = "big";
+    }
+
+    /** 名前つきの生フィールド */
+    public static final class L1NamedField extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1NamedField(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1NamedField of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1NamedField(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public L1NamedField() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** フィールドの名前 */
+        public String getName() {
+            return Json.read(json.get("name"), Json::string);
+        }
+
+        /** {@link #getName()} を書く。null ならフィールドを除く */
+        public L1NamedField withName(String value) {
+            put("name", value);
+            return this;
+        }
+
+        /** フィールドの生値 */
+        public L1FieldValue getValue() {
+            return Json.read(json.get("value"), L1FieldValue::of);
+        }
+
+        /** {@link #getValue()} を書く。null ならフィールドを除く */
+        public L1NamedField withValue(L1FieldValue value) {
+            put("value", value);
+            return this;
+        }
+    }
+
+    /** 構造化生フィールドの値 */
+    public static final class L1FieldValue extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1FieldValue(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1FieldValue of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1FieldValue(json);
+        }
+
+        /** kind が int の形なら、そのビュー。違えば null */
+        public L1FieldInt asL1FieldInt() {
+            return "int".equals(json.get("kind")) ? new L1FieldInt(json) : null;
+        }
+
+        /** kind が float の形なら、そのビュー。違えば null */
+        public L1FieldFloat asL1FieldFloat() {
+            return "float".equals(json.get("kind")) ? new L1FieldFloat(json) : null;
+        }
+
+        /** kind が text の形なら、そのビュー。違えば null */
+        public L1FieldText asL1FieldText() {
+            return "text".equals(json.get("kind")) ? new L1FieldText(json) : null;
+        }
+
+        /** kind が bytes の形なら、そのビュー。違えば null */
+        public L1FieldBytes asL1FieldBytes() {
+            return "bytes".equals(json.get("kind")) ? new L1FieldBytes(json) : null;
+        }
+    }
+
+    /** 整数フィールド */
+    public static final class L1FieldInt extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1FieldInt(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1FieldInt of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1FieldInt(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public L1FieldInt() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("kind", "int");
+        }
+
+        /** 値の型 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public L1FieldInt withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** 整数の値 */
+        public Long getValue() {
+            return Json.read(json.get("value"), Json::integer);
+        }
+
+        /** {@link #getValue()} を書く。null ならフィールドを除く */
+        public L1FieldInt withValue(Long value) {
+            put("value", value);
+            return this;
+        }
+    }
+
+    /** 実数フィールド */
+    public static final class L1FieldFloat extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1FieldFloat(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1FieldFloat of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1FieldFloat(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public L1FieldFloat() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("kind", "float");
+        }
+
+        /** 値の型 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public L1FieldFloat withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** 有限の実数の値 */
+        public Double getValue() {
+            return Json.read(json.get("value"), Json::number);
+        }
+
+        /** {@link #getValue()} を書く。null ならフィールドを除く */
+        public L1FieldFloat withValue(Double value) {
+            put("value", value);
+            return this;
+        }
+    }
+
+    /** UTF-8 文字列フィールド */
+    public static final class L1FieldText extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1FieldText(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1FieldText of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1FieldText(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public L1FieldText() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("kind", "text");
+        }
+
+        /** 値の型 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public L1FieldText withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** 文字列の値 */
+        public String getValue() {
+            return Json.read(json.get("value"), Json::string);
+        }
+
+        /** {@link #getValue()} を書く。null ならフィールドを除く */
+        public L1FieldText withValue(String value) {
+            put("value", value);
+            return this;
+        }
+    }
+
+    /** 生バイト列フィールド */
+    public static final class L1FieldBytes extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1FieldBytes(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1FieldBytes of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1FieldBytes(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public L1FieldBytes() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("kind", "bytes");
+        }
+
+        /** 値の型 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public L1FieldBytes withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** 1 バイトを小文字の 16 進 2 桁にした文字列 */
+        public String getHex() {
+            return Json.read(json.get("hex"), Json::string);
+        }
+
+        /** {@link #getHex()} を書く。null ならフィールドを除く */
+        public L1FieldBytes withHex(String value) {
+            put("hex", value);
+            return this;
+        }
+    }
+
+    /** ISO 10303-21（SXF の SFC・P21 および IFC）のレコードの生構造とパラメーター一覧 */
+    public static final class L1StepRecord extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1StepRecord(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1StepRecord of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1StepRecord(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public L1StepRecord() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("kind", "step");
+        }
+
+        /** データ表現の種類 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public L1StepRecord withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** STEP の方言 */
+        public String getMode() {
+            return Json.read(json.get("mode"), Json::string);
+        }
+
+        /** {@link #getMode()} を書く。null ならフィールドを除く */
+        public L1StepRecord withMode(String value) {
+            put("mode", value);
+            return this;
+        }
+
+        /** レコードの形 */
+        public String getForm() {
+            return Json.read(json.get("form"), Json::string);
+        }
+
+        /** {@link #getForm()} を書く。null ならフィールドを除く */
+        public L1StepRecord withForm(String value) {
+            put("form", value);
+            return this;
+        }
+
+        /** インスタンス番号（#n の n）。ヘッダー文と語では持たない */
+        public String getInstance() {
+            return Json.read(json.get("instance"), Json::string);
+        }
+
+        /** {@link #getInstance()} を書く。null ならフィールドを除く */
+        public L1StepRecord withInstance(String value) {
+            put("instance", value);
+            return this;
+        }
+
+        /** SFC のフィーチャコメントの開始マーカー（/*SXF・/*SXF3・/*SXF3.1）。通常の文では持たない */
+        public String getSfcMarker() {
+            return Json.read(json.get("sfc_marker"), Json::string);
+        }
+
+        /** {@link #getSfcMarker()} を書く。null ならフィールドを除く */
+        public L1StepRecord withSfcMarker(String value) {
+            put("sfc_marker", value);
+            return this;
+        }
+
+        /** レコードを構成する部分（名前と引数）。語と通常実体は 1 件、複合インスタンスは書いた順 */
+        public List<L1StepPart> getParts() {
+            return Json.read(json.get("parts"), v0 -> Json.list(v0, L1StepPart::of));
+        }
+
+        /** {@link #getParts()} を書く。null ならフィールドを除く */
+        public L1StepRecord withParts(List<L1StepPart> value) {
+            put("parts", value);
+            return this;
+        }
+    }
+
+    /**
+     * ISO 10303-21 ベース形式の区分
+     *
+     * 列挙の値。知らない値も受け取る
+     */
+    public static final class L1StepMode {
+        private L1StepMode() {}
+
+        public static final String IFC = "ifc";
+
+        public static final String SXF_P21 = "sxf_p21";
+
+        public static final String SXF_SFC = "sxf_sfc";
+    }
+
+    /**
+     * STEP レコードの形
+     *
+     * 列挙の値。知らない値も受け取る
+     */
+    public static final class L1StepForm {
+        private L1StepForm() {}
+
+        public static final String KEYWORD = "keyword";
+
+        public static final String ENTITY = "entity";
+
+        public static final String COMPLEX = "complex";
+    }
+
+    /**
+     * STEP・SFC 文字列の囲み方
+     *
+     * 列挙の値。知らない値も受け取る
+     */
+    public static final class L1StepQuote {
+        private L1StepQuote() {}
+
+        public static final String PLAIN = "plain";
+
+        public static final String BACKSLASH = "backslash";
+    }
+
+    /** STEP レコードの 1 つの部分（実体名・語名と引数の一覧） */
+    public static final class L1StepPart extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1StepPart(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1StepPart of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1StepPart(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public L1StepPart() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 実体名・フィーチャ名・語名 */
+        public String getName() {
+            return Json.read(json.get("name"), Json::string);
+        }
+
+        /** {@link #getName()} を書く。null ならフィールドを除く */
+        public L1StepPart withName(String value) {
+            put("name", value);
+            return this;
+        }
+
+        /** パラメーターの一覧。元の順 */
+        public List<L1StepValue> getArgs() {
+            return Json.read(json.get("args"), v0 -> Json.list(v0, L1StepValue::of));
+        }
+
+        /** {@link #getArgs()} を書く。null ならフィールドを除く */
+        public L1StepPart withArgs(List<L1StepValue> value) {
+            put("args", value);
+            return this;
+        }
+    }
+
+    /** STEP・SFC の生のパラメーター値（文字コード変換・エスケープ展開を行わない） */
+    public static final class L1StepValue extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1StepValue(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1StepValue of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1StepValue(json);
+        }
+
+        /** kind が null の形なら、そのビュー。違えば null */
+        public L1StepNull asL1StepNull() {
+            return "null".equals(json.get("kind")) ? new L1StepNull(json) : null;
+        }
+
+        /** kind が derived の形なら、そのビュー。違えば null */
+        public L1StepDerived asL1StepDerived() {
+            return "derived".equals(json.get("kind")) ? new L1StepDerived(json) : null;
+        }
+
+        /** kind が ref の形なら、そのビュー。違えば null */
+        public L1StepRef asL1StepRef() {
+            return "ref".equals(json.get("kind")) ? new L1StepRef(json) : null;
+        }
+
+        /** kind が enum の形なら、そのビュー。違えば null */
+        public L1StepEnum asL1StepEnum() {
+            return "enum".equals(json.get("kind")) ? new L1StepEnum(json) : null;
+        }
+
+        /** kind が text の形なら、そのビュー。違えば null */
+        public L1StepText asL1StepText() {
+            return "text".equals(json.get("kind")) ? new L1StepText(json) : null;
+        }
+
+        /** kind が number の形なら、そのビュー。違えば null */
+        public L1StepNumber asL1StepNumber() {
+            return "number".equals(json.get("kind")) ? new L1StepNumber(json) : null;
+        }
+
+        /** kind が binary の形なら、そのビュー。違えば null */
+        public L1StepBinary asL1StepBinary() {
+            return "binary".equals(json.get("kind")) ? new L1StepBinary(json) : null;
+        }
+
+        /** kind が typed の形なら、そのビュー。違えば null */
+        public L1StepTyped asL1StepTyped() {
+            return "typed".equals(json.get("kind")) ? new L1StepTyped(json) : null;
+        }
+
+        /** kind が list の形なら、そのビュー。違えば null */
+        public L1StepList asL1StepList() {
+            return "list".equals(json.get("kind")) ? new L1StepList(json) : null;
+        }
+
+        /** kind が token の形なら、そのビュー。違えば null */
+        public L1StepToken asL1StepToken() {
+            return "token".equals(json.get("kind")) ? new L1StepToken(json) : null;
+        }
+    }
+
+    /** 省略値（$） */
+    public static final class L1StepNull extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1StepNull(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1StepNull of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1StepNull(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public L1StepNull() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("kind", "null");
+        }
+
+        /** 値の型 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public L1StepNull withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+    }
+
+    /** 導出値（*） */
+    public static final class L1StepDerived extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1StepDerived(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1StepDerived of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1StepDerived(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public L1StepDerived() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("kind", "derived");
+        }
+
+        /** 値の型 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public L1StepDerived withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+    }
+
+    /** インスタンス参照（#n） */
+    public static final class L1StepRef extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1StepRef(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1StepRef of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1StepRef(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public L1StepRef() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("kind", "ref");
+        }
+
+        /** 値の型 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public L1StepRef withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** 参照先のインスタンス番号（10 進文字列） */
+        public String getInstance() {
+            return Json.read(json.get("instance"), Json::string);
+        }
+
+        /** {@link #getInstance()} を書く。null ならフィールドを除く */
+        public L1StepRef withInstance(String value) {
+            put("instance", value);
+            return this;
+        }
+    }
+
+    /** 列挙値（.E.） */
+    public static final class L1StepEnum extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1StepEnum(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1StepEnum of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1StepEnum(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public L1StepEnum() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("kind", "enum");
+        }
+
+        /** 値の型 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public L1StepEnum withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** ドットの内側の名前 */
+        public String getValue() {
+            return Json.read(json.get("value"), Json::string);
+        }
+
+        /** {@link #getValue()} を書く。null ならフィールドを除く */
+        public L1StepEnum withValue(String value) {
+            put("value", value);
+            return this;
+        }
+    }
+
+    /** 文字列リテラル。出力では raw_hex と quote を必ず返し、妥当な UTF-8 なら raw_text も添える。入力では raw_hex か raw_text のどちらか一方を指定する */
+    public static final class L1StepText extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1StepText(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1StepText of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1StepText(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public L1StepText() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("kind", "text");
+        }
+
+        /** 値の型 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public L1StepText withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** 囲みの内側の生バイト列（小文字 16 進、エスケープ展開なし） */
+        public String getRawHex() {
+            return Json.read(json.get("raw_hex"), Json::string);
+        }
+
+        /** {@link #getRawHex()} を書く。null ならフィールドを除く */
+        public L1StepText withRawHex(String value) {
+            put("raw_hex", value);
+            return this;
+        }
+
+        /** 囲みの内側の UTF-8 文字列（エスケープ展開なし） */
+        public String getRawText() {
+            return Json.read(json.get("raw_text"), Json::string);
+        }
+
+        /** {@link #getRawText()} を書く。null ならフィールドを除く */
+        public L1StepText withRawText(String value) {
+            put("raw_text", value);
+            return this;
+        }
+
+        /** 囲み方。省略時は plain */
+        public String getQuote() {
+            return Json.read(json.get("quote"), Json::string);
+        }
+
+        /** {@link #getQuote()} を書く。null ならフィールドを除く */
+        public L1StepText withQuote(String value) {
+            put("quote", value);
+            return this;
+        }
+    }
+
+    /** 数値トークン（元の表記のまま） */
+    public static final class L1StepNumber extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1StepNumber(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1StepNumber of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1StepNumber(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public L1StepNumber() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("kind", "number");
+        }
+
+        /** 値の型 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public L1StepNumber withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** 数値の元の表記 */
+        public String getRaw() {
+            return Json.read(json.get("raw"), Json::string);
+        }
+
+        /** {@link #getRaw()} を書く。null ならフィールドを除く */
+        public L1StepNumber withRaw(String value) {
+            put("raw", value);
+            return this;
+        }
+    }
+
+    /** バイナリリテラル（"..." の内側） */
+    public static final class L1StepBinary extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1StepBinary(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1StepBinary of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1StepBinary(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public L1StepBinary() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("kind", "binary");
+        }
+
+        /** 値の型 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public L1StepBinary withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** 引用符の内側の 16 進表記 */
+        public String getRaw() {
+            return Json.read(json.get("raw"), Json::string);
+        }
+
+        /** {@link #getRaw()} を書く。null ならフィールドを除く */
+        public L1StepBinary withRaw(String value) {
+            put("raw", value);
+            return this;
+        }
+    }
+
+    /** 型つきパラメーター（TYPE_NAME(...)） */
+    public static final class L1StepTyped extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1StepTyped(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1StepTyped of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1StepTyped(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public L1StepTyped() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("kind", "typed");
+        }
+
+        /** 値の型 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public L1StepTyped withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** 型の名前 */
+        public String getName() {
+            return Json.read(json.get("name"), Json::string);
+        }
+
+        /** {@link #getName()} を書く。null ならフィールドを除く */
+        public L1StepTyped withName(String value) {
+            put("name", value);
+            return this;
+        }
+
+        /** 内側の引数一覧 */
+        public List<L1StepValue> getArgs() {
+            return Json.read(json.get("args"), v0 -> Json.list(v0, L1StepValue::of));
+        }
+
+        /** {@link #getArgs()} を書く。null ならフィールドを除く */
+        public L1StepTyped withArgs(List<L1StepValue> value) {
+            put("args", value);
+            return this;
+        }
+    }
+
+    /** リストパラメーター（(...)） */
+    public static final class L1StepList extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1StepList(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1StepList of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1StepList(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public L1StepList() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("kind", "list");
+        }
+
+        /** 値の型 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public L1StepList withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** 要素の一覧 */
+        public List<L1StepValue> getItems() {
+            return Json.read(json.get("items"), v0 -> Json.list(v0, L1StepValue::of));
+        }
+
+        /** {@link #getItems()} を書く。null ならフィールドを除く */
+        public L1StepList withItems(List<L1StepValue> value) {
+            put("items", value);
+            return this;
+        }
+    }
+
+    /** SFC フィーチャコメント内の囲まない値。出力では raw_hex を必ず返し、妥当な UTF-8 なら raw_text も添える。入力では raw_hex か raw_text のどちらか一方を指定する */
+    public static final class L1StepToken extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1StepToken(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1StepToken of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1StepToken(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public L1StepToken() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("kind", "token");
+        }
+
+        /** 値の型 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public L1StepToken withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** 生バイト列（小文字 16 進） */
+        public String getRawHex() {
+            return Json.read(json.get("raw_hex"), Json::string);
+        }
+
+        /** {@link #getRawHex()} を書く。null ならフィールドを除く */
+        public L1StepToken withRawHex(String value) {
+            put("raw_hex", value);
+            return this;
+        }
+
+        /** UTF-8 文字列 */
+        public String getRawText() {
+            return Json.read(json.get("raw_text"), Json::string);
+        }
+
+        /** {@link #getRawText()} を書く。null ならフィールドを除く */
+        public L1StepToken withRawText(String value) {
+            put("raw_text", value);
+            return this;
+        }
+    }
+
+    /** 開いた DXF・DWG・JWW・SXF・IFC の L1 ファイルモデルに、文書ハッシュとレコードハッシュを前提条件とした低水準変更をトランザクションで原子的に適用する（決定 0008・0012）。未変更レコードは元のバイト列を保ち、失敗・予算超過・中断では文書を一切変えない。成功後は L2 キャッシュと常駐文書エンジンを安全に破棄・再同期し、書き戻したファイルを blobs の file で返す。マイナーバージョン 126 から */
+    public static final class L1ApplyRequest extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1ApplyRequest(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1ApplyRequest of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1ApplyRequest(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public L1ApplyRequest() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("op", "l1_apply");
+        }
+
+        /** メッセージのスキーマのメジャーバージョン。今は 1 */
+        public Long getV() {
+            return Json.read(json.get("v"), Json::integer);
+        }
+
+        /** {@link #getV()} を書く。null ならフィールドを除く */
+        public L1ApplyRequest withV(Long value) {
+            put("v", value);
+            return this;
+        }
+
+        /** 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010） */
+        public Budget getBudget() {
+            return Json.read(json.get("budget"), Budget::of);
+        }
+
+        /** {@link #getBudget()} を書く。null ならフィールドを除く */
+        public L1ApplyRequest withBudget(Budget value) {
+            put("budget", value);
+            return this;
+        }
+
+        /** 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010） */
+        public Boolean getPartial() {
+            return Json.read(json.get("partial"), Json::bool);
+        }
+
+        /** {@link #getPartial()} を書く。null ならフィールドを除く */
+        public L1ApplyRequest withPartial(Boolean value) {
+            put("partial", value);
+            return this;
+        }
+
+        /** 診断ごとに返す場所の数。書かなければ 16（決定 0009） */
+        public Long getMaxPlaces() {
+            return Json.read(json.get("max_places"), Json::integer);
+        }
+
+        /** {@link #getMaxPlaces()} を書く。null ならフィールドを除く */
+        public L1ApplyRequest withMaxPlaces(Long value) {
+            put("max_places", value);
+            return this;
+        }
+
+        /** 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010） */
+        public Long getTimeLimitMs() {
+            return Json.read(json.get("time_limit_ms"), Json::integer);
+        }
+
+        /** {@link #getTimeLimitMs()} を書く。null ならフィールドを除く */
+        public L1ApplyRequest withTimeLimitMs(Long value) {
+            put("time_limit_ms", value);
+            return this;
+        }
+
+        /** op の名前 */
+        public String getOp() {
+            return Json.read(json.get("op"), Json::string);
+        }
+
+        /** {@link #getOp()} を書く。null ならフィールドを除く */
+        public L1ApplyRequest withOp(String value) {
+            put("op", value);
+            return this;
+        }
+
+        /** 文書の名前。open または create で開いた DXF・DWG・JWW・SXF・IFC の文書 */
+        public String getDoc() {
+            return Json.read(json.get("doc"), Json::string);
+        }
+
+        /** {@link #getDoc()} を書く。null ならフィールドを除く */
+        public L1ApplyRequest withDoc(String value) {
+            put("doc", value);
+            return this;
+        }
+
+        /** 変更前の文書ハッシュ。現在の文書ハッシュと一致しないときは何も変えずに失敗する */
+        public String getHash() {
+            return Json.read(json.get("hash"), Json::string);
+        }
+
+        /** {@link #getHash()} を書く。null ならフィールドを除く */
+        public L1ApplyRequest withHash(String value) {
+            put("hash", value);
+            return this;
+        }
+
+        /** 1 つのトランザクションで原子的に適用する L1 変更の一覧。レコード番号はすべて変更前の文書の位置で指す */
+        public List<L1Edit> getEdits() {
+            return Json.read(json.get("edits"), v0 -> Json.list(v0, L1Edit::of));
+        }
+
+        /** {@link #getEdits()} を書く。null ならフィールドを除く */
+        public L1ApplyRequest withEdits(List<L1Edit> value) {
+            put("edits", value);
+            return this;
+        }
+    }
+
+    /** L1 トランザクションの 1 件の変更（置換・削除・挿入） */
+    public static final class L1Edit extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1Edit(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1Edit of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1Edit(json);
+        }
+
+        /** kind が replace の形なら、そのビュー。違えば null */
+        public L1ReplaceEdit asL1ReplaceEdit() {
+            return "replace".equals(json.get("kind")) ? new L1ReplaceEdit(json) : null;
+        }
+
+        /** kind が remove の形なら、そのビュー。違えば null */
+        public L1RemoveEdit asL1RemoveEdit() {
+            return "remove".equals(json.get("kind")) ? new L1RemoveEdit(json) : null;
+        }
+
+        /** kind が insert の形なら、そのビュー。違えば null */
+        public L1InsertEdit asL1InsertEdit() {
+            return "insert".equals(json.get("kind")) ? new L1InsertEdit(json) : null;
+        }
+    }
+
+    /** 既存の L1 レコードを置換する。元のレコード番号とレコードハッシュが一致しないときは失敗する。raw_bytes_hex・body_hex・dxf_tags・step のうち形式に対応する 1 つだけを指定する */
+    public static final class L1ReplaceEdit extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1ReplaceEdit(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1ReplaceEdit of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1ReplaceEdit(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public L1ReplaceEdit() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("kind", "replace");
+        }
+
+        /** 変更の種類 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public L1ReplaceEdit withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** 置換する元の L1 レコード番号（0 から数える） */
+        public Long getRecord() {
+            return Json.read(json.get("record"), Json::integer);
+        }
+
+        /** {@link #getRecord()} を書く。null ならフィールドを除く */
+        public L1ReplaceEdit withRecord(Long value) {
+            put("record", value);
+            return this;
+        }
+
+        /** 置換するレコードの期待するレコードハッシュ（l1:...） */
+        public String getHash() {
+            return Json.read(json.get("hash"), Json::string);
+        }
+
+        /** {@link #getHash()} を書く。null ならフィールドを除く */
+        public L1ReplaceEdit withHash(String value) {
+            put("hash", value);
+            return this;
+        }
+
+        /** レコード全体の新しい原本バイト列（小文字・大文字 16 進）。DXF・SXF・IFC・JWW（ヘッダー・画像・末尾）に使う */
+        public String getRawBytesHex() {
+            return Json.read(json.get("raw_bytes_hex"), Json::string);
+        }
+
+        /** {@link #getRawBytesHex()} を書く。null ならフィールドを除く */
+        public L1ReplaceEdit withRawBytesHex(String value) {
+            put("raw_bytes_hex", value);
+            return this;
+        }
+
+        /** 枠やタグを除いた本体バイト列（16 進）。DWG のオブジェクトデータ（MS の後から CRC の前まで）と、JWW の図形・ブロック定義の本体に使う */
+        public String getBodyHex() {
+            return Json.read(json.get("body_hex"), Json::string);
+        }
+
+        /** {@link #getBodyHex()} を書く。null ならフィールドを除く */
+        public L1ReplaceEdit withBodyHex(String value) {
+            put("body_hex", value);
+            return this;
+        }
+
+        /** DXF（ASCII・バイナリ）または対応する DWG レコードの新しいタグ一覧。先頭タグ（コード 0）の種類は元のレコードと一致させる */
+        public List<L1DxfTagInput> getDxfTags() {
+            return Json.read(json.get("dxf_tags"), v0 -> Json.list(v0, L1DxfTagInput::of));
+        }
+
+        /** {@link #getDxfTags()} を書く。null ならフィールドを除く */
+        public L1ReplaceEdit withDxfTags(List<L1DxfTagInput> value) {
+            put("dxf_tags", value);
+            return this;
+        }
+
+        /** SXF・IFC レコードの新しい STEP 構造とパラメーター */
+        public L1StepEdit getStep() {
+            return Json.read(json.get("step"), L1StepEdit::of);
+        }
+
+        /** {@link #getStep()} を書く。null ならフィールドを除く */
+        public L1ReplaceEdit withStep(L1StepEdit value) {
+            put("step", value);
+            return this;
+        }
+    }
+
+    /** 既存の L1 レコードを削除する。構造を区切るレコードは削除できない */
+    public static final class L1RemoveEdit extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1RemoveEdit(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1RemoveEdit of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1RemoveEdit(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public L1RemoveEdit() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("kind", "remove");
+        }
+
+        /** 変更の種類 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public L1RemoveEdit withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** 削除する元の L1 レコード番号（0 から数える） */
+        public Long getRecord() {
+            return Json.read(json.get("record"), Json::integer);
+        }
+
+        /** {@link #getRecord()} を書く。null ならフィールドを除く */
+        public L1RemoveEdit withRecord(Long value) {
+            put("record", value);
+            return this;
+        }
+
+        /** 削除するレコードの期待するレコードハッシュ（l1:...） */
+        public String getHash() {
+            return Json.read(json.get("hash"), Json::string);
+        }
+
+        /** {@link #getHash()} を書く。null ならフィールドを除く */
+        public L1RemoveEdit withHash(String value) {
+            put("hash", value);
+            return this;
+        }
+    }
+
+    /** 新しい L1 レコードを挿入する。raw_bytes_hex・body_hex・dxf_tags・step のうち形式に対応する 1 つだけを指定する */
+    public static final class L1InsertEdit extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1InsertEdit(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1InsertEdit of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1InsertEdit(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public L1InsertEdit() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("kind", "insert");
+        }
+
+        /** 変更の種類 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public L1InsertEdit withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** 挿入位置（この元のレコード番号の手前に挿入する）。DXF では必須、DWG・JWW・SXF・IFC では省略すると末尾（DATA の ENDSEC の手前など）に足す */
+        public Long getBefore() {
+            return Json.read(json.get("before"), Json::integer);
+        }
+
+        /** {@link #getBefore()} を書く。null ならフィールドを除く */
+        public L1InsertEdit withBefore(Long value) {
+            put("before", value);
+            return this;
+        }
+
+        /** 挿入するレコード全体の生バイト列（16 進）。DXF・SXF・IFC に使う */
+        public String getRawBytesHex() {
+            return Json.read(json.get("raw_bytes_hex"), Json::string);
+        }
+
+        /** {@link #getRawBytesHex()} を書く。null ならフィールドを除く */
+        public L1InsertEdit withRawBytesHex(String value) {
+            put("raw_bytes_hex", value);
+            return this;
+        }
+
+        /** 挿入する本体バイト列（16 進）。DWG のオブジェクトデータと JWW の図形本体に使う */
+        public String getBodyHex() {
+            return Json.read(json.get("body_hex"), Json::string);
+        }
+
+        /** {@link #getBodyHex()} を書く。null ならフィールドを除く */
+        public L1InsertEdit withBodyHex(String value) {
+            put("body_hex", value);
+            return this;
+        }
+
+        /** DXF に挿入するレコードのタグ一覧。最初のタグはグループコード 0、ほかは 0 以外にする */
+        public List<L1DxfTagInput> getDxfTags() {
+            return Json.read(json.get("dxf_tags"), v0 -> Json.list(v0, L1DxfTagInput::of));
+        }
+
+        /** {@link #getDxfTags()} を書く。null ならフィールドを除く */
+        public L1InsertEdit withDxfTags(List<L1DxfTagInput> value) {
+            put("dxf_tags", value);
+            return this;
+        }
+
+        /** SXF・IFC に挿入する STEP レコードの構造とパラメーター */
+        public L1StepEdit getStep() {
+            return Json.read(json.get("step"), L1StepEdit::of);
+        }
+
+        /** {@link #getStep()} を書く。null ならフィールドを除く */
+        public L1InsertEdit withStep(L1StepEdit value) {
+            put("step", value);
+            return this;
+        }
+
+        /** DWG に挿入するオブジェクトの新しいハンドル（接頭辞なしの 16 進）。既存のハンドルと重複させない */
+        public String getHandle() {
+            return Json.read(json.get("handle"), Json::string);
+        }
+
+        /** {@link #getHandle()} を書く。null ならフィールドを除く */
+        public L1InsertEdit withHandle(String value) {
+            put("handle", value);
+            return this;
+        }
+
+        /** JWW に挿入する図形の MFC CArchive クラス名（CDataSen など） */
+        public String getClassName() {
+            return Json.read(json.get("class_name"), Json::string);
+        }
+
+        /** {@link #getClassName()} を書く。null ならフィールドを除く */
+        public L1InsertEdit withClassName(String value) {
+            put("class_name", value);
+            return this;
+        }
+
+        /** JWW に挿入する図形の MFC CArchive スキーマ番号。省略時は既存のクラス定義から引く */
+        public Long getClassSchema() {
+            return Json.read(json.get("class_schema"), Json::integer);
+        }
+
+        /** {@link #getClassSchema()} を書く。null ならフィールドを除く */
+        public L1InsertEdit withClassSchema(Long value) {
+            put("class_schema", value);
+            return this;
+        }
+
+        /** JWW でブロック定義の中に挿入するときの親ブロック定義のレコード番号 */
+        public Long getBlockRecord() {
+            return Json.read(json.get("block_record"), Json::integer);
+        }
+
+        /** {@link #getBlockRecord()} を書く。null ならフィールドを除く */
+        public L1InsertEdit withBlockRecord(Long value) {
+            put("block_record", value);
+            return this;
+        }
+    }
+
+    /** DXF・DWG のタグの入力。value_hex か value_text のどちらか一方を指定する */
+    public static final class L1DxfTagInput extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1DxfTagInput(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1DxfTagInput of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1DxfTagInput(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public L1DxfTagInput() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** グループコード */
+        public Long getCode() {
+            return Json.read(json.get("code"), Json::integer);
+        }
+
+        /** {@link #getCode()} を書く。null ならフィールドを除く */
+        public L1DxfTagInput withCode(Long value) {
+            put("code", value);
+            return this;
+        }
+
+        /** 値の生バイト列（16 進、改行不可） */
+        public String getValueHex() {
+            return Json.read(json.get("value_hex"), Json::string);
+        }
+
+        /** {@link #getValueHex()} を書く。null ならフィールドを除く */
+        public L1DxfTagInput withValueHex(String value) {
+            put("value_hex", value);
+            return this;
+        }
+
+        /** 値の UTF-8 文字列（改行不可） */
+        public String getValueText() {
+            return Json.read(json.get("value_text"), Json::string);
+        }
+
+        /** {@link #getValueText()} を書く。null ならフィールドを除く */
+        public L1DxfTagInput withValueText(String value) {
+            put("value_text", value);
+            return this;
+        }
+    }
+
+    /** SXF・IFC の STEP レコードの構造化入力 */
+    public static final class L1StepEdit extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1StepEdit(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1StepEdit of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1StepEdit(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public L1StepEdit() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** インスタンス番号（#n の n、10 進文字列）。DATA 内の実体や SFC フィーチャでは指定し、HEADER 文では省略する */
+        public String getInstance() {
+            return Json.read(json.get("instance"), Json::string);
+        }
+
+        /** {@link #getInstance()} を書く。null ならフィールドを除く */
+        public L1StepEdit withInstance(String value) {
+            put("instance", value);
+            return this;
+        }
+
+        /** SFC のフィーチャコメントの開始マーカー（/*SXF・/*SXF3・/*SXF3.1）。通常の STEP 文では省略する */
+        public String getSfcMarker() {
+            return Json.read(json.get("sfc_marker"), Json::string);
+        }
+
+        /** {@link #getSfcMarker()} を書く。null ならフィールドを除く */
+        public L1StepEdit withSfcMarker(String value) {
+            put("sfc_marker", value);
+            return this;
+        }
+
+        /** レコードの形。省略時は parts が 1 件なら entity、2 件以上なら complex */
+        public String getForm() {
+            return Json.read(json.get("form"), Json::string);
+        }
+
+        /** {@link #getForm()} を書く。null ならフィールドを除く */
+        public L1StepEdit withForm(String value) {
+            put("form", value);
+            return this;
+        }
+
+        /** 部分（名前と引数）の一覧。1 件以上 */
+        public List<L1StepPart> getParts() {
+            return Json.read(json.get("parts"), v0 -> Json.list(v0, L1StepPart::of));
+        }
+
+        /** {@link #getParts()} を書く。null ならフィールドを除く */
+        public L1StepEdit withParts(List<L1StepPart> value) {
+            put("parts", value);
+            return this;
+        }
+    }
+
+    /** L1 トランザクション編集の結果。書き戻したファイルは blobs の file で返す */
+    public static final class L1ApplyResult extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public L1ApplyResult(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static L1ApplyResult of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new L1ApplyResult(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public L1ApplyResult() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 文書の名前 */
+        public String getDoc() {
+            return Json.read(json.get("doc"), Json::string);
+        }
+
+        /** {@link #getDoc()} を書く。null ならフィールドを除く */
+        public L1ApplyResult withDoc(String value) {
+            put("doc", value);
+            return this;
+        }
+
+        /** 形式の名前（dxf・dwg・jww・sxf・ifc） */
+        public String getFormat() {
+            return Json.read(json.get("format"), Json::string);
+        }
+
+        /** {@link #getFormat()} を書く。null ならフィールドを除く */
+        public L1ApplyResult withFormat(String value) {
+            put("format", value);
+            return this;
+        }
+
+        /** 書き戻した後の新しい文書ハッシュ */
+        public String getHash() {
+            return Json.read(json.get("hash"), Json::string);
+        }
+
+        /** {@link #getHash()} を書く。null ならフィールドを除く */
+        public L1ApplyResult withHash(String value) {
+            put("hash", value);
+            return this;
+        }
+
+        /** 適用した変更の件数 */
+        public Long getApplied() {
+            return Json.read(json.get("applied"), Json::integer);
+        }
+
+        /** {@link #getApplied()} を書く。null ならフィールドを除く */
+        public L1ApplyResult withApplied(Long value) {
+            put("applied", value);
+            return this;
+        }
+
+        /** 書き戻した後の L1 レコード総数 */
+        public Long getRecordCount() {
+            return Json.read(json.get("record_count"), Json::integer);
+        }
+
+        /** {@link #getRecordCount()} を書く。null ならフィールドを除く */
+        public L1ApplyResult withRecordCount(Long value) {
+            put("record_count", value);
+            return this;
+        }
+
+        /** 挿入または削除により元のレコード番号がずれたか */
+        public Boolean getRecordsShifted() {
+            return Json.read(json.get("records_shifted"), Json::bool);
+        }
+
+        /** {@link #getRecordsShifted()} を書く。null ならフィールドを除く */
+        public L1ApplyResult withRecordsShifted(Boolean value) {
+            put("records_shifted", value);
+            return this;
+        }
+    }
+
     /** op の名前。要求の型は {@code <Op>Request}、結果の型は {@code <Op>Result} */
     public static final class Operations {
         private Operations() {}
@@ -34818,5 +37417,11 @@ public final class Messages {
         public static final String EXTRACT_TABLES = "extract_tables";
 
         public static final String TILES3D_EXPORT = "tiles3d_export";
+
+        public static final String L1_RECORDS = "l1_records";
+
+        public static final String L1_RECORD = "l1_record";
+
+        public static final String L1_APPLY = "l1_apply";
     }
 }

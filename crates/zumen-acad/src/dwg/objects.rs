@@ -157,7 +157,7 @@ impl super::Class {
 
 impl DwgFile {
     /// 型から、DXF の名前と属する所。500 以上の型は、番号が同じクラスで決める。知らない型は `None`
-    pub(super) fn kind(&self, type_code: u16) -> Option<(&[u8], Section)> {
+    pub(crate) fn kind(&self, type_code: u16) -> Option<(&[u8], Section)> {
         if let Some(found) = kind(type_code) {
             return Some(found);
         }

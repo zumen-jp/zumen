@@ -3704,6 +3704,57 @@ pub const JWW_LIFT_INVALID: Code = Code::new(
 pub const JWW_TRAILER_INVALID: Code =
     Code::new("jww.trailer.invalid", Severity::Warning, None, &[], &[]);
 
+/// L1 の変更に与えた生の値・バイト列・構文が形式の規則に合わず適用できない
+///
+/// `l1.edit.invalid`（0.4.0 から）
+pub const L1_EDIT_INVALID: Code = Code::new(
+    "l1.edit.invalid",
+    Severity::Error,
+    None,
+    &[
+        Param::new("format", ParamType::Text),
+        Param::new("reason", ParamType::Text),
+    ],
+    &["format", "reason"],
+);
+
+/// 指定した形式・レコードに対する L1 の変更操作を受け付けられない
+///
+/// `l1.edit.unsupported`（0.4.0 から）
+pub const L1_EDIT_UNSUPPORTED: Code = Code::new(
+    "l1.edit.unsupported",
+    Severity::Error,
+    None,
+    &[
+        Param::new("edit", ParamType::Text),
+        Param::new("format", ParamType::Text),
+        Param::new("reason", ParamType::Text),
+    ],
+    &["format", "edit", "reason"],
+);
+
+/// 名指しした L1 のレコードの番号が文書にない
+///
+/// `l1.record.missing`（0.4.0 から）
+pub const L1_RECORD_MISSING: Code = Code::new(
+    "l1.record.missing",
+    Severity::Error,
+    None,
+    &[Param::new("record", ParamType::UInt)],
+    &["record"],
+);
+
+/// L1 の変更が名指ししたレコードのハッシュが、今の文書の内容と一致しない
+///
+/// `l1.record.stale`（0.4.0 から）
+pub const L1_RECORD_STALE: Code = Code::new(
+    "l1.record.stale",
+    Severity::Error,
+    None,
+    &[Param::new("record", ParamType::UInt)],
+    &["record"],
+);
+
 /// 横断の線の点が、計画高からの高さか、勾配と距離で書いてあるので、横断の線を移さなかった
 ///
 /// `landxml.cross-section-line.unsupported`（0.2.0 から）
@@ -6941,6 +6992,10 @@ pub const ALL: &[Code] = &[
     JWW_LIFT_DROPPED,
     JWW_LIFT_INVALID,
     JWW_TRAILER_INVALID,
+    L1_EDIT_INVALID,
+    L1_EDIT_UNSUPPORTED,
+    L1_RECORD_MISSING,
+    L1_RECORD_STALE,
     LANDXML_CROSS_SECTION_LINE_UNSUPPORTED,
     LANDXML_CRS_UNSUPPORTED,
     LANDXML_ELEMENT_UNSUPPORTED,

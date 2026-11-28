@@ -8,7 +8,7 @@ pub const ABI_VERSION: u32 = 1;
 /// メッセージのスキーマのメジャーバージョン。要求と応答の `v`
 pub const SCHEMA_MAJOR: u64 = 1;
 /// メッセージのスキーマのマイナーバージョン。`capabilities` が返す
-pub const SCHEMA_MINOR: u64 = 125;
+pub const SCHEMA_MINOR: u64 = 126;
 
 /// 状態コード。理由は応答の診断で返す
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,6 +139,9 @@ pub const MODULES: &[Module] = &[
             "georeference",
             "drawing_diff",
             "extract_tables",
+            "l1_records",
+            "l1_record",
+            "l1_apply",
         ],
     },
     // IFC と ST-Bridge と建物モデル、EXPRESS・IDS の照合と BCF。IFC4.3 の線形の上の所（決定 0253）
@@ -167,6 +170,9 @@ pub const MODULES: &[Module] = &[
             "scene3d_export",
             "tiles3d_export",
             "building_drawing",
+            "l1_records",
+            "l1_record",
+            "l1_apply",
         ],
     },
     // 土木の線形（J-LandXML・SIMA）と、地理の地物（CityGML・基盤地図情報・拡張 DM・GeoJSON・SIMA・GeoTIFF）
@@ -253,6 +259,9 @@ pub fn has_op(op: &str) -> bool {
                 | "georeference"
                 | "drawing_diff"
                 | "extract_tables"
+                | "l1_records"
+                | "l1_record"
+                | "l1_apply"
         ))
         || (cfg!(feature = "bim")
             && matches!(
@@ -278,6 +287,9 @@ pub fn has_op(op: &str) -> bool {
                     | "scene3d_export"
                     | "tiles3d_export"
                     | "building_drawing"
+                    | "l1_records"
+                    | "l1_record"
+                    | "l1_apply"
             ))
         || (cfg!(feature = "civil")
             && matches!(

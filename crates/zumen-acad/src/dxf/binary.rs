@@ -98,12 +98,12 @@ pub(crate) fn next_binary_raw(
 
 /// 元のバイナリのバイト列
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Binary {
-    pub(super) src: Vec<u8>,
+pub(crate) struct Binary {
+    pub(crate) src: Vec<u8>,
     /// グループ・コードが 2 バイトか（R13 から）
     wide: bool,
     /// `EOF` の後に続くバイト列の範囲
-    pub(super) trailer: Range<usize>,
+    pub(crate) trailer: Range<usize>,
 }
 
 impl Binary {
@@ -327,12 +327,12 @@ pub(crate) fn encodable_tag(wide: bool, code: i16, value: &[u8]) -> bool {
 
 impl Binary {
     /// 先頭のセンチネル
-    pub(super) fn sentinel(&self) -> &[u8] {
+    pub(crate) fn sentinel(&self) -> &[u8] {
         self.src.get(..BINARY_SENTINEL.len()).unwrap_or_default()
     }
 
     /// タグを符号化して `out` に足す。値を `code` の型のバイト列にできなければ `None`
-    pub(super) fn encode(&self, code: i16, value: &[u8], out: &mut Vec<u8>) -> Option<()> {
+    pub(crate) fn encode(&self, code: i16, value: &[u8], out: &mut Vec<u8>) -> Option<()> {
         encode_tag(self.wide, code, value, out)
     }
 

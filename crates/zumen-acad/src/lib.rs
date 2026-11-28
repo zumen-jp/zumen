@@ -9,6 +9,7 @@ pub mod db;
 mod drawing;
 pub mod dwg;
 pub mod dxf;
+pub mod l1_api;
 mod snapshot;
 
 pub use charset::{Charset, charset};

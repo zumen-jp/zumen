@@ -19,6 +19,8 @@ mod georeference_ops;
 mod ifc_ops;
 #[cfg(feature = "drawing")]
 mod intersection_ops;
+#[cfg(any(feature = "drawing", feature = "bim"))]
+mod l1_ops;
 #[cfg(feature = "drawing")]
 mod measurement_ops;
 mod pointcloud_ops;
@@ -636,6 +638,16 @@ impl Session {
                 .map(|r| Box::new(r) as _),
             #[cfg(any(feature = "drawing", feature = "plugin"))]
             Request::Lift(request) => self.lift_binary(request, &mut cx).map(|r| Box::new(r) as _),
+            #[cfg(any(feature = "drawing", feature = "bim"))]
+            Request::L1Records(request) => {
+                self.l1_records(request, &mut cx).map(|r| Box::new(r) as _)
+            }
+            #[cfg(any(feature = "drawing", feature = "bim"))]
+            Request::L1Record(request) => {
+                self.l1_record(request, &mut cx).map(|r| Box::new(r) as _)
+            }
+            #[cfg(any(feature = "drawing", feature = "bim"))]
+            Request::L1Apply(request) => self.l1_apply(request, &mut cx).map(|r| Box::new(r) as _),
             #[cfg(feature = "drawing")]
             Request::Boring(request) => self
                 .input(&request.input, "/input", &mut cx)
@@ -936,6 +948,9 @@ fn common(request: &Request) -> &RequestCommon {
         Request::Photo(request) => &request.request_common,
         Request::Boring(request) => &request.request_common,
         Request::Lift(request) => &request.request_common,
+        Request::L1Records(request) => &request.request_common,
+        Request::L1Record(request) => &request.request_common,
+        Request::L1Apply(request) => &request.request_common,
     }
 }
 
@@ -1162,6 +1177,8 @@ mod construct_tests;
 mod deviation_tests;
 #[cfg(all(test, feature = "drawing"))]
 mod intersection_tests;
+#[cfg(all(test, any(feature = "drawing", feature = "bim")))]
+mod l1_tests;
 #[cfg(all(test, feature = "drawing"))]
 mod measurement_tests;
 #[cfg(all(test, feature = "drawing"))]

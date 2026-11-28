@@ -54,7 +54,10 @@ export type Request =
   | Scene3dExportRequest
   | DrawingDiffRequest
   | ExtractTablesRequest
-  | Tiles3dExportRequest;
+  | Tiles3dExportRequest
+  | L1RecordsRequest
+  | L1RecordRequest
+  | L1ApplyRequest;
 
 /** どの op の要求にも置けるフィールド */
 export interface RequestCommon {
@@ -6431,6 +6434,487 @@ export interface NumberFormat {
   decimal_separator: string;
 }
 
+/** 開いた DXF・DWG・JWW・SXF・IFC の L1 ファイルモデルのレコード一覧をページで返す（決定 0008・0012）。未知レコードも含めて元の順で返し、出所のセクション・種類・キーで絞り込める。マイナーバージョン 126 から */
+export interface L1RecordsRequest extends RequestCommon {
+  /** op の名前 */
+  op: "l1_records";
+  /** 文書の名前。open または create で開いた DXF・DWG・JWW・SXF・IFC の文書 */
+  doc: string;
+  /** 絞り込んだ後の、返す最初の位置。前の応答の next_offset を渡す。書かなければ 0 */
+  offset?: number;
+  /** 返すレコードの数の上限。書かなければ 1000 */
+  limit?: number;
+  /** 絞り込むセクション・コンテナーの名前（DXF の ENTITIES・OBJECTS、DWG の ENTITIES・TABLES、JWW の header・entities・block/N、SXF・IFC の HEADER・DATA など）。ASCII の大文字と小文字を区別しない */
+  section?: string;
+  /** 絞り込むレコードの種類の名前（LINE・XRECORD・CDataSen・line_feature・IFCWALL など）。一覧内は OR、ASCII の大文字と小文字を区別しない。空の一覧なら結果は空 */
+  kinds?: string[];
+  /** 絞り込む AutoCAD のハンドル。接頭辞なし、1〜16 桁の 16 進の文字列。大文字と小文字を区別せず数値で比べる。instance とは同時に指定できない */
+  handle?: string;
+  /** 絞り込む STEP・SXF・IFC のインスタンスの番号（#n の n）。1〜20 桁の符号なし 64 bit 整数の 10 進文字列。handle とは同時に指定できない */
+  instance?: string;
+}
+
+/** L1 ファイルモデルのレコード一覧。offset から limit 個まで */
+export interface L1RecordsResult {
+  /** 文書の名前 */
+  doc: string;
+  /** 形式の名前（dxf・dwg・jww・sxf・ifc） */
+  format: string;
+  /** 現在の文書のハッシュ。l1_apply の前提条件に使う */
+  hash: string;
+  /** レコードの要約。文書の元の順 */
+  items: L1RecordSummary[];
+  /** 絞り込んだ後のレコードの総数 */
+  total: number;
+  /** 続きの最初の位置。続きがなければ持たない */
+  next_offset?: number;
+}
+
+/** L1 ファイルモデルの 1 つのレコードの要約 */
+export interface L1RecordSummary {
+  /** L1 のレコード番号（0 から数える） */
+  record: number;
+  /** 形式が決めるレコードの種類（LINE・XRECORD・CDataSen・line_feature・IFCWALL など） */
+  kind: string;
+  /** 属するセクションまたはコンテナー。なければ持たない */
+  section?: string;
+  /** 形式固有の識別キー（ハンドル・インスタンス番号・名前・親ブロック・型番号など）。なければ持たない */
+  key?: L1RecordKey;
+  /** 元のバイト範囲（start から end の手前まで）。R2004 以降の DWG は展開した AcDb:AcDbObjects セクション内の位置 */
+  bytes?: ByteRange;
+  /** レコードの原本バイト長（バイト） */
+  size: number;
+  /** レコードの原本バイト列のハッシュ（l1: と 32 桁の 16 進）。l1_apply の前提条件に使う */
+  hash: string;
+}
+
+/** L1 レコードの形式固有キー */
+export interface L1RecordKey {
+  /** AutoCAD のハンドル。接頭辞なしの大文字の 16 進 */
+  handle?: string;
+  /** STEP・SXF・IFC のインスタンス番号（#n の n）。10 進文字列 */
+  instance?: string;
+  /** セクション・表・ブロック・画像などの名前 */
+  name?: string;
+  /** JWW でブロック定義の中に属するときの親ブロック定義のレコード番号 */
+  block?: number;
+  /** DWG のオブジェクト型番号（BS） */
+  type_code?: number;
+}
+
+/** 開いた DXF・DWG・JWW・SXF・IFC の指定した L1 レコードの生フィールド一覧と原本バイト列（文字コード変換なし）を返す（決定 0008・0012）。マイナーバージョン 126 から */
+export interface L1RecordRequest extends RequestCommon {
+  /** op の名前 */
+  op: "l1_record";
+  /** 文書の名前。open または create で開いた DXF・DWG・JWW・SXF・IFC の文書 */
+  doc: string;
+  /** L1 のレコード番号（0 から数える） */
+  record: number;
+}
+
+/** L1 レコードの生フィールドと原本バイト列 */
+export interface L1RecordResult {
+  /** 文書の名前 */
+  doc: string;
+  /** 形式の名前（dxf・dwg・jww・sxf・ifc） */
+  format: string;
+  /** 現在の文書のハッシュ */
+  hash: string;
+  /** レコードの要約（番号・種類・キー・範囲・サイズ・レコードハッシュ） */
+  summary: L1RecordSummary;
+  /** 文字コード変換を行わない原本バイト列。1 バイトを小文字の 16 進 2 桁にした文字列 */
+  raw_bytes: string;
+  /** 形式固有の生フィールド一覧 */
+  data: L1RecordData;
+}
+
+/** 形式ごとの L1 レコードの生フィールド表現 */
+export type L1RecordData =
+  | L1DxfRecord
+  | L1DwgRecord
+  | L1JwwRecord
+  | L1StepRecord;
+
+/** DXF レコードのグループコードと生値の一覧 */
+export interface L1DxfRecord {
+  /** データ表現の種類 */
+  kind: "dxf";
+  /** バイナリ DXF か */
+  binary: boolean;
+  /** レコード内のタグ。元の順 */
+  tags: L1DxfTag[];
+}
+
+/** DXF・DWG のグループコードと生の値 */
+export interface L1DxfTag {
+  /** グループコード */
+  code: number;
+  /** 値の生バイト列（改行を含まない）。1 バイトを小文字の 16 進 2 桁にした文字列 */
+  value_hex: string;
+  /** 値の生バイト列が妥当な UTF-8 のときだけ添える文字列。UTF-8 でないバイト列では持たない */
+  value_text?: string;
+  /** ASCII DXF における元のバイト範囲（グループコードの行頭から値の改行末尾まで）。バイナリ DXF と DWG では持たない */
+  bytes?: ByteRange;
+}
+
+/** DWG オブジェクトレコードの生データと復号フィールド */
+export interface L1DwgRecord {
+  /** データ表現の種類 */
+  kind: "dwg";
+  /** DWG のバージョン文字列（AC1015・AC1018・AC1021・AC1024・AC1027・AC1032 など） */
+  version: string;
+  /** ヘッダーの $DWGCODEPAGE の数値 */
+  code_page: number;
+  /** オブジェクトのハンドル（大文字の 16 進） */
+  handle: string;
+  /** オブジェクトの型番号（BS） */
+  type_code: number;
+  /** R2010 以降のハンドルストリーム開始ビット位置。R2007 以前では持たない */
+  handles_bit_offset?: number;
+  /** 大きさ（MS）の後から CRC の前までのオブジェクトデータ。1 バイトを小文字の 16 進 2 桁にした文字列。l1_apply の body_hex に渡せる */
+  object_data_hex: string;
+  /** 共有オブジェクト表へ復号できたグループコードと生値の一覧。未対応・破損オブジェクトでは空または最小限 */
+  tags?: L1DxfTag[];
+}
+
+/** JWW レコードの構造化フィールドと本体バイト列 */
+export interface L1JwwRecord {
+  /** データ表現の種類 */
+  kind: "jww";
+  /** JWW のバージョン番号 */
+  version: number;
+  /** JWW レコードの分類 */
+  record_kind: L1JwwRecordKind;
+  /** MFC CArchive のクラス名（図形・ブロック定義のみ） */
+  class_name?: string;
+  /** MFC CArchive のスキーマ番号（図形・ブロック定義のみ） */
+  class_schema?: number;
+  /** MFC CArchive のタグ形式（図形・ブロック定義のみ） */
+  tag_kind?: L1JwwTagKind;
+  /** ブロック定義内の図形のときの親ブロック定義のレコード番号 */
+  block_record?: number;
+  /** 本体部分の元のバイト範囲（図形・ブロック定義はタグの後ろ） */
+  body_bytes: ByteRange;
+  /** 本体部分の生バイト列（小文字 16 進）。図形の本体の置き換えでは l1_apply の body_hex に渡せる */
+  body_hex: string;
+  /** レコード先頭から読めた生フィールドの一覧 */
+  fields?: L1NamedField[];
+}
+
+/** JWW レコードの種類 */
+export type L1JwwRecordKind =
+  | "header"
+  | "entity"
+  | "block"
+  | "null"
+  | "image_count"
+  | "image"
+  | "trailer"
+  | (string & {});
+
+/** JWW の MFC CArchive オブジェクトタグの形式 */
+export type L1JwwTagKind =
+  | "new"
+  | "known"
+  | "big"
+  | (string & {});
+
+/** 名前つきの生フィールド */
+export interface L1NamedField {
+  /** フィールドの名前 */
+  name: string;
+  /** フィールドの生値 */
+  value: L1FieldValue;
+}
+
+/** 構造化生フィールドの値 */
+export type L1FieldValue =
+  | L1FieldInt
+  | L1FieldFloat
+  | L1FieldText
+  | L1FieldBytes;
+
+/** 整数フィールド */
+export interface L1FieldInt {
+  /** 値の型 */
+  kind: "int";
+  /** 整数の値 */
+  value: number;
+}
+
+/** 実数フィールド */
+export interface L1FieldFloat {
+  /** 値の型 */
+  kind: "float";
+  /** 有限の実数の値 */
+  value: number;
+}
+
+/** UTF-8 文字列フィールド */
+export interface L1FieldText {
+  /** 値の型 */
+  kind: "text";
+  /** 文字列の値 */
+  value: string;
+}
+
+/** 生バイト列フィールド */
+export interface L1FieldBytes {
+  /** 値の型 */
+  kind: "bytes";
+  /** 1 バイトを小文字の 16 進 2 桁にした文字列 */
+  hex: string;
+}
+
+/** ISO 10303-21（SXF の SFC・P21 および IFC）のレコードの生構造とパラメーター一覧 */
+export interface L1StepRecord {
+  /** データ表現の種類 */
+  kind: "step";
+  /** STEP の方言 */
+  mode: L1StepMode;
+  /** レコードの形 */
+  form: L1StepForm;
+  /** インスタンス番号（#n の n）。ヘッダー文と語では持たない */
+  instance?: string;
+  /** SFC のフィーチャコメントの開始マーカー（/*SXF・/*SXF3・/*SXF3.1）。通常の文では持たない */
+  sfc_marker?: string;
+  /** レコードを構成する部分（名前と引数）。語と通常実体は 1 件、複合インスタンスは書いた順 */
+  parts: L1StepPart[];
+}
+
+/** ISO 10303-21 ベース形式の区分 */
+export type L1StepMode =
+  | "ifc"
+  | "sxf_p21"
+  | "sxf_sfc"
+  | (string & {});
+
+/** STEP レコードの形 */
+export type L1StepForm =
+  | "keyword"
+  | "entity"
+  | "complex"
+  | (string & {});
+
+/** STEP・SFC 文字列の囲み方 */
+export type L1StepQuote =
+  | "plain"
+  | "backslash"
+  | (string & {});
+
+/** STEP レコードの 1 つの部分（実体名・語名と引数の一覧） */
+export interface L1StepPart {
+  /** 実体名・フィーチャ名・語名 */
+  name: string;
+  /** パラメーターの一覧。元の順 */
+  args: L1StepValue[];
+}
+
+/** STEP・SFC の生のパラメーター値（文字コード変換・エスケープ展開を行わない） */
+export type L1StepValue =
+  | L1StepNull
+  | L1StepDerived
+  | L1StepRef
+  | L1StepEnum
+  | L1StepText
+  | L1StepNumber
+  | L1StepBinary
+  | L1StepTyped
+  | L1StepList
+  | L1StepToken;
+
+/** 省略値（$） */
+export interface L1StepNull {
+  /** 値の型 */
+  kind: "null";
+}
+
+/** 導出値（*） */
+export interface L1StepDerived {
+  /** 値の型 */
+  kind: "derived";
+}
+
+/** インスタンス参照（#n） */
+export interface L1StepRef {
+  /** 値の型 */
+  kind: "ref";
+  /** 参照先のインスタンス番号（10 進文字列） */
+  instance: string;
+}
+
+/** 列挙値（.E.） */
+export interface L1StepEnum {
+  /** 値の型 */
+  kind: "enum";
+  /** ドットの内側の名前 */
+  value: string;
+}
+
+/** 文字列リテラル。出力では raw_hex と quote を必ず返し、妥当な UTF-8 なら raw_text も添える。入力では raw_hex か raw_text のどちらか一方を指定する */
+export interface L1StepText {
+  /** 値の型 */
+  kind: "text";
+  /** 囲みの内側の生バイト列（小文字 16 進、エスケープ展開なし） */
+  raw_hex?: string;
+  /** 囲みの内側の UTF-8 文字列（エスケープ展開なし） */
+  raw_text?: string;
+  /** 囲み方。省略時は plain */
+  quote?: L1StepQuote;
+}
+
+/** 数値トークン（元の表記のまま） */
+export interface L1StepNumber {
+  /** 値の型 */
+  kind: "number";
+  /** 数値の元の表記 */
+  raw: string;
+}
+
+/** バイナリリテラル（"..." の内側） */
+export interface L1StepBinary {
+  /** 値の型 */
+  kind: "binary";
+  /** 引用符の内側の 16 進表記 */
+  raw: string;
+}
+
+/** 型つきパラメーター（TYPE_NAME(...)） */
+export interface L1StepTyped {
+  /** 値の型 */
+  kind: "typed";
+  /** 型の名前 */
+  name: string;
+  /** 内側の引数一覧 */
+  args: L1StepValue[];
+}
+
+/** リストパラメーター（(...)） */
+export interface L1StepList {
+  /** 値の型 */
+  kind: "list";
+  /** 要素の一覧 */
+  items: L1StepValue[];
+}
+
+/** SFC フィーチャコメント内の囲まない値。出力では raw_hex を必ず返し、妥当な UTF-8 なら raw_text も添える。入力では raw_hex か raw_text のどちらか一方を指定する */
+export interface L1StepToken {
+  /** 値の型 */
+  kind: "token";
+  /** 生バイト列（小文字 16 進） */
+  raw_hex?: string;
+  /** UTF-8 文字列 */
+  raw_text?: string;
+}
+
+/** 開いた DXF・DWG・JWW・SXF・IFC の L1 ファイルモデルに、文書ハッシュとレコードハッシュを前提条件とした低水準変更をトランザクションで原子的に適用する（決定 0008・0012）。未変更レコードは元のバイト列を保ち、失敗・予算超過・中断では文書を一切変えない。成功後は L2 キャッシュと常駐文書エンジンを安全に破棄・再同期し、書き戻したファイルを blobs の file で返す。マイナーバージョン 126 から */
+export interface L1ApplyRequest extends RequestCommon {
+  /** op の名前 */
+  op: "l1_apply";
+  /** 文書の名前。open または create で開いた DXF・DWG・JWW・SXF・IFC の文書 */
+  doc: string;
+  /** 変更前の文書ハッシュ。現在の文書ハッシュと一致しないときは何も変えずに失敗する */
+  hash: string;
+  /** 1 つのトランザクションで原子的に適用する L1 変更の一覧。レコード番号はすべて変更前の文書の位置で指す */
+  edits: L1Edit[];
+}
+
+/** L1 トランザクションの 1 件の変更（置換・削除・挿入） */
+export type L1Edit =
+  | L1ReplaceEdit
+  | L1RemoveEdit
+  | L1InsertEdit;
+
+/** 既存の L1 レコードを置換する。元のレコード番号とレコードハッシュが一致しないときは失敗する。raw_bytes_hex・body_hex・dxf_tags・step のうち形式に対応する 1 つだけを指定する */
+export interface L1ReplaceEdit {
+  /** 変更の種類 */
+  kind: "replace";
+  /** 置換する元の L1 レコード番号（0 から数える） */
+  record: number;
+  /** 置換するレコードの期待するレコードハッシュ（l1:...） */
+  hash: string;
+  /** レコード全体の新しい原本バイト列（小文字・大文字 16 進）。DXF・SXF・IFC・JWW（ヘッダー・画像・末尾）に使う */
+  raw_bytes_hex?: string;
+  /** 枠やタグを除いた本体バイト列（16 進）。DWG のオブジェクトデータ（MS の後から CRC の前まで）と、JWW の図形・ブロック定義の本体に使う */
+  body_hex?: string;
+  /** DXF（ASCII・バイナリ）または対応する DWG レコードの新しいタグ一覧。先頭タグ（コード 0）の種類は元のレコードと一致させる */
+  dxf_tags?: L1DxfTagInput[];
+  /** SXF・IFC レコードの新しい STEP 構造とパラメーター */
+  step?: L1StepEdit;
+}
+
+/** 既存の L1 レコードを削除する。構造を区切るレコードは削除できない */
+export interface L1RemoveEdit {
+  /** 変更の種類 */
+  kind: "remove";
+  /** 削除する元の L1 レコード番号（0 から数える） */
+  record: number;
+  /** 削除するレコードの期待するレコードハッシュ（l1:...） */
+  hash: string;
+}
+
+/** 新しい L1 レコードを挿入する。raw_bytes_hex・body_hex・dxf_tags・step のうち形式に対応する 1 つだけを指定する */
+export interface L1InsertEdit {
+  /** 変更の種類 */
+  kind: "insert";
+  /** 挿入位置（この元のレコード番号の手前に挿入する）。DXF では必須、DWG・JWW・SXF・IFC では省略すると末尾（DATA の ENDSEC の手前など）に足す */
+  before?: number;
+  /** 挿入するレコード全体の生バイト列（16 進）。DXF・SXF・IFC に使う */
+  raw_bytes_hex?: string;
+  /** 挿入する本体バイト列（16 進）。DWG のオブジェクトデータと JWW の図形本体に使う */
+  body_hex?: string;
+  /** DXF に挿入するレコードのタグ一覧。最初のタグはグループコード 0、ほかは 0 以外にする */
+  dxf_tags?: L1DxfTagInput[];
+  /** SXF・IFC に挿入する STEP レコードの構造とパラメーター */
+  step?: L1StepEdit;
+  /** DWG に挿入するオブジェクトの新しいハンドル（接頭辞なしの 16 進）。既存のハンドルと重複させない */
+  handle?: string;
+  /** JWW に挿入する図形の MFC CArchive クラス名（CDataSen など） */
+  class_name?: string;
+  /** JWW に挿入する図形の MFC CArchive スキーマ番号。省略時は既存のクラス定義から引く */
+  class_schema?: number;
+  /** JWW でブロック定義の中に挿入するときの親ブロック定義のレコード番号 */
+  block_record?: number;
+}
+
+/** DXF・DWG のタグの入力。value_hex か value_text のどちらか一方を指定する */
+export interface L1DxfTagInput {
+  /** グループコード */
+  code: number;
+  /** 値の生バイト列（16 進、改行不可） */
+  value_hex?: string;
+  /** 値の UTF-8 文字列（改行不可） */
+  value_text?: string;
+}
+
+/** SXF・IFC の STEP レコードの構造化入力 */
+export interface L1StepEdit {
+  /** インスタンス番号（#n の n、10 進文字列）。DATA 内の実体や SFC フィーチャでは指定し、HEADER 文では省略する */
+  instance?: string;
+  /** SFC のフィーチャコメントの開始マーカー（/*SXF・/*SXF3・/*SXF3.1）。通常の STEP 文では省略する */
+  sfc_marker?: string;
+  /** レコードの形。省略時は parts が 1 件なら entity、2 件以上なら complex */
+  form?: L1StepForm;
+  /** 部分（名前と引数）の一覧。1 件以上 */
+  parts: L1StepPart[];
+}
+
+/** L1 トランザクション編集の結果。書き戻したファイルは blobs の file で返す */
+export interface L1ApplyResult {
+  /** 文書の名前 */
+  doc: string;
+  /** 形式の名前（dxf・dwg・jww・sxf・ifc） */
+  format: string;
+  /** 書き戻した後の新しい文書ハッシュ */
+  hash: string;
+  /** 適用した変更の件数 */
+  applied: number;
+  /** 書き戻した後の L1 レコード総数 */
+  record_count: number;
+  /** 挿入または削除により元のレコード番号がずれたか */
+  records_shifted: boolean;
+}
+
 /** op ごとの要求と結果の型 */
 export interface Operations {
   capabilities: { request: CapabilitiesRequest; result: CapabilitiesResult };
@@ -6482,4 +6966,7 @@ export interface Operations {
   drawing_diff: { request: DrawingDiffRequest; result: DrawingDiffResult };
   extract_tables: { request: ExtractTablesRequest; result: ExtractTablesResult };
   tiles3d_export: { request: Tiles3dExportRequest; result: Tiles3dExportResult };
+  l1_records: { request: L1RecordsRequest; result: L1RecordsResult };
+  l1_record: { request: L1RecordRequest; result: L1RecordResult };
+  l1_apply: { request: L1ApplyRequest; result: L1ApplyResult };
 }

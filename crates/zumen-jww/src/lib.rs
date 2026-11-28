@@ -5,6 +5,7 @@
 
 #[cfg(feature = "drawing")]
 mod drawing;
+pub mod l1_api;
 mod parse;
 
 #[cfg(feature = "drawing")]

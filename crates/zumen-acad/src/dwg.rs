@@ -95,7 +95,7 @@ pub struct Dwg;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DwgFile {
     src: Vec<u8>,
-    release: Release,
+    pub(crate) release: Release,
     code_page: u16,
     locators: Vec<Locator>,
     /// R2004 からのコンテナーのセクション。R2000・R2007 は `None`
@@ -104,12 +104,12 @@ pub struct DwgFile {
     r2007: Option<r2007::Container>,
     classes: Vec<Class>,
     /// R2000 は `src` の中、R2004 からは `AcDb:AcDbObjects` のセクションの中の位置
-    entries: Vec<Entry>,
+    pub(crate) entries: Vec<Entry>,
 }
 
 /// 読めるバージョン。ビット列のフィールドの違いを決める。後のバージョンほど大きい
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Release {
+pub(crate) enum Release {
     /// AC1015
     R2000,
     /// AC1018
@@ -151,15 +151,15 @@ pub struct Locator {
 
 /// オブジェクトのマップが指す 1 つのオブジェクト
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Entry {
-    handle: u64,
+pub(crate) struct Entry {
+    pub(crate) handle: u64,
     /// 大きさ（MS）から CRC の終わりまで
-    span: Range<usize>,
+    pub(crate) span: Range<usize>,
     /// 大きさ（MS）の後の、オブジェクトのデータ。R2010 からは、ハンドルのストリームの大きさ（MC）の後
-    data: Range<usize>,
+    pub(crate) data: Range<usize>,
     /// R2010 からの、データの中のハンドルのストリームが始まるビット
-    handles: Option<usize>,
-    type_code: u16,
+    pub(crate) handles: Option<usize>,
+    pub(crate) type_code: u16,
 }
 
 impl DwgFile {
@@ -302,7 +302,7 @@ impl DwgFile {
     }
 
     /// オブジェクトが並ぶバイト列
-    fn body(&self) -> &[u8] {
+    pub(crate) fn body(&self) -> &[u8] {
         if let Some(container) = &self.r2007 {
             return container.objects();
         }

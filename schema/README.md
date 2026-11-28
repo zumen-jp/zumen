@@ -13,6 +13,21 @@
 
 VBA7 向けには、`boundary.toml` と `scene.toml` から `bindings/vba/ZumenNative.bas` にネイティブの宣言・ABI の型・バージョン・状態コード・シーンの配置を生成します。メッセージは UTF-8 の JSON のまま受け渡します。所有権と型の対応は [VBA のバインディング](../bindings/vba/README.md) にあります。
 
+## 低水準の L1 ファイルモデル API
+
+スキーマ 1.126 から、図面のモジュール（DXF・DWG・JWW・SXF）と BIM のモジュール（IFC）で、L1 ファイルモデルのレコード一覧（`l1_records`）・生フィールドと原本バイト列の取得（`l1_record`）・トランザクション編集（`l1_apply`）を共通 API として使えます（#942、決定 0008・0012）。未知レコードや形式固有の生フィールドを、Rust 以外の全言語から安全に読み書きできます。
+
+```json
+{"v":1,"op":"l1_records","doc":"plan.dxf","section":"ENTITIES","kinds":["LINE","ACAD_PROXY_ENTITY"],"limit":100}
+{"v":1,"op":"l1_record","doc":"plan.dxf","record":4}
+{"v":1,"op":"l1_apply","doc":"plan.dxf","hash":"v2:...","edits":[{"kind":"replace","record":4,"hash":"l1:...","dxf_tags":[{"code":0,"value_text":"LINE"},{"code":5,"value_text":"2F"},{"code":8,"value_text":"0"},{"code":10,"value_text":"0.0"},{"code":20,"value_text":"0.0"},{"code":11,"value_text":"42.0"},{"code":21,"value_text":"0.0"}]}]}
+```
+
+- **一覧取得と絞り込み（`l1_records`）**: 未知レコードを含む全レコードを元の順で返し、レコード番号（0 始まり）・種類（`kind`）・属するセクション（`section`）・形式固有キー（`key`: AutoCAD ハンドル・STEP インスタンス番号・名前・JWW 親ブロック・DWG 型番号）・元バイト範囲（`bytes`）・バイト長（`size`）・レコードハッシュ（`hash`: `l1:` と BLAKE3 先頭 128 bit の 32 桁小文字 16 進）を返します。`offset` と `limit`（既定 1,000、上限 10,000）でページ送りでき、`section`・`kinds`・`handle`・`instance` で絞り込めます（`handle` と `instance` は同時に指定できません）。
+- **生フィールドと原本バイト（`l1_record`）**: 指定した `record` の文字コード変換を行わない原本バイト列を小文字 16 進文字列（`raw_bytes`）で返し、合わせて形式ごとの生フィールド（`data`: DXF のグループコードと生値、DWG の `object_data_hex` と復号タグ一覧、JWW の `body_hex` と構造化生フィールド、SXF SFC/P21 と IFC の STEP 部分・パラメーター一覧）を返します。UTF-8 でないバイト列（Shift_JIS など）は 16 進の原本バイト列をそのまま返し、UTF-8 文字列フィールド（`value_text`・`raw_text`）を省きます。
+- **トランザクション編集（`l1_apply`）**: 現在の文書ハッシュ（`hash`）と、`replace`・`remove` の対象レコードごとのレコードハッシュ（`l1:...`）を前提条件として、複数の変更（`replace`・`remove`・`insert`）を原子的に適用します。対象以外のレコード（未知レコード・XDATA・コメント・末尾バイト・SFZ/P2Z の添付 SAF など）のバイト列は 1 バイトも変えずに保持します。成功後は書き戻したファイルを `file` の blob で返し、セッション内の L2 キャッシュと常駐文書エンジンを安全に破棄・再同期するため、直後の L2 読み取り（`entities`・`drawing`・`building_elements` など）と L2 編集（`apply`・`building_apply`）が新しい状態を反映します。
+- **原子性・診断・予算**: 古い文書ハッシュ（`change.document.stale`）、古いレコードハッシュ（`l1.record.stale`）、範囲外のレコード番号（`l1.record.missing`）、構造レコード削除などの未対応操作（`l1.edit.unsupported`）、形式規則に合わない値（`l1.edit.invalid`）、R2007 DWG（`dwg.edit.unsupported`）、予算超過・中断（`zm_cancel`）のいずれでも文書と blob を一切変えずにロールバックします。
+
 ## 図面の 2 版の比較
 
 スキーマ 1.121 から、図面のモジュールの `drawing_diff` で、同じセッションで開いた 2 つの図面（`before`・`after`）を L2（`Drawing2D`）で比較できます（#944）。DXF・DWG・JWW・SXF の同形式 2 版だけでなく、キーを持たない形式（JWW）や異形式の図面どうしも比較します。

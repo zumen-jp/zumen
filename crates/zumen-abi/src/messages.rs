@@ -109,6 +109,12 @@ pub enum Request {
     ExtractTables(ExtractTablesRequest),
     /// 開いた建物（地図変換付き IFC）・地物（CityGML など）・点群（LAS・LAZ 等）・地形（J-LandXML の TIN・GeoTIFF の DEM）から OGC 3D Tiles 1.1 のタイルセット（tileset.json と GLB タイル群）を決定的に書き出し、file の blob 群で返す（#941）。座標参照系や高さ基準が不明な入力は推測せず診断で拒むか、coordinate_mode に local を明示したときだけ局所座標で出力する。予算停止・中断・失敗では blob を残さない。マイナーバージョン 124 から
     Tiles3dExport(Tiles3dExportRequest),
+    /// 開いた DXF・DWG・JWW・SXF・IFC の L1 ファイルモデルのレコード一覧をページで返す（決定 0008・0012）。未知レコードも含めて元の順で返し、出所のセクション・種類・キーで絞り込める。マイナーバージョン 126 から
+    L1Records(L1RecordsRequest),
+    /// 開いた DXF・DWG・JWW・SXF・IFC の指定した L1 レコードの生フィールド一覧と原本バイト列（文字コード変換なし）を返す（決定 0008・0012）。マイナーバージョン 126 から
+    L1Record(L1RecordRequest),
+    /// 開いた DXF・DWG・JWW・SXF・IFC の L1 ファイルモデルに、文書ハッシュとレコードハッシュを前提条件とした低水準変更をトランザクションで原子的に適用する（決定 0008・0012）。未変更レコードは元のバイト列を保ち、失敗・予算超過・中断では文書を一切変えない。成功後は L2 キャッシュと常駐文書エンジンを安全に破棄・再同期し、書き戻したファイルを blobs の file で返す。マイナーバージョン 126 から
+    L1Apply(L1ApplyRequest),
 }
 
 impl Request {
@@ -163,6 +169,9 @@ impl Request {
         "drawing_diff",
         "extract_tables",
         "tiles3d_export",
+        "l1_records",
+        "l1_record",
+        "l1_apply",
     ];
 
     /// タグのフィールド（`op`）の値
@@ -217,6 +226,9 @@ impl Request {
             Self::DrawingDiff(_) => "drawing_diff",
             Self::ExtractTables(_) => "extract_tables",
             Self::Tiles3dExport(_) => "tiles3d_export",
+            Self::L1Records(_) => "l1_records",
+            Self::L1Record(_) => "l1_record",
+            Self::L1Apply(_) => "l1_apply",
         }
     }
 }
@@ -296,6 +308,9 @@ impl FromJson for Request {
             "tiles3d_export" => {
                 Self::Tiles3dExport(Tiles3dExportRequest::read_fields(&mut object)?)
             }
+            "l1_records" => Self::L1Records(L1RecordsRequest::read_fields(&mut object)?),
+            "l1_record" => Self::L1Record(L1RecordRequest::read_fields(&mut object)?),
+            "l1_apply" => Self::L1Apply(L1ApplyRequest::read_fields(&mut object)?),
             other => return Err(Invalid::new(Problem::Tag(other.to_string())).in_key("op")),
         };
         object.finish()?;
@@ -355,6 +370,9 @@ impl ToJson for Request {
             Self::DrawingDiff(value) => value.to_json(out),
             Self::ExtractTables(value) => value.to_json(out),
             Self::Tiles3dExport(value) => value.to_json(out),
+            Self::L1Records(value) => value.to_json(out),
+            Self::L1Record(value) => value.to_json(out),
+            Self::L1Apply(value) => value.to_json(out),
         }
     }
 }
@@ -31442,6 +31460,2439 @@ impl FromJson for NumberFormat {
 }
 
 impl ToJson for NumberFormat {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 開いた DXF・DWG・JWW・SXF・IFC の L1 ファイルモデルのレコード一覧をページで返す（決定 0008・0012）。未知レコードも含めて元の順で返し、出所のセクション・種類・キーで絞り込める。マイナーバージョン 126 から
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1RecordsRequest {
+    /// `request_common` のフィールド
+    pub request_common: RequestCommon,
+    /// 文書の名前。open または create で開いた DXF・DWG・JWW・SXF・IFC の文書
+    pub doc: String,
+    /// 絞り込んだ後の、返す最初の位置。前の応答の next_offset を渡す。書かなければ 0
+    pub offset: Option<u64>,
+    /// 返すレコードの数の上限。書かなければ 1000
+    pub limit: Option<u64>,
+    /// 絞り込むセクション・コンテナーの名前（DXF の ENTITIES・OBJECTS、DWG の ENTITIES・TABLES、JWW の header・entities・block/N、SXF・IFC の HEADER・DATA など）。ASCII の大文字と小文字を区別しない
+    pub section: Option<String>,
+    /// 絞り込むレコードの種類の名前（LINE・XRECORD・CDataSen・line_feature・IFCWALL など）。一覧内は OR、ASCII の大文字と小文字を区別しない。空の一覧なら結果は空
+    pub kinds: Option<Vec<String>>,
+    /// 絞り込む AutoCAD のハンドル。接頭辞なし、1〜16 桁の 16 進の文字列。大文字と小文字を区別せず数値で比べる。instance とは同時に指定できない
+    pub handle: Option<String>,
+    /// 絞り込む STEP・SXF・IFC のインスタンスの番号（#n の n）。1〜20 桁の符号なし 64 bit 整数の 10 進文字列。handle とは同時に指定できない
+    pub instance: Option<String>,
+}
+
+impl L1RecordsRequest {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let request_common = RequestCommon::read_fields(object)?;
+        object.constant("op", "l1_records")?;
+        let doc = object.required("doc", json::string)?;
+        let offset = object.optional("offset", |value| json::uint(value, 0, 9007199254740991))?;
+        let limit = object.optional("limit", |value| json::uint(value, 1, 10000))?;
+        let section = object.optional("section", json::string)?;
+        let kinds = object.optional("kinds", |value| json::array(value, json::string))?;
+        let handle = object.optional("handle", json::string)?;
+        let instance = object.optional("instance", json::string)?;
+        Ok(Self {
+            request_common,
+            doc,
+            offset,
+            limit,
+            section,
+            kinds,
+            handle,
+            instance,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        self.request_common.write_fields(out);
+        out.key("op");
+        out.string("l1_records");
+        out.key("doc");
+        out.string(&self.doc);
+        if let Some(value) = &self.offset {
+            out.key("offset");
+            out.uint(*value);
+        }
+        if let Some(value) = &self.limit {
+            out.key("limit");
+            out.uint(*value);
+        }
+        if let Some(value) = &self.section {
+            out.key("section");
+            out.string(value);
+        }
+        if let Some(value) = &self.kinds {
+            out.key("kinds");
+            out.array(value, |out, item| out.string(item));
+        }
+        if let Some(value) = &self.handle {
+            out.key("handle");
+            out.string(value);
+        }
+        if let Some(value) = &self.instance {
+            out.key("instance");
+            out.string(value);
+        }
+    }
+}
+
+impl FromJson for L1RecordsRequest {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1RecordsRequest {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// L1 ファイルモデルのレコード一覧。offset から limit 個まで
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1RecordsResult {
+    /// 文書の名前
+    pub doc: String,
+    /// 形式の名前（dxf・dwg・jww・sxf・ifc）
+    pub format: String,
+    /// 現在の文書のハッシュ。l1_apply の前提条件に使う
+    pub hash: String,
+    /// レコードの要約。文書の元の順
+    pub items: Vec<L1RecordSummary>,
+    /// 絞り込んだ後のレコードの総数
+    pub total: u64,
+    /// 続きの最初の位置。続きがなければ持たない
+    pub next_offset: Option<u64>,
+}
+
+impl L1RecordsResult {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let doc = object.required("doc", json::string)?;
+        let format = object.required("format", json::string)?;
+        let hash = object.required("hash", json::string)?;
+        let items = object.required("items", |value| {
+            json::array(value, L1RecordSummary::from_json)
+        })?;
+        let total = object.required("total", |value| json::uint(value, 0, 9007199254740991))?;
+        let next_offset = object.optional("next_offset", |value| {
+            json::uint(value, 0, 9007199254740991)
+        })?;
+        Ok(Self {
+            doc,
+            format,
+            hash,
+            items,
+            total,
+            next_offset,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("doc");
+        out.string(&self.doc);
+        out.key("format");
+        out.string(&self.format);
+        out.key("hash");
+        out.string(&self.hash);
+        out.key("items");
+        out.array(&self.items, |out, item| item.to_json(out));
+        out.key("total");
+        out.uint(self.total);
+        if let Some(value) = &self.next_offset {
+            out.key("next_offset");
+            out.uint(*value);
+        }
+    }
+}
+
+impl FromJson for L1RecordsResult {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1RecordsResult {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// L1 ファイルモデルの 1 つのレコードの要約
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1RecordSummary {
+    /// L1 のレコード番号（0 から数える）
+    pub record: u64,
+    /// 形式が決めるレコードの種類（LINE・XRECORD・CDataSen・line_feature・IFCWALL など）
+    pub kind: String,
+    /// 属するセクションまたはコンテナー。なければ持たない
+    pub section: Option<String>,
+    /// 形式固有の識別キー（ハンドル・インスタンス番号・名前・親ブロック・型番号など）。なければ持たない
+    pub key: Option<L1RecordKey>,
+    /// 元のバイト範囲（start から end の手前まで）。R2004 以降の DWG は展開した AcDb:AcDbObjects セクション内の位置
+    pub bytes: Option<ByteRange>,
+    /// レコードの原本バイト長（バイト）
+    pub size: u64,
+    /// レコードの原本バイト列のハッシュ（l1: と 32 桁の 16 進）。l1_apply の前提条件に使う
+    pub hash: String,
+}
+
+impl L1RecordSummary {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let record = object.required("record", |value| json::uint(value, 0, 9007199254740991))?;
+        let kind = object.required("kind", json::string)?;
+        let section = object.optional("section", json::string)?;
+        let key = object.optional("key", L1RecordKey::from_json)?;
+        let bytes = object.optional("bytes", ByteRange::from_json)?;
+        let size = object.required("size", |value| json::uint(value, 0, 9007199254740991))?;
+        let hash = object.required("hash", json::string)?;
+        Ok(Self {
+            record,
+            kind,
+            section,
+            key,
+            bytes,
+            size,
+            hash,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("record");
+        out.uint(self.record);
+        out.key("kind");
+        out.string(&self.kind);
+        if let Some(value) = &self.section {
+            out.key("section");
+            out.string(value);
+        }
+        if let Some(value) = &self.key {
+            out.key("key");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.bytes {
+            out.key("bytes");
+            value.to_json(out);
+        }
+        out.key("size");
+        out.uint(self.size);
+        out.key("hash");
+        out.string(&self.hash);
+    }
+}
+
+impl FromJson for L1RecordSummary {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1RecordSummary {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// L1 レコードの形式固有キー
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct L1RecordKey {
+    /// AutoCAD のハンドル。接頭辞なしの大文字の 16 進
+    pub handle: Option<String>,
+    /// STEP・SXF・IFC のインスタンス番号（#n の n）。10 進文字列
+    pub instance: Option<String>,
+    /// セクション・表・ブロック・画像などの名前
+    pub name: Option<String>,
+    /// JWW でブロック定義の中に属するときの親ブロック定義のレコード番号
+    pub block: Option<u64>,
+    /// DWG のオブジェクト型番号（BS）
+    pub type_code: Option<u64>,
+}
+
+impl L1RecordKey {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let handle = object.optional("handle", json::string)?;
+        let instance = object.optional("instance", json::string)?;
+        let name = object.optional("name", json::string)?;
+        let block = object.optional("block", |value| json::uint(value, 0, 9007199254740991))?;
+        let type_code = object.optional("type_code", |value| json::uint(value, 0, 65535))?;
+        Ok(Self {
+            handle,
+            instance,
+            name,
+            block,
+            type_code,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        if let Some(value) = &self.handle {
+            out.key("handle");
+            out.string(value);
+        }
+        if let Some(value) = &self.instance {
+            out.key("instance");
+            out.string(value);
+        }
+        if let Some(value) = &self.name {
+            out.key("name");
+            out.string(value);
+        }
+        if let Some(value) = &self.block {
+            out.key("block");
+            out.uint(*value);
+        }
+        if let Some(value) = &self.type_code {
+            out.key("type_code");
+            out.uint(*value);
+        }
+    }
+}
+
+impl FromJson for L1RecordKey {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1RecordKey {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 開いた DXF・DWG・JWW・SXF・IFC の指定した L1 レコードの生フィールド一覧と原本バイト列（文字コード変換なし）を返す（決定 0008・0012）。マイナーバージョン 126 から
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1RecordRequest {
+    /// `request_common` のフィールド
+    pub request_common: RequestCommon,
+    /// 文書の名前。open または create で開いた DXF・DWG・JWW・SXF・IFC の文書
+    pub doc: String,
+    /// L1 のレコード番号（0 から数える）
+    pub record: u64,
+}
+
+impl L1RecordRequest {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let request_common = RequestCommon::read_fields(object)?;
+        object.constant("op", "l1_record")?;
+        let doc = object.required("doc", json::string)?;
+        let record = object.required("record", |value| json::uint(value, 0, 9007199254740991))?;
+        Ok(Self {
+            request_common,
+            doc,
+            record,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        self.request_common.write_fields(out);
+        out.key("op");
+        out.string("l1_record");
+        out.key("doc");
+        out.string(&self.doc);
+        out.key("record");
+        out.uint(self.record);
+    }
+}
+
+impl FromJson for L1RecordRequest {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1RecordRequest {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// L1 レコードの生フィールドと原本バイト列
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1RecordResult {
+    /// 文書の名前
+    pub doc: String,
+    /// 形式の名前（dxf・dwg・jww・sxf・ifc）
+    pub format: String,
+    /// 現在の文書のハッシュ
+    pub hash: String,
+    /// レコードの要約（番号・種類・キー・範囲・サイズ・レコードハッシュ）
+    pub summary: L1RecordSummary,
+    /// 文字コード変換を行わない原本バイト列。1 バイトを小文字の 16 進 2 桁にした文字列
+    pub raw_bytes: String,
+    /// 形式固有の生フィールド一覧
+    pub data: L1RecordData,
+}
+
+impl L1RecordResult {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let doc = object.required("doc", json::string)?;
+        let format = object.required("format", json::string)?;
+        let hash = object.required("hash", json::string)?;
+        let summary = object.required("summary", L1RecordSummary::from_json)?;
+        let raw_bytes = object.required("raw_bytes", json::string)?;
+        let data = object.required("data", L1RecordData::from_json)?;
+        Ok(Self {
+            doc,
+            format,
+            hash,
+            summary,
+            raw_bytes,
+            data,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("doc");
+        out.string(&self.doc);
+        out.key("format");
+        out.string(&self.format);
+        out.key("hash");
+        out.string(&self.hash);
+        out.key("summary");
+        self.summary.to_json(out);
+        out.key("raw_bytes");
+        out.string(&self.raw_bytes);
+        out.key("data");
+        self.data.to_json(out);
+    }
+}
+
+impl FromJson for L1RecordResult {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1RecordResult {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 形式ごとの L1 レコードの生フィールド表現
+#[derive(Clone, Debug, PartialEq)]
+#[allow(clippy::large_enum_variant)]
+pub enum L1RecordData {
+    /// DXF レコードのグループコードと生値の一覧
+    Dxf(L1DxfRecord),
+    /// DWG オブジェクトレコードの生データと復号フィールド
+    Dwg(L1DwgRecord),
+    /// JWW レコードの構造化フィールドと本体バイト列
+    Jww(L1JwwRecord),
+    /// ISO 10303-21（SXF の SFC・P21 および IFC）のレコードの生構造とパラメーター一覧
+    Step(L1StepRecord),
+}
+
+impl L1RecordData {
+    /// タグのフィールド（`kind`）の値（スキーマの順）
+    pub const TAGS: &[&str] = &["dxf", "dwg", "jww", "step"];
+
+    /// タグのフィールド（`kind`）の値
+    pub const fn tag(&self) -> &'static str {
+        match self {
+            Self::Dxf(_) => "dxf",
+            Self::Dwg(_) => "dwg",
+            Self::Jww(_) => "jww",
+            Self::Step(_) => "step",
+        }
+    }
+}
+
+impl FromJson for L1RecordData {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = match object.tag("kind")? {
+            "dxf" => Self::Dxf(L1DxfRecord::read_fields(&mut object)?),
+            "dwg" => Self::Dwg(L1DwgRecord::read_fields(&mut object)?),
+            "jww" => Self::Jww(L1JwwRecord::read_fields(&mut object)?),
+            "step" => Self::Step(L1StepRecord::read_fields(&mut object)?),
+            other => return Err(Invalid::new(Problem::Tag(other.to_string())).in_key("kind")),
+        };
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1RecordData {
+    fn to_json(&self, out: &mut Writer) {
+        match self {
+            Self::Dxf(value) => value.to_json(out),
+            Self::Dwg(value) => value.to_json(out),
+            Self::Jww(value) => value.to_json(out),
+            Self::Step(value) => value.to_json(out),
+        }
+    }
+}
+
+/// DXF レコードのグループコードと生値の一覧
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1DxfRecord {
+    /// バイナリ DXF か
+    pub binary: bool,
+    /// レコード内のタグ。元の順
+    pub tags: Vec<L1DxfTag>,
+}
+
+impl L1DxfRecord {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("kind", "dxf")?;
+        let binary = object.required("binary", json::boolean)?;
+        let tags = object.required("tags", |value| json::array(value, L1DxfTag::from_json))?;
+        Ok(Self { binary, tags })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        out.string("dxf");
+        out.key("binary");
+        out.bool(self.binary);
+        out.key("tags");
+        out.array(&self.tags, |out, item| item.to_json(out));
+    }
+}
+
+impl FromJson for L1DxfRecord {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1DxfRecord {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// DXF・DWG のグループコードと生の値
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1DxfTag {
+    /// グループコード
+    pub code: i64,
+    /// 値の生バイト列（改行を含まない）。1 バイトを小文字の 16 進 2 桁にした文字列
+    pub value_hex: String,
+    /// 値の生バイト列が妥当な UTF-8 のときだけ添える文字列。UTF-8 でないバイト列では持たない
+    pub value_text: Option<String>,
+    /// ASCII DXF における元のバイト範囲（グループコードの行頭から値の改行末尾まで）。バイナリ DXF と DWG では持たない
+    pub bytes: Option<ByteRange>,
+}
+
+impl L1DxfTag {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let code = object.required("code", |value| json::int(value, -32768, 32767))?;
+        let value_hex = object.required("value_hex", json::string)?;
+        let value_text = object.optional("value_text", json::string)?;
+        let bytes = object.optional("bytes", ByteRange::from_json)?;
+        Ok(Self {
+            code,
+            value_hex,
+            value_text,
+            bytes,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("code");
+        out.int(self.code);
+        out.key("value_hex");
+        out.string(&self.value_hex);
+        if let Some(value) = &self.value_text {
+            out.key("value_text");
+            out.string(value);
+        }
+        if let Some(value) = &self.bytes {
+            out.key("bytes");
+            value.to_json(out);
+        }
+    }
+}
+
+impl FromJson for L1DxfTag {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1DxfTag {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// DWG オブジェクトレコードの生データと復号フィールド
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1DwgRecord {
+    /// DWG のバージョン文字列（AC1015・AC1018・AC1021・AC1024・AC1027・AC1032 など）
+    pub version: String,
+    /// ヘッダーの $DWGCODEPAGE の数値
+    pub code_page: u64,
+    /// オブジェクトのハンドル（大文字の 16 進）
+    pub handle: String,
+    /// オブジェクトの型番号（BS）
+    pub type_code: u64,
+    /// R2010 以降のハンドルストリーム開始ビット位置。R2007 以前では持たない
+    pub handles_bit_offset: Option<u64>,
+    /// 大きさ（MS）の後から CRC の前までのオブジェクトデータ。1 バイトを小文字の 16 進 2 桁にした文字列。l1_apply の body_hex に渡せる
+    pub object_data_hex: String,
+    /// 共有オブジェクト表へ復号できたグループコードと生値の一覧。未対応・破損オブジェクトでは空または最小限
+    pub tags: Option<Vec<L1DxfTag>>,
+}
+
+impl L1DwgRecord {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("kind", "dwg")?;
+        let version = object.required("version", json::string)?;
+        let code_page = object.required("code_page", |value| json::uint(value, 0, 65535))?;
+        let handle = object.required("handle", json::string)?;
+        let type_code = object.required("type_code", |value| json::uint(value, 0, 65535))?;
+        let handles_bit_offset = object.optional("handles_bit_offset", |value| {
+            json::uint(value, 0, 9007199254740991)
+        })?;
+        let object_data_hex = object.required("object_data_hex", json::string)?;
+        let tags = object.optional("tags", |value| json::array(value, L1DxfTag::from_json))?;
+        Ok(Self {
+            version,
+            code_page,
+            handle,
+            type_code,
+            handles_bit_offset,
+            object_data_hex,
+            tags,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        out.string("dwg");
+        out.key("version");
+        out.string(&self.version);
+        out.key("code_page");
+        out.uint(self.code_page);
+        out.key("handle");
+        out.string(&self.handle);
+        out.key("type_code");
+        out.uint(self.type_code);
+        if let Some(value) = &self.handles_bit_offset {
+            out.key("handles_bit_offset");
+            out.uint(*value);
+        }
+        out.key("object_data_hex");
+        out.string(&self.object_data_hex);
+        if let Some(value) = &self.tags {
+            out.key("tags");
+            out.array(value, |out, item| item.to_json(out));
+        }
+    }
+}
+
+impl FromJson for L1DwgRecord {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1DwgRecord {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// JWW レコードの構造化フィールドと本体バイト列
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1JwwRecord {
+    /// JWW のバージョン番号
+    pub version: u64,
+    /// JWW レコードの分類
+    pub record_kind: L1JwwRecordKind,
+    /// MFC CArchive のクラス名（図形・ブロック定義のみ）
+    pub class_name: Option<String>,
+    /// MFC CArchive のスキーマ番号（図形・ブロック定義のみ）
+    pub class_schema: Option<u64>,
+    /// MFC CArchive のタグ形式（図形・ブロック定義のみ）
+    pub tag_kind: Option<L1JwwTagKind>,
+    /// ブロック定義内の図形のときの親ブロック定義のレコード番号
+    pub block_record: Option<u64>,
+    /// 本体部分の元のバイト範囲（図形・ブロック定義はタグの後ろ）
+    pub body_bytes: ByteRange,
+    /// 本体部分の生バイト列（小文字 16 進）。図形の本体の置き換えでは l1_apply の body_hex に渡せる
+    pub body_hex: String,
+    /// レコード先頭から読めた生フィールドの一覧
+    pub fields: Option<Vec<L1NamedField>>,
+}
+
+impl L1JwwRecord {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("kind", "jww")?;
+        let version = object.required("version", |value| json::uint(value, 0, 9007199254740991))?;
+        let record_kind = object.required("record_kind", L1JwwRecordKind::from_json)?;
+        let class_name = object.optional("class_name", json::string)?;
+        let class_schema = object.optional("class_schema", |value| json::uint(value, 0, 65535))?;
+        let tag_kind = object.optional("tag_kind", L1JwwTagKind::from_json)?;
+        let block_record = object.optional("block_record", |value| {
+            json::uint(value, 0, 9007199254740991)
+        })?;
+        let body_bytes = object.required("body_bytes", ByteRange::from_json)?;
+        let body_hex = object.required("body_hex", json::string)?;
+        let fields = object.optional("fields", |value| {
+            json::array(value, L1NamedField::from_json)
+        })?;
+        Ok(Self {
+            version,
+            record_kind,
+            class_name,
+            class_schema,
+            tag_kind,
+            block_record,
+            body_bytes,
+            body_hex,
+            fields,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        out.string("jww");
+        out.key("version");
+        out.uint(self.version);
+        out.key("record_kind");
+        self.record_kind.to_json(out);
+        if let Some(value) = &self.class_name {
+            out.key("class_name");
+            out.string(value);
+        }
+        if let Some(value) = &self.class_schema {
+            out.key("class_schema");
+            out.uint(*value);
+        }
+        if let Some(value) = &self.tag_kind {
+            out.key("tag_kind");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.block_record {
+            out.key("block_record");
+            out.uint(*value);
+        }
+        out.key("body_bytes");
+        self.body_bytes.to_json(out);
+        out.key("body_hex");
+        out.string(&self.body_hex);
+        if let Some(value) = &self.fields {
+            out.key("fields");
+            out.array(value, |out, item| item.to_json(out));
+        }
+    }
+}
+
+impl FromJson for L1JwwRecord {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1JwwRecord {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// JWW レコードの種類
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum L1JwwRecordKind {
+    /// `header`
+    Header,
+    /// `entity`
+    Entity,
+    /// `block`
+    Block,
+    /// `null`
+    Null,
+    /// `image_count`
+    ImageCount,
+    /// `image`
+    Image,
+    /// `trailer`
+    Trailer,
+}
+
+impl L1JwwRecordKind {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[
+        Self::Header,
+        Self::Entity,
+        Self::Block,
+        Self::Null,
+        Self::ImageCount,
+        Self::Image,
+        Self::Trailer,
+    ];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Header => "header",
+            Self::Entity => "entity",
+            Self::Block => "block",
+            Self::Null => "null",
+            Self::ImageCount => "image_count",
+            Self::Image => "image",
+            Self::Trailer => "trailer",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "header" => Some(Self::Header),
+            "entity" => Some(Self::Entity),
+            "block" => Some(Self::Block),
+            "null" => Some(Self::Null),
+            "image_count" => Some(Self::ImageCount),
+            "image" => Some(Self::Image),
+            "trailer" => Some(Self::Trailer),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for L1JwwRecordKind {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for L1JwwRecordKind {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
+    }
+}
+
+/// JWW の MFC CArchive オブジェクトタグの形式
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum L1JwwTagKind {
+    /// `new`
+    New,
+    /// `known`
+    Known,
+    /// `big`
+    Big,
+}
+
+impl L1JwwTagKind {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[Self::New, Self::Known, Self::Big];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::New => "new",
+            Self::Known => "known",
+            Self::Big => "big",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "new" => Some(Self::New),
+            "known" => Some(Self::Known),
+            "big" => Some(Self::Big),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for L1JwwTagKind {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for L1JwwTagKind {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
+    }
+}
+
+/// 名前つきの生フィールド
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1NamedField {
+    /// フィールドの名前
+    pub name: String,
+    /// フィールドの生値
+    pub value: L1FieldValue,
+}
+
+impl L1NamedField {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let name = object.required("name", json::string)?;
+        let value = object.required("value", L1FieldValue::from_json)?;
+        Ok(Self { name, value })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("name");
+        out.string(&self.name);
+        out.key("value");
+        self.value.to_json(out);
+    }
+}
+
+impl FromJson for L1NamedField {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1NamedField {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 構造化生フィールドの値
+#[derive(Clone, Debug, PartialEq)]
+#[allow(clippy::large_enum_variant)]
+pub enum L1FieldValue {
+    /// 整数フィールド
+    Int(L1FieldInt),
+    /// 実数フィールド
+    Float(L1FieldFloat),
+    /// UTF-8 文字列フィールド
+    Text(L1FieldText),
+    /// 生バイト列フィールド
+    Bytes(L1FieldBytes),
+}
+
+impl L1FieldValue {
+    /// タグのフィールド（`kind`）の値（スキーマの順）
+    pub const TAGS: &[&str] = &["int", "float", "text", "bytes"];
+
+    /// タグのフィールド（`kind`）の値
+    pub const fn tag(&self) -> &'static str {
+        match self {
+            Self::Int(_) => "int",
+            Self::Float(_) => "float",
+            Self::Text(_) => "text",
+            Self::Bytes(_) => "bytes",
+        }
+    }
+}
+
+impl FromJson for L1FieldValue {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = match object.tag("kind")? {
+            "int" => Self::Int(L1FieldInt::read_fields(&mut object)?),
+            "float" => Self::Float(L1FieldFloat::read_fields(&mut object)?),
+            "text" => Self::Text(L1FieldText::read_fields(&mut object)?),
+            "bytes" => Self::Bytes(L1FieldBytes::read_fields(&mut object)?),
+            other => return Err(Invalid::new(Problem::Tag(other.to_string())).in_key("kind")),
+        };
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1FieldValue {
+    fn to_json(&self, out: &mut Writer) {
+        match self {
+            Self::Int(value) => value.to_json(out),
+            Self::Float(value) => value.to_json(out),
+            Self::Text(value) => value.to_json(out),
+            Self::Bytes(value) => value.to_json(out),
+        }
+    }
+}
+
+/// 整数フィールド
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1FieldInt {
+    /// 整数の値
+    pub value: i64,
+}
+
+impl L1FieldInt {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("kind", "int")?;
+        let value = object.required("value", |value| {
+            json::int(value, -9007199254740991, 9007199254740991)
+        })?;
+        Ok(Self { value })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        out.string("int");
+        out.key("value");
+        out.int(self.value);
+    }
+}
+
+impl FromJson for L1FieldInt {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1FieldInt {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 実数フィールド
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1FieldFloat {
+    /// 有限の実数の値
+    pub value: f64,
+}
+
+impl L1FieldFloat {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("kind", "float")?;
+        let value = object.required("value", json::number)?;
+        Ok(Self { value })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        out.string("float");
+        out.key("value");
+        out.float(self.value);
+    }
+}
+
+impl FromJson for L1FieldFloat {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1FieldFloat {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// UTF-8 文字列フィールド
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1FieldText {
+    /// 文字列の値
+    pub value: String,
+}
+
+impl L1FieldText {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("kind", "text")?;
+        let value = object.required("value", json::string)?;
+        Ok(Self { value })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        out.string("text");
+        out.key("value");
+        out.string(&self.value);
+    }
+}
+
+impl FromJson for L1FieldText {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1FieldText {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 生バイト列フィールド
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1FieldBytes {
+    /// 1 バイトを小文字の 16 進 2 桁にした文字列
+    pub hex: String,
+}
+
+impl L1FieldBytes {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("kind", "bytes")?;
+        let hex = object.required("hex", json::string)?;
+        Ok(Self { hex })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        out.string("bytes");
+        out.key("hex");
+        out.string(&self.hex);
+    }
+}
+
+impl FromJson for L1FieldBytes {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1FieldBytes {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// ISO 10303-21（SXF の SFC・P21 および IFC）のレコードの生構造とパラメーター一覧
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1StepRecord {
+    /// STEP の方言
+    pub mode: L1StepMode,
+    /// レコードの形
+    pub form: L1StepForm,
+    /// インスタンス番号（#n の n）。ヘッダー文と語では持たない
+    pub instance: Option<String>,
+    /// SFC のフィーチャコメントの開始マーカー（/*SXF・/*SXF3・/*SXF3.1）。通常の文では持たない
+    pub sfc_marker: Option<String>,
+    /// レコードを構成する部分（名前と引数）。語と通常実体は 1 件、複合インスタンスは書いた順
+    pub parts: Vec<L1StepPart>,
+}
+
+impl L1StepRecord {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("kind", "step")?;
+        let mode = object.required("mode", L1StepMode::from_json)?;
+        let form = object.required("form", L1StepForm::from_json)?;
+        let instance = object.optional("instance", json::string)?;
+        let sfc_marker = object.optional("sfc_marker", json::string)?;
+        let parts = object.required("parts", |value| json::array(value, L1StepPart::from_json))?;
+        Ok(Self {
+            mode,
+            form,
+            instance,
+            sfc_marker,
+            parts,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        out.string("step");
+        out.key("mode");
+        self.mode.to_json(out);
+        out.key("form");
+        self.form.to_json(out);
+        if let Some(value) = &self.instance {
+            out.key("instance");
+            out.string(value);
+        }
+        if let Some(value) = &self.sfc_marker {
+            out.key("sfc_marker");
+            out.string(value);
+        }
+        out.key("parts");
+        out.array(&self.parts, |out, item| item.to_json(out));
+    }
+}
+
+impl FromJson for L1StepRecord {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1StepRecord {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// ISO 10303-21 ベース形式の区分
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum L1StepMode {
+    /// `ifc`
+    Ifc,
+    /// `sxf_p21`
+    SxfP21,
+    /// `sxf_sfc`
+    SxfSfc,
+}
+
+impl L1StepMode {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[Self::Ifc, Self::SxfP21, Self::SxfSfc];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Ifc => "ifc",
+            Self::SxfP21 => "sxf_p21",
+            Self::SxfSfc => "sxf_sfc",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "ifc" => Some(Self::Ifc),
+            "sxf_p21" => Some(Self::SxfP21),
+            "sxf_sfc" => Some(Self::SxfSfc),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for L1StepMode {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for L1StepMode {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
+    }
+}
+
+/// STEP レコードの形
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum L1StepForm {
+    /// `keyword`
+    Keyword,
+    /// `entity`
+    Entity,
+    /// `complex`
+    Complex,
+}
+
+impl L1StepForm {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[Self::Keyword, Self::Entity, Self::Complex];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Keyword => "keyword",
+            Self::Entity => "entity",
+            Self::Complex => "complex",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "keyword" => Some(Self::Keyword),
+            "entity" => Some(Self::Entity),
+            "complex" => Some(Self::Complex),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for L1StepForm {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for L1StepForm {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
+    }
+}
+
+/// STEP・SFC 文字列の囲み方
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum L1StepQuote {
+    /// `plain`
+    Plain,
+    /// `backslash`
+    Backslash,
+}
+
+impl L1StepQuote {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[Self::Plain, Self::Backslash];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Plain => "plain",
+            Self::Backslash => "backslash",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "plain" => Some(Self::Plain),
+            "backslash" => Some(Self::Backslash),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for L1StepQuote {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for L1StepQuote {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
+    }
+}
+
+/// STEP レコードの 1 つの部分（実体名・語名と引数の一覧）
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1StepPart {
+    /// 実体名・フィーチャ名・語名
+    pub name: String,
+    /// パラメーターの一覧。元の順
+    pub args: Vec<L1StepValue>,
+}
+
+impl L1StepPart {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let name = object.required("name", json::string)?;
+        let args = object.required("args", |value| json::array(value, L1StepValue::from_json))?;
+        Ok(Self { name, args })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("name");
+        out.string(&self.name);
+        out.key("args");
+        out.array(&self.args, |out, item| item.to_json(out));
+    }
+}
+
+impl FromJson for L1StepPart {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1StepPart {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// STEP・SFC の生のパラメーター値（文字コード変換・エスケープ展開を行わない）
+#[derive(Clone, Debug, PartialEq)]
+#[allow(clippy::large_enum_variant)]
+pub enum L1StepValue {
+    /// 省略値（$）
+    Null(L1StepNull),
+    /// 導出値（*）
+    Derived(L1StepDerived),
+    /// インスタンス参照（#n）
+    Ref(L1StepRef),
+    /// 列挙値（.E.）
+    Enum(L1StepEnum),
+    /// 文字列リテラル。出力では raw_hex と quote を必ず返し、妥当な UTF-8 なら raw_text も添える。入力では raw_hex か raw_text のどちらか一方を指定する
+    Text(L1StepText),
+    /// 数値トークン（元の表記のまま）
+    Number(L1StepNumber),
+    /// バイナリリテラル（"..." の内側）
+    Binary(L1StepBinary),
+    /// 型つきパラメーター（TYPE_NAME(...)）
+    Typed(L1StepTyped),
+    /// リストパラメーター（(...)）
+    List(L1StepList),
+    /// SFC フィーチャコメント内の囲まない値。出力では raw_hex を必ず返し、妥当な UTF-8 なら raw_text も添える。入力では raw_hex か raw_text のどちらか一方を指定する
+    Token(L1StepToken),
+}
+
+impl L1StepValue {
+    /// タグのフィールド（`kind`）の値（スキーマの順）
+    pub const TAGS: &[&str] = &[
+        "null", "derived", "ref", "enum", "text", "number", "binary", "typed", "list", "token",
+    ];
+
+    /// タグのフィールド（`kind`）の値
+    pub const fn tag(&self) -> &'static str {
+        match self {
+            Self::Null(_) => "null",
+            Self::Derived(_) => "derived",
+            Self::Ref(_) => "ref",
+            Self::Enum(_) => "enum",
+            Self::Text(_) => "text",
+            Self::Number(_) => "number",
+            Self::Binary(_) => "binary",
+            Self::Typed(_) => "typed",
+            Self::List(_) => "list",
+            Self::Token(_) => "token",
+        }
+    }
+}
+
+impl FromJson for L1StepValue {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = match object.tag("kind")? {
+            "null" => Self::Null(L1StepNull::read_fields(&mut object)?),
+            "derived" => Self::Derived(L1StepDerived::read_fields(&mut object)?),
+            "ref" => Self::Ref(L1StepRef::read_fields(&mut object)?),
+            "enum" => Self::Enum(L1StepEnum::read_fields(&mut object)?),
+            "text" => Self::Text(L1StepText::read_fields(&mut object)?),
+            "number" => Self::Number(L1StepNumber::read_fields(&mut object)?),
+            "binary" => Self::Binary(L1StepBinary::read_fields(&mut object)?),
+            "typed" => Self::Typed(L1StepTyped::read_fields(&mut object)?),
+            "list" => Self::List(L1StepList::read_fields(&mut object)?),
+            "token" => Self::Token(L1StepToken::read_fields(&mut object)?),
+            other => return Err(Invalid::new(Problem::Tag(other.to_string())).in_key("kind")),
+        };
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1StepValue {
+    fn to_json(&self, out: &mut Writer) {
+        match self {
+            Self::Null(value) => value.to_json(out),
+            Self::Derived(value) => value.to_json(out),
+            Self::Ref(value) => value.to_json(out),
+            Self::Enum(value) => value.to_json(out),
+            Self::Text(value) => value.to_json(out),
+            Self::Number(value) => value.to_json(out),
+            Self::Binary(value) => value.to_json(out),
+            Self::Typed(value) => value.to_json(out),
+            Self::List(value) => value.to_json(out),
+            Self::Token(value) => value.to_json(out),
+        }
+    }
+}
+
+/// 省略値（$）
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct L1StepNull {}
+
+impl L1StepNull {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("kind", "null")?;
+        Ok(Self {})
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        out.string("null");
+    }
+}
+
+impl FromJson for L1StepNull {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1StepNull {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 導出値（*）
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct L1StepDerived {}
+
+impl L1StepDerived {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("kind", "derived")?;
+        Ok(Self {})
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        out.string("derived");
+    }
+}
+
+impl FromJson for L1StepDerived {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1StepDerived {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// インスタンス参照（#n）
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1StepRef {
+    /// 参照先のインスタンス番号（10 進文字列）
+    pub instance: String,
+}
+
+impl L1StepRef {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("kind", "ref")?;
+        let instance = object.required("instance", json::string)?;
+        Ok(Self { instance })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        out.string("ref");
+        out.key("instance");
+        out.string(&self.instance);
+    }
+}
+
+impl FromJson for L1StepRef {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1StepRef {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 列挙値（.E.）
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1StepEnum {
+    /// ドットの内側の名前
+    pub value: String,
+}
+
+impl L1StepEnum {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("kind", "enum")?;
+        let value = object.required("value", json::string)?;
+        Ok(Self { value })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        out.string("enum");
+        out.key("value");
+        out.string(&self.value);
+    }
+}
+
+impl FromJson for L1StepEnum {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1StepEnum {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 文字列リテラル。出力では raw_hex と quote を必ず返し、妥当な UTF-8 なら raw_text も添える。入力では raw_hex か raw_text のどちらか一方を指定する
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct L1StepText {
+    /// 囲みの内側の生バイト列（小文字 16 進、エスケープ展開なし）
+    pub raw_hex: Option<String>,
+    /// 囲みの内側の UTF-8 文字列（エスケープ展開なし）
+    pub raw_text: Option<String>,
+    /// 囲み方。省略時は plain
+    pub quote: Option<L1StepQuote>,
+}
+
+impl L1StepText {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("kind", "text")?;
+        let raw_hex = object.optional("raw_hex", json::string)?;
+        let raw_text = object.optional("raw_text", json::string)?;
+        let quote = object.optional("quote", L1StepQuote::from_json)?;
+        Ok(Self {
+            raw_hex,
+            raw_text,
+            quote,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        out.string("text");
+        if let Some(value) = &self.raw_hex {
+            out.key("raw_hex");
+            out.string(value);
+        }
+        if let Some(value) = &self.raw_text {
+            out.key("raw_text");
+            out.string(value);
+        }
+        if let Some(value) = &self.quote {
+            out.key("quote");
+            value.to_json(out);
+        }
+    }
+}
+
+impl FromJson for L1StepText {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1StepText {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 数値トークン（元の表記のまま）
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1StepNumber {
+    /// 数値の元の表記
+    pub raw: String,
+}
+
+impl L1StepNumber {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("kind", "number")?;
+        let raw = object.required("raw", json::string)?;
+        Ok(Self { raw })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        out.string("number");
+        out.key("raw");
+        out.string(&self.raw);
+    }
+}
+
+impl FromJson for L1StepNumber {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1StepNumber {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// バイナリリテラル（"..." の内側）
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1StepBinary {
+    /// 引用符の内側の 16 進表記
+    pub raw: String,
+}
+
+impl L1StepBinary {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("kind", "binary")?;
+        let raw = object.required("raw", json::string)?;
+        Ok(Self { raw })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        out.string("binary");
+        out.key("raw");
+        out.string(&self.raw);
+    }
+}
+
+impl FromJson for L1StepBinary {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1StepBinary {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 型つきパラメーター（TYPE_NAME(...)）
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1StepTyped {
+    /// 型の名前
+    pub name: String,
+    /// 内側の引数一覧
+    pub args: Vec<L1StepValue>,
+}
+
+impl L1StepTyped {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("kind", "typed")?;
+        let name = object.required("name", json::string)?;
+        let args = object.required("args", |value| json::array(value, L1StepValue::from_json))?;
+        Ok(Self { name, args })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        out.string("typed");
+        out.key("name");
+        out.string(&self.name);
+        out.key("args");
+        out.array(&self.args, |out, item| item.to_json(out));
+    }
+}
+
+impl FromJson for L1StepTyped {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1StepTyped {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// リストパラメーター（(...)）
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1StepList {
+    /// 要素の一覧
+    pub items: Vec<L1StepValue>,
+}
+
+impl L1StepList {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("kind", "list")?;
+        let items = object.required("items", |value| json::array(value, L1StepValue::from_json))?;
+        Ok(Self { items })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        out.string("list");
+        out.key("items");
+        out.array(&self.items, |out, item| item.to_json(out));
+    }
+}
+
+impl FromJson for L1StepList {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1StepList {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// SFC フィーチャコメント内の囲まない値。出力では raw_hex を必ず返し、妥当な UTF-8 なら raw_text も添える。入力では raw_hex か raw_text のどちらか一方を指定する
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct L1StepToken {
+    /// 生バイト列（小文字 16 進）
+    pub raw_hex: Option<String>,
+    /// UTF-8 文字列
+    pub raw_text: Option<String>,
+}
+
+impl L1StepToken {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("kind", "token")?;
+        let raw_hex = object.optional("raw_hex", json::string)?;
+        let raw_text = object.optional("raw_text", json::string)?;
+        Ok(Self { raw_hex, raw_text })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        out.string("token");
+        if let Some(value) = &self.raw_hex {
+            out.key("raw_hex");
+            out.string(value);
+        }
+        if let Some(value) = &self.raw_text {
+            out.key("raw_text");
+            out.string(value);
+        }
+    }
+}
+
+impl FromJson for L1StepToken {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1StepToken {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 開いた DXF・DWG・JWW・SXF・IFC の L1 ファイルモデルに、文書ハッシュとレコードハッシュを前提条件とした低水準変更をトランザクションで原子的に適用する（決定 0008・0012）。未変更レコードは元のバイト列を保ち、失敗・予算超過・中断では文書を一切変えない。成功後は L2 キャッシュと常駐文書エンジンを安全に破棄・再同期し、書き戻したファイルを blobs の file で返す。マイナーバージョン 126 から
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1ApplyRequest {
+    /// `request_common` のフィールド
+    pub request_common: RequestCommon,
+    /// 文書の名前。open または create で開いた DXF・DWG・JWW・SXF・IFC の文書
+    pub doc: String,
+    /// 変更前の文書ハッシュ。現在の文書ハッシュと一致しないときは何も変えずに失敗する
+    pub hash: String,
+    /// 1 つのトランザクションで原子的に適用する L1 変更の一覧。レコード番号はすべて変更前の文書の位置で指す
+    pub edits: Vec<L1Edit>,
+}
+
+impl L1ApplyRequest {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let request_common = RequestCommon::read_fields(object)?;
+        object.constant("op", "l1_apply")?;
+        let doc = object.required("doc", json::string)?;
+        let hash = object.required("hash", json::string)?;
+        let edits = object.required("edits", |value| json::array(value, L1Edit::from_json))?;
+        Ok(Self {
+            request_common,
+            doc,
+            hash,
+            edits,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        self.request_common.write_fields(out);
+        out.key("op");
+        out.string("l1_apply");
+        out.key("doc");
+        out.string(&self.doc);
+        out.key("hash");
+        out.string(&self.hash);
+        out.key("edits");
+        out.array(&self.edits, |out, item| item.to_json(out));
+    }
+}
+
+impl FromJson for L1ApplyRequest {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1ApplyRequest {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// L1 トランザクションの 1 件の変更（置換・削除・挿入）
+#[derive(Clone, Debug, PartialEq)]
+#[allow(clippy::large_enum_variant)]
+pub enum L1Edit {
+    /// 既存の L1 レコードを置換する。元のレコード番号とレコードハッシュが一致しないときは失敗する。raw_bytes_hex・body_hex・dxf_tags・step のうち形式に対応する 1 つだけを指定する
+    Replace(L1ReplaceEdit),
+    /// 既存の L1 レコードを削除する。構造を区切るレコードは削除できない
+    Remove(L1RemoveEdit),
+    /// 新しい L1 レコードを挿入する。raw_bytes_hex・body_hex・dxf_tags・step のうち形式に対応する 1 つだけを指定する
+    Insert(L1InsertEdit),
+}
+
+impl L1Edit {
+    /// タグのフィールド（`kind`）の値（スキーマの順）
+    pub const TAGS: &[&str] = &["replace", "remove", "insert"];
+
+    /// タグのフィールド（`kind`）の値
+    pub const fn tag(&self) -> &'static str {
+        match self {
+            Self::Replace(_) => "replace",
+            Self::Remove(_) => "remove",
+            Self::Insert(_) => "insert",
+        }
+    }
+}
+
+impl FromJson for L1Edit {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = match object.tag("kind")? {
+            "replace" => Self::Replace(L1ReplaceEdit::read_fields(&mut object)?),
+            "remove" => Self::Remove(L1RemoveEdit::read_fields(&mut object)?),
+            "insert" => Self::Insert(L1InsertEdit::read_fields(&mut object)?),
+            other => return Err(Invalid::new(Problem::Tag(other.to_string())).in_key("kind")),
+        };
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1Edit {
+    fn to_json(&self, out: &mut Writer) {
+        match self {
+            Self::Replace(value) => value.to_json(out),
+            Self::Remove(value) => value.to_json(out),
+            Self::Insert(value) => value.to_json(out),
+        }
+    }
+}
+
+/// 既存の L1 レコードを置換する。元のレコード番号とレコードハッシュが一致しないときは失敗する。raw_bytes_hex・body_hex・dxf_tags・step のうち形式に対応する 1 つだけを指定する
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1ReplaceEdit {
+    /// 置換する元の L1 レコード番号（0 から数える）
+    pub record: u64,
+    /// 置換するレコードの期待するレコードハッシュ（l1:...）
+    pub hash: String,
+    /// レコード全体の新しい原本バイト列（小文字・大文字 16 進）。DXF・SXF・IFC・JWW（ヘッダー・画像・末尾）に使う
+    pub raw_bytes_hex: Option<String>,
+    /// 枠やタグを除いた本体バイト列（16 進）。DWG のオブジェクトデータ（MS の後から CRC の前まで）と、JWW の図形・ブロック定義の本体に使う
+    pub body_hex: Option<String>,
+    /// DXF（ASCII・バイナリ）または対応する DWG レコードの新しいタグ一覧。先頭タグ（コード 0）の種類は元のレコードと一致させる
+    pub dxf_tags: Option<Vec<L1DxfTagInput>>,
+    /// SXF・IFC レコードの新しい STEP 構造とパラメーター
+    pub step: Option<L1StepEdit>,
+}
+
+impl L1ReplaceEdit {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("kind", "replace")?;
+        let record = object.required("record", |value| json::uint(value, 0, 9007199254740991))?;
+        let hash = object.required("hash", json::string)?;
+        let raw_bytes_hex = object.optional("raw_bytes_hex", json::string)?;
+        let body_hex = object.optional("body_hex", json::string)?;
+        let dxf_tags = object.optional("dxf_tags", |value| {
+            json::array(value, L1DxfTagInput::from_json)
+        })?;
+        let step = object.optional("step", L1StepEdit::from_json)?;
+        Ok(Self {
+            record,
+            hash,
+            raw_bytes_hex,
+            body_hex,
+            dxf_tags,
+            step,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        out.string("replace");
+        out.key("record");
+        out.uint(self.record);
+        out.key("hash");
+        out.string(&self.hash);
+        if let Some(value) = &self.raw_bytes_hex {
+            out.key("raw_bytes_hex");
+            out.string(value);
+        }
+        if let Some(value) = &self.body_hex {
+            out.key("body_hex");
+            out.string(value);
+        }
+        if let Some(value) = &self.dxf_tags {
+            out.key("dxf_tags");
+            out.array(value, |out, item| item.to_json(out));
+        }
+        if let Some(value) = &self.step {
+            out.key("step");
+            value.to_json(out);
+        }
+    }
+}
+
+impl FromJson for L1ReplaceEdit {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1ReplaceEdit {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 既存の L1 レコードを削除する。構造を区切るレコードは削除できない
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1RemoveEdit {
+    /// 削除する元の L1 レコード番号（0 から数える）
+    pub record: u64,
+    /// 削除するレコードの期待するレコードハッシュ（l1:...）
+    pub hash: String,
+}
+
+impl L1RemoveEdit {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("kind", "remove")?;
+        let record = object.required("record", |value| json::uint(value, 0, 9007199254740991))?;
+        let hash = object.required("hash", json::string)?;
+        Ok(Self { record, hash })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        out.string("remove");
+        out.key("record");
+        out.uint(self.record);
+        out.key("hash");
+        out.string(&self.hash);
+    }
+}
+
+impl FromJson for L1RemoveEdit {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1RemoveEdit {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 新しい L1 レコードを挿入する。raw_bytes_hex・body_hex・dxf_tags・step のうち形式に対応する 1 つだけを指定する
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct L1InsertEdit {
+    /// 挿入位置（この元のレコード番号の手前に挿入する）。DXF では必須、DWG・JWW・SXF・IFC では省略すると末尾（DATA の ENDSEC の手前など）に足す
+    pub before: Option<u64>,
+    /// 挿入するレコード全体の生バイト列（16 進）。DXF・SXF・IFC に使う
+    pub raw_bytes_hex: Option<String>,
+    /// 挿入する本体バイト列（16 進）。DWG のオブジェクトデータと JWW の図形本体に使う
+    pub body_hex: Option<String>,
+    /// DXF に挿入するレコードのタグ一覧。最初のタグはグループコード 0、ほかは 0 以外にする
+    pub dxf_tags: Option<Vec<L1DxfTagInput>>,
+    /// SXF・IFC に挿入する STEP レコードの構造とパラメーター
+    pub step: Option<L1StepEdit>,
+    /// DWG に挿入するオブジェクトの新しいハンドル（接頭辞なしの 16 進）。既存のハンドルと重複させない
+    pub handle: Option<String>,
+    /// JWW に挿入する図形の MFC CArchive クラス名（CDataSen など）
+    pub class_name: Option<String>,
+    /// JWW に挿入する図形の MFC CArchive スキーマ番号。省略時は既存のクラス定義から引く
+    pub class_schema: Option<u64>,
+    /// JWW でブロック定義の中に挿入するときの親ブロック定義のレコード番号
+    pub block_record: Option<u64>,
+}
+
+impl L1InsertEdit {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("kind", "insert")?;
+        let before = object.optional("before", |value| json::uint(value, 0, 9007199254740991))?;
+        let raw_bytes_hex = object.optional("raw_bytes_hex", json::string)?;
+        let body_hex = object.optional("body_hex", json::string)?;
+        let dxf_tags = object.optional("dxf_tags", |value| {
+            json::array(value, L1DxfTagInput::from_json)
+        })?;
+        let step = object.optional("step", L1StepEdit::from_json)?;
+        let handle = object.optional("handle", json::string)?;
+        let class_name = object.optional("class_name", json::string)?;
+        let class_schema = object.optional("class_schema", |value| json::uint(value, 0, 65535))?;
+        let block_record = object.optional("block_record", |value| {
+            json::uint(value, 0, 9007199254740991)
+        })?;
+        Ok(Self {
+            before,
+            raw_bytes_hex,
+            body_hex,
+            dxf_tags,
+            step,
+            handle,
+            class_name,
+            class_schema,
+            block_record,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        out.string("insert");
+        if let Some(value) = &self.before {
+            out.key("before");
+            out.uint(*value);
+        }
+        if let Some(value) = &self.raw_bytes_hex {
+            out.key("raw_bytes_hex");
+            out.string(value);
+        }
+        if let Some(value) = &self.body_hex {
+            out.key("body_hex");
+            out.string(value);
+        }
+        if let Some(value) = &self.dxf_tags {
+            out.key("dxf_tags");
+            out.array(value, |out, item| item.to_json(out));
+        }
+        if let Some(value) = &self.step {
+            out.key("step");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.handle {
+            out.key("handle");
+            out.string(value);
+        }
+        if let Some(value) = &self.class_name {
+            out.key("class_name");
+            out.string(value);
+        }
+        if let Some(value) = &self.class_schema {
+            out.key("class_schema");
+            out.uint(*value);
+        }
+        if let Some(value) = &self.block_record {
+            out.key("block_record");
+            out.uint(*value);
+        }
+    }
+}
+
+impl FromJson for L1InsertEdit {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1InsertEdit {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// DXF・DWG のタグの入力。value_hex か value_text のどちらか一方を指定する
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1DxfTagInput {
+    /// グループコード
+    pub code: i64,
+    /// 値の生バイト列（16 進、改行不可）
+    pub value_hex: Option<String>,
+    /// 値の UTF-8 文字列（改行不可）
+    pub value_text: Option<String>,
+}
+
+impl L1DxfTagInput {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let code = object.required("code", |value| json::int(value, -32768, 32767))?;
+        let value_hex = object.optional("value_hex", json::string)?;
+        let value_text = object.optional("value_text", json::string)?;
+        Ok(Self {
+            code,
+            value_hex,
+            value_text,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("code");
+        out.int(self.code);
+        if let Some(value) = &self.value_hex {
+            out.key("value_hex");
+            out.string(value);
+        }
+        if let Some(value) = &self.value_text {
+            out.key("value_text");
+            out.string(value);
+        }
+    }
+}
+
+impl FromJson for L1DxfTagInput {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1DxfTagInput {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// SXF・IFC の STEP レコードの構造化入力
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1StepEdit {
+    /// インスタンス番号（#n の n、10 進文字列）。DATA 内の実体や SFC フィーチャでは指定し、HEADER 文では省略する
+    pub instance: Option<String>,
+    /// SFC のフィーチャコメントの開始マーカー（/*SXF・/*SXF3・/*SXF3.1）。通常の STEP 文では省略する
+    pub sfc_marker: Option<String>,
+    /// レコードの形。省略時は parts が 1 件なら entity、2 件以上なら complex
+    pub form: Option<L1StepForm>,
+    /// 部分（名前と引数）の一覧。1 件以上
+    pub parts: Vec<L1StepPart>,
+}
+
+impl L1StepEdit {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let instance = object.optional("instance", json::string)?;
+        let sfc_marker = object.optional("sfc_marker", json::string)?;
+        let form = object.optional("form", L1StepForm::from_json)?;
+        let parts = object.required("parts", |value| json::array(value, L1StepPart::from_json))?;
+        Ok(Self {
+            instance,
+            sfc_marker,
+            form,
+            parts,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        if let Some(value) = &self.instance {
+            out.key("instance");
+            out.string(value);
+        }
+        if let Some(value) = &self.sfc_marker {
+            out.key("sfc_marker");
+            out.string(value);
+        }
+        if let Some(value) = &self.form {
+            out.key("form");
+            value.to_json(out);
+        }
+        out.key("parts");
+        out.array(&self.parts, |out, item| item.to_json(out));
+    }
+}
+
+impl FromJson for L1StepEdit {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1StepEdit {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// L1 トランザクション編集の結果。書き戻したファイルは blobs の file で返す
+#[derive(Clone, Debug, PartialEq)]
+pub struct L1ApplyResult {
+    /// 文書の名前
+    pub doc: String,
+    /// 形式の名前（dxf・dwg・jww・sxf・ifc）
+    pub format: String,
+    /// 書き戻した後の新しい文書ハッシュ
+    pub hash: String,
+    /// 適用した変更の件数
+    pub applied: u64,
+    /// 書き戻した後の L1 レコード総数
+    pub record_count: u64,
+    /// 挿入または削除により元のレコード番号がずれたか
+    pub records_shifted: bool,
+}
+
+impl L1ApplyResult {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let doc = object.required("doc", json::string)?;
+        let format = object.required("format", json::string)?;
+        let hash = object.required("hash", json::string)?;
+        let applied = object.required("applied", |value| json::uint(value, 0, 9007199254740991))?;
+        let record_count = object.required("record_count", |value| {
+            json::uint(value, 0, 9007199254740991)
+        })?;
+        let records_shifted = object.required("records_shifted", json::boolean)?;
+        Ok(Self {
+            doc,
+            format,
+            hash,
+            applied,
+            record_count,
+            records_shifted,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("doc");
+        out.string(&self.doc);
+        out.key("format");
+        out.string(&self.format);
+        out.key("hash");
+        out.string(&self.hash);
+        out.key("applied");
+        out.uint(self.applied);
+        out.key("record_count");
+        out.uint(self.record_count);
+        out.key("records_shifted");
+        out.bool(self.records_shifted);
+    }
+}
+
+impl FromJson for L1ApplyResult {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for L1ApplyResult {
     fn to_json(&self, out: &mut Writer) {
         out.begin_object();
         self.write_fields(out);

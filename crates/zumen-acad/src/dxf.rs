@@ -53,10 +53,10 @@ pub struct Dxf;
 /// タグを ASCII の表現にした文で、元のバイト列は `binary` が持つ
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DxfFile {
-    src: Vec<u8>,
-    records: Vec<Record>,
-    trailer: Range<usize>,
-    binary: Option<binary::Binary>,
+    pub(crate) src: Vec<u8>,
+    pub(crate) records: Vec<Record>,
+    pub(crate) trailer: Range<usize>,
+    pub(crate) binary: Option<binary::Binary>,
 }
 
 /// グループ・コード 0 のタグから始まるタグの並び。先頭がグループ・コード 0 でないのは、
@@ -64,20 +64,20 @@ pub struct DxfFile {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Record {
     /// 元のファイルのバイト範囲。バイナリの DXF では、元のバイナリの範囲
-    span: Range<usize>,
-    tags: Vec<Tag>,
-    edited: bool,
+    pub(crate) span: Range<usize>,
+    pub(crate) tags: Vec<Tag>,
+    pub(crate) edited: bool,
 }
 
 /// グループ・コードと値の組
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tag {
-    code: i16,
+    pub(crate) code: i16,
     /// グループ・コードの行の先頭から、値の行の改行の終わりまで。足したタグは空
-    span: Range<usize>,
-    value: Range<usize>,
+    pub(crate) span: Range<usize>,
+    pub(crate) value: Range<usize>,
     /// 変更した値。改行は含まない
-    edited: Option<Box<[u8]>>,
+    pub(crate) edited: Option<Box<[u8]>>,
 }
 
 impl Tag {
@@ -177,7 +177,7 @@ impl DxfFile {
     }
 
     /// 足したタグに使う改行。最初の行が CR LF なら CR LF、ほかは LF（推定。docs/formats/dxf.md）
-    fn newline(&self) -> &'static [u8] {
+    pub(crate) fn newline(&self) -> &'static [u8] {
         newline_of(&self.src)
     }
 }

@@ -228,3 +228,7 @@ scene3d.json は自作の IFC4 です。共有メッシュ、開口を引く壁�
 ### 表の結果（Arrow・TSV）
 
 `table_formats_drawing.json`（図面モジュール: `entities`・`tables`）・`table_formats_bim.json`（BIM モジュール: `building_elements`）・`table_formats_pointcloud.json`（点群モジュール: `pointcloud`・`deviation`）は、各 op の `format: "arrow"`（Arrow IPC ストリーム）と `format: "tsv"`（UTF-8 TSV）の応答・blob ハッシュの一致、0 行表、`scene3d` との併用、不正な `take`、予算超過時の原子性と失敗後の再利用を照らします（#938）。ネイティブの `zm_take_arrow`（Arrow C Stream Interface）と JSON との値・型・行順の一致は、ABI の単体テスト・C のスモークテスト・`bindings/python/tests/arrow_table.py`（`pyarrow`・`DuckDB`）で別に確かめます。
+
+### 低水準の L1 ファイルモデル
+
+`l1_drawing.json`（図面モジュール: DXF の ASCII とバイナリ・公開 DWG の R2000・JWW・SXF の SFC と P21）と `l1_ifc.json`（BIM モジュール: 自作の IFC4）は、`l1_records` による一覧とページ分け・絞り込み、`l1_record` による元のバイト列と形式固有の値（DXF のタグ・DWG のタグ・SXF の属性と文・IFC の属性・JWW のレコード本体）の取得、`l1_apply` による原子的な編集と書き戻し `file` blob・再読・L2 の再同期を照らします（#942）。未知レコードと非対象レコードのバイト列の保持、古いハッシュ・存在しないレコード・予算超過・中断での全面ロールバック、および常駐文書エンジンとの整合は ABI の単体テストで確かめ、書き戻したファイルの形式の正しさは外部のリーダー（ezdxf・ACadSharp・ezjww・ezsxf・IfcOpenShell）で別に照合します。

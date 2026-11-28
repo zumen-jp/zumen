@@ -8,6 +8,7 @@
 
 #[cfg(feature = "drawing")]
 mod drawing;
+pub mod l1_api;
 #[cfg(feature = "drawing")]
 pub use drawing::apply::CopyFrom;
 #[cfg(feature = "drawing")]

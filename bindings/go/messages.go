@@ -275,6 +275,21 @@ func (u Request) AsTiles3dExportRequest() *Tiles3dExportRequest {
 	return asTagged[Tiles3dExportRequest](u, "op", "tiles3d_export")
 }
 
+// AsL1RecordsRequest は、op が l1_records の形なら、その型で読む。違えば nil。
+func (u Request) AsL1RecordsRequest() *L1RecordsRequest {
+	return asTagged[L1RecordsRequest](u, "op", "l1_records")
+}
+
+// AsL1RecordRequest は、op が l1_record の形なら、その型で読む。違えば nil。
+func (u Request) AsL1RecordRequest() *L1RecordRequest {
+	return asTagged[L1RecordRequest](u, "op", "l1_record")
+}
+
+// AsL1ApplyRequest は、op が l1_apply の形なら、その型で読む。違えば nil。
+func (u Request) AsL1ApplyRequest() *L1ApplyRequest {
+	return asTagged[L1ApplyRequest](u, "op", "l1_apply")
+}
+
 // RequestCommon: どの op の要求にも置けるフィールド
 type RequestCommon struct {
 	// メッセージのスキーマのメジャーバージョン。今は 1
@@ -11208,6 +11223,1004 @@ type NumberFormat struct {
 	DecimalSeparator *string `json:"decimal_separator,omitempty"`
 }
 
+// L1RecordsRequest: 開いた DXF・DWG・JWW・SXF・IFC の L1 ファイルモデルのレコード一覧をページで返す（決定 0008・0012）。未知レコードも含めて元の順で返し、出所のセクション・種類・キーで絞り込める。マイナーバージョン 126 から
+type L1RecordsRequest struct {
+	// メッセージのスキーマのメジャーバージョン。今は 1
+	V *int64 `json:"v,omitempty"`
+
+	// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+	Budget *Budget `json:"budget,omitempty"`
+
+	// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+	Partial *bool `json:"partial,omitempty"`
+
+	// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+	MaxPlaces *int64 `json:"max_places,omitempty"`
+
+	// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+	TimeLimitMs *int64 `json:"time_limit_ms,omitempty"`
+
+	// op の名前
+	Op string `json:"op,omitempty"`
+
+	// 文書の名前。open または create で開いた DXF・DWG・JWW・SXF・IFC の文書
+	Doc *string `json:"doc,omitempty"`
+
+	// 絞り込んだ後の、返す最初の位置。前の応答の next_offset を渡す。書かなければ 0
+	Offset *int64 `json:"offset,omitempty"`
+
+	// 返すレコードの数の上限。書かなければ 1000
+	Limit *int64 `json:"limit,omitempty"`
+
+	// 絞り込むセクション・コンテナーの名前（DXF の ENTITIES・OBJECTS、DWG の ENTITIES・TABLES、JWW の header・entities・block/N、SXF・IFC の HEADER・DATA など）。ASCII の大文字と小文字を区別しない
+	Section *string `json:"section,omitempty"`
+
+	// 絞り込むレコードの種類の名前（LINE・XRECORD・CDataSen・line_feature・IFCWALL など）。一覧内は OR、ASCII の大文字と小文字を区別しない。空の一覧なら結果は空
+	Kinds []string `json:"kinds,omitempty"`
+
+	// 絞り込む AutoCAD のハンドル。接頭辞なし、1〜16 桁の 16 進の文字列。大文字と小文字を区別せず数値で比べる。instance とは同時に指定できない
+	Handle *string `json:"handle,omitempty"`
+
+	// 絞り込む STEP・SXF・IFC のインスタンスの番号（#n の n）。1〜20 桁の符号なし 64 bit 整数の 10 進文字列。handle とは同時に指定できない
+	Instance *string `json:"instance,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m L1RecordsRequest) MarshalJSON() ([]byte, error) {
+	type plain L1RecordsRequest
+	m.Op = "l1_records"
+	return json.Marshal(plain(m))
+}
+
+// L1RecordsResult: L1 ファイルモデルのレコード一覧。offset から limit 個まで
+type L1RecordsResult struct {
+	// 文書の名前
+	Doc *string `json:"doc,omitempty"`
+
+	// 形式の名前（dxf・dwg・jww・sxf・ifc）
+	Format *string `json:"format,omitempty"`
+
+	// 現在の文書のハッシュ。l1_apply の前提条件に使う
+	Hash *string `json:"hash,omitempty"`
+
+	// レコードの要約。文書の元の順
+	Items []L1RecordSummary `json:"items,omitempty"`
+
+	// 絞り込んだ後のレコードの総数
+	Total *int64 `json:"total,omitempty"`
+
+	// 続きの最初の位置。続きがなければ持たない
+	NextOffset *int64 `json:"next_offset,omitempty"`
+}
+
+// L1RecordSummary: L1 ファイルモデルの 1 つのレコードの要約
+type L1RecordSummary struct {
+	// L1 のレコード番号（0 から数える）
+	Record *int64 `json:"record,omitempty"`
+
+	// 形式が決めるレコードの種類（LINE・XRECORD・CDataSen・line_feature・IFCWALL など）
+	Kind *string `json:"kind,omitempty"`
+
+	// 属するセクションまたはコンテナー。なければ持たない
+	Section *string `json:"section,omitempty"`
+
+	// 形式固有の識別キー（ハンドル・インスタンス番号・名前・親ブロック・型番号など）。なければ持たない
+	Key *L1RecordKey `json:"key,omitempty"`
+
+	// 元のバイト範囲（start から end の手前まで）。R2004 以降の DWG は展開した AcDb:AcDbObjects セクション内の位置
+	Bytes *ByteRange `json:"bytes,omitempty"`
+
+	// レコードの原本バイト長（バイト）
+	Size *int64 `json:"size,omitempty"`
+
+	// レコードの原本バイト列のハッシュ（l1: と 32 桁の 16 進）。l1_apply の前提条件に使う
+	Hash *string `json:"hash,omitempty"`
+}
+
+// L1RecordKey: L1 レコードの形式固有キー
+type L1RecordKey struct {
+	// AutoCAD のハンドル。接頭辞なしの大文字の 16 進
+	Handle *string `json:"handle,omitempty"`
+
+	// STEP・SXF・IFC のインスタンス番号（#n の n）。10 進文字列
+	Instance *string `json:"instance,omitempty"`
+
+	// セクション・表・ブロック・画像などの名前
+	Name *string `json:"name,omitempty"`
+
+	// JWW でブロック定義の中に属するときの親ブロック定義のレコード番号
+	Block *int64 `json:"block,omitempty"`
+
+	// DWG のオブジェクト型番号（BS）
+	TypeCode *int64 `json:"type_code,omitempty"`
+}
+
+// L1RecordRequest: 開いた DXF・DWG・JWW・SXF・IFC の指定した L1 レコードの生フィールド一覧と原本バイト列（文字コード変換なし）を返す（決定 0008・0012）。マイナーバージョン 126 から
+type L1RecordRequest struct {
+	// メッセージのスキーマのメジャーバージョン。今は 1
+	V *int64 `json:"v,omitempty"`
+
+	// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+	Budget *Budget `json:"budget,omitempty"`
+
+	// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+	Partial *bool `json:"partial,omitempty"`
+
+	// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+	MaxPlaces *int64 `json:"max_places,omitempty"`
+
+	// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+	TimeLimitMs *int64 `json:"time_limit_ms,omitempty"`
+
+	// op の名前
+	Op string `json:"op,omitempty"`
+
+	// 文書の名前。open または create で開いた DXF・DWG・JWW・SXF・IFC の文書
+	Doc *string `json:"doc,omitempty"`
+
+	// L1 のレコード番号（0 から数える）
+	Record *int64 `json:"record,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m L1RecordRequest) MarshalJSON() ([]byte, error) {
+	type plain L1RecordRequest
+	m.Op = "l1_record"
+	return json.Marshal(plain(m))
+}
+
+// L1RecordResult: L1 レコードの生フィールドと原本バイト列
+type L1RecordResult struct {
+	// 文書の名前
+	Doc *string `json:"doc,omitempty"`
+
+	// 形式の名前（dxf・dwg・jww・sxf・ifc）
+	Format *string `json:"format,omitempty"`
+
+	// 現在の文書のハッシュ
+	Hash *string `json:"hash,omitempty"`
+
+	// レコードの要約（番号・種類・キー・範囲・サイズ・レコードハッシュ）
+	Summary *L1RecordSummary `json:"summary,omitempty"`
+
+	// 文字コード変換を行わない原本バイト列。1 バイトを小文字の 16 進 2 桁にした文字列
+	RawBytes *string `json:"raw_bytes,omitempty"`
+
+	// 形式固有の生フィールド一覧
+	Data L1RecordData `json:"data,omitempty"`
+}
+
+// L1RecordData: 形式ごとの L1 レコードの生フィールド表現
+//
+// 読んだ JSON をそのまま持つ。形は As で始まるメソッドで読み、L1RecordDataOf で作る。
+type L1RecordData json.RawMessage
+
+// L1RecordDataOf は、形の値を JSON にして L1RecordData にする。
+func L1RecordDataOf(value any) (L1RecordData, error) {
+	data, err := json.Marshal(value)
+	return L1RecordData(data), err
+}
+
+// MarshalJSON は、持っている JSON をそのまま書く。
+func (u L1RecordData) MarshalJSON() ([]byte, error) {
+	return rawJSON(u), nil
+}
+
+// UnmarshalJSON は、読んだ JSON をそのまま持つ。
+func (u *L1RecordData) UnmarshalJSON(data []byte) error {
+	*u = append((*u)[:0], data...)
+	return nil
+}
+
+// AsL1DxfRecord は、kind が dxf の形なら、その型で読む。違えば nil。
+func (u L1RecordData) AsL1DxfRecord() *L1DxfRecord {
+	return asTagged[L1DxfRecord](u, "kind", "dxf")
+}
+
+// AsL1DwgRecord は、kind が dwg の形なら、その型で読む。違えば nil。
+func (u L1RecordData) AsL1DwgRecord() *L1DwgRecord {
+	return asTagged[L1DwgRecord](u, "kind", "dwg")
+}
+
+// AsL1JwwRecord は、kind が jww の形なら、その型で読む。違えば nil。
+func (u L1RecordData) AsL1JwwRecord() *L1JwwRecord {
+	return asTagged[L1JwwRecord](u, "kind", "jww")
+}
+
+// AsL1StepRecord は、kind が step の形なら、その型で読む。違えば nil。
+func (u L1RecordData) AsL1StepRecord() *L1StepRecord {
+	return asTagged[L1StepRecord](u, "kind", "step")
+}
+
+// L1DxfRecord: DXF レコードのグループコードと生値の一覧
+type L1DxfRecord struct {
+	// データ表現の種類
+	Kind string `json:"kind,omitempty"`
+
+	// バイナリ DXF か
+	Binary *bool `json:"binary,omitempty"`
+
+	// レコード内のタグ。元の順
+	Tags []L1DxfTag `json:"tags,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m L1DxfRecord) MarshalJSON() ([]byte, error) {
+	type plain L1DxfRecord
+	m.Kind = "dxf"
+	return json.Marshal(plain(m))
+}
+
+// L1DxfTag: DXF・DWG のグループコードと生の値
+type L1DxfTag struct {
+	// グループコード
+	Code *int64 `json:"code,omitempty"`
+
+	// 値の生バイト列（改行を含まない）。1 バイトを小文字の 16 進 2 桁にした文字列
+	ValueHex *string `json:"value_hex,omitempty"`
+
+	// 値の生バイト列が妥当な UTF-8 のときだけ添える文字列。UTF-8 でないバイト列では持たない
+	ValueText *string `json:"value_text,omitempty"`
+
+	// ASCII DXF における元のバイト範囲（グループコードの行頭から値の改行末尾まで）。バイナリ DXF と DWG では持たない
+	Bytes *ByteRange `json:"bytes,omitempty"`
+}
+
+// L1DwgRecord: DWG オブジェクトレコードの生データと復号フィールド
+type L1DwgRecord struct {
+	// データ表現の種類
+	Kind string `json:"kind,omitempty"`
+
+	// DWG のバージョン文字列（AC1015・AC1018・AC1021・AC1024・AC1027・AC1032 など）
+	Version *string `json:"version,omitempty"`
+
+	// ヘッダーの $DWGCODEPAGE の数値
+	CodePage *int64 `json:"code_page,omitempty"`
+
+	// オブジェクトのハンドル（大文字の 16 進）
+	Handle *string `json:"handle,omitempty"`
+
+	// オブジェクトの型番号（BS）
+	TypeCode *int64 `json:"type_code,omitempty"`
+
+	// R2010 以降のハンドルストリーム開始ビット位置。R2007 以前では持たない
+	HandlesBitOffset *int64 `json:"handles_bit_offset,omitempty"`
+
+	// 大きさ（MS）の後から CRC の前までのオブジェクトデータ。1 バイトを小文字の 16 進 2 桁にした文字列。l1_apply の body_hex に渡せる
+	ObjectDataHex *string `json:"object_data_hex,omitempty"`
+
+	// 共有オブジェクト表へ復号できたグループコードと生値の一覧。未対応・破損オブジェクトでは空または最小限
+	Tags []L1DxfTag `json:"tags,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m L1DwgRecord) MarshalJSON() ([]byte, error) {
+	type plain L1DwgRecord
+	m.Kind = "dwg"
+	return json.Marshal(plain(m))
+}
+
+// L1JwwRecord: JWW レコードの構造化フィールドと本体バイト列
+type L1JwwRecord struct {
+	// データ表現の種類
+	Kind string `json:"kind,omitempty"`
+
+	// JWW のバージョン番号
+	Version *int64 `json:"version,omitempty"`
+
+	// JWW レコードの分類
+	RecordKind *L1JwwRecordKind `json:"record_kind,omitempty"`
+
+	// MFC CArchive のクラス名（図形・ブロック定義のみ）
+	ClassName *string `json:"class_name,omitempty"`
+
+	// MFC CArchive のスキーマ番号（図形・ブロック定義のみ）
+	ClassSchema *int64 `json:"class_schema,omitempty"`
+
+	// MFC CArchive のタグ形式（図形・ブロック定義のみ）
+	TagKind *L1JwwTagKind `json:"tag_kind,omitempty"`
+
+	// ブロック定義内の図形のときの親ブロック定義のレコード番号
+	BlockRecord *int64 `json:"block_record,omitempty"`
+
+	// 本体部分の元のバイト範囲（図形・ブロック定義はタグの後ろ）
+	BodyBytes *ByteRange `json:"body_bytes,omitempty"`
+
+	// 本体部分の生バイト列（小文字 16 進）。図形の本体の置き換えでは l1_apply の body_hex に渡せる
+	BodyHex *string `json:"body_hex,omitempty"`
+
+	// レコード先頭から読めた生フィールドの一覧
+	Fields []L1NamedField `json:"fields,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m L1JwwRecord) MarshalJSON() ([]byte, error) {
+	type plain L1JwwRecord
+	m.Kind = "jww"
+	return json.Marshal(plain(m))
+}
+
+// L1JwwRecordKind: JWW レコードの種類
+//
+// 列挙の値。知らない値も受け取る。
+type L1JwwRecordKind string
+
+// L1JwwRecordKindHeader は header。
+const L1JwwRecordKindHeader L1JwwRecordKind = "header"
+
+// L1JwwRecordKindEntity は entity。
+const L1JwwRecordKindEntity L1JwwRecordKind = "entity"
+
+// L1JwwRecordKindBlock は block。
+const L1JwwRecordKindBlock L1JwwRecordKind = "block"
+
+// L1JwwRecordKindNull は null。
+const L1JwwRecordKindNull L1JwwRecordKind = "null"
+
+// L1JwwRecordKindImageCount は image_count。
+const L1JwwRecordKindImageCount L1JwwRecordKind = "image_count"
+
+// L1JwwRecordKindImage は image。
+const L1JwwRecordKindImage L1JwwRecordKind = "image"
+
+// L1JwwRecordKindTrailer は trailer。
+const L1JwwRecordKindTrailer L1JwwRecordKind = "trailer"
+
+// L1JwwTagKind: JWW の MFC CArchive オブジェクトタグの形式
+//
+// 列挙の値。知らない値も受け取る。
+type L1JwwTagKind string
+
+// L1JwwTagKindNew は new。
+const L1JwwTagKindNew L1JwwTagKind = "new"
+
+// L1JwwTagKindKnown は known。
+const L1JwwTagKindKnown L1JwwTagKind = "known"
+
+// L1JwwTagKindBig は big。
+const L1JwwTagKindBig L1JwwTagKind = "big"
+
+// L1NamedField: 名前つきの生フィールド
+type L1NamedField struct {
+	// フィールドの名前
+	Name *string `json:"name,omitempty"`
+
+	// フィールドの生値
+	Value L1FieldValue `json:"value,omitempty"`
+}
+
+// L1FieldValue: 構造化生フィールドの値
+//
+// 読んだ JSON をそのまま持つ。形は As で始まるメソッドで読み、L1FieldValueOf で作る。
+type L1FieldValue json.RawMessage
+
+// L1FieldValueOf は、形の値を JSON にして L1FieldValue にする。
+func L1FieldValueOf(value any) (L1FieldValue, error) {
+	data, err := json.Marshal(value)
+	return L1FieldValue(data), err
+}
+
+// MarshalJSON は、持っている JSON をそのまま書く。
+func (u L1FieldValue) MarshalJSON() ([]byte, error) {
+	return rawJSON(u), nil
+}
+
+// UnmarshalJSON は、読んだ JSON をそのまま持つ。
+func (u *L1FieldValue) UnmarshalJSON(data []byte) error {
+	*u = append((*u)[:0], data...)
+	return nil
+}
+
+// AsL1FieldInt は、kind が int の形なら、その型で読む。違えば nil。
+func (u L1FieldValue) AsL1FieldInt() *L1FieldInt {
+	return asTagged[L1FieldInt](u, "kind", "int")
+}
+
+// AsL1FieldFloat は、kind が float の形なら、その型で読む。違えば nil。
+func (u L1FieldValue) AsL1FieldFloat() *L1FieldFloat {
+	return asTagged[L1FieldFloat](u, "kind", "float")
+}
+
+// AsL1FieldText は、kind が text の形なら、その型で読む。違えば nil。
+func (u L1FieldValue) AsL1FieldText() *L1FieldText {
+	return asTagged[L1FieldText](u, "kind", "text")
+}
+
+// AsL1FieldBytes は、kind が bytes の形なら、その型で読む。違えば nil。
+func (u L1FieldValue) AsL1FieldBytes() *L1FieldBytes {
+	return asTagged[L1FieldBytes](u, "kind", "bytes")
+}
+
+// L1FieldInt: 整数フィールド
+type L1FieldInt struct {
+	// 値の型
+	Kind string `json:"kind,omitempty"`
+
+	// 整数の値
+	Value *int64 `json:"value,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m L1FieldInt) MarshalJSON() ([]byte, error) {
+	type plain L1FieldInt
+	m.Kind = "int"
+	return json.Marshal(plain(m))
+}
+
+// L1FieldFloat: 実数フィールド
+type L1FieldFloat struct {
+	// 値の型
+	Kind string `json:"kind,omitempty"`
+
+	// 有限の実数の値
+	Value *float64 `json:"value,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m L1FieldFloat) MarshalJSON() ([]byte, error) {
+	type plain L1FieldFloat
+	m.Kind = "float"
+	return json.Marshal(plain(m))
+}
+
+// L1FieldText: UTF-8 文字列フィールド
+type L1FieldText struct {
+	// 値の型
+	Kind string `json:"kind,omitempty"`
+
+	// 文字列の値
+	Value *string `json:"value,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m L1FieldText) MarshalJSON() ([]byte, error) {
+	type plain L1FieldText
+	m.Kind = "text"
+	return json.Marshal(plain(m))
+}
+
+// L1FieldBytes: 生バイト列フィールド
+type L1FieldBytes struct {
+	// 値の型
+	Kind string `json:"kind,omitempty"`
+
+	// 1 バイトを小文字の 16 進 2 桁にした文字列
+	Hex *string `json:"hex,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m L1FieldBytes) MarshalJSON() ([]byte, error) {
+	type plain L1FieldBytes
+	m.Kind = "bytes"
+	return json.Marshal(plain(m))
+}
+
+// L1StepRecord: ISO 10303-21（SXF の SFC・P21 および IFC）のレコードの生構造とパラメーター一覧
+type L1StepRecord struct {
+	// データ表現の種類
+	Kind string `json:"kind,omitempty"`
+
+	// STEP の方言
+	Mode *L1StepMode `json:"mode,omitempty"`
+
+	// レコードの形
+	Form *L1StepForm `json:"form,omitempty"`
+
+	// インスタンス番号（#n の n）。ヘッダー文と語では持たない
+	Instance *string `json:"instance,omitempty"`
+
+	// SFC のフィーチャコメントの開始マーカー（/*SXF・/*SXF3・/*SXF3.1）。通常の文では持たない
+	SfcMarker *string `json:"sfc_marker,omitempty"`
+
+	// レコードを構成する部分（名前と引数）。語と通常実体は 1 件、複合インスタンスは書いた順
+	Parts []L1StepPart `json:"parts,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m L1StepRecord) MarshalJSON() ([]byte, error) {
+	type plain L1StepRecord
+	m.Kind = "step"
+	return json.Marshal(plain(m))
+}
+
+// L1StepMode: ISO 10303-21 ベース形式の区分
+//
+// 列挙の値。知らない値も受け取る。
+type L1StepMode string
+
+// L1StepModeIfc は ifc。
+const L1StepModeIfc L1StepMode = "ifc"
+
+// L1StepModeSxfP21 は sxf_p21。
+const L1StepModeSxfP21 L1StepMode = "sxf_p21"
+
+// L1StepModeSxfSfc は sxf_sfc。
+const L1StepModeSxfSfc L1StepMode = "sxf_sfc"
+
+// L1StepForm: STEP レコードの形
+//
+// 列挙の値。知らない値も受け取る。
+type L1StepForm string
+
+// L1StepFormKeyword は keyword。
+const L1StepFormKeyword L1StepForm = "keyword"
+
+// L1StepFormEntity は entity。
+const L1StepFormEntity L1StepForm = "entity"
+
+// L1StepFormComplex は complex。
+const L1StepFormComplex L1StepForm = "complex"
+
+// L1StepQuote: STEP・SFC 文字列の囲み方
+//
+// 列挙の値。知らない値も受け取る。
+type L1StepQuote string
+
+// L1StepQuotePlain は plain。
+const L1StepQuotePlain L1StepQuote = "plain"
+
+// L1StepQuoteBackslash は backslash。
+const L1StepQuoteBackslash L1StepQuote = "backslash"
+
+// L1StepPart: STEP レコードの 1 つの部分（実体名・語名と引数の一覧）
+type L1StepPart struct {
+	// 実体名・フィーチャ名・語名
+	Name *string `json:"name,omitempty"`
+
+	// パラメーターの一覧。元の順
+	Args []L1StepValue `json:"args,omitempty"`
+}
+
+// L1StepValue: STEP・SFC の生のパラメーター値（文字コード変換・エスケープ展開を行わない）
+//
+// 読んだ JSON をそのまま持つ。形は As で始まるメソッドで読み、L1StepValueOf で作る。
+type L1StepValue json.RawMessage
+
+// L1StepValueOf は、形の値を JSON にして L1StepValue にする。
+func L1StepValueOf(value any) (L1StepValue, error) {
+	data, err := json.Marshal(value)
+	return L1StepValue(data), err
+}
+
+// MarshalJSON は、持っている JSON をそのまま書く。
+func (u L1StepValue) MarshalJSON() ([]byte, error) {
+	return rawJSON(u), nil
+}
+
+// UnmarshalJSON は、読んだ JSON をそのまま持つ。
+func (u *L1StepValue) UnmarshalJSON(data []byte) error {
+	*u = append((*u)[:0], data...)
+	return nil
+}
+
+// AsL1StepNull は、kind が null の形なら、その型で読む。違えば nil。
+func (u L1StepValue) AsL1StepNull() *L1StepNull {
+	return asTagged[L1StepNull](u, "kind", "null")
+}
+
+// AsL1StepDerived は、kind が derived の形なら、その型で読む。違えば nil。
+func (u L1StepValue) AsL1StepDerived() *L1StepDerived {
+	return asTagged[L1StepDerived](u, "kind", "derived")
+}
+
+// AsL1StepRef は、kind が ref の形なら、その型で読む。違えば nil。
+func (u L1StepValue) AsL1StepRef() *L1StepRef {
+	return asTagged[L1StepRef](u, "kind", "ref")
+}
+
+// AsL1StepEnum は、kind が enum の形なら、その型で読む。違えば nil。
+func (u L1StepValue) AsL1StepEnum() *L1StepEnum {
+	return asTagged[L1StepEnum](u, "kind", "enum")
+}
+
+// AsL1StepText は、kind が text の形なら、その型で読む。違えば nil。
+func (u L1StepValue) AsL1StepText() *L1StepText {
+	return asTagged[L1StepText](u, "kind", "text")
+}
+
+// AsL1StepNumber は、kind が number の形なら、その型で読む。違えば nil。
+func (u L1StepValue) AsL1StepNumber() *L1StepNumber {
+	return asTagged[L1StepNumber](u, "kind", "number")
+}
+
+// AsL1StepBinary は、kind が binary の形なら、その型で読む。違えば nil。
+func (u L1StepValue) AsL1StepBinary() *L1StepBinary {
+	return asTagged[L1StepBinary](u, "kind", "binary")
+}
+
+// AsL1StepTyped は、kind が typed の形なら、その型で読む。違えば nil。
+func (u L1StepValue) AsL1StepTyped() *L1StepTyped {
+	return asTagged[L1StepTyped](u, "kind", "typed")
+}
+
+// AsL1StepList は、kind が list の形なら、その型で読む。違えば nil。
+func (u L1StepValue) AsL1StepList() *L1StepList {
+	return asTagged[L1StepList](u, "kind", "list")
+}
+
+// AsL1StepToken は、kind が token の形なら、その型で読む。違えば nil。
+func (u L1StepValue) AsL1StepToken() *L1StepToken {
+	return asTagged[L1StepToken](u, "kind", "token")
+}
+
+// L1StepNull: 省略値（$）
+type L1StepNull struct {
+	// 値の型
+	Kind string `json:"kind,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m L1StepNull) MarshalJSON() ([]byte, error) {
+	type plain L1StepNull
+	m.Kind = "null"
+	return json.Marshal(plain(m))
+}
+
+// L1StepDerived: 導出値（*）
+type L1StepDerived struct {
+	// 値の型
+	Kind string `json:"kind,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m L1StepDerived) MarshalJSON() ([]byte, error) {
+	type plain L1StepDerived
+	m.Kind = "derived"
+	return json.Marshal(plain(m))
+}
+
+// L1StepRef: インスタンス参照（#n）
+type L1StepRef struct {
+	// 値の型
+	Kind string `json:"kind,omitempty"`
+
+	// 参照先のインスタンス番号（10 進文字列）
+	Instance *string `json:"instance,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m L1StepRef) MarshalJSON() ([]byte, error) {
+	type plain L1StepRef
+	m.Kind = "ref"
+	return json.Marshal(plain(m))
+}
+
+// L1StepEnum: 列挙値（.E.）
+type L1StepEnum struct {
+	// 値の型
+	Kind string `json:"kind,omitempty"`
+
+	// ドットの内側の名前
+	Value *string `json:"value,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m L1StepEnum) MarshalJSON() ([]byte, error) {
+	type plain L1StepEnum
+	m.Kind = "enum"
+	return json.Marshal(plain(m))
+}
+
+// L1StepText: 文字列リテラル。出力では raw_hex と quote を必ず返し、妥当な UTF-8 なら raw_text も添える。入力では raw_hex か raw_text のどちらか一方を指定する
+type L1StepText struct {
+	// 値の型
+	Kind string `json:"kind,omitempty"`
+
+	// 囲みの内側の生バイト列（小文字 16 進、エスケープ展開なし）
+	RawHex *string `json:"raw_hex,omitempty"`
+
+	// 囲みの内側の UTF-8 文字列（エスケープ展開なし）
+	RawText *string `json:"raw_text,omitempty"`
+
+	// 囲み方。省略時は plain
+	Quote *L1StepQuote `json:"quote,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m L1StepText) MarshalJSON() ([]byte, error) {
+	type plain L1StepText
+	m.Kind = "text"
+	return json.Marshal(plain(m))
+}
+
+// L1StepNumber: 数値トークン（元の表記のまま）
+type L1StepNumber struct {
+	// 値の型
+	Kind string `json:"kind,omitempty"`
+
+	// 数値の元の表記
+	Raw *string `json:"raw,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m L1StepNumber) MarshalJSON() ([]byte, error) {
+	type plain L1StepNumber
+	m.Kind = "number"
+	return json.Marshal(plain(m))
+}
+
+// L1StepBinary: バイナリリテラル（"..." の内側）
+type L1StepBinary struct {
+	// 値の型
+	Kind string `json:"kind,omitempty"`
+
+	// 引用符の内側の 16 進表記
+	Raw *string `json:"raw,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m L1StepBinary) MarshalJSON() ([]byte, error) {
+	type plain L1StepBinary
+	m.Kind = "binary"
+	return json.Marshal(plain(m))
+}
+
+// L1StepTyped: 型つきパラメーター（TYPE_NAME(...)）
+type L1StepTyped struct {
+	// 値の型
+	Kind string `json:"kind,omitempty"`
+
+	// 型の名前
+	Name *string `json:"name,omitempty"`
+
+	// 内側の引数一覧
+	Args []L1StepValue `json:"args,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m L1StepTyped) MarshalJSON() ([]byte, error) {
+	type plain L1StepTyped
+	m.Kind = "typed"
+	return json.Marshal(plain(m))
+}
+
+// L1StepList: リストパラメーター（(...)）
+type L1StepList struct {
+	// 値の型
+	Kind string `json:"kind,omitempty"`
+
+	// 要素の一覧
+	Items []L1StepValue `json:"items,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m L1StepList) MarshalJSON() ([]byte, error) {
+	type plain L1StepList
+	m.Kind = "list"
+	return json.Marshal(plain(m))
+}
+
+// L1StepToken: SFC フィーチャコメント内の囲まない値。出力では raw_hex を必ず返し、妥当な UTF-8 なら raw_text も添える。入力では raw_hex か raw_text のどちらか一方を指定する
+type L1StepToken struct {
+	// 値の型
+	Kind string `json:"kind,omitempty"`
+
+	// 生バイト列（小文字 16 進）
+	RawHex *string `json:"raw_hex,omitempty"`
+
+	// UTF-8 文字列
+	RawText *string `json:"raw_text,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m L1StepToken) MarshalJSON() ([]byte, error) {
+	type plain L1StepToken
+	m.Kind = "token"
+	return json.Marshal(plain(m))
+}
+
+// L1ApplyRequest: 開いた DXF・DWG・JWW・SXF・IFC の L1 ファイルモデルに、文書ハッシュとレコードハッシュを前提条件とした低水準変更をトランザクションで原子的に適用する（決定 0008・0012）。未変更レコードは元のバイト列を保ち、失敗・予算超過・中断では文書を一切変えない。成功後は L2 キャッシュと常駐文書エンジンを安全に破棄・再同期し、書き戻したファイルを blobs の file で返す。マイナーバージョン 126 から
+type L1ApplyRequest struct {
+	// メッセージのスキーマのメジャーバージョン。今は 1
+	V *int64 `json:"v,omitempty"`
+
+	// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+	Budget *Budget `json:"budget,omitempty"`
+
+	// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+	Partial *bool `json:"partial,omitempty"`
+
+	// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+	MaxPlaces *int64 `json:"max_places,omitempty"`
+
+	// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+	TimeLimitMs *int64 `json:"time_limit_ms,omitempty"`
+
+	// op の名前
+	Op string `json:"op,omitempty"`
+
+	// 文書の名前。open または create で開いた DXF・DWG・JWW・SXF・IFC の文書
+	Doc *string `json:"doc,omitempty"`
+
+	// 変更前の文書ハッシュ。現在の文書ハッシュと一致しないときは何も変えずに失敗する
+	Hash *string `json:"hash,omitempty"`
+
+	// 1 つのトランザクションで原子的に適用する L1 変更の一覧。レコード番号はすべて変更前の文書の位置で指す
+	Edits []L1Edit `json:"edits,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m L1ApplyRequest) MarshalJSON() ([]byte, error) {
+	type plain L1ApplyRequest
+	m.Op = "l1_apply"
+	return json.Marshal(plain(m))
+}
+
+// L1Edit: L1 トランザクションの 1 件の変更（置換・削除・挿入）
+//
+// 読んだ JSON をそのまま持つ。形は As で始まるメソッドで読み、L1EditOf で作る。
+type L1Edit json.RawMessage
+
+// L1EditOf は、形の値を JSON にして L1Edit にする。
+func L1EditOf(value any) (L1Edit, error) {
+	data, err := json.Marshal(value)
+	return L1Edit(data), err
+}
+
+// MarshalJSON は、持っている JSON をそのまま書く。
+func (u L1Edit) MarshalJSON() ([]byte, error) {
+	return rawJSON(u), nil
+}
+
+// UnmarshalJSON は、読んだ JSON をそのまま持つ。
+func (u *L1Edit) UnmarshalJSON(data []byte) error {
+	*u = append((*u)[:0], data...)
+	return nil
+}
+
+// AsL1ReplaceEdit は、kind が replace の形なら、その型で読む。違えば nil。
+func (u L1Edit) AsL1ReplaceEdit() *L1ReplaceEdit {
+	return asTagged[L1ReplaceEdit](u, "kind", "replace")
+}
+
+// AsL1RemoveEdit は、kind が remove の形なら、その型で読む。違えば nil。
+func (u L1Edit) AsL1RemoveEdit() *L1RemoveEdit {
+	return asTagged[L1RemoveEdit](u, "kind", "remove")
+}
+
+// AsL1InsertEdit は、kind が insert の形なら、その型で読む。違えば nil。
+func (u L1Edit) AsL1InsertEdit() *L1InsertEdit {
+	return asTagged[L1InsertEdit](u, "kind", "insert")
+}
+
+// L1ReplaceEdit: 既存の L1 レコードを置換する。元のレコード番号とレコードハッシュが一致しないときは失敗する。raw_bytes_hex・body_hex・dxf_tags・step のうち形式に対応する 1 つだけを指定する
+type L1ReplaceEdit struct {
+	// 変更の種類
+	Kind string `json:"kind,omitempty"`
+
+	// 置換する元の L1 レコード番号（0 から数える）
+	Record *int64 `json:"record,omitempty"`
+
+	// 置換するレコードの期待するレコードハッシュ（l1:...）
+	Hash *string `json:"hash,omitempty"`
+
+	// レコード全体の新しい原本バイト列（小文字・大文字 16 進）。DXF・SXF・IFC・JWW（ヘッダー・画像・末尾）に使う
+	RawBytesHex *string `json:"raw_bytes_hex,omitempty"`
+
+	// 枠やタグを除いた本体バイト列（16 進）。DWG のオブジェクトデータ（MS の後から CRC の前まで）と、JWW の図形・ブロック定義の本体に使う
+	BodyHex *string `json:"body_hex,omitempty"`
+
+	// DXF（ASCII・バイナリ）または対応する DWG レコードの新しいタグ一覧。先頭タグ（コード 0）の種類は元のレコードと一致させる
+	DxfTags []L1DxfTagInput `json:"dxf_tags,omitempty"`
+
+	// SXF・IFC レコードの新しい STEP 構造とパラメーター
+	Step *L1StepEdit `json:"step,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m L1ReplaceEdit) MarshalJSON() ([]byte, error) {
+	type plain L1ReplaceEdit
+	m.Kind = "replace"
+	return json.Marshal(plain(m))
+}
+
+// L1RemoveEdit: 既存の L1 レコードを削除する。構造を区切るレコードは削除できない
+type L1RemoveEdit struct {
+	// 変更の種類
+	Kind string `json:"kind,omitempty"`
+
+	// 削除する元の L1 レコード番号（0 から数える）
+	Record *int64 `json:"record,omitempty"`
+
+	// 削除するレコードの期待するレコードハッシュ（l1:...）
+	Hash *string `json:"hash,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m L1RemoveEdit) MarshalJSON() ([]byte, error) {
+	type plain L1RemoveEdit
+	m.Kind = "remove"
+	return json.Marshal(plain(m))
+}
+
+// L1InsertEdit: 新しい L1 レコードを挿入する。raw_bytes_hex・body_hex・dxf_tags・step のうち形式に対応する 1 つだけを指定する
+type L1InsertEdit struct {
+	// 変更の種類
+	Kind string `json:"kind,omitempty"`
+
+	// 挿入位置（この元のレコード番号の手前に挿入する）。DXF では必須、DWG・JWW・SXF・IFC では省略すると末尾（DATA の ENDSEC の手前など）に足す
+	Before *int64 `json:"before,omitempty"`
+
+	// 挿入するレコード全体の生バイト列（16 進）。DXF・SXF・IFC に使う
+	RawBytesHex *string `json:"raw_bytes_hex,omitempty"`
+
+	// 挿入する本体バイト列（16 進）。DWG のオブジェクトデータと JWW の図形本体に使う
+	BodyHex *string `json:"body_hex,omitempty"`
+
+	// DXF に挿入するレコードのタグ一覧。最初のタグはグループコード 0、ほかは 0 以外にする
+	DxfTags []L1DxfTagInput `json:"dxf_tags,omitempty"`
+
+	// SXF・IFC に挿入する STEP レコードの構造とパラメーター
+	Step *L1StepEdit `json:"step,omitempty"`
+
+	// DWG に挿入するオブジェクトの新しいハンドル（接頭辞なしの 16 進）。既存のハンドルと重複させない
+	Handle *string `json:"handle,omitempty"`
+
+	// JWW に挿入する図形の MFC CArchive クラス名（CDataSen など）
+	ClassName *string `json:"class_name,omitempty"`
+
+	// JWW に挿入する図形の MFC CArchive スキーマ番号。省略時は既存のクラス定義から引く
+	ClassSchema *int64 `json:"class_schema,omitempty"`
+
+	// JWW でブロック定義の中に挿入するときの親ブロック定義のレコード番号
+	BlockRecord *int64 `json:"block_record,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m L1InsertEdit) MarshalJSON() ([]byte, error) {
+	type plain L1InsertEdit
+	m.Kind = "insert"
+	return json.Marshal(plain(m))
+}
+
+// L1DxfTagInput: DXF・DWG のタグの入力。value_hex か value_text のどちらか一方を指定する
+type L1DxfTagInput struct {
+	// グループコード
+	Code *int64 `json:"code,omitempty"`
+
+	// 値の生バイト列（16 進、改行不可）
+	ValueHex *string `json:"value_hex,omitempty"`
+
+	// 値の UTF-8 文字列（改行不可）
+	ValueText *string `json:"value_text,omitempty"`
+}
+
+// L1StepEdit: SXF・IFC の STEP レコードの構造化入力
+type L1StepEdit struct {
+	// インスタンス番号（#n の n、10 進文字列）。DATA 内の実体や SFC フィーチャでは指定し、HEADER 文では省略する
+	Instance *string `json:"instance,omitempty"`
+
+	// SFC のフィーチャコメントの開始マーカー（/*SXF・/*SXF3・/*SXF3.1）。通常の STEP 文では省略する
+	SfcMarker *string `json:"sfc_marker,omitempty"`
+
+	// レコードの形。省略時は parts が 1 件なら entity、2 件以上なら complex
+	Form *L1StepForm `json:"form,omitempty"`
+
+	// 部分（名前と引数）の一覧。1 件以上
+	Parts []L1StepPart `json:"parts,omitempty"`
+}
+
+// L1ApplyResult: L1 トランザクション編集の結果。書き戻したファイルは blobs の file で返す
+type L1ApplyResult struct {
+	// 文書の名前
+	Doc *string `json:"doc,omitempty"`
+
+	// 形式の名前（dxf・dwg・jww・sxf・ifc）
+	Format *string `json:"format,omitempty"`
+
+	// 書き戻した後の新しい文書ハッシュ
+	Hash *string `json:"hash,omitempty"`
+
+	// 適用した変更の件数
+	Applied *int64 `json:"applied,omitempty"`
+
+	// 書き戻した後の L1 レコード総数
+	RecordCount *int64 `json:"record_count,omitempty"`
+
+	// 挿入または削除により元のレコード番号がずれたか
+	RecordsShifted *bool `json:"records_shifted,omitempty"`
+}
+
 // OpCapabilities は、op の名前 capabilities。
 const OpCapabilities = "capabilities"
 
@@ -11354,3 +12367,12 @@ const OpExtractTables = "extract_tables"
 
 // OpTiles3dExport は、op の名前 tiles3d_export。
 const OpTiles3dExport = "tiles3d_export"
+
+// OpL1Records は、op の名前 l1_records。
+const OpL1Records = "l1_records"
+
+// OpL1Record は、op の名前 l1_record。
+const OpL1Record = "l1_record"
+
+// OpL1Apply は、op の名前 l1_apply。
+const OpL1Apply = "l1_apply"

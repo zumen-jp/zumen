@@ -75,6 +75,9 @@ namespace Zumen.Messages
             ["drawing_diff"] = typeof(DrawingDiffRequest),
             ["extract_tables"] = typeof(ExtractTablesRequest),
             ["tiles3d_export"] = typeof(Tiles3dExportRequest),
+            ["l1_records"] = typeof(L1RecordsRequest),
+            ["l1_record"] = typeof(L1RecordRequest),
+            ["l1_apply"] = typeof(L1ApplyRequest),
         };
     }
 
@@ -17583,6 +17586,1270 @@ namespace Zumen.Messages
         public string DecimalSeparator { get; init; } = default!;
     }
 
+    /// <summary>
+    /// 開いた DXF・DWG・JWW・SXF・IFC の L1 ファイルモデルのレコード一覧をページで返す（決定 0008・0012）。未知レコードも含めて元の順で返し、出所のセクション・種類・キーで絞り込める。マイナーバージョン 126 から
+    /// </summary>
+    public sealed record L1RecordsRequest
+    {
+        /// <summary>
+        /// メッセージのスキーマのメジャーバージョン。今は 1
+        /// </summary>
+        [JsonPropertyName("v")]
+        public ulong V { get; init; }
+
+        /// <summary>
+        /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+        /// </summary>
+        [JsonPropertyName("budget")]
+        public Budget? Budget { get; init; }
+
+        /// <summary>
+        /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+        /// </summary>
+        [JsonPropertyName("partial")]
+        public bool? Partial { get; init; }
+
+        /// <summary>
+        /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+        /// </summary>
+        [JsonPropertyName("max_places")]
+        public ulong? MaxPlaces { get; init; }
+
+        /// <summary>
+        /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+        /// </summary>
+        [JsonPropertyName("time_limit_ms")]
+        public ulong? TimeLimitMs { get; init; }
+
+        /// <summary>
+        /// op の名前
+        /// </summary>
+        [JsonPropertyName("op")]
+        public string Op { get; init; } = "l1_records";
+
+        /// <summary>
+        /// 文書の名前。open または create で開いた DXF・DWG・JWW・SXF・IFC の文書
+        /// </summary>
+        [JsonPropertyName("doc")]
+        public string Doc { get; init; } = default!;
+
+        /// <summary>
+        /// 絞り込んだ後の、返す最初の位置。前の応答の next_offset を渡す。書かなければ 0
+        /// </summary>
+        [JsonPropertyName("offset")]
+        public ulong? Offset { get; init; }
+
+        /// <summary>
+        /// 返すレコードの数の上限。書かなければ 1000
+        /// </summary>
+        [JsonPropertyName("limit")]
+        public uint? Limit { get; init; }
+
+        /// <summary>
+        /// 絞り込むセクション・コンテナーの名前（DXF の ENTITIES・OBJECTS、DWG の ENTITIES・TABLES、JWW の header・entities・block/N、SXF・IFC の HEADER・DATA など）。ASCII の大文字と小文字を区別しない
+        /// </summary>
+        [JsonPropertyName("section")]
+        public string? Section { get; init; }
+
+        /// <summary>
+        /// 絞り込むレコードの種類の名前（LINE・XRECORD・CDataSen・line_feature・IFCWALL など）。一覧内は OR、ASCII の大文字と小文字を区別しない。空の一覧なら結果は空
+        /// </summary>
+        [JsonPropertyName("kinds")]
+        public IReadOnlyList<string>? Kinds { get; init; }
+
+        /// <summary>
+        /// 絞り込む AutoCAD のハンドル。接頭辞なし、1〜16 桁の 16 進の文字列。大文字と小文字を区別せず数値で比べる。instance とは同時に指定できない
+        /// </summary>
+        [JsonPropertyName("handle")]
+        public string? Handle { get; init; }
+
+        /// <summary>
+        /// 絞り込む STEP・SXF・IFC のインスタンスの番号（#n の n）。1〜20 桁の符号なし 64 bit 整数の 10 進文字列。handle とは同時に指定できない
+        /// </summary>
+        [JsonPropertyName("instance")]
+        public string? Instance { get; init; }
+    }
+
+    /// <summary>
+    /// L1 ファイルモデルのレコード一覧。offset から limit 個まで
+    /// </summary>
+    public sealed record L1RecordsResult
+    {
+        /// <summary>
+        /// 文書の名前
+        /// </summary>
+        [JsonPropertyName("doc")]
+        public string Doc { get; init; } = default!;
+
+        /// <summary>
+        /// 形式の名前（dxf・dwg・jww・sxf・ifc）
+        /// </summary>
+        [JsonPropertyName("format")]
+        public string Format { get; init; } = default!;
+
+        /// <summary>
+        /// 現在の文書のハッシュ。l1_apply の前提条件に使う
+        /// </summary>
+        [JsonPropertyName("hash")]
+        public string Hash { get; init; } = default!;
+
+        /// <summary>
+        /// レコードの要約。文書の元の順
+        /// </summary>
+        [JsonPropertyName("items")]
+        public IReadOnlyList<L1RecordSummary> Items { get; init; } = default!;
+
+        /// <summary>
+        /// 絞り込んだ後のレコードの総数
+        /// </summary>
+        [JsonPropertyName("total")]
+        public ulong Total { get; init; }
+
+        /// <summary>
+        /// 続きの最初の位置。続きがなければ持たない
+        /// </summary>
+        [JsonPropertyName("next_offset")]
+        public ulong? NextOffset { get; init; }
+    }
+
+    /// <summary>
+    /// L1 ファイルモデルの 1 つのレコードの要約
+    /// </summary>
+    public sealed record L1RecordSummary
+    {
+        /// <summary>
+        /// L1 のレコード番号（0 から数える）
+        /// </summary>
+        [JsonPropertyName("record")]
+        public ulong Record { get; init; }
+
+        /// <summary>
+        /// 形式が決めるレコードの種類（LINE・XRECORD・CDataSen・line_feature・IFCWALL など）
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = default!;
+
+        /// <summary>
+        /// 属するセクションまたはコンテナー。なければ持たない
+        /// </summary>
+        [JsonPropertyName("section")]
+        public string? Section { get; init; }
+
+        /// <summary>
+        /// 形式固有の識別キー（ハンドル・インスタンス番号・名前・親ブロック・型番号など）。なければ持たない
+        /// </summary>
+        [JsonPropertyName("key")]
+        public L1RecordKey? Key { get; init; }
+
+        /// <summary>
+        /// 元のバイト範囲（start から end の手前まで）。R2004 以降の DWG は展開した AcDb:AcDbObjects セクション内の位置
+        /// </summary>
+        [JsonPropertyName("bytes")]
+        public ByteRange? Bytes { get; init; }
+
+        /// <summary>
+        /// レコードの原本バイト長（バイト）
+        /// </summary>
+        [JsonPropertyName("size")]
+        public ulong Size { get; init; }
+
+        /// <summary>
+        /// レコードの原本バイト列のハッシュ（l1: と 32 桁の 16 進）。l1_apply の前提条件に使う
+        /// </summary>
+        [JsonPropertyName("hash")]
+        public string Hash { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// L1 レコードの形式固有キー
+    /// </summary>
+    public sealed record L1RecordKey
+    {
+        /// <summary>
+        /// AutoCAD のハンドル。接頭辞なしの大文字の 16 進
+        /// </summary>
+        [JsonPropertyName("handle")]
+        public string? Handle { get; init; }
+
+        /// <summary>
+        /// STEP・SXF・IFC のインスタンス番号（#n の n）。10 進文字列
+        /// </summary>
+        [JsonPropertyName("instance")]
+        public string? Instance { get; init; }
+
+        /// <summary>
+        /// セクション・表・ブロック・画像などの名前
+        /// </summary>
+        [JsonPropertyName("name")]
+        public string? Name { get; init; }
+
+        /// <summary>
+        /// JWW でブロック定義の中に属するときの親ブロック定義のレコード番号
+        /// </summary>
+        [JsonPropertyName("block")]
+        public ulong? Block { get; init; }
+
+        /// <summary>
+        /// DWG のオブジェクト型番号（BS）
+        /// </summary>
+        [JsonPropertyName("type_code")]
+        public uint? TypeCode { get; init; }
+    }
+
+    /// <summary>
+    /// 開いた DXF・DWG・JWW・SXF・IFC の指定した L1 レコードの生フィールド一覧と原本バイト列（文字コード変換なし）を返す（決定 0008・0012）。マイナーバージョン 126 から
+    /// </summary>
+    public sealed record L1RecordRequest
+    {
+        /// <summary>
+        /// メッセージのスキーマのメジャーバージョン。今は 1
+        /// </summary>
+        [JsonPropertyName("v")]
+        public ulong V { get; init; }
+
+        /// <summary>
+        /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+        /// </summary>
+        [JsonPropertyName("budget")]
+        public Budget? Budget { get; init; }
+
+        /// <summary>
+        /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+        /// </summary>
+        [JsonPropertyName("partial")]
+        public bool? Partial { get; init; }
+
+        /// <summary>
+        /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+        /// </summary>
+        [JsonPropertyName("max_places")]
+        public ulong? MaxPlaces { get; init; }
+
+        /// <summary>
+        /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+        /// </summary>
+        [JsonPropertyName("time_limit_ms")]
+        public ulong? TimeLimitMs { get; init; }
+
+        /// <summary>
+        /// op の名前
+        /// </summary>
+        [JsonPropertyName("op")]
+        public string Op { get; init; } = "l1_record";
+
+        /// <summary>
+        /// 文書の名前。open または create で開いた DXF・DWG・JWW・SXF・IFC の文書
+        /// </summary>
+        [JsonPropertyName("doc")]
+        public string Doc { get; init; } = default!;
+
+        /// <summary>
+        /// L1 のレコード番号（0 から数える）
+        /// </summary>
+        [JsonPropertyName("record")]
+        public ulong Record { get; init; }
+    }
+
+    /// <summary>
+    /// L1 レコードの生フィールドと原本バイト列
+    /// </summary>
+    public sealed record L1RecordResult
+    {
+        /// <summary>
+        /// 文書の名前
+        /// </summary>
+        [JsonPropertyName("doc")]
+        public string Doc { get; init; } = default!;
+
+        /// <summary>
+        /// 形式の名前（dxf・dwg・jww・sxf・ifc）
+        /// </summary>
+        [JsonPropertyName("format")]
+        public string Format { get; init; } = default!;
+
+        /// <summary>
+        /// 現在の文書のハッシュ
+        /// </summary>
+        [JsonPropertyName("hash")]
+        public string Hash { get; init; } = default!;
+
+        /// <summary>
+        /// レコードの要約（番号・種類・キー・範囲・サイズ・レコードハッシュ）
+        /// </summary>
+        [JsonPropertyName("summary")]
+        public L1RecordSummary Summary { get; init; } = default!;
+
+        /// <summary>
+        /// 文字コード変換を行わない原本バイト列。1 バイトを小文字の 16 進 2 桁にした文字列
+        /// </summary>
+        [JsonPropertyName("raw_bytes")]
+        public string RawBytes { get; init; } = default!;
+
+        /// <summary>
+        /// 形式固有の生フィールド一覧
+        /// </summary>
+        [JsonPropertyName("data")]
+        public JsonAny Data { get; init; }
+    }
+
+    /// <summary>
+    /// 形式ごとの L1 レコードの生フィールド表現
+    /// </summary>
+    public static class L1RecordData
+    {
+        /// <summary>タグのフィールドの名前</summary>
+        public const string Tag = "kind";
+
+        /// <summary>タグの値と、その形の型</summary>
+        public static readonly IReadOnlyDictionary<string, global::System.Type> Variants = new Dictionary<string, global::System.Type>
+        {
+            ["dxf"] = typeof(L1DxfRecord),
+            ["dwg"] = typeof(L1DwgRecord),
+            ["jww"] = typeof(L1JwwRecord),
+            ["step"] = typeof(L1StepRecord),
+        };
+    }
+
+    /// <summary>
+    /// DXF レコードのグループコードと生値の一覧
+    /// </summary>
+    public sealed record L1DxfRecord
+    {
+        /// <summary>
+        /// データ表現の種類
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = "dxf";
+
+        /// <summary>
+        /// バイナリ DXF か
+        /// </summary>
+        [JsonPropertyName("binary")]
+        public bool Binary { get; init; }
+
+        /// <summary>
+        /// レコード内のタグ。元の順
+        /// </summary>
+        [JsonPropertyName("tags")]
+        public IReadOnlyList<L1DxfTag> Tags { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// DXF・DWG のグループコードと生の値
+    /// </summary>
+    public sealed record L1DxfTag
+    {
+        /// <summary>
+        /// グループコード
+        /// </summary>
+        [JsonPropertyName("code")]
+        public int Code { get; init; }
+
+        /// <summary>
+        /// 値の生バイト列（改行を含まない）。1 バイトを小文字の 16 進 2 桁にした文字列
+        /// </summary>
+        [JsonPropertyName("value_hex")]
+        public string ValueHex { get; init; } = default!;
+
+        /// <summary>
+        /// 値の生バイト列が妥当な UTF-8 のときだけ添える文字列。UTF-8 でないバイト列では持たない
+        /// </summary>
+        [JsonPropertyName("value_text")]
+        public string? ValueText { get; init; }
+
+        /// <summary>
+        /// ASCII DXF における元のバイト範囲（グループコードの行頭から値の改行末尾まで）。バイナリ DXF と DWG では持たない
+        /// </summary>
+        [JsonPropertyName("bytes")]
+        public ByteRange? Bytes { get; init; }
+    }
+
+    /// <summary>
+    /// DWG オブジェクトレコードの生データと復号フィールド
+    /// </summary>
+    public sealed record L1DwgRecord
+    {
+        /// <summary>
+        /// データ表現の種類
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = "dwg";
+
+        /// <summary>
+        /// DWG のバージョン文字列（AC1015・AC1018・AC1021・AC1024・AC1027・AC1032 など）
+        /// </summary>
+        [JsonPropertyName("version")]
+        public string Version { get; init; } = default!;
+
+        /// <summary>
+        /// ヘッダーの $DWGCODEPAGE の数値
+        /// </summary>
+        [JsonPropertyName("code_page")]
+        public uint CodePage { get; init; }
+
+        /// <summary>
+        /// オブジェクトのハンドル（大文字の 16 進）
+        /// </summary>
+        [JsonPropertyName("handle")]
+        public string Handle { get; init; } = default!;
+
+        /// <summary>
+        /// オブジェクトの型番号（BS）
+        /// </summary>
+        [JsonPropertyName("type_code")]
+        public uint TypeCode { get; init; }
+
+        /// <summary>
+        /// R2010 以降のハンドルストリーム開始ビット位置。R2007 以前では持たない
+        /// </summary>
+        [JsonPropertyName("handles_bit_offset")]
+        public ulong? HandlesBitOffset { get; init; }
+
+        /// <summary>
+        /// 大きさ（MS）の後から CRC の前までのオブジェクトデータ。1 バイトを小文字の 16 進 2 桁にした文字列。l1_apply の body_hex に渡せる
+        /// </summary>
+        [JsonPropertyName("object_data_hex")]
+        public string ObjectDataHex { get; init; } = default!;
+
+        /// <summary>
+        /// 共有オブジェクト表へ復号できたグループコードと生値の一覧。未対応・破損オブジェクトでは空または最小限
+        /// </summary>
+        [JsonPropertyName("tags")]
+        public IReadOnlyList<L1DxfTag>? Tags { get; init; }
+    }
+
+    /// <summary>
+    /// JWW レコードの構造化フィールドと本体バイト列
+    /// </summary>
+    public sealed record L1JwwRecord
+    {
+        /// <summary>
+        /// データ表現の種類
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = "jww";
+
+        /// <summary>
+        /// JWW のバージョン番号
+        /// </summary>
+        [JsonPropertyName("version")]
+        public ulong Version { get; init; }
+
+        /// <summary>
+        /// JWW レコードの分類
+        /// </summary>
+        [JsonPropertyName("record_kind")]
+        public string RecordKind { get; init; } = default!;
+
+        /// <summary>
+        /// MFC CArchive のクラス名（図形・ブロック定義のみ）
+        /// </summary>
+        [JsonPropertyName("class_name")]
+        public string? ClassName { get; init; }
+
+        /// <summary>
+        /// MFC CArchive のスキーマ番号（図形・ブロック定義のみ）
+        /// </summary>
+        [JsonPropertyName("class_schema")]
+        public uint? ClassSchema { get; init; }
+
+        /// <summary>
+        /// MFC CArchive のタグ形式（図形・ブロック定義のみ）
+        /// </summary>
+        [JsonPropertyName("tag_kind")]
+        public string? TagKind { get; init; }
+
+        /// <summary>
+        /// ブロック定義内の図形のときの親ブロック定義のレコード番号
+        /// </summary>
+        [JsonPropertyName("block_record")]
+        public ulong? BlockRecord { get; init; }
+
+        /// <summary>
+        /// 本体部分の元のバイト範囲（図形・ブロック定義はタグの後ろ）
+        /// </summary>
+        [JsonPropertyName("body_bytes")]
+        public ByteRange BodyBytes { get; init; } = default!;
+
+        /// <summary>
+        /// 本体部分の生バイト列（小文字 16 進）。図形の本体の置き換えでは l1_apply の body_hex に渡せる
+        /// </summary>
+        [JsonPropertyName("body_hex")]
+        public string BodyHex { get; init; } = default!;
+
+        /// <summary>
+        /// レコード先頭から読めた生フィールドの一覧
+        /// </summary>
+        [JsonPropertyName("fields")]
+        public IReadOnlyList<L1NamedField>? Fields { get; init; }
+    }
+
+    /// <summary>
+    /// JWW レコードの種類
+    /// </summary>
+    public static class L1JwwRecordKind
+    {
+        /// <summary>header</summary>
+        public const string Header = "header";
+        /// <summary>entity</summary>
+        public const string Entity = "entity";
+        /// <summary>block</summary>
+        public const string Block = "block";
+        /// <summary>null</summary>
+        public const string Null = "null";
+        /// <summary>image_count</summary>
+        public const string ImageCount = "image_count";
+        /// <summary>image</summary>
+        public const string Image = "image";
+        /// <summary>trailer</summary>
+        public const string Trailer = "trailer";
+    }
+
+    /// <summary>
+    /// JWW の MFC CArchive オブジェクトタグの形式
+    /// </summary>
+    public static class L1JwwTagKind
+    {
+        /// <summary>new</summary>
+        public const string New = "new";
+        /// <summary>known</summary>
+        public const string Known = "known";
+        /// <summary>big</summary>
+        public const string Big = "big";
+    }
+
+    /// <summary>
+    /// 名前つきの生フィールド
+    /// </summary>
+    public sealed record L1NamedField
+    {
+        /// <summary>
+        /// フィールドの名前
+        /// </summary>
+        [JsonPropertyName("name")]
+        public string Name { get; init; } = default!;
+
+        /// <summary>
+        /// フィールドの生値
+        /// </summary>
+        [JsonPropertyName("value")]
+        public JsonAny Value { get; init; }
+    }
+
+    /// <summary>
+    /// 構造化生フィールドの値
+    /// </summary>
+    public static class L1FieldValue
+    {
+        /// <summary>タグのフィールドの名前</summary>
+        public const string Tag = "kind";
+
+        /// <summary>タグの値と、その形の型</summary>
+        public static readonly IReadOnlyDictionary<string, global::System.Type> Variants = new Dictionary<string, global::System.Type>
+        {
+            ["int"] = typeof(L1FieldInt),
+            ["float"] = typeof(L1FieldFloat),
+            ["text"] = typeof(L1FieldText),
+            ["bytes"] = typeof(L1FieldBytes),
+        };
+    }
+
+    /// <summary>
+    /// 整数フィールド
+    /// </summary>
+    public sealed record L1FieldInt
+    {
+        /// <summary>
+        /// 値の型
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = "int";
+
+        /// <summary>
+        /// 整数の値
+        /// </summary>
+        [JsonPropertyName("value")]
+        public long Value { get; init; }
+    }
+
+    /// <summary>
+    /// 実数フィールド
+    /// </summary>
+    public sealed record L1FieldFloat
+    {
+        /// <summary>
+        /// 値の型
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = "float";
+
+        /// <summary>
+        /// 有限の実数の値
+        /// </summary>
+        [JsonPropertyName("value")]
+        public double Value { get; init; }
+    }
+
+    /// <summary>
+    /// UTF-8 文字列フィールド
+    /// </summary>
+    public sealed record L1FieldText
+    {
+        /// <summary>
+        /// 値の型
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = "text";
+
+        /// <summary>
+        /// 文字列の値
+        /// </summary>
+        [JsonPropertyName("value")]
+        public string Value { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// 生バイト列フィールド
+    /// </summary>
+    public sealed record L1FieldBytes
+    {
+        /// <summary>
+        /// 値の型
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = "bytes";
+
+        /// <summary>
+        /// 1 バイトを小文字の 16 進 2 桁にした文字列
+        /// </summary>
+        [JsonPropertyName("hex")]
+        public string Hex { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// ISO 10303-21（SXF の SFC・P21 および IFC）のレコードの生構造とパラメーター一覧
+    /// </summary>
+    public sealed record L1StepRecord
+    {
+        /// <summary>
+        /// データ表現の種類
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = "step";
+
+        /// <summary>
+        /// STEP の方言
+        /// </summary>
+        [JsonPropertyName("mode")]
+        public string Mode { get; init; } = default!;
+
+        /// <summary>
+        /// レコードの形
+        /// </summary>
+        [JsonPropertyName("form")]
+        public string Form { get; init; } = default!;
+
+        /// <summary>
+        /// インスタンス番号（#n の n）。ヘッダー文と語では持たない
+        /// </summary>
+        [JsonPropertyName("instance")]
+        public string? Instance { get; init; }
+
+        /// <summary>
+        /// SFC のフィーチャコメントの開始マーカー（/*SXF・/*SXF3・/*SXF3.1）。通常の文では持たない
+        /// </summary>
+        [JsonPropertyName("sfc_marker")]
+        public string? SfcMarker { get; init; }
+
+        /// <summary>
+        /// レコードを構成する部分（名前と引数）。語と通常実体は 1 件、複合インスタンスは書いた順
+        /// </summary>
+        [JsonPropertyName("parts")]
+        public IReadOnlyList<L1StepPart> Parts { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// ISO 10303-21 ベース形式の区分
+    /// </summary>
+    public static class L1StepMode
+    {
+        /// <summary>ifc</summary>
+        public const string Ifc = "ifc";
+        /// <summary>sxf_p21</summary>
+        public const string SxfP21 = "sxf_p21";
+        /// <summary>sxf_sfc</summary>
+        public const string SxfSfc = "sxf_sfc";
+    }
+
+    /// <summary>
+    /// STEP レコードの形
+    /// </summary>
+    public static class L1StepForm
+    {
+        /// <summary>keyword</summary>
+        public const string Keyword = "keyword";
+        /// <summary>entity</summary>
+        public const string Entity = "entity";
+        /// <summary>complex</summary>
+        public const string Complex = "complex";
+    }
+
+    /// <summary>
+    /// STEP・SFC 文字列の囲み方
+    /// </summary>
+    public static class L1StepQuote
+    {
+        /// <summary>plain</summary>
+        public const string Plain = "plain";
+        /// <summary>backslash</summary>
+        public const string Backslash = "backslash";
+    }
+
+    /// <summary>
+    /// STEP レコードの 1 つの部分（実体名・語名と引数の一覧）
+    /// </summary>
+    public sealed record L1StepPart
+    {
+        /// <summary>
+        /// 実体名・フィーチャ名・語名
+        /// </summary>
+        [JsonPropertyName("name")]
+        public string Name { get; init; } = default!;
+
+        /// <summary>
+        /// パラメーターの一覧。元の順
+        /// </summary>
+        [JsonPropertyName("args")]
+        public IReadOnlyList<JsonAny> Args { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// STEP・SFC の生のパラメーター値（文字コード変換・エスケープ展開を行わない）
+    /// </summary>
+    public static class L1StepValue
+    {
+        /// <summary>タグのフィールドの名前</summary>
+        public const string Tag = "kind";
+
+        /// <summary>タグの値と、その形の型</summary>
+        public static readonly IReadOnlyDictionary<string, global::System.Type> Variants = new Dictionary<string, global::System.Type>
+        {
+            ["null"] = typeof(L1StepNull),
+            ["derived"] = typeof(L1StepDerived),
+            ["ref"] = typeof(L1StepRef),
+            ["enum"] = typeof(L1StepEnum),
+            ["text"] = typeof(L1StepText),
+            ["number"] = typeof(L1StepNumber),
+            ["binary"] = typeof(L1StepBinary),
+            ["typed"] = typeof(L1StepTyped),
+            ["list"] = typeof(L1StepList),
+            ["token"] = typeof(L1StepToken),
+        };
+    }
+
+    /// <summary>
+    /// 省略値（$）
+    /// </summary>
+    public sealed record L1StepNull
+    {
+        /// <summary>
+        /// 値の型
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = "null";
+    }
+
+    /// <summary>
+    /// 導出値（*）
+    /// </summary>
+    public sealed record L1StepDerived
+    {
+        /// <summary>
+        /// 値の型
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = "derived";
+    }
+
+    /// <summary>
+    /// インスタンス参照（#n）
+    /// </summary>
+    public sealed record L1StepRef
+    {
+        /// <summary>
+        /// 値の型
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = "ref";
+
+        /// <summary>
+        /// 参照先のインスタンス番号（10 進文字列）
+        /// </summary>
+        [JsonPropertyName("instance")]
+        public string Instance { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// 列挙値（.E.）
+    /// </summary>
+    public sealed record L1StepEnum
+    {
+        /// <summary>
+        /// 値の型
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = "enum";
+
+        /// <summary>
+        /// ドットの内側の名前
+        /// </summary>
+        [JsonPropertyName("value")]
+        public string Value { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// 文字列リテラル。出力では raw_hex と quote を必ず返し、妥当な UTF-8 なら raw_text も添える。入力では raw_hex か raw_text のどちらか一方を指定する
+    /// </summary>
+    public sealed record L1StepText
+    {
+        /// <summary>
+        /// 値の型
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = "text";
+
+        /// <summary>
+        /// 囲みの内側の生バイト列（小文字 16 進、エスケープ展開なし）
+        /// </summary>
+        [JsonPropertyName("raw_hex")]
+        public string? RawHex { get; init; }
+
+        /// <summary>
+        /// 囲みの内側の UTF-8 文字列（エスケープ展開なし）
+        /// </summary>
+        [JsonPropertyName("raw_text")]
+        public string? RawText { get; init; }
+
+        /// <summary>
+        /// 囲み方。省略時は plain
+        /// </summary>
+        [JsonPropertyName("quote")]
+        public string? Quote { get; init; }
+    }
+
+    /// <summary>
+    /// 数値トークン（元の表記のまま）
+    /// </summary>
+    public sealed record L1StepNumber
+    {
+        /// <summary>
+        /// 値の型
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = "number";
+
+        /// <summary>
+        /// 数値の元の表記
+        /// </summary>
+        [JsonPropertyName("raw")]
+        public string Raw { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// バイナリリテラル（"..." の内側）
+    /// </summary>
+    public sealed record L1StepBinary
+    {
+        /// <summary>
+        /// 値の型
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = "binary";
+
+        /// <summary>
+        /// 引用符の内側の 16 進表記
+        /// </summary>
+        [JsonPropertyName("raw")]
+        public string Raw { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// 型つきパラメーター（TYPE_NAME(...)）
+    /// </summary>
+    public sealed record L1StepTyped
+    {
+        /// <summary>
+        /// 値の型
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = "typed";
+
+        /// <summary>
+        /// 型の名前
+        /// </summary>
+        [JsonPropertyName("name")]
+        public string Name { get; init; } = default!;
+
+        /// <summary>
+        /// 内側の引数一覧
+        /// </summary>
+        [JsonPropertyName("args")]
+        public IReadOnlyList<JsonAny> Args { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// リストパラメーター（(...)）
+    /// </summary>
+    public sealed record L1StepList
+    {
+        /// <summary>
+        /// 値の型
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = "list";
+
+        /// <summary>
+        /// 要素の一覧
+        /// </summary>
+        [JsonPropertyName("items")]
+        public IReadOnlyList<JsonAny> Items { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// SFC フィーチャコメント内の囲まない値。出力では raw_hex を必ず返し、妥当な UTF-8 なら raw_text も添える。入力では raw_hex か raw_text のどちらか一方を指定する
+    /// </summary>
+    public sealed record L1StepToken
+    {
+        /// <summary>
+        /// 値の型
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = "token";
+
+        /// <summary>
+        /// 生バイト列（小文字 16 進）
+        /// </summary>
+        [JsonPropertyName("raw_hex")]
+        public string? RawHex { get; init; }
+
+        /// <summary>
+        /// UTF-8 文字列
+        /// </summary>
+        [JsonPropertyName("raw_text")]
+        public string? RawText { get; init; }
+    }
+
+    /// <summary>
+    /// 開いた DXF・DWG・JWW・SXF・IFC の L1 ファイルモデルに、文書ハッシュとレコードハッシュを前提条件とした低水準変更をトランザクションで原子的に適用する（決定 0008・0012）。未変更レコードは元のバイト列を保ち、失敗・予算超過・中断では文書を一切変えない。成功後は L2 キャッシュと常駐文書エンジンを安全に破棄・再同期し、書き戻したファイルを blobs の file で返す。マイナーバージョン 126 から
+    /// </summary>
+    public sealed record L1ApplyRequest
+    {
+        /// <summary>
+        /// メッセージのスキーマのメジャーバージョン。今は 1
+        /// </summary>
+        [JsonPropertyName("v")]
+        public ulong V { get; init; }
+
+        /// <summary>
+        /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+        /// </summary>
+        [JsonPropertyName("budget")]
+        public Budget? Budget { get; init; }
+
+        /// <summary>
+        /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+        /// </summary>
+        [JsonPropertyName("partial")]
+        public bool? Partial { get; init; }
+
+        /// <summary>
+        /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+        /// </summary>
+        [JsonPropertyName("max_places")]
+        public ulong? MaxPlaces { get; init; }
+
+        /// <summary>
+        /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+        /// </summary>
+        [JsonPropertyName("time_limit_ms")]
+        public ulong? TimeLimitMs { get; init; }
+
+        /// <summary>
+        /// op の名前
+        /// </summary>
+        [JsonPropertyName("op")]
+        public string Op { get; init; } = "l1_apply";
+
+        /// <summary>
+        /// 文書の名前。open または create で開いた DXF・DWG・JWW・SXF・IFC の文書
+        /// </summary>
+        [JsonPropertyName("doc")]
+        public string Doc { get; init; } = default!;
+
+        /// <summary>
+        /// 変更前の文書ハッシュ。現在の文書ハッシュと一致しないときは何も変えずに失敗する
+        /// </summary>
+        [JsonPropertyName("hash")]
+        public string Hash { get; init; } = default!;
+
+        /// <summary>
+        /// 1 つのトランザクションで原子的に適用する L1 変更の一覧。レコード番号はすべて変更前の文書の位置で指す
+        /// </summary>
+        [JsonPropertyName("edits")]
+        public IReadOnlyList<JsonAny> Edits { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// L1 トランザクションの 1 件の変更（置換・削除・挿入）
+    /// </summary>
+    public static class L1Edit
+    {
+        /// <summary>タグのフィールドの名前</summary>
+        public const string Tag = "kind";
+
+        /// <summary>タグの値と、その形の型</summary>
+        public static readonly IReadOnlyDictionary<string, global::System.Type> Variants = new Dictionary<string, global::System.Type>
+        {
+            ["replace"] = typeof(L1ReplaceEdit),
+            ["remove"] = typeof(L1RemoveEdit),
+            ["insert"] = typeof(L1InsertEdit),
+        };
+    }
+
+    /// <summary>
+    /// 既存の L1 レコードを置換する。元のレコード番号とレコードハッシュが一致しないときは失敗する。raw_bytes_hex・body_hex・dxf_tags・step のうち形式に対応する 1 つだけを指定する
+    /// </summary>
+    public sealed record L1ReplaceEdit
+    {
+        /// <summary>
+        /// 変更の種類
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = "replace";
+
+        /// <summary>
+        /// 置換する元の L1 レコード番号（0 から数える）
+        /// </summary>
+        [JsonPropertyName("record")]
+        public ulong Record { get; init; }
+
+        /// <summary>
+        /// 置換するレコードの期待するレコードハッシュ（l1:...）
+        /// </summary>
+        [JsonPropertyName("hash")]
+        public string Hash { get; init; } = default!;
+
+        /// <summary>
+        /// レコード全体の新しい原本バイト列（小文字・大文字 16 進）。DXF・SXF・IFC・JWW（ヘッダー・画像・末尾）に使う
+        /// </summary>
+        [JsonPropertyName("raw_bytes_hex")]
+        public string? RawBytesHex { get; init; }
+
+        /// <summary>
+        /// 枠やタグを除いた本体バイト列（16 進）。DWG のオブジェクトデータ（MS の後から CRC の前まで）と、JWW の図形・ブロック定義の本体に使う
+        /// </summary>
+        [JsonPropertyName("body_hex")]
+        public string? BodyHex { get; init; }
+
+        /// <summary>
+        /// DXF（ASCII・バイナリ）または対応する DWG レコードの新しいタグ一覧。先頭タグ（コード 0）の種類は元のレコードと一致させる
+        /// </summary>
+        [JsonPropertyName("dxf_tags")]
+        public IReadOnlyList<L1DxfTagInput>? DxfTags { get; init; }
+
+        /// <summary>
+        /// SXF・IFC レコードの新しい STEP 構造とパラメーター
+        /// </summary>
+        [JsonPropertyName("step")]
+        public L1StepEdit? Step { get; init; }
+    }
+
+    /// <summary>
+    /// 既存の L1 レコードを削除する。構造を区切るレコードは削除できない
+    /// </summary>
+    public sealed record L1RemoveEdit
+    {
+        /// <summary>
+        /// 変更の種類
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = "remove";
+
+        /// <summary>
+        /// 削除する元の L1 レコード番号（0 から数える）
+        /// </summary>
+        [JsonPropertyName("record")]
+        public ulong Record { get; init; }
+
+        /// <summary>
+        /// 削除するレコードの期待するレコードハッシュ（l1:...）
+        /// </summary>
+        [JsonPropertyName("hash")]
+        public string Hash { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// 新しい L1 レコードを挿入する。raw_bytes_hex・body_hex・dxf_tags・step のうち形式に対応する 1 つだけを指定する
+    /// </summary>
+    public sealed record L1InsertEdit
+    {
+        /// <summary>
+        /// 変更の種類
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = "insert";
+
+        /// <summary>
+        /// 挿入位置（この元のレコード番号の手前に挿入する）。DXF では必須、DWG・JWW・SXF・IFC では省略すると末尾（DATA の ENDSEC の手前など）に足す
+        /// </summary>
+        [JsonPropertyName("before")]
+        public ulong? Before { get; init; }
+
+        /// <summary>
+        /// 挿入するレコード全体の生バイト列（16 進）。DXF・SXF・IFC に使う
+        /// </summary>
+        [JsonPropertyName("raw_bytes_hex")]
+        public string? RawBytesHex { get; init; }
+
+        /// <summary>
+        /// 挿入する本体バイト列（16 進）。DWG のオブジェクトデータと JWW の図形本体に使う
+        /// </summary>
+        [JsonPropertyName("body_hex")]
+        public string? BodyHex { get; init; }
+
+        /// <summary>
+        /// DXF に挿入するレコードのタグ一覧。最初のタグはグループコード 0、ほかは 0 以外にする
+        /// </summary>
+        [JsonPropertyName("dxf_tags")]
+        public IReadOnlyList<L1DxfTagInput>? DxfTags { get; init; }
+
+        /// <summary>
+        /// SXF・IFC に挿入する STEP レコードの構造とパラメーター
+        /// </summary>
+        [JsonPropertyName("step")]
+        public L1StepEdit? Step { get; init; }
+
+        /// <summary>
+        /// DWG に挿入するオブジェクトの新しいハンドル（接頭辞なしの 16 進）。既存のハンドルと重複させない
+        /// </summary>
+        [JsonPropertyName("handle")]
+        public string? Handle { get; init; }
+
+        /// <summary>
+        /// JWW に挿入する図形の MFC CArchive クラス名（CDataSen など）
+        /// </summary>
+        [JsonPropertyName("class_name")]
+        public string? ClassName { get; init; }
+
+        /// <summary>
+        /// JWW に挿入する図形の MFC CArchive スキーマ番号。省略時は既存のクラス定義から引く
+        /// </summary>
+        [JsonPropertyName("class_schema")]
+        public uint? ClassSchema { get; init; }
+
+        /// <summary>
+        /// JWW でブロック定義の中に挿入するときの親ブロック定義のレコード番号
+        /// </summary>
+        [JsonPropertyName("block_record")]
+        public ulong? BlockRecord { get; init; }
+    }
+
+    /// <summary>
+    /// DXF・DWG のタグの入力。value_hex か value_text のどちらか一方を指定する
+    /// </summary>
+    public sealed record L1DxfTagInput
+    {
+        /// <summary>
+        /// グループコード
+        /// </summary>
+        [JsonPropertyName("code")]
+        public int Code { get; init; }
+
+        /// <summary>
+        /// 値の生バイト列（16 進、改行不可）
+        /// </summary>
+        [JsonPropertyName("value_hex")]
+        public string? ValueHex { get; init; }
+
+        /// <summary>
+        /// 値の UTF-8 文字列（改行不可）
+        /// </summary>
+        [JsonPropertyName("value_text")]
+        public string? ValueText { get; init; }
+    }
+
+    /// <summary>
+    /// SXF・IFC の STEP レコードの構造化入力
+    /// </summary>
+    public sealed record L1StepEdit
+    {
+        /// <summary>
+        /// インスタンス番号（#n の n、10 進文字列）。DATA 内の実体や SFC フィーチャでは指定し、HEADER 文では省略する
+        /// </summary>
+        [JsonPropertyName("instance")]
+        public string? Instance { get; init; }
+
+        /// <summary>
+        /// SFC のフィーチャコメントの開始マーカー（/*SXF・/*SXF3・/*SXF3.1）。通常の STEP 文では省略する
+        /// </summary>
+        [JsonPropertyName("sfc_marker")]
+        public string? SfcMarker { get; init; }
+
+        /// <summary>
+        /// レコードの形。省略時は parts が 1 件なら entity、2 件以上なら complex
+        /// </summary>
+        [JsonPropertyName("form")]
+        public string? Form { get; init; }
+
+        /// <summary>
+        /// 部分（名前と引数）の一覧。1 件以上
+        /// </summary>
+        [JsonPropertyName("parts")]
+        public IReadOnlyList<L1StepPart> Parts { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// L1 トランザクション編集の結果。書き戻したファイルは blobs の file で返す
+    /// </summary>
+    public sealed record L1ApplyResult
+    {
+        /// <summary>
+        /// 文書の名前
+        /// </summary>
+        [JsonPropertyName("doc")]
+        public string Doc { get; init; } = default!;
+
+        /// <summary>
+        /// 形式の名前（dxf・dwg・jww・sxf・ifc）
+        /// </summary>
+        [JsonPropertyName("format")]
+        public string Format { get; init; } = default!;
+
+        /// <summary>
+        /// 書き戻した後の新しい文書ハッシュ
+        /// </summary>
+        [JsonPropertyName("hash")]
+        public string Hash { get; init; } = default!;
+
+        /// <summary>
+        /// 適用した変更の件数
+        /// </summary>
+        [JsonPropertyName("applied")]
+        public ulong Applied { get; init; }
+
+        /// <summary>
+        /// 書き戻した後の L1 レコード総数
+        /// </summary>
+        [JsonPropertyName("record_count")]
+        public ulong RecordCount { get; init; }
+
+        /// <summary>
+        /// 挿入または削除により元のレコード番号がずれたか
+        /// </summary>
+        [JsonPropertyName("records_shifted")]
+        public bool RecordsShifted { get; init; }
+    }
+
     /// <summary>op ごとの要求と結果の型。結果は Response の Result の型</summary>
     public static class Operations
     {
@@ -17639,6 +18906,9 @@ namespace Zumen.Messages
                 ["drawing_diff"] = (typeof(DrawingDiffRequest), typeof(DrawingDiffResult)),
                 ["extract_tables"] = (typeof(ExtractTablesRequest), typeof(ExtractTablesResult)),
                 ["tiles3d_export"] = (typeof(Tiles3dExportRequest), typeof(Tiles3dExportResult)),
+                ["l1_records"] = (typeof(L1RecordsRequest), typeof(L1RecordsResult)),
+                ["l1_record"] = (typeof(L1RecordRequest), typeof(L1RecordResult)),
+                ["l1_apply"] = (typeof(L1ApplyRequest), typeof(L1ApplyResult)),
             };
     }
 }

@@ -258,6 +258,21 @@ public struct Request: Message {
     public var asTiles3dExportRequest: Tiles3dExportRequest? {
         taggedView("op", "tiles3d_export")
     }
+
+    /// op が l1_records の形なら、そのビュー。違えば nil
+    public var asL1RecordsRequest: L1RecordsRequest? {
+        taggedView("op", "l1_records")
+    }
+
+    /// op が l1_record の形なら、そのビュー。違えば nil
+    public var asL1RecordRequest: L1RecordRequest? {
+        taggedView("op", "l1_record")
+    }
+
+    /// op が l1_apply の形なら、そのビュー。違えば nil
+    public var asL1ApplyRequest: L1ApplyRequest? {
+        taggedView("op", "l1_apply")
+    }
 }
 
 /// どの op の要求にも置けるフィールド
@@ -21313,6 +21328,1659 @@ public struct NumberFormat: Message {
     }
 }
 
+/// 開いた DXF・DWG・JWW・SXF・IFC の L1 ファイルモデルのレコード一覧をページで返す（決定 0008・0012）。未知レコードも含めて元の順で返し、出所のセクション・種類・キーで絞り込める。マイナーバージョン 126 から
+public struct L1RecordsRequest: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["op": .string("l1_records")]
+    }
+
+    /// メッセージのスキーマのメジャーバージョン。今は 1
+    public var v: Int64? {
+        get { readField("v") }
+        set { writeField("v", newValue) }
+    }
+
+    /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+    public var budget: Budget? {
+        get { readField("budget") }
+        set { writeField("budget", newValue) }
+    }
+
+    /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+    public var partial: Bool? {
+        get { readField("partial") }
+        set { writeField("partial", newValue) }
+    }
+
+    /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+    public var maxPlaces: Int64? {
+        get { readField("max_places") }
+        set { writeField("max_places", newValue) }
+    }
+
+    /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+    public var timeLimitMs: Int64? {
+        get { readField("time_limit_ms") }
+        set { writeField("time_limit_ms", newValue) }
+    }
+
+    /// op の名前
+    public var op: String? {
+        get { readField("op") }
+        set { writeField("op", newValue) }
+    }
+
+    /// 文書の名前。open または create で開いた DXF・DWG・JWW・SXF・IFC の文書
+    public var doc: String? {
+        get { readField("doc") }
+        set { writeField("doc", newValue) }
+    }
+
+    /// 絞り込んだ後の、返す最初の位置。前の応答の next_offset を渡す。書かなければ 0
+    public var offset: Int64? {
+        get { readField("offset") }
+        set { writeField("offset", newValue) }
+    }
+
+    /// 返すレコードの数の上限。書かなければ 1000
+    public var limit: Int64? {
+        get { readField("limit") }
+        set { writeField("limit", newValue) }
+    }
+
+    /// 絞り込むセクション・コンテナーの名前（DXF の ENTITIES・OBJECTS、DWG の ENTITIES・TABLES、JWW の header・entities・block/N、SXF・IFC の HEADER・DATA など）。ASCII の大文字と小文字を区別しない
+    public var section: String? {
+        get { readField("section") }
+        set { writeField("section", newValue) }
+    }
+
+    /// 絞り込むレコードの種類の名前（LINE・XRECORD・CDataSen・line_feature・IFCWALL など）。一覧内は OR、ASCII の大文字と小文字を区別しない。空の一覧なら結果は空
+    public var kinds: [String]? {
+        get { readField("kinds") }
+        set { writeField("kinds", newValue) }
+    }
+
+    /// 絞り込む AutoCAD のハンドル。接頭辞なし、1〜16 桁の 16 進の文字列。大文字と小文字を区別せず数値で比べる。instance とは同時に指定できない
+    public var handle: String? {
+        get { readField("handle") }
+        set { writeField("handle", newValue) }
+    }
+
+    /// 絞り込む STEP・SXF・IFC のインスタンスの番号（#n の n）。1〜20 桁の符号なし 64 bit 整数の 10 進文字列。handle とは同時に指定できない
+    public var instance: String? {
+        get { readField("instance") }
+        set { writeField("instance", newValue) }
+    }
+}
+
+/// L1 ファイルモデルのレコード一覧。offset から limit 個まで
+public struct L1RecordsResult: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 文書の名前
+    public var doc: String? {
+        get { readField("doc") }
+        set { writeField("doc", newValue) }
+    }
+
+    /// 形式の名前（dxf・dwg・jww・sxf・ifc）
+    public var format: String? {
+        get { readField("format") }
+        set { writeField("format", newValue) }
+    }
+
+    /// 現在の文書のハッシュ。l1_apply の前提条件に使う
+    public var hash: String? {
+        get { readField("hash") }
+        set { writeField("hash", newValue) }
+    }
+
+    /// レコードの要約。文書の元の順
+    public var items: [L1RecordSummary]? {
+        get { readField("items") }
+        set { writeField("items", newValue) }
+    }
+
+    /// 絞り込んだ後のレコードの総数
+    public var total: Int64? {
+        get { readField("total") }
+        set { writeField("total", newValue) }
+    }
+
+    /// 続きの最初の位置。続きがなければ持たない
+    public var nextOffset: Int64? {
+        get { readField("next_offset") }
+        set { writeField("next_offset", newValue) }
+    }
+}
+
+/// L1 ファイルモデルの 1 つのレコードの要約
+public struct L1RecordSummary: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// L1 のレコード番号（0 から数える）
+    public var record: Int64? {
+        get { readField("record") }
+        set { writeField("record", newValue) }
+    }
+
+    /// 形式が決めるレコードの種類（LINE・XRECORD・CDataSen・line_feature・IFCWALL など）
+    public var kind: String? {
+        get { readField("kind") }
+        set { writeField("kind", newValue) }
+    }
+
+    /// 属するセクションまたはコンテナー。なければ持たない
+    public var section: String? {
+        get { readField("section") }
+        set { writeField("section", newValue) }
+    }
+
+    /// 形式固有の識別キー（ハンドル・インスタンス番号・名前・親ブロック・型番号など）。なければ持たない
+    public var key: L1RecordKey? {
+        get { readField("key") }
+        set { writeField("key", newValue) }
+    }
+
+    /// 元のバイト範囲（start から end の手前まで）。R2004 以降の DWG は展開した AcDb:AcDbObjects セクション内の位置
+    public var bytes: ByteRange? {
+        get { readField("bytes") }
+        set { writeField("bytes", newValue) }
+    }
+
+    /// レコードの原本バイト長（バイト）
+    public var size: Int64? {
+        get { readField("size") }
+        set { writeField("size", newValue) }
+    }
+
+    /// レコードの原本バイト列のハッシュ（l1: と 32 桁の 16 進）。l1_apply の前提条件に使う
+    public var hash: String? {
+        get { readField("hash") }
+        set { writeField("hash", newValue) }
+    }
+}
+
+/// L1 レコードの形式固有キー
+public struct L1RecordKey: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// AutoCAD のハンドル。接頭辞なしの大文字の 16 進
+    public var handle: String? {
+        get { readField("handle") }
+        set { writeField("handle", newValue) }
+    }
+
+    /// STEP・SXF・IFC のインスタンス番号（#n の n）。10 進文字列
+    public var instance: String? {
+        get { readField("instance") }
+        set { writeField("instance", newValue) }
+    }
+
+    /// セクション・表・ブロック・画像などの名前
+    public var name: String? {
+        get { readField("name") }
+        set { writeField("name", newValue) }
+    }
+
+    /// JWW でブロック定義の中に属するときの親ブロック定義のレコード番号
+    public var block: Int64? {
+        get { readField("block") }
+        set { writeField("block", newValue) }
+    }
+
+    /// DWG のオブジェクト型番号（BS）
+    public var typeCode: Int64? {
+        get { readField("type_code") }
+        set { writeField("type_code", newValue) }
+    }
+}
+
+/// 開いた DXF・DWG・JWW・SXF・IFC の指定した L1 レコードの生フィールド一覧と原本バイト列（文字コード変換なし）を返す（決定 0008・0012）。マイナーバージョン 126 から
+public struct L1RecordRequest: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["op": .string("l1_record")]
+    }
+
+    /// メッセージのスキーマのメジャーバージョン。今は 1
+    public var v: Int64? {
+        get { readField("v") }
+        set { writeField("v", newValue) }
+    }
+
+    /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+    public var budget: Budget? {
+        get { readField("budget") }
+        set { writeField("budget", newValue) }
+    }
+
+    /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+    public var partial: Bool? {
+        get { readField("partial") }
+        set { writeField("partial", newValue) }
+    }
+
+    /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+    public var maxPlaces: Int64? {
+        get { readField("max_places") }
+        set { writeField("max_places", newValue) }
+    }
+
+    /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+    public var timeLimitMs: Int64? {
+        get { readField("time_limit_ms") }
+        set { writeField("time_limit_ms", newValue) }
+    }
+
+    /// op の名前
+    public var op: String? {
+        get { readField("op") }
+        set { writeField("op", newValue) }
+    }
+
+    /// 文書の名前。open または create で開いた DXF・DWG・JWW・SXF・IFC の文書
+    public var doc: String? {
+        get { readField("doc") }
+        set { writeField("doc", newValue) }
+    }
+
+    /// L1 のレコード番号（0 から数える）
+    public var record: Int64? {
+        get { readField("record") }
+        set { writeField("record", newValue) }
+    }
+}
+
+/// L1 レコードの生フィールドと原本バイト列
+public struct L1RecordResult: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 文書の名前
+    public var doc: String? {
+        get { readField("doc") }
+        set { writeField("doc", newValue) }
+    }
+
+    /// 形式の名前（dxf・dwg・jww・sxf・ifc）
+    public var format: String? {
+        get { readField("format") }
+        set { writeField("format", newValue) }
+    }
+
+    /// 現在の文書のハッシュ
+    public var hash: String? {
+        get { readField("hash") }
+        set { writeField("hash", newValue) }
+    }
+
+    /// レコードの要約（番号・種類・キー・範囲・サイズ・レコードハッシュ）
+    public var summary: L1RecordSummary? {
+        get { readField("summary") }
+        set { writeField("summary", newValue) }
+    }
+
+    /// 文字コード変換を行わない原本バイト列。1 バイトを小文字の 16 進 2 桁にした文字列
+    public var rawBytes: String? {
+        get { readField("raw_bytes") }
+        set { writeField("raw_bytes", newValue) }
+    }
+
+    /// 形式固有の生フィールド一覧
+    public var data: L1RecordData? {
+        get { readField("data") }
+        set { writeField("data", newValue) }
+    }
+}
+
+/// 形式ごとの L1 レコードの生フィールド表現
+public struct L1RecordData: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// kind が dxf の形なら、そのビュー。違えば nil
+    public var asL1DxfRecord: L1DxfRecord? {
+        taggedView("kind", "dxf")
+    }
+
+    /// kind が dwg の形なら、そのビュー。違えば nil
+    public var asL1DwgRecord: L1DwgRecord? {
+        taggedView("kind", "dwg")
+    }
+
+    /// kind が jww の形なら、そのビュー。違えば nil
+    public var asL1JwwRecord: L1JwwRecord? {
+        taggedView("kind", "jww")
+    }
+
+    /// kind が step の形なら、そのビュー。違えば nil
+    public var asL1StepRecord: L1StepRecord? {
+        taggedView("kind", "step")
+    }
+}
+
+/// DXF レコードのグループコードと生値の一覧
+public struct L1DxfRecord: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["kind": .string("dxf")]
+    }
+
+    /// データ表現の種類
+    public var kind: String? {
+        get { readField("kind") }
+        set { writeField("kind", newValue) }
+    }
+
+    /// バイナリ DXF か
+    public var binary: Bool? {
+        get { readField("binary") }
+        set { writeField("binary", newValue) }
+    }
+
+    /// レコード内のタグ。元の順
+    public var tags: [L1DxfTag]? {
+        get { readField("tags") }
+        set { writeField("tags", newValue) }
+    }
+}
+
+/// DXF・DWG のグループコードと生の値
+public struct L1DxfTag: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// グループコード
+    public var code: Int64? {
+        get { readField("code") }
+        set { writeField("code", newValue) }
+    }
+
+    /// 値の生バイト列（改行を含まない）。1 バイトを小文字の 16 進 2 桁にした文字列
+    public var valueHex: String? {
+        get { readField("value_hex") }
+        set { writeField("value_hex", newValue) }
+    }
+
+    /// 値の生バイト列が妥当な UTF-8 のときだけ添える文字列。UTF-8 でないバイト列では持たない
+    public var valueText: String? {
+        get { readField("value_text") }
+        set { writeField("value_text", newValue) }
+    }
+
+    /// ASCII DXF における元のバイト範囲（グループコードの行頭から値の改行末尾まで）。バイナリ DXF と DWG では持たない
+    public var bytes: ByteRange? {
+        get { readField("bytes") }
+        set { writeField("bytes", newValue) }
+    }
+}
+
+/// DWG オブジェクトレコードの生データと復号フィールド
+public struct L1DwgRecord: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["kind": .string("dwg")]
+    }
+
+    /// データ表現の種類
+    public var kind: String? {
+        get { readField("kind") }
+        set { writeField("kind", newValue) }
+    }
+
+    /// DWG のバージョン文字列（AC1015・AC1018・AC1021・AC1024・AC1027・AC1032 など）
+    public var version: String? {
+        get { readField("version") }
+        set { writeField("version", newValue) }
+    }
+
+    /// ヘッダーの $DWGCODEPAGE の数値
+    public var codePage: Int64? {
+        get { readField("code_page") }
+        set { writeField("code_page", newValue) }
+    }
+
+    /// オブジェクトのハンドル（大文字の 16 進）
+    public var handle: String? {
+        get { readField("handle") }
+        set { writeField("handle", newValue) }
+    }
+
+    /// オブジェクトの型番号（BS）
+    public var typeCode: Int64? {
+        get { readField("type_code") }
+        set { writeField("type_code", newValue) }
+    }
+
+    /// R2010 以降のハンドルストリーム開始ビット位置。R2007 以前では持たない
+    public var handlesBitOffset: Int64? {
+        get { readField("handles_bit_offset") }
+        set { writeField("handles_bit_offset", newValue) }
+    }
+
+    /// 大きさ（MS）の後から CRC の前までのオブジェクトデータ。1 バイトを小文字の 16 進 2 桁にした文字列。l1_apply の body_hex に渡せる
+    public var objectDataHex: String? {
+        get { readField("object_data_hex") }
+        set { writeField("object_data_hex", newValue) }
+    }
+
+    /// 共有オブジェクト表へ復号できたグループコードと生値の一覧。未対応・破損オブジェクトでは空または最小限
+    public var tags: [L1DxfTag]? {
+        get { readField("tags") }
+        set { writeField("tags", newValue) }
+    }
+}
+
+/// JWW レコードの構造化フィールドと本体バイト列
+public struct L1JwwRecord: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["kind": .string("jww")]
+    }
+
+    /// データ表現の種類
+    public var kind: String? {
+        get { readField("kind") }
+        set { writeField("kind", newValue) }
+    }
+
+    /// JWW のバージョン番号
+    public var version: Int64? {
+        get { readField("version") }
+        set { writeField("version", newValue) }
+    }
+
+    /// JWW レコードの分類
+    public var recordKind: String? {
+        get { readField("record_kind") }
+        set { writeField("record_kind", newValue) }
+    }
+
+    /// MFC CArchive のクラス名（図形・ブロック定義のみ）
+    public var className: String? {
+        get { readField("class_name") }
+        set { writeField("class_name", newValue) }
+    }
+
+    /// MFC CArchive のスキーマ番号（図形・ブロック定義のみ）
+    public var classSchema: Int64? {
+        get { readField("class_schema") }
+        set { writeField("class_schema", newValue) }
+    }
+
+    /// MFC CArchive のタグ形式（図形・ブロック定義のみ）
+    public var tagKind: String? {
+        get { readField("tag_kind") }
+        set { writeField("tag_kind", newValue) }
+    }
+
+    /// ブロック定義内の図形のときの親ブロック定義のレコード番号
+    public var blockRecord: Int64? {
+        get { readField("block_record") }
+        set { writeField("block_record", newValue) }
+    }
+
+    /// 本体部分の元のバイト範囲（図形・ブロック定義はタグの後ろ）
+    public var bodyBytes: ByteRange? {
+        get { readField("body_bytes") }
+        set { writeField("body_bytes", newValue) }
+    }
+
+    /// 本体部分の生バイト列（小文字 16 進）。図形の本体の置き換えでは l1_apply の body_hex に渡せる
+    public var bodyHex: String? {
+        get { readField("body_hex") }
+        set { writeField("body_hex", newValue) }
+    }
+
+    /// レコード先頭から読めた生フィールドの一覧
+    public var fields: [L1NamedField]? {
+        get { readField("fields") }
+        set { writeField("fields", newValue) }
+    }
+}
+
+/// JWW レコードの種類
+///
+/// 列挙の値。知らない値も受け取る
+public enum L1JwwRecordKind {
+    public static let header = "header"
+    public static let entity = "entity"
+    public static let block = "block"
+    public static let null = "null"
+    public static let imageCount = "image_count"
+    public static let image = "image"
+    public static let trailer = "trailer"
+}
+
+/// JWW の MFC CArchive オブジェクトタグの形式
+///
+/// 列挙の値。知らない値も受け取る
+public enum L1JwwTagKind {
+    public static let new = "new"
+    public static let known = "known"
+    public static let big = "big"
+}
+
+/// 名前つきの生フィールド
+public struct L1NamedField: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// フィールドの名前
+    public var name: String? {
+        get { readField("name") }
+        set { writeField("name", newValue) }
+    }
+
+    /// フィールドの生値
+    public var value: L1FieldValue? {
+        get { readField("value") }
+        set { writeField("value", newValue) }
+    }
+}
+
+/// 構造化生フィールドの値
+public struct L1FieldValue: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// kind が int の形なら、そのビュー。違えば nil
+    public var asL1FieldInt: L1FieldInt? {
+        taggedView("kind", "int")
+    }
+
+    /// kind が float の形なら、そのビュー。違えば nil
+    public var asL1FieldFloat: L1FieldFloat? {
+        taggedView("kind", "float")
+    }
+
+    /// kind が text の形なら、そのビュー。違えば nil
+    public var asL1FieldText: L1FieldText? {
+        taggedView("kind", "text")
+    }
+
+    /// kind が bytes の形なら、そのビュー。違えば nil
+    public var asL1FieldBytes: L1FieldBytes? {
+        taggedView("kind", "bytes")
+    }
+}
+
+/// 整数フィールド
+public struct L1FieldInt: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["kind": .string("int")]
+    }
+
+    /// 値の型
+    public var kind: String? {
+        get { readField("kind") }
+        set { writeField("kind", newValue) }
+    }
+
+    /// 整数の値
+    public var value: Int64? {
+        get { readField("value") }
+        set { writeField("value", newValue) }
+    }
+}
+
+/// 実数フィールド
+public struct L1FieldFloat: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["kind": .string("float")]
+    }
+
+    /// 値の型
+    public var kind: String? {
+        get { readField("kind") }
+        set { writeField("kind", newValue) }
+    }
+
+    /// 有限の実数の値
+    public var value: Double? {
+        get { readField("value") }
+        set { writeField("value", newValue) }
+    }
+}
+
+/// UTF-8 文字列フィールド
+public struct L1FieldText: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["kind": .string("text")]
+    }
+
+    /// 値の型
+    public var kind: String? {
+        get { readField("kind") }
+        set { writeField("kind", newValue) }
+    }
+
+    /// 文字列の値
+    public var value: String? {
+        get { readField("value") }
+        set { writeField("value", newValue) }
+    }
+}
+
+/// 生バイト列フィールド
+public struct L1FieldBytes: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["kind": .string("bytes")]
+    }
+
+    /// 値の型
+    public var kind: String? {
+        get { readField("kind") }
+        set { writeField("kind", newValue) }
+    }
+
+    /// 1 バイトを小文字の 16 進 2 桁にした文字列
+    public var hex: String? {
+        get { readField("hex") }
+        set { writeField("hex", newValue) }
+    }
+}
+
+/// ISO 10303-21（SXF の SFC・P21 および IFC）のレコードの生構造とパラメーター一覧
+public struct L1StepRecord: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["kind": .string("step")]
+    }
+
+    /// データ表現の種類
+    public var kind: String? {
+        get { readField("kind") }
+        set { writeField("kind", newValue) }
+    }
+
+    /// STEP の方言
+    public var mode: String? {
+        get { readField("mode") }
+        set { writeField("mode", newValue) }
+    }
+
+    /// レコードの形
+    public var form: String? {
+        get { readField("form") }
+        set { writeField("form", newValue) }
+    }
+
+    /// インスタンス番号（#n の n）。ヘッダー文と語では持たない
+    public var instance: String? {
+        get { readField("instance") }
+        set { writeField("instance", newValue) }
+    }
+
+    /// SFC のフィーチャコメントの開始マーカー（/*SXF・/*SXF3・/*SXF3.1）。通常の文では持たない
+    public var sfcMarker: String? {
+        get { readField("sfc_marker") }
+        set { writeField("sfc_marker", newValue) }
+    }
+
+    /// レコードを構成する部分（名前と引数）。語と通常実体は 1 件、複合インスタンスは書いた順
+    public var parts: [L1StepPart]? {
+        get { readField("parts") }
+        set { writeField("parts", newValue) }
+    }
+}
+
+/// ISO 10303-21 ベース形式の区分
+///
+/// 列挙の値。知らない値も受け取る
+public enum L1StepMode {
+    public static let ifc = "ifc"
+    public static let sxfP21 = "sxf_p21"
+    public static let sxfSfc = "sxf_sfc"
+}
+
+/// STEP レコードの形
+///
+/// 列挙の値。知らない値も受け取る
+public enum L1StepForm {
+    public static let keyword = "keyword"
+    public static let entity = "entity"
+    public static let complex = "complex"
+}
+
+/// STEP・SFC 文字列の囲み方
+///
+/// 列挙の値。知らない値も受け取る
+public enum L1StepQuote {
+    public static let plain = "plain"
+    public static let backslash = "backslash"
+}
+
+/// STEP レコードの 1 つの部分（実体名・語名と引数の一覧）
+public struct L1StepPart: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 実体名・フィーチャ名・語名
+    public var name: String? {
+        get { readField("name") }
+        set { writeField("name", newValue) }
+    }
+
+    /// パラメーターの一覧。元の順
+    public var args: [L1StepValue]? {
+        get { readField("args") }
+        set { writeField("args", newValue) }
+    }
+}
+
+/// STEP・SFC の生のパラメーター値（文字コード変換・エスケープ展開を行わない）
+public struct L1StepValue: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// kind が null の形なら、そのビュー。違えば nil
+    public var asL1StepNull: L1StepNull? {
+        taggedView("kind", "null")
+    }
+
+    /// kind が derived の形なら、そのビュー。違えば nil
+    public var asL1StepDerived: L1StepDerived? {
+        taggedView("kind", "derived")
+    }
+
+    /// kind が ref の形なら、そのビュー。違えば nil
+    public var asL1StepRef: L1StepRef? {
+        taggedView("kind", "ref")
+    }
+
+    /// kind が enum の形なら、そのビュー。違えば nil
+    public var asL1StepEnum: L1StepEnum? {
+        taggedView("kind", "enum")
+    }
+
+    /// kind が text の形なら、そのビュー。違えば nil
+    public var asL1StepText: L1StepText? {
+        taggedView("kind", "text")
+    }
+
+    /// kind が number の形なら、そのビュー。違えば nil
+    public var asL1StepNumber: L1StepNumber? {
+        taggedView("kind", "number")
+    }
+
+    /// kind が binary の形なら、そのビュー。違えば nil
+    public var asL1StepBinary: L1StepBinary? {
+        taggedView("kind", "binary")
+    }
+
+    /// kind が typed の形なら、そのビュー。違えば nil
+    public var asL1StepTyped: L1StepTyped? {
+        taggedView("kind", "typed")
+    }
+
+    /// kind が list の形なら、そのビュー。違えば nil
+    public var asL1StepList: L1StepList? {
+        taggedView("kind", "list")
+    }
+
+    /// kind が token の形なら、そのビュー。違えば nil
+    public var asL1StepToken: L1StepToken? {
+        taggedView("kind", "token")
+    }
+}
+
+/// 省略値（$）
+public struct L1StepNull: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["kind": .string("null")]
+    }
+
+    /// 値の型
+    public var kind: String? {
+        get { readField("kind") }
+        set { writeField("kind", newValue) }
+    }
+}
+
+/// 導出値（*）
+public struct L1StepDerived: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["kind": .string("derived")]
+    }
+
+    /// 値の型
+    public var kind: String? {
+        get { readField("kind") }
+        set { writeField("kind", newValue) }
+    }
+}
+
+/// インスタンス参照（#n）
+public struct L1StepRef: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["kind": .string("ref")]
+    }
+
+    /// 値の型
+    public var kind: String? {
+        get { readField("kind") }
+        set { writeField("kind", newValue) }
+    }
+
+    /// 参照先のインスタンス番号（10 進文字列）
+    public var instance: String? {
+        get { readField("instance") }
+        set { writeField("instance", newValue) }
+    }
+}
+
+/// 列挙値（.E.）
+public struct L1StepEnum: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["kind": .string("enum")]
+    }
+
+    /// 値の型
+    public var kind: String? {
+        get { readField("kind") }
+        set { writeField("kind", newValue) }
+    }
+
+    /// ドットの内側の名前
+    public var value: String? {
+        get { readField("value") }
+        set { writeField("value", newValue) }
+    }
+}
+
+/// 文字列リテラル。出力では raw_hex と quote を必ず返し、妥当な UTF-8 なら raw_text も添える。入力では raw_hex か raw_text のどちらか一方を指定する
+public struct L1StepText: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["kind": .string("text")]
+    }
+
+    /// 値の型
+    public var kind: String? {
+        get { readField("kind") }
+        set { writeField("kind", newValue) }
+    }
+
+    /// 囲みの内側の生バイト列（小文字 16 進、エスケープ展開なし）
+    public var rawHex: String? {
+        get { readField("raw_hex") }
+        set { writeField("raw_hex", newValue) }
+    }
+
+    /// 囲みの内側の UTF-8 文字列（エスケープ展開なし）
+    public var rawText: String? {
+        get { readField("raw_text") }
+        set { writeField("raw_text", newValue) }
+    }
+
+    /// 囲み方。省略時は plain
+    public var quote: String? {
+        get { readField("quote") }
+        set { writeField("quote", newValue) }
+    }
+}
+
+/// 数値トークン（元の表記のまま）
+public struct L1StepNumber: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["kind": .string("number")]
+    }
+
+    /// 値の型
+    public var kind: String? {
+        get { readField("kind") }
+        set { writeField("kind", newValue) }
+    }
+
+    /// 数値の元の表記
+    public var raw: String? {
+        get { readField("raw") }
+        set { writeField("raw", newValue) }
+    }
+}
+
+/// バイナリリテラル（"..." の内側）
+public struct L1StepBinary: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["kind": .string("binary")]
+    }
+
+    /// 値の型
+    public var kind: String? {
+        get { readField("kind") }
+        set { writeField("kind", newValue) }
+    }
+
+    /// 引用符の内側の 16 進表記
+    public var raw: String? {
+        get { readField("raw") }
+        set { writeField("raw", newValue) }
+    }
+}
+
+/// 型つきパラメーター（TYPE_NAME(...)）
+public struct L1StepTyped: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["kind": .string("typed")]
+    }
+
+    /// 値の型
+    public var kind: String? {
+        get { readField("kind") }
+        set { writeField("kind", newValue) }
+    }
+
+    /// 型の名前
+    public var name: String? {
+        get { readField("name") }
+        set { writeField("name", newValue) }
+    }
+
+    /// 内側の引数一覧
+    public var args: [L1StepValue]? {
+        get { readField("args") }
+        set { writeField("args", newValue) }
+    }
+}
+
+/// リストパラメーター（(...)）
+public struct L1StepList: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["kind": .string("list")]
+    }
+
+    /// 値の型
+    public var kind: String? {
+        get { readField("kind") }
+        set { writeField("kind", newValue) }
+    }
+
+    /// 要素の一覧
+    public var items: [L1StepValue]? {
+        get { readField("items") }
+        set { writeField("items", newValue) }
+    }
+}
+
+/// SFC フィーチャコメント内の囲まない値。出力では raw_hex を必ず返し、妥当な UTF-8 なら raw_text も添える。入力では raw_hex か raw_text のどちらか一方を指定する
+public struct L1StepToken: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["kind": .string("token")]
+    }
+
+    /// 値の型
+    public var kind: String? {
+        get { readField("kind") }
+        set { writeField("kind", newValue) }
+    }
+
+    /// 生バイト列（小文字 16 進）
+    public var rawHex: String? {
+        get { readField("raw_hex") }
+        set { writeField("raw_hex", newValue) }
+    }
+
+    /// UTF-8 文字列
+    public var rawText: String? {
+        get { readField("raw_text") }
+        set { writeField("raw_text", newValue) }
+    }
+}
+
+/// 開いた DXF・DWG・JWW・SXF・IFC の L1 ファイルモデルに、文書ハッシュとレコードハッシュを前提条件とした低水準変更をトランザクションで原子的に適用する（決定 0008・0012）。未変更レコードは元のバイト列を保ち、失敗・予算超過・中断では文書を一切変えない。成功後は L2 キャッシュと常駐文書エンジンを安全に破棄・再同期し、書き戻したファイルを blobs の file で返す。マイナーバージョン 126 から
+public struct L1ApplyRequest: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["op": .string("l1_apply")]
+    }
+
+    /// メッセージのスキーマのメジャーバージョン。今は 1
+    public var v: Int64? {
+        get { readField("v") }
+        set { writeField("v", newValue) }
+    }
+
+    /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+    public var budget: Budget? {
+        get { readField("budget") }
+        set { writeField("budget", newValue) }
+    }
+
+    /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+    public var partial: Bool? {
+        get { readField("partial") }
+        set { writeField("partial", newValue) }
+    }
+
+    /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+    public var maxPlaces: Int64? {
+        get { readField("max_places") }
+        set { writeField("max_places", newValue) }
+    }
+
+    /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+    public var timeLimitMs: Int64? {
+        get { readField("time_limit_ms") }
+        set { writeField("time_limit_ms", newValue) }
+    }
+
+    /// op の名前
+    public var op: String? {
+        get { readField("op") }
+        set { writeField("op", newValue) }
+    }
+
+    /// 文書の名前。open または create で開いた DXF・DWG・JWW・SXF・IFC の文書
+    public var doc: String? {
+        get { readField("doc") }
+        set { writeField("doc", newValue) }
+    }
+
+    /// 変更前の文書ハッシュ。現在の文書ハッシュと一致しないときは何も変えずに失敗する
+    public var hash: String? {
+        get { readField("hash") }
+        set { writeField("hash", newValue) }
+    }
+
+    /// 1 つのトランザクションで原子的に適用する L1 変更の一覧。レコード番号はすべて変更前の文書の位置で指す
+    public var edits: [L1Edit]? {
+        get { readField("edits") }
+        set { writeField("edits", newValue) }
+    }
+}
+
+/// L1 トランザクションの 1 件の変更（置換・削除・挿入）
+public struct L1Edit: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// kind が replace の形なら、そのビュー。違えば nil
+    public var asL1ReplaceEdit: L1ReplaceEdit? {
+        taggedView("kind", "replace")
+    }
+
+    /// kind が remove の形なら、そのビュー。違えば nil
+    public var asL1RemoveEdit: L1RemoveEdit? {
+        taggedView("kind", "remove")
+    }
+
+    /// kind が insert の形なら、そのビュー。違えば nil
+    public var asL1InsertEdit: L1InsertEdit? {
+        taggedView("kind", "insert")
+    }
+}
+
+/// 既存の L1 レコードを置換する。元のレコード番号とレコードハッシュが一致しないときは失敗する。raw_bytes_hex・body_hex・dxf_tags・step のうち形式に対応する 1 つだけを指定する
+public struct L1ReplaceEdit: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["kind": .string("replace")]
+    }
+
+    /// 変更の種類
+    public var kind: String? {
+        get { readField("kind") }
+        set { writeField("kind", newValue) }
+    }
+
+    /// 置換する元の L1 レコード番号（0 から数える）
+    public var record: Int64? {
+        get { readField("record") }
+        set { writeField("record", newValue) }
+    }
+
+    /// 置換するレコードの期待するレコードハッシュ（l1:...）
+    public var hash: String? {
+        get { readField("hash") }
+        set { writeField("hash", newValue) }
+    }
+
+    /// レコード全体の新しい原本バイト列（小文字・大文字 16 進）。DXF・SXF・IFC・JWW（ヘッダー・画像・末尾）に使う
+    public var rawBytesHex: String? {
+        get { readField("raw_bytes_hex") }
+        set { writeField("raw_bytes_hex", newValue) }
+    }
+
+    /// 枠やタグを除いた本体バイト列（16 進）。DWG のオブジェクトデータ（MS の後から CRC の前まで）と、JWW の図形・ブロック定義の本体に使う
+    public var bodyHex: String? {
+        get { readField("body_hex") }
+        set { writeField("body_hex", newValue) }
+    }
+
+    /// DXF（ASCII・バイナリ）または対応する DWG レコードの新しいタグ一覧。先頭タグ（コード 0）の種類は元のレコードと一致させる
+    public var dxfTags: [L1DxfTagInput]? {
+        get { readField("dxf_tags") }
+        set { writeField("dxf_tags", newValue) }
+    }
+
+    /// SXF・IFC レコードの新しい STEP 構造とパラメーター
+    public var step: L1StepEdit? {
+        get { readField("step") }
+        set { writeField("step", newValue) }
+    }
+}
+
+/// 既存の L1 レコードを削除する。構造を区切るレコードは削除できない
+public struct L1RemoveEdit: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["kind": .string("remove")]
+    }
+
+    /// 変更の種類
+    public var kind: String? {
+        get { readField("kind") }
+        set { writeField("kind", newValue) }
+    }
+
+    /// 削除する元の L1 レコード番号（0 から数える）
+    public var record: Int64? {
+        get { readField("record") }
+        set { writeField("record", newValue) }
+    }
+
+    /// 削除するレコードの期待するレコードハッシュ（l1:...）
+    public var hash: String? {
+        get { readField("hash") }
+        set { writeField("hash", newValue) }
+    }
+}
+
+/// 新しい L1 レコードを挿入する。raw_bytes_hex・body_hex・dxf_tags・step のうち形式に対応する 1 つだけを指定する
+public struct L1InsertEdit: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["kind": .string("insert")]
+    }
+
+    /// 変更の種類
+    public var kind: String? {
+        get { readField("kind") }
+        set { writeField("kind", newValue) }
+    }
+
+    /// 挿入位置（この元のレコード番号の手前に挿入する）。DXF では必須、DWG・JWW・SXF・IFC では省略すると末尾（DATA の ENDSEC の手前など）に足す
+    public var before: Int64? {
+        get { readField("before") }
+        set { writeField("before", newValue) }
+    }
+
+    /// 挿入するレコード全体の生バイト列（16 進）。DXF・SXF・IFC に使う
+    public var rawBytesHex: String? {
+        get { readField("raw_bytes_hex") }
+        set { writeField("raw_bytes_hex", newValue) }
+    }
+
+    /// 挿入する本体バイト列（16 進）。DWG のオブジェクトデータと JWW の図形本体に使う
+    public var bodyHex: String? {
+        get { readField("body_hex") }
+        set { writeField("body_hex", newValue) }
+    }
+
+    /// DXF に挿入するレコードのタグ一覧。最初のタグはグループコード 0、ほかは 0 以外にする
+    public var dxfTags: [L1DxfTagInput]? {
+        get { readField("dxf_tags") }
+        set { writeField("dxf_tags", newValue) }
+    }
+
+    /// SXF・IFC に挿入する STEP レコードの構造とパラメーター
+    public var step: L1StepEdit? {
+        get { readField("step") }
+        set { writeField("step", newValue) }
+    }
+
+    /// DWG に挿入するオブジェクトの新しいハンドル（接頭辞なしの 16 進）。既存のハンドルと重複させない
+    public var handle: String? {
+        get { readField("handle") }
+        set { writeField("handle", newValue) }
+    }
+
+    /// JWW に挿入する図形の MFC CArchive クラス名（CDataSen など）
+    public var className: String? {
+        get { readField("class_name") }
+        set { writeField("class_name", newValue) }
+    }
+
+    /// JWW に挿入する図形の MFC CArchive スキーマ番号。省略時は既存のクラス定義から引く
+    public var classSchema: Int64? {
+        get { readField("class_schema") }
+        set { writeField("class_schema", newValue) }
+    }
+
+    /// JWW でブロック定義の中に挿入するときの親ブロック定義のレコード番号
+    public var blockRecord: Int64? {
+        get { readField("block_record") }
+        set { writeField("block_record", newValue) }
+    }
+}
+
+/// DXF・DWG のタグの入力。value_hex か value_text のどちらか一方を指定する
+public struct L1DxfTagInput: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// グループコード
+    public var code: Int64? {
+        get { readField("code") }
+        set { writeField("code", newValue) }
+    }
+
+    /// 値の生バイト列（16 進、改行不可）
+    public var valueHex: String? {
+        get { readField("value_hex") }
+        set { writeField("value_hex", newValue) }
+    }
+
+    /// 値の UTF-8 文字列（改行不可）
+    public var valueText: String? {
+        get { readField("value_text") }
+        set { writeField("value_text", newValue) }
+    }
+}
+
+/// SXF・IFC の STEP レコードの構造化入力
+public struct L1StepEdit: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// インスタンス番号（#n の n、10 進文字列）。DATA 内の実体や SFC フィーチャでは指定し、HEADER 文では省略する
+    public var instance: String? {
+        get { readField("instance") }
+        set { writeField("instance", newValue) }
+    }
+
+    /// SFC のフィーチャコメントの開始マーカー（/*SXF・/*SXF3・/*SXF3.1）。通常の STEP 文では省略する
+    public var sfcMarker: String? {
+        get { readField("sfc_marker") }
+        set { writeField("sfc_marker", newValue) }
+    }
+
+    /// レコードの形。省略時は parts が 1 件なら entity、2 件以上なら complex
+    public var form: String? {
+        get { readField("form") }
+        set { writeField("form", newValue) }
+    }
+
+    /// 部分（名前と引数）の一覧。1 件以上
+    public var parts: [L1StepPart]? {
+        get { readField("parts") }
+        set { writeField("parts", newValue) }
+    }
+}
+
+/// L1 トランザクション編集の結果。書き戻したファイルは blobs の file で返す
+public struct L1ApplyResult: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 文書の名前
+    public var doc: String? {
+        get { readField("doc") }
+        set { writeField("doc", newValue) }
+    }
+
+    /// 形式の名前（dxf・dwg・jww・sxf・ifc）
+    public var format: String? {
+        get { readField("format") }
+        set { writeField("format", newValue) }
+    }
+
+    /// 書き戻した後の新しい文書ハッシュ
+    public var hash: String? {
+        get { readField("hash") }
+        set { writeField("hash", newValue) }
+    }
+
+    /// 適用した変更の件数
+    public var applied: Int64? {
+        get { readField("applied") }
+        set { writeField("applied", newValue) }
+    }
+
+    /// 書き戻した後の L1 レコード総数
+    public var recordCount: Int64? {
+        get { readField("record_count") }
+        set { writeField("record_count", newValue) }
+    }
+
+    /// 挿入または削除により元のレコード番号がずれたか
+    public var recordsShifted: Bool? {
+        get { readField("records_shifted") }
+        set { writeField("records_shifted", newValue) }
+    }
+}
+
 /// op の名前。要求の型は `<Op>Request`、結果の型は `<Op>Result`
 public enum Operations {
     public static let capabilities = "capabilities"
@@ -21364,4 +23032,7 @@ public enum Operations {
     public static let drawingDiff = "drawing_diff"
     public static let extractTables = "extract_tables"
     public static let tiles3dExport = "tiles3d_export"
+    public static let l1Records = "l1_records"
+    public static let l1Record = "l1_record"
+    public static let l1Apply = "l1_apply"
 }
