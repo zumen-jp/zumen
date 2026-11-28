@@ -1,0 +1,127 @@
+{
+  "description": "平面直角座標系 9 系（EPSG:6677）と標高（EPSG:6695）を持つ自作 LAS 1.2 から 3D Tiles 1.1 の八分木 POINTS GLB タイルセットを書き出す。ISG 2.0 ジオイド格子・box/region・明示 local モード・不正な条件・予算停止を全バイト列のハッシュで照らす（#941）。",
+  "module": "pointcloud",
+  "steps": [
+    {
+      "push": {
+        "name": "a.las",
+        "hex": "4c415346000000000000000000000000000000000000000001020000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e30031010000010000000014000300000000000000000000000000000000000000000000007b14ae47e17a843f7b14ae47e17a843f7b14ae47e17a843f0000000000408f400000000000409f4000000000000000000000000000508f400000000000408f400000000000509f400000000000409f40000000000000f03f000000000000000000004c4153465f50726f6a656374696f6e00af87180000000000000000000000000000000000000000000000000000000000000000000100010000000200000c00000100151a001000000100271a0000000000000000000000000a0009020000000064000000c8000000320000001400090200000000c800000090010000640000001e00090200000000"
+      }
+    },
+    {
+      "push": {
+        "name": "tokyo.isg",
+        "text": "begin_of_head ================================================\nmodel name     : synthetic_tokyo\nmodel year     : 2026\nmodel type     : gravimetric\ndata type      : geoid\ndata units     : meters\ndata format    : grid\ndata ordering  : N-to-S, W-to-E\nref ellipsoid  : GRS80\nref frame      : JGD2011\nheight datum   : JGD2011 (vertical)\ntide system    : tide-free\ncoord type     : geodetic\ncoord units    : deg\nmap projection : none\nEPSG code      : 6668\nlat min        = 35.0\nlat max        = 37.0\nlon min        = 138.0\nlon max        = 141.0\ndelta lat      = 1.0\ndelta lon      = 1.0\nnrows          = 3\nncols          = 4\nnodata         = -9999.0000\ncreation date  : 28/11/2026\nISG format     = 2.0\nend_of_head ==================================================\n36.5000 36.5000 36.5000 36.5000\n36.5000 36.5000 36.5000 36.5000\n36.5000 36.5000 36.5000 36.5000\n"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "a.las"
+      },
+      "expect": {
+        "/result/format": "las"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "tiles3d_export",
+        "doc": "a.las",
+        "geoid": "tokyo.isg",
+        "max_points_per_tile": 2,
+        "bounding_volume": "box"
+      },
+      "expect": {
+        "/result/content_kind": "points",
+        "/result/partition": "octree",
+        "/result/source_crs": "EPSG:6677",
+        "/result/height_crs": 6695,
+        "/result/counts/points": 3,
+        "/result/counts/tiles": 3,
+        "/result/tileset_blob": 0
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "take": 1
+    },
+    {
+      "take": 2
+    },
+    {
+      "take": 3
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "tiles3d_export",
+        "doc": "a.las",
+        "geoid": "tokyo.isg",
+        "bounding_volume": "region"
+      },
+      "expect": {
+        "/result/bounding_volume": "region",
+        "/result/counts/tiles": 1,
+        "/result/counts/points": 3
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "take": 1
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "tiles3d_export",
+        "doc": "a.las",
+        "coordinate_mode": "local"
+      },
+      "expect": {
+        "/result/coordinate_mode": "local",
+        "/result/counts/tiles": 1,
+        "/diagnostics/0/code": "tiles3d.crs.assumed"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "take": 1
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "tiles3d_export",
+        "doc": "a.las",
+        "classes": [
+          "IfcWall"
+        ]
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "call.value.invalid",
+        "/blobs": []
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "tiles3d_export",
+        "doc": "a.las",
+        "budget": {
+          "work": 1
+        }
+      },
+      "status": "failed",
+      "expect": {
+        "/blobs": []
+      }
+    }
+  ]
+}

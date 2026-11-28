@@ -537,6 +537,10 @@ impl Session {
             Request::Scene3dExport(request) => self
                 .scene3d_export(request, &mut cx)
                 .map(|r| Box::new(r) as _),
+            #[cfg(any(feature = "bim", feature = "civil", feature = "pointcloud"))]
+            Request::Tiles3dExport(request) => self
+                .tiles3d_export(request, &mut cx)
+                .map(|r| Box::new(r) as _),
             #[cfg(feature = "drawing")]
             Request::Render(request) => self.render(request, &mut cx).map(|r| Box::new(r) as _),
             #[cfg(feature = "drawing")]
@@ -904,6 +908,7 @@ fn common(request: &Request) -> &RequestCommon {
         Request::Scene(request) => &request.request_common,
         Request::Scene3d(request) => &request.request_common,
         Request::Scene3dExport(request) => &request.request_common,
+        Request::Tiles3dExport(request) => &request.request_common,
         Request::Render(request) => &request.request_common,
         Request::Raster(request) => &request.request_common,
         Request::Check(request) => &request.request_common,

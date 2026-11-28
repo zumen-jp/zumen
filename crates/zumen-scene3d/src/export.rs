@@ -8,8 +8,16 @@ mod glb;
 mod obj;
 mod stl;
 mod style;
+pub mod tiles3d;
 
 pub use style::resolve_building_styles;
+pub use tiles3d::{
+    DEFAULT_MAX_DEPTH, DEFAULT_MAX_POINTS_PER_TILE, DEFAULT_MAX_TILES,
+    DEFAULT_MAX_TRIANGLES_PER_TILE, Tiles3dBoundingVolume, Tiles3dCoordinateMode, Tiles3dCounts,
+    Tiles3dGeoref, Tiles3dHeightTransform, Tiles3dOptions, Tiles3dOutput, Tiles3dPartition,
+    Tiles3dPointsInput, Tiles3dSourceCrs, Tiles3dTile, export_tiles3d_mesh, export_tiles3d_points,
+    export_tiles3d_zms3,
+};
 
 use crate::building::Bounds;
 use crate::{Data, Error};

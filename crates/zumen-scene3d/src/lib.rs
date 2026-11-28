@@ -11,8 +11,12 @@ mod write;
 
 pub use building::{Bounds, Options, Scene, build};
 pub use export::{
-    CoordinateSystem, ExportCounts, ExportFormat, ExportOptions, ExportOutput,
-    ORIGIN_SHIFT_THRESHOLD_M, export_data, export_zms3, resolve_building_styles,
+    CoordinateSystem, DEFAULT_MAX_DEPTH, DEFAULT_MAX_POINTS_PER_TILE, DEFAULT_MAX_TILES,
+    DEFAULT_MAX_TRIANGLES_PER_TILE, ExportCounts, ExportFormat, ExportOptions, ExportOutput,
+    ORIGIN_SHIFT_THRESHOLD_M, Tiles3dBoundingVolume, Tiles3dCoordinateMode, Tiles3dCounts,
+    Tiles3dGeoref, Tiles3dHeightTransform, Tiles3dOptions, Tiles3dOutput, Tiles3dPartition,
+    Tiles3dPointsInput, Tiles3dSourceCrs, Tiles3dTile, export_data, export_tiles3d_mesh,
+    export_tiles3d_points, export_tiles3d_zms3, export_zms3, resolve_building_styles,
 };
 pub use read::{Column, ElementView, MeshView, PointView, Reader, read};
 pub use write::{encode, encode_with_points};

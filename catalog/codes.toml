@@ -4071,6 +4071,65 @@ group-by = ["format", "attribute"]
 since = "0.4.0"
 status = "active"
 
+[codes."tiles3d.crs.missing"]
+description = "水平の座標参照系が不明なため、ECEF の 3D Tiles を書き出さなかった"
+severity = "error"
+since = "0.4.0"
+status = "active"
+
+[codes."tiles3d.crs.unsupported"]
+description = "指定または入力の座標参照系が 3D Tiles の ECEF 変換に対応していないため、書き出さなかった"
+severity = "error"
+params = { crs = "text" }
+group-by = ["crs"]
+since = "0.4.0"
+status = "active"
+
+[codes."tiles3d.height-datum.missing"]
+description = "高さの基準が不明なため、ECEF の 3D Tiles を書き出さなかった"
+severity = "error"
+since = "0.4.0"
+status = "active"
+
+[codes."tiles3d.height-datum.unsupported"]
+description = "入力の高さの基準が 3D Tiles の ECEF 変換に対応していないため、書き出さなかった"
+severity = "error"
+params = { datum = "text" }
+group-by = ["datum"]
+since = "0.4.0"
+status = "active"
+
+[codes."tiles3d.height-datum.assumed"]
+description = "入力に高さの基準がないため、要求で指定された高さの扱いを仮定した"
+severity = "info"
+params = { reference = "key" }
+group-by = ["reference"]
+since = "0.4.0"
+status = "active"
+
+[codes."tiles3d.height.approximated"]
+description = "ジオイド高の格子なしで標高を楕円体高として近似し、3D Tiles を書き出した"
+severity = "warning"
+fidelity = "approximated"
+params = { reason = "key" }
+group-by = ["reason"]
+since = "0.4.0"
+status = "active"
+
+[codes."tiles3d.crs.assumed"]
+description = "明示指定により座標参照系を変換せず局所座標で 3D Tiles を書き出した"
+severity = "warning"
+params = { mode = "key" }
+group-by = ["mode"]
+since = "0.4.0"
+status = "active"
+
+[codes."tiles3d.geoid.missing"]
+description = "ジオイド格子の範囲外または無効な格子点があり、楕円体高へ換算できなかった"
+severity = "error"
+since = "0.4.0"
+status = "active"
+
 [codes."xml.write.failed"]
 description = "XML の出力の長さを扱えないか、出力の領域を確保できない（#866）"
 severity = "error"

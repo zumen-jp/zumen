@@ -270,6 +270,11 @@ func (u Request) AsExtractTablesRequest() *ExtractTablesRequest {
 	return asTagged[ExtractTablesRequest](u, "op", "extract_tables")
 }
 
+// AsTiles3dExportRequest は、op が tiles3d_export の形なら、その型で読む。違えば nil。
+func (u Request) AsTiles3dExportRequest() *Tiles3dExportRequest {
+	return asTagged[Tiles3dExportRequest](u, "op", "tiles3d_export")
+}
+
 // RequestCommon: どの op の要求にも置けるフィールド
 type RequestCommon struct {
 	// メッセージのスキーマのメジャーバージョン。今は 1
@@ -5056,6 +5061,254 @@ type Scene3dExportResult struct {
 
 	// 種類が file の blob の番号。zm_take で取り出す
 	Blob *int64 `json:"blob,omitempty"`
+}
+
+// Tiles3dCoordinateMode: 3D Tiles 1.1 の出力座標空間。ecef は既知の座標参照系から WGS 84 地心直交座標（ECEF）へ変換し、local は座標参照系を変換せず局所 Z 上座標（単位行列）で書き出す。マイナーバージョン 124 から
+//
+// 列挙の値。知らない値も受け取る。
+type Tiles3dCoordinateMode string
+
+// Tiles3dCoordinateModeEcef は ecef。
+const Tiles3dCoordinateModeEcef Tiles3dCoordinateMode = "ecef"
+
+// Tiles3dCoordinateModeLocal は local。
+const Tiles3dCoordinateModeLocal Tiles3dCoordinateMode = "local"
+
+// Tiles3dHeightReference: 入力に高さ基準がないときに明示指定する高さの扱い。ellipsoidal は楕円体高、orthometric は標高（ジオイド高を足して楕円体高へ換算する対象）。マイナーバージョン 124 から
+//
+// 列挙の値。知らない値も受け取る。
+type Tiles3dHeightReference string
+
+// Tiles3dHeightReferenceEllipsoidal は ellipsoidal。
+const Tiles3dHeightReferenceEllipsoidal Tiles3dHeightReference = "ellipsoidal"
+
+// Tiles3dHeightReferenceOrthometric は orthometric。
+const Tiles3dHeightReferenceOrthometric Tiles3dHeightReference = "orthometric"
+
+// Tiles3dPartition: 3D Tiles 1.1 の空間分割方式。quadtree は水平 4 分割（メッシュの既定）、octree は 3 次元 8 分割（点群の既定）。マイナーバージョン 124 から
+//
+// 列挙の値。知らない値も受け取る。
+type Tiles3dPartition string
+
+// Tiles3dPartitionQuadtree は quadtree。
+const Tiles3dPartitionQuadtree Tiles3dPartition = "quadtree"
+
+// Tiles3dPartitionOctree は octree。
+const Tiles3dPartitionOctree Tiles3dPartition = "octree"
+
+// Tiles3dBoundingVolume: 3D Tiles 1.1 のタイル境界体積の種類。box は有向境界箱（既定）、region は WGS 84 経緯度（ラジアン）と楕円体高（メートル）の領域（ecef のみ）。マイナーバージョン 124 から
+//
+// 列挙の値。知らない値も受け取る。
+type Tiles3dBoundingVolume string
+
+// Tiles3dBoundingVolumeBox は box。
+const Tiles3dBoundingVolumeBox Tiles3dBoundingVolume = "box"
+
+// Tiles3dBoundingVolumeRegion は region。
+const Tiles3dBoundingVolumeRegion Tiles3dBoundingVolume = "region"
+
+// Tiles3dContentKind: 3D Tiles 1.1 のタイル内容の種類。mesh は三角形メッシュ、points は glTF POINTS プリミティブ点群。マイナーバージョン 124 から
+//
+// 列挙の値。知らない値も受け取る。
+type Tiles3dContentKind string
+
+// Tiles3dContentKindMesh は mesh。
+const Tiles3dContentKindMesh Tiles3dContentKind = "mesh"
+
+// Tiles3dContentKindPoints は points。
+const Tiles3dContentKindPoints Tiles3dContentKind = "points"
+
+// Tiles3dExportRequest: 開いた建物（地図変換付き IFC）・地物（CityGML など）・点群（LAS・LAZ 等）・地形（J-LandXML の TIN・GeoTIFF の DEM）から OGC 3D Tiles 1.1 のタイルセット（tileset.json と GLB タイル群）を決定的に書き出し、file の blob 群で返す（#941）。座標参照系や高さ基準が不明な入力は推測せず診断で拒むか、coordinate_mode に local を明示したときだけ局所座標で出力する。予算停止・中断・失敗では blob を残さない。マイナーバージョン 124 から
+type Tiles3dExportRequest struct {
+	// メッセージのスキーマのメジャーバージョン。今は 1
+	V *int64 `json:"v,omitempty"`
+
+	// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+	Budget *Budget `json:"budget,omitempty"`
+
+	// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+	Partial *bool `json:"partial,omitempty"`
+
+	// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+	MaxPlaces *int64 `json:"max_places,omitempty"`
+
+	// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+	TimeLimitMs *int64 `json:"time_limit_ms,omitempty"`
+
+	// op の名前
+	Op string `json:"op,omitempty"`
+
+	// open で作った建物・地物・点群・土木（TIN）・GeoTIFF（DEM）の文書名
+	Doc *string `json:"doc,omitempty"`
+
+	// 出力座標空間。省略時は ecef
+	CoordinateMode *Tiles3dCoordinateMode `json:"coordinate_mode,omitempty"`
+
+	// 入力に高さ基準がないときの明示指定。省略時は推測せず拒む
+	HeightReference *Tiles3dHeightReference `json:"height_reference,omitempty"`
+
+	// 標高（T.P.）を楕円体高へ換算する ISG 2.0 ジオイド格子の入力名（zm_push で登録したもの）
+	Geoid *string `json:"geoid,omitempty"`
+
+	// 標高へ一様に加えるジオイド高（メートル）。geoid と同時には指定できない
+	GeoidOffset *float64 `json:"geoid_offset,omitempty"`
+
+	// 空間分割方式。省略時はメッシュが quadtree、点群が octree
+	Partition *Tiles3dPartition `json:"partition,omitempty"`
+
+	// 境界体積の種類。省略時は box
+	BoundingVolume *Tiles3dBoundingVolume `json:"bounding_volume,omitempty"`
+
+	// 空間分割の最大深さ（0〜16。省略時は 8）
+	MaxDepth *int64 `json:"max_depth,omitempty"`
+
+	// 生成するコンテンツタイル数の上限（1〜4096。省略時は 256）
+	MaxTiles *int64 `json:"max_tiles,omitempty"`
+
+	// メッシュ 1 タイルあたりの目標最大三角形数（省略時は 10000）
+	MaxTrianglesPerTile *int64 `json:"max_triangles_per_tile,omitempty"`
+
+	// 点群 1 タイルあたりの目標最大点数（省略時は 50000）
+	MaxPointsPerTile *int64 `json:"max_points_per_tile,omitempty"`
+
+	// GLB タイルへ EXT_mesh_features と EXT_structural_metadata を埋め込むか。省略時は true
+	IncludeMetadata *bool `json:"include_metadata,omitempty"`
+
+	// 建物だけに指定する所属階の要素 ID。省略は全階、空の配列は何も選ばない
+	Storeys []string `json:"storeys,omitempty"`
+
+	// 建物のクラス名・地物の型・TIN の役割（existing・design など）。大文字・小文字を区別する。省略は全種類、空の配列は何も選ばない
+	Classes []string `json:"classes,omitempty"`
+
+	// 建物の要素・地物・TIN の公開 ID。省略は全要素、空の配列は何も選ばない
+	Ids []string `json:"ids,omitempty"`
+
+	// 地物で平面直角座標系へ投影するときの系（1〜19）
+	Zone *int64 `json:"zone,omitempty"`
+
+	// 地物だけに指定する LOD（0〜4）
+	Lod *int64 `json:"lod,omitempty"`
+
+	// 対象を選ぶ箱（scene3d と同じ座標単位）。重なる要素・点を選ぶ
+	Box *Scene3dBox `json:"box,omitempty"`
+
+	// 点群・GeoTIFF の DEM に指定する点数・格子点数の上限
+	Limit *int64 `json:"limit,omitempty"`
+
+	// scene3d と同じ正の有限値。建物では文書単位の弦の誤差、地物では丸めの上限の 4 倍、点群・DEM では間隔（メートル）
+	Tolerance *float64 `json:"tolerance,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m Tiles3dExportRequest) MarshalJSON() ([]byte, error) {
+	type plain Tiles3dExportRequest
+	m.Op = "tiles3d_export"
+	return json.Marshal(plain(m))
+}
+
+// Tiles3dTileEntry: 書き出した 3D Tiles 1.1 の 1 つのコンテンツタイル（.glb）と対応する blob 番号
+type Tiles3dTileEntry struct {
+	// tileset.json 内の content.uri と同じ相対 URI
+	Uri *string `json:"uri,omitempty"`
+
+	// 種類が file の blob の番号。zm_take で取り出す
+	Blob *int64 `json:"blob,omitempty"`
+
+	// タイル木における深さ（根は 0）
+	Depth *int64 `json:"depth,omitempty"`
+
+	// GLB に書いたメッシュ頂点数（点群では 0）
+	Vertices *int64 `json:"vertices,omitempty"`
+
+	// GLB に書いた三角形数（点群では 0）
+	Triangles *int64 `json:"triangles,omitempty"`
+
+	// GLB に書いた点数（メッシュでは 0）
+	Points *int64 `json:"points,omitempty"`
+
+	// GLB バイト列の長さ
+	Bytes *int64 `json:"bytes,omitempty"`
+}
+
+// Tiles3dCounts: 書き出した 3D Tiles 1.1 タイルセット全体の件数
+type Tiles3dCounts struct {
+	// コンテンツタイル（.glb）の数
+	Tiles *int64 `json:"tiles,omitempty"`
+
+	// 生成されたタイル木の最大深さ
+	MaxDepth *int64 `json:"max_depth,omitempty"`
+
+	// 三角形を書き出した要素の総数（点群では 0）
+	Elements *int64 `json:"elements,omitempty"`
+
+	// タイル全体で生成したマテリアル数
+	Materials *int64 `json:"materials,omitempty"`
+
+	// タイル全体のメッシュ頂点数（点群では 0）
+	Vertices *int64 `json:"vertices,omitempty"`
+
+	// タイル全体の三角形数（点群では 0）
+	Triangles *int64 `json:"triangles,omitempty"`
+
+	// タイル全体の点数（メッシュでは 0）
+	Points *int64 `json:"points,omitempty"`
+}
+
+// Tiles3dExportResult: 書き出した 3D Tiles 1.1 タイルセットの座標系・根変換・範囲・件数と blob 番号の一覧
+type Tiles3dExportResult struct {
+	// 元の文書名
+	Doc *string `json:"doc,omitempty"`
+
+	// タイル内容の種類
+	ContentKind *Tiles3dContentKind `json:"content_kind,omitempty"`
+
+	// 出力座標空間
+	CoordinateMode *Tiles3dCoordinateMode `json:"coordinate_mode,omitempty"`
+
+	// 使用した空間分割方式
+	Partition *Tiles3dPartition `json:"partition,omitempty"`
+
+	// 使用した境界体積の種類
+	BoundingVolume *Tiles3dBoundingVolume `json:"bounding_volume,omitempty"`
+
+	// 入力の水平座標参照系（EPSG:6677 など）。不明なら持たない
+	SourceCrs *string `json:"source_crs,omitempty"`
+
+	// 元の高さの基準と成果を表す EPSG。不明なら持たない
+	HeightCrs *int64 `json:"height_crs,omitempty"`
+
+	// 元の文書の長さの単位
+	SourceUnit *BuildingUnit `json:"source_unit,omitempty"`
+
+	// 書き出した座標の長さの単位（常に meter）
+	Unit *Unit `json:"unit,omitempty"`
+
+	// 根タイルの 4×4 列優先変換行列（16 要素）。ecef では局所 ENU から WGS 84 ECEF への変換、local では単位行列または平行移動
+	RootTransform []float64 `json:"root_transform,omitempty"`
+
+	// 根タイル局所座標（Z が上・メートル）の範囲。空なら持たない
+	Extent *Scene3dBox `json:"extent,omitempty"`
+
+	// WGS 84 領域 [west, south, east, north, min_height, max_height]（ラジアンと楕円体高メートル）。ecef で非空のときだけ持つ
+	Region []float64 `json:"region,omitempty"`
+
+	// 地物で選択した LOD。なければ持たない
+	Lod *int64 `json:"lod,omitempty"`
+
+	// 使った許容差（scene3d と同じ単位）。TIN では持たない
+	Tolerance *float64 `json:"tolerance,omitempty"`
+
+	// 点群・DEM で limit のために一部を省いたか。点群・DEM だけが持つ
+	Truncated *bool `json:"truncated,omitempty"`
+
+	// 書き出した件数
+	Counts *Tiles3dCounts `json:"counts,omitempty"`
+
+	// tileset.json（種類が file の blob）の番号。zm_take で取り出す
+	TilesetBlob *int64 `json:"tileset_blob,omitempty"`
+
+	// コンテンツタイル（.glb）と blob 番号の一覧（決定的な URI 順）
+	Tiles []Tiles3dTileEntry `json:"tiles,omitempty"`
 }
 
 // RenderRequest: 開いた文書を scene と同じ起点・配置・フォントで 2D のシーンにし、画像を blob で返す（決定 0272・0275・0277）。字形の輪郭だけを描き、字形のない空でない文字・外部画像・名前付きの点記号は元の ID と unit を診断して描かない。シーン生成と描画で同じ予算と中断の合図を使い、失敗では画像を返さない。PNG は最大 16777216 画素で、変換後の座標は絶対値 2^31 ピクセル以内。SVG はマイナーバージョン 64、PNG は 65 から
@@ -10766,3 +11019,6 @@ const OpDrawingDiff = "drawing_diff"
 
 // OpExtractTables は、op の名前 extract_tables。
 const OpExtractTables = "extract_tables"
+
+// OpTiles3dExport は、op の名前 tiles3d_export。
+const OpTiles3dExport = "tiles3d_export"

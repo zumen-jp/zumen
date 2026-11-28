@@ -162,6 +162,9 @@ class Request extends Message {
 
   /// op が extract_tables の形なら、そのビュー。違えば null
   ExtractTablesRequest? get asExtractTablesRequest => taggedView('op', 'extract_tables', ExtractTablesRequest.fromJson);
+
+  /// op が tiles3d_export の形なら、そのビュー。違えば null
+  Tiles3dExportRequest? get asTiles3dExportRequest => taggedView('op', 'tiles3d_export', Tiles3dExportRequest.fromJson);
 }
 
 /// どの op の要求にも置けるフィールド
@@ -5969,6 +5972,314 @@ class Scene3dExportResult extends Message {
   /// 種類が file の blob の番号。zm_take で取り出す
   core.int? get blob => readField('blob', asInt);
   set blob(core.int? value) => writeField('blob', value);
+}
+
+/// 3D Tiles 1.1 の出力座標空間。ecef は既知の座標参照系から WGS 84 地心直交座標（ECEF）へ変換し、local は座標参照系を変換せず局所 Z 上座標（単位行列）で書き出す。マイナーバージョン 124 から
+///
+/// 列挙の値。知らない値も受け取る
+abstract final class Tiles3dCoordinateMode {
+  static const ecef = 'ecef';
+  static const local = 'local';
+}
+
+/// 入力に高さ基準がないときに明示指定する高さの扱い。ellipsoidal は楕円体高、orthometric は標高（ジオイド高を足して楕円体高へ換算する対象）。マイナーバージョン 124 から
+///
+/// 列挙の値。知らない値も受け取る
+abstract final class Tiles3dHeightReference {
+  static const ellipsoidal = 'ellipsoidal';
+  static const orthometric = 'orthometric';
+}
+
+/// 3D Tiles 1.1 の空間分割方式。quadtree は水平 4 分割（メッシュの既定）、octree は 3 次元 8 分割（点群の既定）。マイナーバージョン 124 から
+///
+/// 列挙の値。知らない値も受け取る
+abstract final class Tiles3dPartition {
+  static const quadtree = 'quadtree';
+  static const octree = 'octree';
+}
+
+/// 3D Tiles 1.1 のタイル境界体積の種類。box は有向境界箱（既定）、region は WGS 84 経緯度（ラジアン）と楕円体高（メートル）の領域（ecef のみ）。マイナーバージョン 124 から
+///
+/// 列挙の値。知らない値も受け取る
+abstract final class Tiles3dBoundingVolume {
+  static const box = 'box';
+  static const region = 'region';
+}
+
+/// 3D Tiles 1.1 のタイル内容の種類。mesh は三角形メッシュ、points は glTF POINTS プリミティブ点群。マイナーバージョン 124 から
+///
+/// 列挙の値。知らない値も受け取る
+abstract final class Tiles3dContentKind {
+  static const mesh = 'mesh';
+  static const points = 'points';
+}
+
+/// 開いた建物（地図変換付き IFC）・地物（CityGML など）・点群（LAS・LAZ 等）・地形（J-LandXML の TIN・GeoTIFF の DEM）から OGC 3D Tiles 1.1 のタイルセット（tileset.json と GLB タイル群）を決定的に書き出し、file の blob 群で返す（#941）。座標参照系や高さ基準が不明な入力は推測せず診断で拒むか、coordinate_mode に local を明示したときだけ局所座標で出力する。予算停止・中断・失敗では blob を残さない。マイナーバージョン 124 から
+class Tiles3dExportRequest extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  Tiles3dExportRequest.fromJson(super.json);
+
+  /// タグのフィールドだけを持つオブジェクトから作る
+  Tiles3dExportRequest() : super({'op': 'tiles3d_export'});
+
+  /// メッセージのスキーマのメジャーバージョン。今は 1
+  core.int? get v => readField('v', asInt);
+  set v(core.int? value) => writeField('v', value);
+
+  /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+  Budget? get budget => readField('budget', objectOf(Budget.fromJson));
+  set budget(Budget? value) => writeField('budget', value);
+
+  /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+  core.bool? get partial => readField('partial', asBool);
+  set partial(core.bool? value) => writeField('partial', value);
+
+  /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+  core.int? get maxPlaces => readField('max_places', asInt);
+  set maxPlaces(core.int? value) => writeField('max_places', value);
+
+  /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+  core.int? get timeLimitMs => readField('time_limit_ms', asInt);
+  set timeLimitMs(core.int? value) => writeField('time_limit_ms', value);
+
+  /// op の名前
+  String? get op => readField('op', asString);
+  set op(String? value) => writeField('op', value);
+
+  /// open で作った建物・地物・点群・土木（TIN）・GeoTIFF（DEM）の文書名
+  String? get doc => readField('doc', asString);
+  set doc(String? value) => writeField('doc', value);
+
+  /// 出力座標空間。省略時は ecef
+  String? get coordinateMode => readField('coordinate_mode', asString);
+  set coordinateMode(String? value) => writeField('coordinate_mode', value);
+
+  /// 入力に高さ基準がないときの明示指定。省略時は推測せず拒む
+  String? get heightReference => readField('height_reference', asString);
+  set heightReference(String? value) => writeField('height_reference', value);
+
+  /// 標高（T.P.）を楕円体高へ換算する ISG 2.0 ジオイド格子の入力名（zm_push で登録したもの）
+  String? get geoid => readField('geoid', asString);
+  set geoid(String? value) => writeField('geoid', value);
+
+  /// 標高へ一様に加えるジオイド高（メートル）。geoid と同時には指定できない
+  core.double? get geoidOffset => readField('geoid_offset', asDouble);
+  set geoidOffset(core.double? value) => writeField('geoid_offset', value);
+
+  /// 空間分割方式。省略時はメッシュが quadtree、点群が octree
+  String? get partition => readField('partition', asString);
+  set partition(String? value) => writeField('partition', value);
+
+  /// 境界体積の種類。省略時は box
+  String? get boundingVolume => readField('bounding_volume', asString);
+  set boundingVolume(String? value) => writeField('bounding_volume', value);
+
+  /// 空間分割の最大深さ（0〜16。省略時は 8）
+  core.int? get maxDepth => readField('max_depth', asInt);
+  set maxDepth(core.int? value) => writeField('max_depth', value);
+
+  /// 生成するコンテンツタイル数の上限（1〜4096。省略時は 256）
+  core.int? get maxTiles => readField('max_tiles', asInt);
+  set maxTiles(core.int? value) => writeField('max_tiles', value);
+
+  /// メッシュ 1 タイルあたりの目標最大三角形数（省略時は 10000）
+  core.int? get maxTrianglesPerTile => readField('max_triangles_per_tile', asInt);
+  set maxTrianglesPerTile(core.int? value) => writeField('max_triangles_per_tile', value);
+
+  /// 点群 1 タイルあたりの目標最大点数（省略時は 50000）
+  core.int? get maxPointsPerTile => readField('max_points_per_tile', asInt);
+  set maxPointsPerTile(core.int? value) => writeField('max_points_per_tile', value);
+
+  /// GLB タイルへ EXT_mesh_features と EXT_structural_metadata を埋め込むか。省略時は true
+  core.bool? get includeMetadata => readField('include_metadata', asBool);
+  set includeMetadata(core.bool? value) => writeField('include_metadata', value);
+
+  /// 建物だけに指定する所属階の要素 ID。省略は全階、空の配列は何も選ばない
+  List<String>? get storeys => readField('storeys', listOf(asString));
+  set storeys(List<String>? value) => writeField('storeys', value);
+
+  /// 建物のクラス名・地物の型・TIN の役割（existing・design など）。大文字・小文字を区別する。省略は全種類、空の配列は何も選ばない
+  List<String>? get classes => readField('classes', listOf(asString));
+  set classes(List<String>? value) => writeField('classes', value);
+
+  /// 建物の要素・地物・TIN の公開 ID。省略は全要素、空の配列は何も選ばない
+  List<String>? get ids => readField('ids', listOf(asString));
+  set ids(List<String>? value) => writeField('ids', value);
+
+  /// 地物で平面直角座標系へ投影するときの系（1〜19）
+  core.int? get zone => readField('zone', asInt);
+  set zone(core.int? value) => writeField('zone', value);
+
+  /// 地物だけに指定する LOD（0〜4）
+  core.int? get lod => readField('lod', asInt);
+  set lod(core.int? value) => writeField('lod', value);
+
+  /// 対象を選ぶ箱（scene3d と同じ座標単位）。重なる要素・点を選ぶ
+  Scene3dBox? get box => readField('box', objectOf(Scene3dBox.fromJson));
+  set box(Scene3dBox? value) => writeField('box', value);
+
+  /// 点群・GeoTIFF の DEM に指定する点数・格子点数の上限
+  core.int? get limit => readField('limit', asInt);
+  set limit(core.int? value) => writeField('limit', value);
+
+  /// scene3d と同じ正の有限値。建物では文書単位の弦の誤差、地物では丸めの上限の 4 倍、点群・DEM では間隔（メートル）
+  core.double? get tolerance => readField('tolerance', asDouble);
+  set tolerance(core.double? value) => writeField('tolerance', value);
+}
+
+/// 書き出した 3D Tiles 1.1 の 1 つのコンテンツタイル（.glb）と対応する blob 番号
+class Tiles3dTileEntry extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  Tiles3dTileEntry.fromJson(super.json);
+
+  /// 空のオブジェクトから作る
+  Tiles3dTileEntry() : super({});
+
+  /// tileset.json 内の content.uri と同じ相対 URI
+  String? get uri => readField('uri', asString);
+  set uri(String? value) => writeField('uri', value);
+
+  /// 種類が file の blob の番号。zm_take で取り出す
+  core.int? get blob => readField('blob', asInt);
+  set blob(core.int? value) => writeField('blob', value);
+
+  /// タイル木における深さ（根は 0）
+  core.int? get depth => readField('depth', asInt);
+  set depth(core.int? value) => writeField('depth', value);
+
+  /// GLB に書いたメッシュ頂点数（点群では 0）
+  core.int? get vertices => readField('vertices', asInt);
+  set vertices(core.int? value) => writeField('vertices', value);
+
+  /// GLB に書いた三角形数（点群では 0）
+  core.int? get triangles => readField('triangles', asInt);
+  set triangles(core.int? value) => writeField('triangles', value);
+
+  /// GLB に書いた点数（メッシュでは 0）
+  core.int? get points => readField('points', asInt);
+  set points(core.int? value) => writeField('points', value);
+
+  /// GLB バイト列の長さ
+  core.int? get bytes => readField('bytes', asInt);
+  set bytes(core.int? value) => writeField('bytes', value);
+}
+
+/// 書き出した 3D Tiles 1.1 タイルセット全体の件数
+class Tiles3dCounts extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  Tiles3dCounts.fromJson(super.json);
+
+  /// 空のオブジェクトから作る
+  Tiles3dCounts() : super({});
+
+  /// コンテンツタイル（.glb）の数
+  core.int? get tiles => readField('tiles', asInt);
+  set tiles(core.int? value) => writeField('tiles', value);
+
+  /// 生成されたタイル木の最大深さ
+  core.int? get maxDepth => readField('max_depth', asInt);
+  set maxDepth(core.int? value) => writeField('max_depth', value);
+
+  /// 三角形を書き出した要素の総数（点群では 0）
+  core.int? get elements => readField('elements', asInt);
+  set elements(core.int? value) => writeField('elements', value);
+
+  /// タイル全体で生成したマテリアル数
+  core.int? get materials => readField('materials', asInt);
+  set materials(core.int? value) => writeField('materials', value);
+
+  /// タイル全体のメッシュ頂点数（点群では 0）
+  core.int? get vertices => readField('vertices', asInt);
+  set vertices(core.int? value) => writeField('vertices', value);
+
+  /// タイル全体の三角形数（点群では 0）
+  core.int? get triangles => readField('triangles', asInt);
+  set triangles(core.int? value) => writeField('triangles', value);
+
+  /// タイル全体の点数（メッシュでは 0）
+  core.int? get points => readField('points', asInt);
+  set points(core.int? value) => writeField('points', value);
+}
+
+/// 書き出した 3D Tiles 1.1 タイルセットの座標系・根変換・範囲・件数と blob 番号の一覧
+class Tiles3dExportResult extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  Tiles3dExportResult.fromJson(super.json);
+
+  /// 空のオブジェクトから作る
+  Tiles3dExportResult() : super({});
+
+  /// 元の文書名
+  String? get doc => readField('doc', asString);
+  set doc(String? value) => writeField('doc', value);
+
+  /// タイル内容の種類
+  String? get contentKind => readField('content_kind', asString);
+  set contentKind(String? value) => writeField('content_kind', value);
+
+  /// 出力座標空間
+  String? get coordinateMode => readField('coordinate_mode', asString);
+  set coordinateMode(String? value) => writeField('coordinate_mode', value);
+
+  /// 使用した空間分割方式
+  String? get partition => readField('partition', asString);
+  set partition(String? value) => writeField('partition', value);
+
+  /// 使用した境界体積の種類
+  String? get boundingVolume => readField('bounding_volume', asString);
+  set boundingVolume(String? value) => writeField('bounding_volume', value);
+
+  /// 入力の水平座標参照系（EPSG:6677 など）。不明なら持たない
+  String? get sourceCrs => readField('source_crs', asString);
+  set sourceCrs(String? value) => writeField('source_crs', value);
+
+  /// 元の高さの基準と成果を表す EPSG。不明なら持たない
+  core.int? get heightCrs => readField('height_crs', asInt);
+  set heightCrs(core.int? value) => writeField('height_crs', value);
+
+  /// 元の文書の長さの単位
+  BuildingUnit? get sourceUnit => readField('source_unit', objectOf(BuildingUnit.fromJson));
+  set sourceUnit(BuildingUnit? value) => writeField('source_unit', value);
+
+  /// 書き出した座標の長さの単位（常に meter）
+  String? get unit => readField('unit', asString);
+  set unit(String? value) => writeField('unit', value);
+
+  /// 根タイルの 4×4 列優先変換行列（16 要素）。ecef では局所 ENU から WGS 84 ECEF への変換、local では単位行列または平行移動
+  List<core.double>? get rootTransform => readField('root_transform', listOf(asDouble));
+  set rootTransform(List<core.double>? value) => writeField('root_transform', value);
+
+  /// 根タイル局所座標（Z が上・メートル）の範囲。空なら持たない
+  Scene3dBox? get extent => readField('extent', objectOf(Scene3dBox.fromJson));
+  set extent(Scene3dBox? value) => writeField('extent', value);
+
+  /// WGS 84 領域 [west, south, east, north, min_height, max_height]（ラジアンと楕円体高メートル）。ecef で非空のときだけ持つ
+  List<core.double>? get region => readField('region', listOf(asDouble));
+  set region(List<core.double>? value) => writeField('region', value);
+
+  /// 地物で選択した LOD。なければ持たない
+  core.int? get lod => readField('lod', asInt);
+  set lod(core.int? value) => writeField('lod', value);
+
+  /// 使った許容差（scene3d と同じ単位）。TIN では持たない
+  core.double? get tolerance => readField('tolerance', asDouble);
+  set tolerance(core.double? value) => writeField('tolerance', value);
+
+  /// 点群・DEM で limit のために一部を省いたか。点群・DEM だけが持つ
+  core.bool? get truncated => readField('truncated', asBool);
+  set truncated(core.bool? value) => writeField('truncated', value);
+
+  /// 書き出した件数
+  Tiles3dCounts? get counts => readField('counts', objectOf(Tiles3dCounts.fromJson));
+  set counts(Tiles3dCounts? value) => writeField('counts', value);
+
+  /// tileset.json（種類が file の blob）の番号。zm_take で取り出す
+  core.int? get tilesetBlob => readField('tileset_blob', asInt);
+  set tilesetBlob(core.int? value) => writeField('tileset_blob', value);
+
+  /// コンテンツタイル（.glb）と blob 番号の一覧（決定的な URI 順）
+  List<Tiles3dTileEntry>? get tiles => readField('tiles', listOf(objectOf(Tiles3dTileEntry.fromJson)));
+  set tiles(List<Tiles3dTileEntry>? value) => writeField('tiles', value);
 }
 
 /// 開いた文書を scene と同じ起点・配置・フォントで 2D のシーンにし、画像を blob で返す（決定 0272・0275・0277）。字形の輪郭だけを描き、字形のない空でない文字・外部画像・名前付きの点記号は元の ID と unit を診断して描かない。シーン生成と描画で同じ予算と中断の合図を使い、失敗では画像を返さない。PNG は最大 16777216 画素で、変換後の座標は絶対値 2^31 ピクセル以内。SVG はマイナーバージョン 64、PNG は 65 から
@@ -13265,4 +13576,5 @@ abstract final class Operations {
   static const scene3dExport = 'scene3d_export';
   static const drawingDiff = 'drawing_diff';
   static const extractTables = 'extract_tables';
+  static const tiles3dExport = 'tiles3d_export';
 }

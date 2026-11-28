@@ -207,6 +207,33 @@ impl IfcFile {
         }
         Ok(inverse)
     }
+
+    /// 最初の `IfcMapConversion` が指す `IfcProjectedCRS` の `VerticalDatum`（属性 4）を返す。
+    #[cfg(feature = "building")]
+    pub fn map_vertical_datum(&self) -> Option<String> {
+        let map_rec = self
+            .records
+            .iter()
+            .find(|r| r.id().is_some() && self.kind(r).eq_ignore_ascii_case(b"IFCMAPCONVERSION"))?;
+        let args = map_rec.parts().first()?.args();
+        let crs_id = match args.get(1)? {
+            zumen_step::Value::Ref(id) => *id,
+            _ => return None,
+        };
+        let crs_rec = self.instance(crs_id)?;
+        if !self.kind(crs_rec).eq_ignore_ascii_case(b"IFCPROJECTEDCRS") {
+            return None;
+        }
+        let crs_args = crs_rec.parts().first()?.args();
+        match crs_args.get(3)? {
+            zumen_step::Value::Text { raw, .. } => {
+                let (text, _) = self.decode_text(self.bytes(raw.clone()));
+                let trimmed = text.trim();
+                (!trimmed.is_empty()).then(|| trimmed.to_owned())
+            }
+            _ => None,
+        }
+    }
 }
 
 impl FileModel for IfcFile {

@@ -58,7 +58,7 @@ pub(super) fn to_y_up_f64([x, y, z]: [f64; 3]) -> [f64; 3] {
 }
 
 #[inline]
-fn to_f32_point([x, y, z]: [f64; 3]) -> Result<[f32; 3], Error> {
+pub(super) fn to_f32_point([x, y, z]: [f64; 3]) -> Result<[f32; 3], Error> {
     let px = x as f32;
     let py = y as f32;
     let pz = z as f32;
@@ -69,13 +69,13 @@ fn to_f32_point([x, y, z]: [f64; 3]) -> Result<[f32; 3], Error> {
 }
 
 #[inline]
-fn determinant_3x3(m: [f64; 12]) -> f64 {
+pub(super) fn determinant_3x3(m: [f64; 12]) -> f64 {
     let [a, b, c, _, d, e, f, _, g, h, i, _] = m;
     a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
 }
 
 #[inline]
-fn apply_transform_rel(
+pub(super) fn apply_transform_rel(
     m: [f64; 12],
     v: [f32; 3],
     unit_scale: f64,
@@ -98,7 +98,7 @@ fn apply_transform_rel(
 }
 
 /// 三角形の 3 頂点（出力座標系・`f64`）から正規化された単位法線を `libm::sqrt` で求める。
-fn unit_normal(p0: [f64; 3], p1: [f64; 3], p2: [f64; 3]) -> Option<[f32; 3]> {
+pub(super) fn unit_normal(p0: [f64; 3], p1: [f64; 3], p2: [f64; 3]) -> Option<[f32; 3]> {
     let e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
     let e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
     let cx = e1[1] * e2[2] - e1[2] * e2[1];
@@ -140,13 +140,13 @@ fn unit_normal(p0: [f64; 3], p1: [f64; 3], p2: [f64; 3]) -> Option<[f32; 3]> {
 }
 
 #[inline]
-fn f32_point_eq(a: [f32; 3], b: [f32; 3]) -> bool {
+pub(super) fn f32_point_eq(a: [f32; 3], b: [f32; 3]) -> bool {
     a[0].to_bits() == b[0].to_bits()
         && a[1].to_bits() == b[1].to_bits()
         && a[2].to_bits() == b[2].to_bits()
 }
 
-fn validate_data(data: &Data, unit_scale: f64, cx: &mut Cx) -> Result<(), Error> {
+pub(super) fn validate_data(data: &Data, unit_scale: f64, cx: &mut Cx) -> Result<(), Error> {
     if !unit_scale.is_finite() || unit_scale <= 0.0 {
         return Err(Error::Invalid("unit_scale"));
     }
@@ -585,7 +585,7 @@ pub(super) fn prepare(
     })
 }
 
-fn report_degenerate(count: u64, cx: &mut Cx) -> Result<(), Error> {
+pub(super) fn report_degenerate(count: u64, cx: &mut Cx) -> Result<(), Error> {
     for _ in 0..count {
         cx.check(Kind::Work, 1)?;
         cx.report(

@@ -99,7 +99,7 @@ fn overlaps_box(a: Bounds, b: Bounds) -> bool {
 }
 
 #[cfg(any(feature = "civil", feature = "pointcloud"))]
-fn civil_tin_data(
+pub(super) fn civil_tin_data(
     model: &zumen_civil::CivilModel,
     ids_filter: Option<&[String]>,
     classes_filter: Option<&[String]>,

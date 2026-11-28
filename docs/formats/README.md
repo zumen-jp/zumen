@@ -51,6 +51,7 @@
 | [svg](#format-svg) | SVG | svg | drawing | `public` | `core` |  | `external` |
 | [sxf](#format-sxf) | SXF（SFC・P21 と、それを ZIP に入れた SFZ・P2Z） | sxf | drawing | `public` | `core` | `application` | `application` |
 | [tiff](#format-tiff) | TIFF・GeoTIFF | tiff | drawing・geo・pointcloud | `public` | `core` | `external` |  |
+| [tiles3d](#format-tiles3d) | 3D Tiles 1.1 | tiles3d | building・civil・geo・pointcloud | `public` | `core` |  | `external` |
 | [xlsx](#format-xlsx) | Excel の表（xlsx） | xlsx | delivery | `public` | `none` |  |  |
 | [xyz](#format-xyz) | XYZ（座標を並べた点群のテキスト） | xyz | pointcloud | `public` | `core` | `external` |  |
 
@@ -574,6 +575,16 @@
 - 入手先: [TIFF Revision 6.0](https://www.itu.int/itudoc/itu-t/com16/tiff-fx/docs/tiff6.pdf)
 - 確認日: 2026-11-13
 - 補足: 冒頭の TIFF Specification Notice が、仕様に準拠するソフトウェアをロイヤリティなしで作る許諾を示す。ITU-T が無償で公開する PDF で確かめた。仕様の本文は同梱しない
+
+### spec-tiles3d_1_1
+
+- 名前: OGC 3D Tiles 1.1（OGC 22-025r4）
+- 公開元: Open Geospatial Consortium
+- 版: 1.1（2023-01-31）
+- 入手の条件: 無償公開
+- 入手先: [OGC 3D Tiles 1.1（OGC 22-025r4）](https://docs.ogc.org/cs/22-025r4/22-025r4.html)
+- 確認日: 2026-11-28
+- 補足: OGC が無償で公開するコミュニティ標準。ログインや同意なしに無償で読め、誰もがロイヤリティなしで非差別的に実装できるとする。仕様の本文は同梱しない
 
 ### spec-tky2jgd_2001
 
@@ -1229,6 +1240,20 @@
 - issue: [zumen-jp/zumen#877](https://github.com/zumen-jp/zumen/issues/877)
 - issue: [zumen-jp/zumen#955](https://github.com/zumen-jp/zumen/issues/955)
 - 形式の文書: [docs/formats/tiff.md](../../docs/formats/tiff.md)
+
+### format-tiles3d
+
+- 名前: 3D Tiles 1.1
+- 権利の根拠: OGC がコミュニティ標準（OGC 22-025r4）として無償で公開し、ロイヤリティフリーの実装を認めている。GLB タイル内容は Khronos glTF 2.0 仕様に従う。公開ページを 2026-11-28 に確認した。仕様の本文は同梱しない
+- 仕様: [tiles3d\_1\_1](#spec-tiles3d_1_1)、[gltf\_2\_0](#spec-gltf_2_0)
+- 実装の根拠: spec
+- 照合に使う候補: 3d-tiles-validator・CesiumJS
+- サンプルの出どころ: 書き出し専用の派生出力のため、既知の座標参照系を持つ合成および公開の IFC・CityGML・LAS・J-LandXML・GeoTIFF サンプルから書き出して検証する
+- 書きの確かめた度合い: `external`（確認日: 2026-11-28）
+- 書きの確かめた範囲: 建物（地図変換付き合成 IFC4 の平面直角座標系 EPSG:6677・UTM EPSG:32654、公開 IFC samples/ifc/text2bim/sample\_model.ifc の局所モード）・地物（合成 PLATEAU CityGML 2.0 EPSG:6697 の box/region・WGS 84 EPSG:4326 ENU）・点群（合成 LAS 1.2 EPSG:6677+6695 の八分木 POINTS GLB）・地形（合成 J-LandXML TIN・合成 GeoTIFF DEM）・空タイルセットの計 10 件（GLB タイル計 26 件）を、Cesium 公式 3d-tiles-validator 0.6.1 および Khronos 公式 glTF-Validator 2.0.0-dev.3.10 で検証し、tileset.json（asset.version 1.1・boundingVolume.box/region・transform・geometricError・content.uri）と全 GLB タイル（メッシュ・POINTS・EXT\_mesh\_features・EXT\_structural\_metadata）で全件エラー 0・警告 0 を確認した。さらに CesiumJS 1.147.0 で GLB 頂点の Y 上→Z 上変換と root.transform 合成後の WGS 84 経緯度・楕円体高が入力座標および ISG 2.0 ジオイド高と一致することを照合した（#941）。ネイティブと wasm の全出力バイト一致、予算停止・中断の原子性は適合テストと単体テストで確かめた。3D Tiles の読み取り、暗黙タイリング（implicitTiling）・B3DM/PNTS 旧形式・テクスチャ・実機 CesiumJS ブラウザー描画確認はまだ
+- 書きで照らした外部の実装: 3d-tiles-validator 0.6.1・glTF-Validator 2.0.0-dev.3.10・CesiumJS 1.147.0
+- issue: [zumen-jp/zumen#941](https://github.com/zumen-jp/zumen/issues/941)
+- 形式の文書: [docs/formats/tiles3d.md](../../docs/formats/tiles3d.md)
 
 ### format-xlsx
 

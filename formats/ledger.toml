@@ -525,6 +525,15 @@ url = "https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html"
 checked = "2026-11-28"
 note = "Khronos Group が無償で公開する 3D 形式の仕様（ISO/IEC 12113:2022 と同じ内容だが、Khronos が自ら公開する文書を読む）。仕様文書は CC-BY 4.0 で公開され、ロイヤリティフリーの実装を認める。仕様の本文は同梱しない"
 
+[specs.tiles3d_1_1]
+title = "OGC 3D Tiles 1.1（OGC 22-025r4）"
+publisher = "Open Geospatial Consortium"
+version = "1.1（2023-01-31）"
+access = "public"
+url = "https://docs.ogc.org/cs/22-025r4/22-025r4.html"
+checked = "2026-11-28"
+note = "OGC が無償で公開するコミュニティ標準。ログインや同意なしに無償で読め、誰もがロイヤリティなしで非差別的に実装できるとする。仕様の本文は同梱しない"
+
 [specs.kokuban_jcomsia]
 title = "デジタル工事写真の小黒板情報連携機能の実装規約と信憑性確認（改ざん検知機能）"
 publisher = "一般社団法人施工管理ソフトウェア産業協会（J-COMSIA）"
@@ -1518,5 +1527,29 @@ issues = ["zumen-jp/zumen#940"]
 level = "external"
 scope = "公開 IFC 3 件・公開 ST-Bridge 1 件・合成 IFC・合成 CityGML・合成 J-LandXML TIN・合成 GeoTIFF DEM・空シーンの計 9 件から書き出したバイナリ STL を、trimesh 5.2.2 と独立 Python リーダーで読み込み、80 バイト固定ヘッダー・三角形数・50 バイト三角形レコード長・属性 0・単位法線と外積の向き・範囲が書き出し結果および GLB・OBJ と一致することを照合した（#940）。色・要素 ID・メタデータ・原点非対応は scene3d.export-attribute.dropped で明示する。ネイティブと wasm のバイト完全一致、予算停止・中断の原子性は適合テストと単体テストで確かめた。STL の読み取り、ASCII STL の書き出し、実機ソフトでの表示確認はまだ"
 implementations = [{ name = "trimesh", version = "5.2.2" }]
+checked = "2026-11-28"
+
+[formats.tiles3d]
+name = "3D Tiles 1.1"
+family = "tiles3d"
+domains = ["building", "civil", "geo", "pointcloud"]
+specs = ["tiles3d_1_1", "gltf_2_0"]
+rights = "public"
+rights-note = "OGC がコミュニティ標準（OGC 22-025r4）として無償で公開し、ロイヤリティフリーの実装を認めている。GLB タイル内容は Khronos glTF 2.0 仕様に従う。公開ページを 2026-11-28 に確認した。仕様の本文は同梱しない"
+place = "core"
+basis = ["spec"]
+verify = ["3d-tiles-validator", "CesiumJS"]
+samples = ["書き出し専用の派生出力のため、既知の座標参照系を持つ合成および公開の IFC・CityGML・LAS・J-LandXML・GeoTIFF サンプルから書き出して検証する"]
+docs = ["docs/formats/tiles3d.md"]
+issues = ["zumen-jp/zumen#941"]
+
+[formats.tiles3d.write]
+level = "external"
+scope = "建物（地図変換付き合成 IFC4 の平面直角座標系 EPSG:6677・UTM EPSG:32654、公開 IFC samples/ifc/text2bim/sample_model.ifc の局所モード）・地物（合成 PLATEAU CityGML 2.0 EPSG:6697 の box/region・WGS 84 EPSG:4326 ENU）・点群（合成 LAS 1.2 EPSG:6677+6695 の八分木 POINTS GLB）・地形（合成 J-LandXML TIN・合成 GeoTIFF DEM）・空タイルセットの計 10 件（GLB タイル計 26 件）を、Cesium 公式 3d-tiles-validator 0.6.1 および Khronos 公式 glTF-Validator 2.0.0-dev.3.10 で検証し、tileset.json（asset.version 1.1・boundingVolume.box/region・transform・geometricError・content.uri）と全 GLB タイル（メッシュ・POINTS・EXT_mesh_features・EXT_structural_metadata）で全件エラー 0・警告 0 を確認した。さらに CesiumJS 1.147.0 で GLB 頂点の Y 上→Z 上変換と root.transform 合成後の WGS 84 経緯度・楕円体高が入力座標および ISG 2.0 ジオイド高と一致することを照合した（#941）。ネイティブと wasm の全出力バイト一致、予算停止・中断の原子性は適合テストと単体テストで確かめた。3D Tiles の読み取り、暗黙タイリング（implicitTiling）・B3DM/PNTS 旧形式・テクスチャ・実機 CesiumJS ブラウザー描画確認はまだ"
+implementations = [
+  { name = "3d-tiles-validator", version = "0.6.1" },
+  { name = "glTF-Validator", version = "2.0.0-dev.3.10" },
+  { name = "CesiumJS", version = "1.147.0" },
+]
 checked = "2026-11-28"
 

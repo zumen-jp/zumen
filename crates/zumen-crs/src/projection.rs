@@ -11,20 +11,33 @@
 
 use core::f64::consts::PI;
 
+use crate::crs::epsg_code;
 use crate::{GeoPoint, MapPoint, Zone};
 
 /// GRS80 の長半径（m）。測量法施行令第 3 条
 pub const SEMI_MAJOR_AXIS: f64 = 6_378_137.0;
 /// GRS80 の逆扁平率。測量法施行令第 3 条
 pub const INVERSE_FLATTENING: f64 = 298.257_222_101;
+/// WGS 84 の長半径（m）
+pub const WGS84_SEMI_MAJOR_AXIS: f64 = 6_378_137.0;
+/// WGS 84 の逆扁平率
+pub const WGS84_INVERSE_FLATTENING: f64 = 298.257_223_563;
 /// X 軸上の縮尺係数。平成 14 年国土交通省告示第 9 号
 pub const SCALE_ON_X_AXIS: f64 = 0.9999;
+/// UTM の中央子午線上の縮尺係数
+pub const UTM_SCALE_FACTOR: f64 = 0.9996;
+/// UTM の偽東距（m）
+pub const UTM_FALSE_EASTING: f64 = 500_000.0;
+/// UTM 南半球の偽北距（m）
+pub const UTM_SOUTH_FALSE_NORTHING: f64 = 10_000_000.0;
 
-/// 経緯度と平面直角座標の換算に使う楕円体
+/// 経緯度と投影・ECEF の換算に使う楕円体
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Ellipsoid {
     /// GRS80。JGD2000・JGD2011・JGD2024
     Grs80,
+    /// WGS 84。EPSG:4326・4978・4979・32601〜32760
+    Wgs84,
     /// ベッセル楕円体。日本測地系（Tokyo）。長半径 6 377 397.155 m、逆扁平率 299.152 813
     Bessel,
 }
@@ -34,8 +47,141 @@ impl Ellipsoid {
     fn axes(self) -> (f64, f64) {
         match self {
             Ellipsoid::Grs80 => (SEMI_MAJOR_AXIS, INVERSE_FLATTENING),
+            Ellipsoid::Wgs84 => (WGS84_SEMI_MAJOR_AXIS, WGS84_INVERSE_FLATTENING),
             Ellipsoid::Bessel => (6_377_397.155, 299.152_813),
         }
+    }
+
+    /// 長半径（m）
+    pub fn semi_major_axis(self) -> f64 {
+        self.axes().0
+    }
+
+    /// 逆扁平率
+    pub fn inverse_flattening(self) -> f64 {
+        self.axes().1
+    }
+
+    /// 扁平率 `f`
+    pub fn flattening(self) -> f64 {
+        1.0 / self.inverse_flattening()
+    }
+
+    /// 第 1 離心率の 2 乗 `e^2 = f (2 - f)`
+    pub fn eccentricity_squared(self) -> f64 {
+        let f = self.flattening();
+        f * (2.0 - f)
+    }
+}
+
+/// UTM 座標系のゾーン（WGS 84 1N〜60N・1S〜60S および JGD2011 51N〜55N）
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct UtmZone {
+    zone: u8,
+    north: bool,
+    ellipsoid: Ellipsoid,
+}
+
+impl UtmZone {
+    /// WGS 84 の UTM ゾーン（1〜60、北半球または南半球）
+    pub fn wgs84(zone: u8, north: bool) -> Option<Self> {
+        (1..=60).contains(&zone).then_some(Self {
+            zone,
+            north,
+            ellipsoid: Ellipsoid::Wgs84,
+        })
+    }
+
+    /// JGD2011（JGD2024）の UTM ゾーン（51N〜55N、EPSG:6688〜6692）
+    pub fn jgd2011(zone: u8) -> Option<Self> {
+        (51..=55).contains(&zone).then_some(Self {
+            zone,
+            north: true,
+            ellipsoid: Ellipsoid::Grs80,
+        })
+    }
+
+    /// EPSG コード（WGS 84: 32601〜32660・32701〜32760、JGD2011: 6688〜6692）から UTM ゾーンを返す
+    pub fn from_epsg(code: u32) -> Option<Self> {
+        match code {
+            32601..=32660 => u8::try_from(code - 32600)
+                .ok()
+                .and_then(|z| Self::wgs84(z, true)),
+            32701..=32760 => u8::try_from(code - 32700)
+                .ok()
+                .and_then(|z| Self::wgs84(z, false)),
+            6688..=6692 => u8::try_from(code - 6688 + 51).ok().and_then(Self::jgd2011),
+            _ => None,
+        }
+    }
+
+    /// 名前または EPSG の書き方から UTM ゾーンを返す。
+    ///
+    /// `EPSG:32654`・`urn:ogc:def:crs:EPSG::32654`・`WGS 84 / UTM zone 54N`・
+    /// `JGD2011 / UTM zone 54N`・`JGD2024 / UTM zone 54N` などを受け付ける
+    pub fn from_name(name: &str) -> Option<Self> {
+        if let Some(code) = epsg_code(name) {
+            return Self::from_epsg(code);
+        }
+        let trimmed = name.trim();
+        let (is_jgd, rest) = if let Some(rest) = trimmed
+            .strip_prefix("WGS 84")
+            .or_else(|| trimmed.strip_prefix("WGS84"))
+        {
+            (false, rest)
+        } else {
+            let rest = trimmed
+                .strip_prefix("JGD2024")
+                .or_else(|| trimmed.strip_prefix("JGD2011"))?;
+            (true, rest)
+        };
+        let suffix = rest
+            .trim_start()
+            .strip_prefix('/')?
+            .trim_start()
+            .strip_prefix("UTM zone")?
+            .trim();
+        let (digits, hemi) = suffix.split_at(suffix.len().checked_sub(1)?);
+        let zone: u8 = digits.trim().parse().ok()?;
+        let north = match hemi {
+            "N" | "n" => true,
+            "S" | "s" => false,
+            _ => return None,
+        };
+        if is_jgd {
+            north.then(|| Self::jgd2011(zone)).flatten()
+        } else {
+            Self::wgs84(zone, north)
+        }
+    }
+
+    /// EPSG コード
+    pub fn epsg(self) -> u32 {
+        match self.ellipsoid {
+            Ellipsoid::Grs80 => 6688 + u32::from(self.zone.saturating_sub(51)),
+            _ if self.north => 32600 + u32::from(self.zone),
+            _ => 32700 + u32::from(self.zone),
+        }
+    }
+
+    /// ゾーン番号（1〜60）
+    pub fn zone(self) -> u8 {
+        self.zone
+    }
+
+    /// 北半球なら真
+    pub fn is_north(self) -> bool {
+        self.north
+    }
+
+    /// 楕円体
+    pub fn ellipsoid(self) -> Ellipsoid {
+        self.ellipsoid
+    }
+
+    /// 中央子午線の経度（度）
+    pub fn central_meridian_degrees(self) -> f64 {
+        f64::from(i32::from(self.zone) * 6 - 183)
     }
 }
 
@@ -79,6 +225,25 @@ struct Series {
 
 impl Series {
     fn new(zone: Zone, ellipsoid: Ellipsoid) -> Series {
+        let (lat0, lon0) = zone.origin_minutes();
+        Self::from_params(
+            ellipsoid,
+            minutes_to_radians(lat0),
+            minutes_to_radians(lon0),
+            SCALE_ON_X_AXIS,
+        )
+    }
+
+    fn for_utm(utm: UtmZone) -> Series {
+        Self::from_params(
+            utm.ellipsoid,
+            0.0,
+            radians(utm.central_meridian_degrees()),
+            UTM_SCALE_FACTOR,
+        )
+    }
+
+    fn from_params(ellipsoid: Ellipsoid, phi0: f64, lambda0: f64, scale_factor: f64) -> Series {
         let (semi_major, inverse_flattening) = ellipsoid.axes();
         let n = 1.0 / (2.0 * inverse_flattening - 1.0);
         let [n2, n3, n4, n5] = [n * n, n * n * n, n * n * n * n, n * n * n * n * n];
@@ -114,9 +279,7 @@ impl Series {
             (83.0 / 126.0) * n4 - (80.0 / 63.0) * n5,
             (52.0 / 45.0) * n5,
         ];
-        let (lat0, lon0) = zone.origin_minutes();
-        let phi0 = minutes_to_radians(lat0);
-        let factor = SCALE_ON_X_AXIS * semi_major / (1.0 + n);
+        let factor = scale_factor * semi_major / (1.0 + n);
         let a_bar = factor * a[0];
         let mut sum = 0.0;
         for (j, aj) in (1..=5).zip(&a[1..]) {
@@ -129,9 +292,117 @@ impl Series {
             delta,
             a_bar,
             s_phi0: a_bar * phi0 + factor * sum,
-            lambda0: minutes_to_radians(lon0),
+            lambda0,
             semi_major,
         }
+    }
+
+    fn forward(&self, point: GeoPoint) -> Option<Projected> {
+        let phi = radians(point.latitude);
+        let dlambda = radians(point.longitude) - self.lambda0;
+        if !phi.is_finite() || phi.abs() >= PI / 2.0 || !dlambda.is_finite() {
+            return None;
+        }
+        let (lambda_c, lambda_s) = (libm::cos(dlambda), libm::sin(dlambda));
+        if lambda_c <= 0.0 {
+            return None;
+        }
+        let k = 2.0 * libm::sqrt(self.n) / (1.0 + self.n);
+        let sin_phi = libm::sin(phi);
+        let t = libm::sinh(libm::atanh(sin_phi) - k * libm::atanh(k * sin_phi));
+        let t_bar = libm::sqrt(1.0 + t * t);
+        let xi = libm::atan(t / lambda_c);
+        let eta = libm::atanh(lambda_s / t_bar);
+        let (mut x, mut y, mut sigma, mut tau) = (xi, eta, 1.0, 0.0);
+        for (j, alpha) in (1..=5).zip(self.alpha) {
+            let k = 2.0 * f64::from(j);
+            let (sin, cos) = (libm::sin(k * xi), libm::cos(k * xi));
+            let (sinh, cosh) = (libm::sinh(k * eta), libm::cosh(k * eta));
+            x += alpha * sin * cosh;
+            y += alpha * cos * sinh;
+            sigma += k * alpha * cos * cosh;
+            tau += k * alpha * sin * sinh;
+        }
+        let convergence = libm::atan(
+            (tau * t_bar * lambda_c + sigma * t * lambda_s)
+                / (sigma * t_bar * lambda_c - tau * t * lambda_s),
+        );
+        let parametric = (1.0 - self.n) / (1.0 + self.n) * libm::tan(phi);
+        let scale = self.a_bar / self.semi_major
+            * libm::sqrt(
+                (sigma * sigma + tau * tau) / (t * t + lambda_c * lambda_c)
+                    * (1.0 + parametric * parametric),
+            );
+        let projected = Projected {
+            point: MapPoint {
+                northing: self.a_bar * x - self.s_phi0,
+                easting: self.a_bar * y,
+            },
+            convergence: degrees(convergence),
+            scale,
+        };
+        [
+            projected.point.northing,
+            projected.point.easting,
+            projected.convergence,
+            projected.scale,
+        ]
+        .iter()
+        .all(|v| v.is_finite())
+        .then_some(projected)
+    }
+
+    fn inverse(&self, point: MapPoint) -> Option<Unprojected> {
+        let xi = (point.northing + self.s_phi0) / self.a_bar;
+        let eta = point.easting / self.a_bar;
+        if !xi.is_finite() || !eta.is_finite() {
+            return None;
+        }
+        let (mut xi1, mut eta1, mut sigma, mut tau) = (xi, eta, 1.0, 0.0);
+        for (j, beta) in (1..=5).zip(self.beta) {
+            let k = 2.0 * f64::from(j);
+            let (sin, cos) = (libm::sin(k * xi), libm::cos(k * xi));
+            let (sinh, cosh) = (libm::sinh(k * eta), libm::cosh(k * eta));
+            xi1 -= beta * sin * cosh;
+            eta1 -= beta * cos * sinh;
+            sigma -= k * beta * cos * cosh;
+            tau += k * beta * sin * sinh;
+        }
+        let chi = libm::asin(libm::sin(xi1) / libm::cosh(eta1));
+        let mut psi = chi;
+        for (j, delta) in (1..=5).zip(self.delta) {
+            psi += delta * libm::sin(2.0 * f64::from(j) * chi);
+        }
+        let ratio = (1.0 + self.n) / (1.0 - self.n);
+        let t_psi = ratio * libm::tan(psi);
+        let phi = libm::atan(ratio * t_psi);
+        let lambda = self.lambda0 + libm::atan(libm::sinh(eta1) / libm::cos(xi1));
+        let (tan_xi, tanh_eta) = (libm::tan(xi1), libm::tanh(eta1));
+        let convergence =
+            libm::atan((tau + sigma * tan_xi * tanh_eta) / (sigma - tau * tan_xi * tanh_eta));
+        let (cos_xi, sinh_eta) = (libm::cos(xi1), libm::sinh(eta1));
+        let scale = self.a_bar / self.semi_major
+            * libm::sqrt(
+                (cos_xi * cos_xi + sinh_eta * sinh_eta) / (sigma * sigma + tau * tau)
+                    * (1.0 + t_psi * t_psi),
+            );
+        let unprojected = Unprojected {
+            point: GeoPoint {
+                latitude: degrees(phi),
+                longitude: degrees(lambda),
+            },
+            convergence: degrees(convergence),
+            scale,
+        };
+        [
+            unprojected.point.latitude,
+            unprojected.point.longitude,
+            unprojected.convergence,
+            unprojected.scale,
+        ]
+        .iter()
+        .all(|v| v.is_finite())
+        .then_some(unprojected)
     }
 }
 
@@ -155,59 +426,7 @@ pub fn to_plane(zone: Zone, point: GeoPoint) -> Option<Projected> {
 
 /// [`to_plane`] を、楕円体 `ellipsoid` で解く
 pub fn to_plane_on(ellipsoid: Ellipsoid, zone: Zone, point: GeoPoint) -> Option<Projected> {
-    let s = Series::new(zone, ellipsoid);
-    let phi = radians(point.latitude);
-    let dlambda = radians(point.longitude) - s.lambda0;
-    if !phi.is_finite() || phi.abs() >= PI / 2.0 || !dlambda.is_finite() {
-        return None;
-    }
-    let (lambda_c, lambda_s) = (libm::cos(dlambda), libm::sin(dlambda));
-    if lambda_c <= 0.0 {
-        return None;
-    }
-    let k = 2.0 * libm::sqrt(s.n) / (1.0 + s.n);
-    let sin_phi = libm::sin(phi);
-    let t = libm::sinh(libm::atanh(sin_phi) - k * libm::atanh(k * sin_phi));
-    let t_bar = libm::sqrt(1.0 + t * t);
-    let xi = libm::atan(t / lambda_c);
-    let eta = libm::atanh(lambda_s / t_bar);
-    let (mut x, mut y, mut sigma, mut tau) = (xi, eta, 1.0, 0.0);
-    for (j, alpha) in (1..=5).zip(s.alpha) {
-        let k = 2.0 * f64::from(j);
-        let (sin, cos) = (libm::sin(k * xi), libm::cos(k * xi));
-        let (sinh, cosh) = (libm::sinh(k * eta), libm::cosh(k * eta));
-        x += alpha * sin * cosh;
-        y += alpha * cos * sinh;
-        sigma += k * alpha * cos * cosh;
-        tau += k * alpha * sin * sinh;
-    }
-    let convergence = libm::atan(
-        (tau * t_bar * lambda_c + sigma * t * lambda_s)
-            / (sigma * t_bar * lambda_c - tau * t * lambda_s),
-    );
-    let parametric = (1.0 - s.n) / (1.0 + s.n) * libm::tan(phi);
-    let scale = s.a_bar / s.semi_major
-        * libm::sqrt(
-            (sigma * sigma + tau * tau) / (t * t + lambda_c * lambda_c)
-                * (1.0 + parametric * parametric),
-        );
-    let projected = Projected {
-        point: MapPoint {
-            northing: s.a_bar * x - s.s_phi0,
-            easting: s.a_bar * y,
-        },
-        convergence: degrees(convergence),
-        scale,
-    };
-    [
-        projected.point.northing,
-        projected.point.easting,
-        projected.convergence,
-        projected.scale,
-    ]
-    .iter()
-    .all(|v| v.is_finite())
-    .then_some(projected)
+    Series::new(zone, ellipsoid).forward(point)
 }
 
 /// 系 `zone` の平面直角座標を、経緯度に換算する。値が有限でなければ `None`
@@ -217,55 +436,30 @@ pub fn to_geographic(zone: Zone, point: MapPoint) -> Option<Unprojected> {
 
 /// [`to_geographic`] を、楕円体 `ellipsoid` で解く
 pub fn to_geographic_on(ellipsoid: Ellipsoid, zone: Zone, point: MapPoint) -> Option<Unprojected> {
-    let s = Series::new(zone, ellipsoid);
-    let xi = (point.northing + s.s_phi0) / s.a_bar;
-    let eta = point.easting / s.a_bar;
-    if !xi.is_finite() || !eta.is_finite() {
-        return None;
+    Series::new(zone, ellipsoid).inverse(point)
+}
+
+/// 経緯度を UTM ゾーン `utm` の投影座標（m）に換算する。値が有限でないか、緯度が ±90 度の外か、
+/// 中央子午線との経度差が ±90 度に届くなら `None`
+pub fn geographic_to_utm(utm: UtmZone, point: GeoPoint) -> Option<Projected> {
+    let mut projected = Series::for_utm(utm).forward(point)?;
+    projected.point.easting += UTM_FALSE_EASTING;
+    if !utm.north {
+        projected.point.northing += UTM_SOUTH_FALSE_NORTHING;
     }
-    let (mut xi1, mut eta1, mut sigma, mut tau) = (xi, eta, 1.0, 0.0);
-    for (j, beta) in (1..=5).zip(s.beta) {
-        let k = 2.0 * f64::from(j);
-        let (sin, cos) = (libm::sin(k * xi), libm::cos(k * xi));
-        let (sinh, cosh) = (libm::sinh(k * eta), libm::cosh(k * eta));
-        xi1 -= beta * sin * cosh;
-        eta1 -= beta * cos * sinh;
-        sigma -= k * beta * cos * cosh;
-        tau += k * beta * sin * sinh;
-    }
-    let chi = libm::asin(libm::sin(xi1) / libm::cosh(eta1));
-    let mut psi = chi;
-    for (j, delta) in (1..=5).zip(s.delta) {
-        psi += delta * libm::sin(2.0 * f64::from(j) * chi);
-    }
-    let ratio = (1.0 + s.n) / (1.0 - s.n);
-    let t_psi = ratio * libm::tan(psi);
-    let phi = libm::atan(ratio * t_psi);
-    let lambda = s.lambda0 + libm::atan(libm::sinh(eta1) / libm::cos(xi1));
-    let (tan_xi, tanh_eta) = (libm::tan(xi1), libm::tanh(eta1));
-    let convergence =
-        libm::atan((tau + sigma * tan_xi * tanh_eta) / (sigma - tau * tan_xi * tanh_eta));
-    let (cos_xi, sinh_eta) = (libm::cos(xi1), libm::sinh(eta1));
-    let scale = s.a_bar / s.semi_major
-        * libm::sqrt(
-            (cos_xi * cos_xi + sinh_eta * sinh_eta) / (sigma * sigma + tau * tau)
-                * (1.0 + t_psi * t_psi),
-        );
-    let unprojected = Unprojected {
-        point: GeoPoint {
-            latitude: degrees(phi),
-            longitude: degrees(lambda),
+    (projected.point.easting.is_finite() && projected.point.northing.is_finite())
+        .then_some(projected)
+}
+
+/// UTM ゾーン `utm` の投影座標（m）を経緯度に換算する。値が有限でなければ `None`
+pub fn utm_to_geographic(utm: UtmZone, point: MapPoint) -> Option<Unprojected> {
+    let shifted = MapPoint {
+        northing: if utm.north {
+            point.northing
+        } else {
+            point.northing - UTM_SOUTH_FALSE_NORTHING
         },
-        convergence: degrees(convergence),
-        scale,
+        easting: point.easting - UTM_FALSE_EASTING,
     };
-    [
-        unprojected.point.latitude,
-        unprojected.point.longitude,
-        unprojected.convergence,
-        unprojected.scale,
-    ]
-    .iter()
-    .all(|v| v.is_finite())
-    .then_some(unprojected)
+    Series::for_utm(utm).inverse(shifted)
 }

@@ -301,6 +301,11 @@ public final class Messages {
         public ExtractTablesRequest asExtractTablesRequest() {
             return "extract_tables".equals(json.get("op")) ? new ExtractTablesRequest(json) : null;
         }
+
+        /** op が tiles3d_export の形なら、そのビュー。違えば null */
+        public Tiles3dExportRequest asTiles3dExportRequest() {
+            return "tiles3d_export".equals(json.get("op")) ? new Tiles3dExportRequest(json) : null;
+        }
     }
 
     /** どの op の要求にも置けるフィールド */
@@ -14888,6 +14893,786 @@ public final class Messages {
         /** {@link #getBlob()} を書く。null ならフィールドを除く */
         public Scene3dExportResult withBlob(Long value) {
             put("blob", value);
+            return this;
+        }
+    }
+
+    /**
+     * 3D Tiles 1.1 の出力座標空間。ecef は既知の座標参照系から WGS 84 地心直交座標（ECEF）へ変換し、local は座標参照系を変換せず局所 Z 上座標（単位行列）で書き出す。マイナーバージョン 124 から
+     *
+     * 列挙の値。知らない値も受け取る
+     */
+    public static final class Tiles3dCoordinateMode {
+        private Tiles3dCoordinateMode() {}
+
+        public static final String ECEF = "ecef";
+
+        public static final String LOCAL = "local";
+    }
+
+    /**
+     * 入力に高さ基準がないときに明示指定する高さの扱い。ellipsoidal は楕円体高、orthometric は標高（ジオイド高を足して楕円体高へ換算する対象）。マイナーバージョン 124 から
+     *
+     * 列挙の値。知らない値も受け取る
+     */
+    public static final class Tiles3dHeightReference {
+        private Tiles3dHeightReference() {}
+
+        public static final String ELLIPSOIDAL = "ellipsoidal";
+
+        public static final String ORTHOMETRIC = "orthometric";
+    }
+
+    /**
+     * 3D Tiles 1.1 の空間分割方式。quadtree は水平 4 分割（メッシュの既定）、octree は 3 次元 8 分割（点群の既定）。マイナーバージョン 124 から
+     *
+     * 列挙の値。知らない値も受け取る
+     */
+    public static final class Tiles3dPartition {
+        private Tiles3dPartition() {}
+
+        public static final String QUADTREE = "quadtree";
+
+        public static final String OCTREE = "octree";
+    }
+
+    /**
+     * 3D Tiles 1.1 のタイル境界体積の種類。box は有向境界箱（既定）、region は WGS 84 経緯度（ラジアン）と楕円体高（メートル）の領域（ecef のみ）。マイナーバージョン 124 から
+     *
+     * 列挙の値。知らない値も受け取る
+     */
+    public static final class Tiles3dBoundingVolume {
+        private Tiles3dBoundingVolume() {}
+
+        public static final String BOX = "box";
+
+        public static final String REGION = "region";
+    }
+
+    /**
+     * 3D Tiles 1.1 のタイル内容の種類。mesh は三角形メッシュ、points は glTF POINTS プリミティブ点群。マイナーバージョン 124 から
+     *
+     * 列挙の値。知らない値も受け取る
+     */
+    public static final class Tiles3dContentKind {
+        private Tiles3dContentKind() {}
+
+        public static final String MESH = "mesh";
+
+        public static final String POINTS = "points";
+    }
+
+    /** 開いた建物（地図変換付き IFC）・地物（CityGML など）・点群（LAS・LAZ 等）・地形（J-LandXML の TIN・GeoTIFF の DEM）から OGC 3D Tiles 1.1 のタイルセット（tileset.json と GLB タイル群）を決定的に書き出し、file の blob 群で返す（#941）。座標参照系や高さ基準が不明な入力は推測せず診断で拒むか、coordinate_mode に local を明示したときだけ局所座標で出力する。予算停止・中断・失敗では blob を残さない。マイナーバージョン 124 から */
+    public static final class Tiles3dExportRequest extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public Tiles3dExportRequest(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static Tiles3dExportRequest of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new Tiles3dExportRequest(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public Tiles3dExportRequest() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("op", "tiles3d_export");
+        }
+
+        /** メッセージのスキーマのメジャーバージョン。今は 1 */
+        public Long getV() {
+            return Json.read(json.get("v"), Json::integer);
+        }
+
+        /** {@link #getV()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withV(Long value) {
+            put("v", value);
+            return this;
+        }
+
+        /** 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010） */
+        public Budget getBudget() {
+            return Json.read(json.get("budget"), Budget::of);
+        }
+
+        /** {@link #getBudget()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withBudget(Budget value) {
+            put("budget", value);
+            return this;
+        }
+
+        /** 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010） */
+        public Boolean getPartial() {
+            return Json.read(json.get("partial"), Json::bool);
+        }
+
+        /** {@link #getPartial()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withPartial(Boolean value) {
+            put("partial", value);
+            return this;
+        }
+
+        /** 診断ごとに返す場所の数。書かなければ 16（決定 0009） */
+        public Long getMaxPlaces() {
+            return Json.read(json.get("max_places"), Json::integer);
+        }
+
+        /** {@link #getMaxPlaces()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withMaxPlaces(Long value) {
+            put("max_places", value);
+            return this;
+        }
+
+        /** 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010） */
+        public Long getTimeLimitMs() {
+            return Json.read(json.get("time_limit_ms"), Json::integer);
+        }
+
+        /** {@link #getTimeLimitMs()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withTimeLimitMs(Long value) {
+            put("time_limit_ms", value);
+            return this;
+        }
+
+        /** op の名前 */
+        public String getOp() {
+            return Json.read(json.get("op"), Json::string);
+        }
+
+        /** {@link #getOp()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withOp(String value) {
+            put("op", value);
+            return this;
+        }
+
+        /** open で作った建物・地物・点群・土木（TIN）・GeoTIFF（DEM）の文書名 */
+        public String getDoc() {
+            return Json.read(json.get("doc"), Json::string);
+        }
+
+        /** {@link #getDoc()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withDoc(String value) {
+            put("doc", value);
+            return this;
+        }
+
+        /** 出力座標空間。省略時は ecef */
+        public String getCoordinateMode() {
+            return Json.read(json.get("coordinate_mode"), Json::string);
+        }
+
+        /** {@link #getCoordinateMode()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withCoordinateMode(String value) {
+            put("coordinate_mode", value);
+            return this;
+        }
+
+        /** 入力に高さ基準がないときの明示指定。省略時は推測せず拒む */
+        public String getHeightReference() {
+            return Json.read(json.get("height_reference"), Json::string);
+        }
+
+        /** {@link #getHeightReference()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withHeightReference(String value) {
+            put("height_reference", value);
+            return this;
+        }
+
+        /** 標高（T.P.）を楕円体高へ換算する ISG 2.0 ジオイド格子の入力名（zm_push で登録したもの） */
+        public String getGeoid() {
+            return Json.read(json.get("geoid"), Json::string);
+        }
+
+        /** {@link #getGeoid()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withGeoid(String value) {
+            put("geoid", value);
+            return this;
+        }
+
+        /** 標高へ一様に加えるジオイド高（メートル）。geoid と同時には指定できない */
+        public Double getGeoidOffset() {
+            return Json.read(json.get("geoid_offset"), Json::number);
+        }
+
+        /** {@link #getGeoidOffset()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withGeoidOffset(Double value) {
+            put("geoid_offset", value);
+            return this;
+        }
+
+        /** 空間分割方式。省略時はメッシュが quadtree、点群が octree */
+        public String getPartition() {
+            return Json.read(json.get("partition"), Json::string);
+        }
+
+        /** {@link #getPartition()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withPartition(String value) {
+            put("partition", value);
+            return this;
+        }
+
+        /** 境界体積の種類。省略時は box */
+        public String getBoundingVolume() {
+            return Json.read(json.get("bounding_volume"), Json::string);
+        }
+
+        /** {@link #getBoundingVolume()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withBoundingVolume(String value) {
+            put("bounding_volume", value);
+            return this;
+        }
+
+        /** 空間分割の最大深さ（0〜16。省略時は 8） */
+        public Long getMaxDepth() {
+            return Json.read(json.get("max_depth"), Json::integer);
+        }
+
+        /** {@link #getMaxDepth()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withMaxDepth(Long value) {
+            put("max_depth", value);
+            return this;
+        }
+
+        /** 生成するコンテンツタイル数の上限（1〜4096。省略時は 256） */
+        public Long getMaxTiles() {
+            return Json.read(json.get("max_tiles"), Json::integer);
+        }
+
+        /** {@link #getMaxTiles()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withMaxTiles(Long value) {
+            put("max_tiles", value);
+            return this;
+        }
+
+        /** メッシュ 1 タイルあたりの目標最大三角形数（省略時は 10000） */
+        public Long getMaxTrianglesPerTile() {
+            return Json.read(json.get("max_triangles_per_tile"), Json::integer);
+        }
+
+        /** {@link #getMaxTrianglesPerTile()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withMaxTrianglesPerTile(Long value) {
+            put("max_triangles_per_tile", value);
+            return this;
+        }
+
+        /** 点群 1 タイルあたりの目標最大点数（省略時は 50000） */
+        public Long getMaxPointsPerTile() {
+            return Json.read(json.get("max_points_per_tile"), Json::integer);
+        }
+
+        /** {@link #getMaxPointsPerTile()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withMaxPointsPerTile(Long value) {
+            put("max_points_per_tile", value);
+            return this;
+        }
+
+        /** GLB タイルへ EXT_mesh_features と EXT_structural_metadata を埋め込むか。省略時は true */
+        public Boolean getIncludeMetadata() {
+            return Json.read(json.get("include_metadata"), Json::bool);
+        }
+
+        /** {@link #getIncludeMetadata()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withIncludeMetadata(Boolean value) {
+            put("include_metadata", value);
+            return this;
+        }
+
+        /** 建物だけに指定する所属階の要素 ID。省略は全階、空の配列は何も選ばない */
+        public List<String> getStoreys() {
+            return Json.read(json.get("storeys"), v0 -> Json.list(v0, Json::string));
+        }
+
+        /** {@link #getStoreys()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withStoreys(List<String> value) {
+            put("storeys", value);
+            return this;
+        }
+
+        /** 建物のクラス名・地物の型・TIN の役割（existing・design など）。大文字・小文字を区別する。省略は全種類、空の配列は何も選ばない */
+        public List<String> getClasses() {
+            return Json.read(json.get("classes"), v0 -> Json.list(v0, Json::string));
+        }
+
+        /** {@link #getClasses()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withClasses(List<String> value) {
+            put("classes", value);
+            return this;
+        }
+
+        /** 建物の要素・地物・TIN の公開 ID。省略は全要素、空の配列は何も選ばない */
+        public List<String> getIds() {
+            return Json.read(json.get("ids"), v0 -> Json.list(v0, Json::string));
+        }
+
+        /** {@link #getIds()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withIds(List<String> value) {
+            put("ids", value);
+            return this;
+        }
+
+        /** 地物で平面直角座標系へ投影するときの系（1〜19） */
+        public Long getZone() {
+            return Json.read(json.get("zone"), Json::integer);
+        }
+
+        /** {@link #getZone()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withZone(Long value) {
+            put("zone", value);
+            return this;
+        }
+
+        /** 地物だけに指定する LOD（0〜4） */
+        public Long getLod() {
+            return Json.read(json.get("lod"), Json::integer);
+        }
+
+        /** {@link #getLod()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withLod(Long value) {
+            put("lod", value);
+            return this;
+        }
+
+        /** 対象を選ぶ箱（scene3d と同じ座標単位）。重なる要素・点を選ぶ */
+        public Scene3dBox getBox() {
+            return Json.read(json.get("box"), Scene3dBox::of);
+        }
+
+        /** {@link #getBox()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withBox(Scene3dBox value) {
+            put("box", value);
+            return this;
+        }
+
+        /** 点群・GeoTIFF の DEM に指定する点数・格子点数の上限 */
+        public Long getLimit() {
+            return Json.read(json.get("limit"), Json::integer);
+        }
+
+        /** {@link #getLimit()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withLimit(Long value) {
+            put("limit", value);
+            return this;
+        }
+
+        /** scene3d と同じ正の有限値。建物では文書単位の弦の誤差、地物では丸めの上限の 4 倍、点群・DEM では間隔（メートル） */
+        public Double getTolerance() {
+            return Json.read(json.get("tolerance"), Json::number);
+        }
+
+        /** {@link #getTolerance()} を書く。null ならフィールドを除く */
+        public Tiles3dExportRequest withTolerance(Double value) {
+            put("tolerance", value);
+            return this;
+        }
+    }
+
+    /** 書き出した 3D Tiles 1.1 の 1 つのコンテンツタイル（.glb）と対応する blob 番号 */
+    public static final class Tiles3dTileEntry extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public Tiles3dTileEntry(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static Tiles3dTileEntry of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new Tiles3dTileEntry(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public Tiles3dTileEntry() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** tileset.json 内の content.uri と同じ相対 URI */
+        public String getUri() {
+            return Json.read(json.get("uri"), Json::string);
+        }
+
+        /** {@link #getUri()} を書く。null ならフィールドを除く */
+        public Tiles3dTileEntry withUri(String value) {
+            put("uri", value);
+            return this;
+        }
+
+        /** 種類が file の blob の番号。zm_take で取り出す */
+        public Long getBlob() {
+            return Json.read(json.get("blob"), Json::integer);
+        }
+
+        /** {@link #getBlob()} を書く。null ならフィールドを除く */
+        public Tiles3dTileEntry withBlob(Long value) {
+            put("blob", value);
+            return this;
+        }
+
+        /** タイル木における深さ（根は 0） */
+        public Long getDepth() {
+            return Json.read(json.get("depth"), Json::integer);
+        }
+
+        /** {@link #getDepth()} を書く。null ならフィールドを除く */
+        public Tiles3dTileEntry withDepth(Long value) {
+            put("depth", value);
+            return this;
+        }
+
+        /** GLB に書いたメッシュ頂点数（点群では 0） */
+        public Long getVertices() {
+            return Json.read(json.get("vertices"), Json::integer);
+        }
+
+        /** {@link #getVertices()} を書く。null ならフィールドを除く */
+        public Tiles3dTileEntry withVertices(Long value) {
+            put("vertices", value);
+            return this;
+        }
+
+        /** GLB に書いた三角形数（点群では 0） */
+        public Long getTriangles() {
+            return Json.read(json.get("triangles"), Json::integer);
+        }
+
+        /** {@link #getTriangles()} を書く。null ならフィールドを除く */
+        public Tiles3dTileEntry withTriangles(Long value) {
+            put("triangles", value);
+            return this;
+        }
+
+        /** GLB に書いた点数（メッシュでは 0） */
+        public Long getPoints() {
+            return Json.read(json.get("points"), Json::integer);
+        }
+
+        /** {@link #getPoints()} を書く。null ならフィールドを除く */
+        public Tiles3dTileEntry withPoints(Long value) {
+            put("points", value);
+            return this;
+        }
+
+        /** GLB バイト列の長さ */
+        public Long getBytes() {
+            return Json.read(json.get("bytes"), Json::integer);
+        }
+
+        /** {@link #getBytes()} を書く。null ならフィールドを除く */
+        public Tiles3dTileEntry withBytes(Long value) {
+            put("bytes", value);
+            return this;
+        }
+    }
+
+    /** 書き出した 3D Tiles 1.1 タイルセット全体の件数 */
+    public static final class Tiles3dCounts extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public Tiles3dCounts(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static Tiles3dCounts of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new Tiles3dCounts(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public Tiles3dCounts() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** コンテンツタイル（.glb）の数 */
+        public Long getTiles() {
+            return Json.read(json.get("tiles"), Json::integer);
+        }
+
+        /** {@link #getTiles()} を書く。null ならフィールドを除く */
+        public Tiles3dCounts withTiles(Long value) {
+            put("tiles", value);
+            return this;
+        }
+
+        /** 生成されたタイル木の最大深さ */
+        public Long getMaxDepth() {
+            return Json.read(json.get("max_depth"), Json::integer);
+        }
+
+        /** {@link #getMaxDepth()} を書く。null ならフィールドを除く */
+        public Tiles3dCounts withMaxDepth(Long value) {
+            put("max_depth", value);
+            return this;
+        }
+
+        /** 三角形を書き出した要素の総数（点群では 0） */
+        public Long getElements() {
+            return Json.read(json.get("elements"), Json::integer);
+        }
+
+        /** {@link #getElements()} を書く。null ならフィールドを除く */
+        public Tiles3dCounts withElements(Long value) {
+            put("elements", value);
+            return this;
+        }
+
+        /** タイル全体で生成したマテリアル数 */
+        public Long getMaterials() {
+            return Json.read(json.get("materials"), Json::integer);
+        }
+
+        /** {@link #getMaterials()} を書く。null ならフィールドを除く */
+        public Tiles3dCounts withMaterials(Long value) {
+            put("materials", value);
+            return this;
+        }
+
+        /** タイル全体のメッシュ頂点数（点群では 0） */
+        public Long getVertices() {
+            return Json.read(json.get("vertices"), Json::integer);
+        }
+
+        /** {@link #getVertices()} を書く。null ならフィールドを除く */
+        public Tiles3dCounts withVertices(Long value) {
+            put("vertices", value);
+            return this;
+        }
+
+        /** タイル全体の三角形数（点群では 0） */
+        public Long getTriangles() {
+            return Json.read(json.get("triangles"), Json::integer);
+        }
+
+        /** {@link #getTriangles()} を書く。null ならフィールドを除く */
+        public Tiles3dCounts withTriangles(Long value) {
+            put("triangles", value);
+            return this;
+        }
+
+        /** タイル全体の点数（メッシュでは 0） */
+        public Long getPoints() {
+            return Json.read(json.get("points"), Json::integer);
+        }
+
+        /** {@link #getPoints()} を書く。null ならフィールドを除く */
+        public Tiles3dCounts withPoints(Long value) {
+            put("points", value);
+            return this;
+        }
+    }
+
+    /** 書き出した 3D Tiles 1.1 タイルセットの座標系・根変換・範囲・件数と blob 番号の一覧 */
+    public static final class Tiles3dExportResult extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public Tiles3dExportResult(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static Tiles3dExportResult of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new Tiles3dExportResult(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public Tiles3dExportResult() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 元の文書名 */
+        public String getDoc() {
+            return Json.read(json.get("doc"), Json::string);
+        }
+
+        /** {@link #getDoc()} を書く。null ならフィールドを除く */
+        public Tiles3dExportResult withDoc(String value) {
+            put("doc", value);
+            return this;
+        }
+
+        /** タイル内容の種類 */
+        public String getContentKind() {
+            return Json.read(json.get("content_kind"), Json::string);
+        }
+
+        /** {@link #getContentKind()} を書く。null ならフィールドを除く */
+        public Tiles3dExportResult withContentKind(String value) {
+            put("content_kind", value);
+            return this;
+        }
+
+        /** 出力座標空間 */
+        public String getCoordinateMode() {
+            return Json.read(json.get("coordinate_mode"), Json::string);
+        }
+
+        /** {@link #getCoordinateMode()} を書く。null ならフィールドを除く */
+        public Tiles3dExportResult withCoordinateMode(String value) {
+            put("coordinate_mode", value);
+            return this;
+        }
+
+        /** 使用した空間分割方式 */
+        public String getPartition() {
+            return Json.read(json.get("partition"), Json::string);
+        }
+
+        /** {@link #getPartition()} を書く。null ならフィールドを除く */
+        public Tiles3dExportResult withPartition(String value) {
+            put("partition", value);
+            return this;
+        }
+
+        /** 使用した境界体積の種類 */
+        public String getBoundingVolume() {
+            return Json.read(json.get("bounding_volume"), Json::string);
+        }
+
+        /** {@link #getBoundingVolume()} を書く。null ならフィールドを除く */
+        public Tiles3dExportResult withBoundingVolume(String value) {
+            put("bounding_volume", value);
+            return this;
+        }
+
+        /** 入力の水平座標参照系（EPSG:6677 など）。不明なら持たない */
+        public String getSourceCrs() {
+            return Json.read(json.get("source_crs"), Json::string);
+        }
+
+        /** {@link #getSourceCrs()} を書く。null ならフィールドを除く */
+        public Tiles3dExportResult withSourceCrs(String value) {
+            put("source_crs", value);
+            return this;
+        }
+
+        /** 元の高さの基準と成果を表す EPSG。不明なら持たない */
+        public Long getHeightCrs() {
+            return Json.read(json.get("height_crs"), Json::integer);
+        }
+
+        /** {@link #getHeightCrs()} を書く。null ならフィールドを除く */
+        public Tiles3dExportResult withHeightCrs(Long value) {
+            put("height_crs", value);
+            return this;
+        }
+
+        /** 元の文書の長さの単位 */
+        public BuildingUnit getSourceUnit() {
+            return Json.read(json.get("source_unit"), BuildingUnit::of);
+        }
+
+        /** {@link #getSourceUnit()} を書く。null ならフィールドを除く */
+        public Tiles3dExportResult withSourceUnit(BuildingUnit value) {
+            put("source_unit", value);
+            return this;
+        }
+
+        /** 書き出した座標の長さの単位（常に meter） */
+        public String getUnit() {
+            return Json.read(json.get("unit"), Json::string);
+        }
+
+        /** {@link #getUnit()} を書く。null ならフィールドを除く */
+        public Tiles3dExportResult withUnit(String value) {
+            put("unit", value);
+            return this;
+        }
+
+        /** 根タイルの 4×4 列優先変換行列（16 要素）。ecef では局所 ENU から WGS 84 ECEF への変換、local では単位行列または平行移動 */
+        public List<Double> getRootTransform() {
+            return Json.read(json.get("root_transform"), v0 -> Json.list(v0, Json::number));
+        }
+
+        /** {@link #getRootTransform()} を書く。null ならフィールドを除く */
+        public Tiles3dExportResult withRootTransform(List<Double> value) {
+            put("root_transform", value);
+            return this;
+        }
+
+        /** 根タイル局所座標（Z が上・メートル）の範囲。空なら持たない */
+        public Scene3dBox getExtent() {
+            return Json.read(json.get("extent"), Scene3dBox::of);
+        }
+
+        /** {@link #getExtent()} を書く。null ならフィールドを除く */
+        public Tiles3dExportResult withExtent(Scene3dBox value) {
+            put("extent", value);
+            return this;
+        }
+
+        /** WGS 84 領域 [west, south, east, north, min_height, max_height]（ラジアンと楕円体高メートル）。ecef で非空のときだけ持つ */
+        public List<Double> getRegion() {
+            return Json.read(json.get("region"), v0 -> Json.list(v0, Json::number));
+        }
+
+        /** {@link #getRegion()} を書く。null ならフィールドを除く */
+        public Tiles3dExportResult withRegion(List<Double> value) {
+            put("region", value);
+            return this;
+        }
+
+        /** 地物で選択した LOD。なければ持たない */
+        public Long getLod() {
+            return Json.read(json.get("lod"), Json::integer);
+        }
+
+        /** {@link #getLod()} を書く。null ならフィールドを除く */
+        public Tiles3dExportResult withLod(Long value) {
+            put("lod", value);
+            return this;
+        }
+
+        /** 使った許容差（scene3d と同じ単位）。TIN では持たない */
+        public Double getTolerance() {
+            return Json.read(json.get("tolerance"), Json::number);
+        }
+
+        /** {@link #getTolerance()} を書く。null ならフィールドを除く */
+        public Tiles3dExportResult withTolerance(Double value) {
+            put("tolerance", value);
+            return this;
+        }
+
+        /** 点群・DEM で limit のために一部を省いたか。点群・DEM だけが持つ */
+        public Boolean getTruncated() {
+            return Json.read(json.get("truncated"), Json::bool);
+        }
+
+        /** {@link #getTruncated()} を書く。null ならフィールドを除く */
+        public Tiles3dExportResult withTruncated(Boolean value) {
+            put("truncated", value);
+            return this;
+        }
+
+        /** 書き出した件数 */
+        public Tiles3dCounts getCounts() {
+            return Json.read(json.get("counts"), Tiles3dCounts::of);
+        }
+
+        /** {@link #getCounts()} を書く。null ならフィールドを除く */
+        public Tiles3dExportResult withCounts(Tiles3dCounts value) {
+            put("counts", value);
+            return this;
+        }
+
+        /** tileset.json（種類が file の blob）の番号。zm_take で取り出す */
+        public Long getTilesetBlob() {
+            return Json.read(json.get("tileset_blob"), Json::integer);
+        }
+
+        /** {@link #getTilesetBlob()} を書く。null ならフィールドを除く */
+        public Tiles3dExportResult withTilesetBlob(Long value) {
+            put("tileset_blob", value);
+            return this;
+        }
+
+        /** コンテンツタイル（.glb）と blob 番号の一覧（決定的な URI 順） */
+        public List<Tiles3dTileEntry> getTiles() {
+            return Json.read(json.get("tiles"), v0 -> Json.list(v0, Tiles3dTileEntry::of));
+        }
+
+        /** {@link #getTiles()} を書く。null ならフィールドを除く */
+        public Tiles3dExportResult withTiles(List<Tiles3dTileEntry> value) {
+            put("tiles", value);
             return this;
         }
     }
@@ -33232,5 +34017,7 @@ public final class Messages {
         public static final String DRAWING_DIFF = "drawing_diff";
 
         public static final String EXTRACT_TABLES = "extract_tables";
+
+        public static final String TILES3D_EXPORT = "tiles3d_export";
     }
 }

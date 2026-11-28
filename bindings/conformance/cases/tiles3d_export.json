@@ -1,0 +1,191 @@
+{
+  "description": "地図変換（EPSG:6677 + EPSG:6695）付き自作 IFC4 と地図変換なし自作 IFC4 から 3D Tiles 1.1（tileset.json と GLB タイル群）を書き出す。ISG 2.0 ジオイド格子・box/region・四分木分割・ジオイドなし近似診断・空シーン・座標系欠落の拒否と明示 local モード・不正な値・予算停止と失敗後の再利用を全バイト列のハッシュで照らす（#941）。",
+  "module": "bim",
+  "steps": [
+    {
+      "push": {
+        "name": "plane.ifc",
+        "text": "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Synthetic'),'2;1');\nFILE_NAME('','',(''),(''),'','','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n#1=IFCPROJECT('0000000000000000000001',$,'Synthetic',$,$,$,$,(#10),#11);\n#10=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,0.001,#20,$);\n#11=IFCUNITASSIGNMENT((#12));\n#12=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);\n#20=IFCAXIS2PLACEMENT3D(#21,$,$);\n#21=IFCCARTESIANPOINT((0.,0.,0.));\n#30=IFCBUILDINGSTOREY('0000000000000000000030',$,'1F',$,$,$,$,$,.ELEMENT.,0.);\n#40=IFCLOCALPLACEMENT($,#41);\n#41=IFCAXIS2PLACEMENT3D(#42,$,$);\n#42=IFCCARTESIANPOINT((0.,0.,0.));\n#44=IFCLOCALPLACEMENT($,#45);\n#45=IFCAXIS2PLACEMENT3D(#46,$,$);\n#46=IFCCARTESIANPOINT((50000.,0.,0.));\n#47=IFCLOCALPLACEMENT($,#48);\n#48=IFCAXIS2PLACEMENT3D(#49,$,$);\n#49=IFCCARTESIANPOINT((0.,40000.,0.));\n#50=IFCWALL('0000000000000000000050',$,'Wall A',$,$,#40,#100,$,.NOTDEFINED.);\n#60=IFCWALL('0000000000000000000060',$,'Wall B',$,$,#44,#100,$,.NOTDEFINED.);\n#70=IFCCOLUMN('0000000000000000000070',$,'Column',$,$,#47,#170,$,.NOTDEFINED.);\n#80=IFCOPENINGELEMENT('0000000000000000000080',$,'Opening',$,$,#40,#180,$,.OPENING.);\n#100=IFCPRODUCTDEFINITIONSHAPE($,$,(#101));\n#101=IFCSHAPEREPRESENTATION(#10,'Body','MappedRepresentation',(#110,#111));\n#110=IFCMAPPEDITEM(#120,#130);\n#111=IFCMAPPEDITEM(#120,#131);\n#120=IFCREPRESENTATIONMAP(#20,#121);\n#121=IFCSHAPEREPRESENTATION(#10,'Body','SweptSolid',(#140));\n#130=IFCCARTESIANTRANSFORMATIONOPERATOR3D($,$,#21,1.,$);\n#131=IFCCARTESIANTRANSFORMATIONOPERATOR3D($,$,#132,1.,$);\n#132=IFCCARTESIANPOINT((2000.,0.,0.));\n#140=IFCEXTRUDEDAREASOLID(#141,#20,#142,3000.);\n#141=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,4000.,300.);\n#142=IFCDIRECTION((0.,0.,1.));\n#170=IFCPRODUCTDEFINITIONSHAPE($,$,(#171));\n#171=IFCSHAPEREPRESENTATION(#10,'Body','SweptSolid',(#172));\n#172=IFCEXTRUDEDAREASOLID(#173,#20,#142,3000.);\n#173=IFCCIRCLEPROFILEDEF(.AREA.,$,$,500.);\n#180=IFCPRODUCTDEFINITIONSHAPE($,$,(#181));\n#181=IFCSHAPEREPRESENTATION(#10,'Body','SweptSolid',(#182));\n#182=IFCEXTRUDEDAREASOLID(#183,#20,#142,1000.);\n#183=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,500.,400.);\n#200=IFCCOLOURRGB($,0.25,0.5,1.);\n#201=IFCSURFACESTYLESHADING(#200,0.25);\n#202=IFCSURFACESTYLE($,.BOTH.,(#201));\n#203=IFCSTYLEDITEM(#140,(#202),$);\n#215=IFCRELCONTAINEDINSPATIALSTRUCTURE('0000000000000000000215',$,$,$,(#50,#60,#70,#80),#30);\n#216=IFCRELVOIDSELEMENT('0000000000000000000216',$,$,$,#50,#80);\n#300=IFCPROJECTEDCRS('EPSG:6677',$,'JGD2011','EPSG:6695',$,$,#301);\n#301=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);\n#302=IFCMAPCONVERSION(#10,#300,-6000.,-34000.,12.,1.,0.,1.);\nENDSEC;\nEND-ISO-10303-21;\n"
+      }
+    },
+    {
+      "push": {
+        "name": "nomap.ifc",
+        "text": "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Synthetic Local'),'2;1');\nFILE_NAME('','',(''),(''),'','','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n#1=IFCPROJECT('0000000000000000000001',$,'Local',$,$,$,$,(#10),#11);\n#10=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,0.001,#20,$);\n#11=IFCUNITASSIGNMENT((#12));\n#12=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);\n#20=IFCAXIS2PLACEMENT3D(#21,$,$);\n#21=IFCCARTESIANPOINT((0.,0.,0.));\n#30=IFCBUILDINGSTOREY('0000000000000000000030',$,'1F',$,$,$,$,$,.ELEMENT.,0.);\n#40=IFCLOCALPLACEMENT($,#20);\n#50=IFCWALL('0000000000000000000050',$,'Local Wall',$,$,#40,#100,$,.NOTDEFINED.);\n#100=IFCPRODUCTDEFINITIONSHAPE($,$,(#101));\n#101=IFCSHAPEREPRESENTATION(#10,'Body','SweptSolid',(#140));\n#140=IFCEXTRUDEDAREASOLID(#141,#20,#142,3.);\n#141=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,4.,0.3);\n#142=IFCDIRECTION((0.,0.,1.));\n#215=IFCRELCONTAINEDINSPATIALSTRUCTURE('0000000000000000000215',$,$,$,(#50),#30);\nENDSEC;\nEND-ISO-10303-21;\n"
+      }
+    },
+    {
+      "push": {
+        "name": "tokyo.isg",
+        "text": "begin_of_head ================================================\nmodel name     : synthetic_tokyo\nmodel year     : 2026\nmodel type     : gravimetric\ndata type      : geoid\ndata units     : meters\ndata format    : grid\ndata ordering  : N-to-S, W-to-E\nref ellipsoid  : GRS80\nref frame      : JGD2011\nheight datum   : JGD2011 (vertical)\ntide system    : tide-free\ncoord type     : geodetic\ncoord units    : deg\nmap projection : none\nEPSG code      : 6668\nlat min        = 35.0\nlat max        = 37.0\nlon min        = 138.0\nlon max        = 141.0\ndelta lat      = 1.0\ndelta lon      = 1.0\nnrows          = 3\nncols          = 4\nnodata         = -9999.0000\ncreation date  : 28/11/2026\nISG format     = 2.0\nend_of_head ==================================================\n36.5000 36.5000 36.5000 36.5000\n36.5000 36.5000 36.5000 36.5000\n36.5000 36.5000 36.5000 36.5000\n"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "plane.ifc"
+      },
+      "expect": {
+        "/result/format": "ifc"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "nomap.ifc"
+      },
+      "expect": {
+        "/result/format": "ifc"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "tiles3d_export",
+        "doc": "plane.ifc",
+        "tolerance": 1.0,
+        "geoid": "tokyo.isg",
+        "max_triangles_per_tile": 180
+      },
+      "expect": {
+        "/result/content_kind": "mesh",
+        "/result/coordinate_mode": "ecef",
+        "/result/partition": "quadtree",
+        "/result/bounding_volume": "box",
+        "/result/source_crs": "EPSG:6677",
+        "/result/height_crs": 6695,
+        "/result/tileset_blob": 0,
+        "/blobs/0/kind": "file"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "take": 1
+    },
+    {
+      "take": 2
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "tiles3d_export",
+        "doc": "plane.ifc",
+        "tolerance": 1.0,
+        "geoid": "tokyo.isg",
+        "bounding_volume": "region"
+      },
+      "expect": {
+        "/result/bounding_volume": "region",
+        "/result/counts/tiles": 1,
+        "/result/tileset_blob": 0
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "take": 1
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "tiles3d_export",
+        "doc": "plane.ifc",
+        "tolerance": 1.0,
+        "classes": []
+      },
+      "expect": {
+        "/result/counts/tiles": 0,
+        "/result/tiles": []
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "tiles3d_export",
+        "doc": "nomap.ifc"
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "tiles3d.crs.missing",
+        "/blobs": []
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "tiles3d_export",
+        "doc": "nomap.ifc",
+        "coordinate_mode": "local",
+        "tolerance": 1.0
+      },
+      "expect": {
+        "/result/coordinate_mode": "local",
+        "/result/counts/tiles": 1,
+        "/diagnostics/5/code": "tiles3d.crs.assumed"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "take": 1
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "tiles3d_export",
+        "doc": "plane.ifc",
+        "coordinate_mode": "local",
+        "bounding_volume": "region"
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "call.value.invalid",
+        "/blobs": []
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "tiles3d_export",
+        "doc": "plane.ifc",
+        "tolerance": 1.0,
+        "budget": {
+          "work": 1
+        }
+      },
+      "status": "failed",
+      "expect": {
+        "/blobs": []
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "tiles3d_export",
+        "doc": "plane.ifc",
+        "tolerance": 1.0,
+        "geoid": "tokyo.isg",
+        "bounding_volume": "region"
+      },
+      "expect": {
+        "/result/bounding_volume": "region",
+        "/result/counts/tiles": 1
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "take": 1
+    }
+  ]
+}

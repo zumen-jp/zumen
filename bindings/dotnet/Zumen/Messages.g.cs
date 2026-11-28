@@ -74,6 +74,7 @@ namespace Zumen.Messages
             ["scene3d_export"] = typeof(Scene3dExportRequest),
             ["drawing_diff"] = typeof(DrawingDiffRequest),
             ["extract_tables"] = typeof(ExtractTablesRequest),
+            ["tiles3d_export"] = typeof(Tiles3dExportRequest),
         };
     }
 
@@ -7502,6 +7503,433 @@ namespace Zumen.Messages
         /// </summary>
         [JsonPropertyName("blob")]
         public ulong Blob { get; init; }
+    }
+
+    /// <summary>
+    /// 3D Tiles 1.1 の出力座標空間。ecef は既知の座標参照系から WGS 84 地心直交座標（ECEF）へ変換し、local は座標参照系を変換せず局所 Z 上座標（単位行列）で書き出す。マイナーバージョン 124 から
+    /// </summary>
+    public static class Tiles3dCoordinateMode
+    {
+        /// <summary>ecef</summary>
+        public const string Ecef = "ecef";
+        /// <summary>local</summary>
+        public const string Local = "local";
+    }
+
+    /// <summary>
+    /// 入力に高さ基準がないときに明示指定する高さの扱い。ellipsoidal は楕円体高、orthometric は標高（ジオイド高を足して楕円体高へ換算する対象）。マイナーバージョン 124 から
+    /// </summary>
+    public static class Tiles3dHeightReference
+    {
+        /// <summary>ellipsoidal</summary>
+        public const string Ellipsoidal = "ellipsoidal";
+        /// <summary>orthometric</summary>
+        public const string Orthometric = "orthometric";
+    }
+
+    /// <summary>
+    /// 3D Tiles 1.1 の空間分割方式。quadtree は水平 4 分割（メッシュの既定）、octree は 3 次元 8 分割（点群の既定）。マイナーバージョン 124 から
+    /// </summary>
+    public static class Tiles3dPartition
+    {
+        /// <summary>quadtree</summary>
+        public const string Quadtree = "quadtree";
+        /// <summary>octree</summary>
+        public const string Octree = "octree";
+    }
+
+    /// <summary>
+    /// 3D Tiles 1.1 のタイル境界体積の種類。box は有向境界箱（既定）、region は WGS 84 経緯度（ラジアン）と楕円体高（メートル）の領域（ecef のみ）。マイナーバージョン 124 から
+    /// </summary>
+    public static class Tiles3dBoundingVolume
+    {
+        /// <summary>box</summary>
+        public const string Box = "box";
+        /// <summary>region</summary>
+        public const string Region = "region";
+    }
+
+    /// <summary>
+    /// 3D Tiles 1.1 のタイル内容の種類。mesh は三角形メッシュ、points は glTF POINTS プリミティブ点群。マイナーバージョン 124 から
+    /// </summary>
+    public static class Tiles3dContentKind
+    {
+        /// <summary>mesh</summary>
+        public const string Mesh = "mesh";
+        /// <summary>points</summary>
+        public const string Points = "points";
+    }
+
+    /// <summary>
+    /// 開いた建物（地図変換付き IFC）・地物（CityGML など）・点群（LAS・LAZ 等）・地形（J-LandXML の TIN・GeoTIFF の DEM）から OGC 3D Tiles 1.1 のタイルセット（tileset.json と GLB タイル群）を決定的に書き出し、file の blob 群で返す（#941）。座標参照系や高さ基準が不明な入力は推測せず診断で拒むか、coordinate_mode に local を明示したときだけ局所座標で出力する。予算停止・中断・失敗では blob を残さない。マイナーバージョン 124 から
+    /// </summary>
+    public sealed record Tiles3dExportRequest
+    {
+        /// <summary>
+        /// メッセージのスキーマのメジャーバージョン。今は 1
+        /// </summary>
+        [JsonPropertyName("v")]
+        public ulong V { get; init; }
+
+        /// <summary>
+        /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+        /// </summary>
+        [JsonPropertyName("budget")]
+        public Budget? Budget { get; init; }
+
+        /// <summary>
+        /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+        /// </summary>
+        [JsonPropertyName("partial")]
+        public bool? Partial { get; init; }
+
+        /// <summary>
+        /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+        /// </summary>
+        [JsonPropertyName("max_places")]
+        public ulong? MaxPlaces { get; init; }
+
+        /// <summary>
+        /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+        /// </summary>
+        [JsonPropertyName("time_limit_ms")]
+        public ulong? TimeLimitMs { get; init; }
+
+        /// <summary>
+        /// op の名前
+        /// </summary>
+        [JsonPropertyName("op")]
+        public string Op { get; init; } = "tiles3d_export";
+
+        /// <summary>
+        /// open で作った建物・地物・点群・土木（TIN）・GeoTIFF（DEM）の文書名
+        /// </summary>
+        [JsonPropertyName("doc")]
+        public string Doc { get; init; } = default!;
+
+        /// <summary>
+        /// 出力座標空間。省略時は ecef
+        /// </summary>
+        [JsonPropertyName("coordinate_mode")]
+        public string? CoordinateMode { get; init; }
+
+        /// <summary>
+        /// 入力に高さ基準がないときの明示指定。省略時は推測せず拒む
+        /// </summary>
+        [JsonPropertyName("height_reference")]
+        public string? HeightReference { get; init; }
+
+        /// <summary>
+        /// 標高（T.P.）を楕円体高へ換算する ISG 2.0 ジオイド格子の入力名（zm_push で登録したもの）
+        /// </summary>
+        [JsonPropertyName("geoid")]
+        public string? Geoid { get; init; }
+
+        /// <summary>
+        /// 標高へ一様に加えるジオイド高（メートル）。geoid と同時には指定できない
+        /// </summary>
+        [JsonPropertyName("geoid_offset")]
+        public double? GeoidOffset { get; init; }
+
+        /// <summary>
+        /// 空間分割方式。省略時はメッシュが quadtree、点群が octree
+        /// </summary>
+        [JsonPropertyName("partition")]
+        public string? Partition { get; init; }
+
+        /// <summary>
+        /// 境界体積の種類。省略時は box
+        /// </summary>
+        [JsonPropertyName("bounding_volume")]
+        public string? BoundingVolume { get; init; }
+
+        /// <summary>
+        /// 空間分割の最大深さ（0〜16。省略時は 8）
+        /// </summary>
+        [JsonPropertyName("max_depth")]
+        public uint? MaxDepth { get; init; }
+
+        /// <summary>
+        /// 生成するコンテンツタイル数の上限（1〜4096。省略時は 256）
+        /// </summary>
+        [JsonPropertyName("max_tiles")]
+        public uint? MaxTiles { get; init; }
+
+        /// <summary>
+        /// メッシュ 1 タイルあたりの目標最大三角形数（省略時は 10000）
+        /// </summary>
+        [JsonPropertyName("max_triangles_per_tile")]
+        public uint? MaxTrianglesPerTile { get; init; }
+
+        /// <summary>
+        /// 点群 1 タイルあたりの目標最大点数（省略時は 50000）
+        /// </summary>
+        [JsonPropertyName("max_points_per_tile")]
+        public uint? MaxPointsPerTile { get; init; }
+
+        /// <summary>
+        /// GLB タイルへ EXT_mesh_features と EXT_structural_metadata を埋め込むか。省略時は true
+        /// </summary>
+        [JsonPropertyName("include_metadata")]
+        public bool? IncludeMetadata { get; init; }
+
+        /// <summary>
+        /// 建物だけに指定する所属階の要素 ID。省略は全階、空の配列は何も選ばない
+        /// </summary>
+        [JsonPropertyName("storeys")]
+        public IReadOnlyList<string>? Storeys { get; init; }
+
+        /// <summary>
+        /// 建物のクラス名・地物の型・TIN の役割（existing・design など）。大文字・小文字を区別する。省略は全種類、空の配列は何も選ばない
+        /// </summary>
+        [JsonPropertyName("classes")]
+        public IReadOnlyList<string>? Classes { get; init; }
+
+        /// <summary>
+        /// 建物の要素・地物・TIN の公開 ID。省略は全要素、空の配列は何も選ばない
+        /// </summary>
+        [JsonPropertyName("ids")]
+        public IReadOnlyList<string>? Ids { get; init; }
+
+        /// <summary>
+        /// 地物で平面直角座標系へ投影するときの系（1〜19）
+        /// </summary>
+        [JsonPropertyName("zone")]
+        public uint? Zone { get; init; }
+
+        /// <summary>
+        /// 地物だけに指定する LOD（0〜4）
+        /// </summary>
+        [JsonPropertyName("lod")]
+        public uint? Lod { get; init; }
+
+        /// <summary>
+        /// 対象を選ぶ箱（scene3d と同じ座標単位）。重なる要素・点を選ぶ
+        /// </summary>
+        [JsonPropertyName("box")]
+        public Scene3dBox? Box { get; init; }
+
+        /// <summary>
+        /// 点群・GeoTIFF の DEM に指定する点数・格子点数の上限
+        /// </summary>
+        [JsonPropertyName("limit")]
+        public uint? Limit { get; init; }
+
+        /// <summary>
+        /// scene3d と同じ正の有限値。建物では文書単位の弦の誤差、地物では丸めの上限の 4 倍、点群・DEM では間隔（メートル）
+        /// </summary>
+        [JsonPropertyName("tolerance")]
+        public double? Tolerance { get; init; }
+    }
+
+    /// <summary>
+    /// 書き出した 3D Tiles 1.1 の 1 つのコンテンツタイル（.glb）と対応する blob 番号
+    /// </summary>
+    public sealed record Tiles3dTileEntry
+    {
+        /// <summary>
+        /// tileset.json 内の content.uri と同じ相対 URI
+        /// </summary>
+        [JsonPropertyName("uri")]
+        public string Uri { get; init; } = default!;
+
+        /// <summary>
+        /// 種類が file の blob の番号。zm_take で取り出す
+        /// </summary>
+        [JsonPropertyName("blob")]
+        public uint Blob { get; init; }
+
+        /// <summary>
+        /// タイル木における深さ（根は 0）
+        /// </summary>
+        [JsonPropertyName("depth")]
+        public uint Depth { get; init; }
+
+        /// <summary>
+        /// GLB に書いたメッシュ頂点数（点群では 0）
+        /// </summary>
+        [JsonPropertyName("vertices")]
+        public ulong Vertices { get; init; }
+
+        /// <summary>
+        /// GLB に書いた三角形数（点群では 0）
+        /// </summary>
+        [JsonPropertyName("triangles")]
+        public ulong Triangles { get; init; }
+
+        /// <summary>
+        /// GLB に書いた点数（メッシュでは 0）
+        /// </summary>
+        [JsonPropertyName("points")]
+        public ulong Points { get; init; }
+
+        /// <summary>
+        /// GLB バイト列の長さ
+        /// </summary>
+        [JsonPropertyName("bytes")]
+        public ulong Bytes { get; init; }
+    }
+
+    /// <summary>
+    /// 書き出した 3D Tiles 1.1 タイルセット全体の件数
+    /// </summary>
+    public sealed record Tiles3dCounts
+    {
+        /// <summary>
+        /// コンテンツタイル（.glb）の数
+        /// </summary>
+        [JsonPropertyName("tiles")]
+        public ulong Tiles { get; init; }
+
+        /// <summary>
+        /// 生成されたタイル木の最大深さ
+        /// </summary>
+        [JsonPropertyName("max_depth")]
+        public ulong MaxDepth { get; init; }
+
+        /// <summary>
+        /// 三角形を書き出した要素の総数（点群では 0）
+        /// </summary>
+        [JsonPropertyName("elements")]
+        public ulong Elements { get; init; }
+
+        /// <summary>
+        /// タイル全体で生成したマテリアル数
+        /// </summary>
+        [JsonPropertyName("materials")]
+        public ulong Materials { get; init; }
+
+        /// <summary>
+        /// タイル全体のメッシュ頂点数（点群では 0）
+        /// </summary>
+        [JsonPropertyName("vertices")]
+        public ulong Vertices { get; init; }
+
+        /// <summary>
+        /// タイル全体の三角形数（点群では 0）
+        /// </summary>
+        [JsonPropertyName("triangles")]
+        public ulong Triangles { get; init; }
+
+        /// <summary>
+        /// タイル全体の点数（メッシュでは 0）
+        /// </summary>
+        [JsonPropertyName("points")]
+        public ulong Points { get; init; }
+    }
+
+    /// <summary>
+    /// 書き出した 3D Tiles 1.1 タイルセットの座標系・根変換・範囲・件数と blob 番号の一覧
+    /// </summary>
+    public sealed record Tiles3dExportResult
+    {
+        /// <summary>
+        /// 元の文書名
+        /// </summary>
+        [JsonPropertyName("doc")]
+        public string Doc { get; init; } = default!;
+
+        /// <summary>
+        /// タイル内容の種類
+        /// </summary>
+        [JsonPropertyName("content_kind")]
+        public string ContentKind { get; init; } = default!;
+
+        /// <summary>
+        /// 出力座標空間
+        /// </summary>
+        [JsonPropertyName("coordinate_mode")]
+        public string CoordinateMode { get; init; } = default!;
+
+        /// <summary>
+        /// 使用した空間分割方式
+        /// </summary>
+        [JsonPropertyName("partition")]
+        public string Partition { get; init; } = default!;
+
+        /// <summary>
+        /// 使用した境界体積の種類
+        /// </summary>
+        [JsonPropertyName("bounding_volume")]
+        public string BoundingVolume { get; init; } = default!;
+
+        /// <summary>
+        /// 入力の水平座標参照系（EPSG:6677 など）。不明なら持たない
+        /// </summary>
+        [JsonPropertyName("source_crs")]
+        public string? SourceCrs { get; init; }
+
+        /// <summary>
+        /// 元の高さの基準と成果を表す EPSG。不明なら持たない
+        /// </summary>
+        [JsonPropertyName("height_crs")]
+        public ulong? HeightCrs { get; init; }
+
+        /// <summary>
+        /// 元の文書の長さの単位
+        /// </summary>
+        [JsonPropertyName("source_unit")]
+        public BuildingUnit SourceUnit { get; init; } = default!;
+
+        /// <summary>
+        /// 書き出した座標の長さの単位（常に meter）
+        /// </summary>
+        [JsonPropertyName("unit")]
+        public string Unit { get; init; } = default!;
+
+        /// <summary>
+        /// 根タイルの 4×4 列優先変換行列（16 要素）。ecef では局所 ENU から WGS 84 ECEF への変換、local では単位行列または平行移動
+        /// </summary>
+        [JsonPropertyName("root_transform")]
+        public IReadOnlyList<double> RootTransform { get; init; } = default!;
+
+        /// <summary>
+        /// 根タイル局所座標（Z が上・メートル）の範囲。空なら持たない
+        /// </summary>
+        [JsonPropertyName("extent")]
+        public Scene3dBox? Extent { get; init; }
+
+        /// <summary>
+        /// WGS 84 領域 [west, south, east, north, min_height, max_height]（ラジアンと楕円体高メートル）。ecef で非空のときだけ持つ
+        /// </summary>
+        [JsonPropertyName("region")]
+        public IReadOnlyList<double>? Region { get; init; }
+
+        /// <summary>
+        /// 地物で選択した LOD。なければ持たない
+        /// </summary>
+        [JsonPropertyName("lod")]
+        public uint? Lod { get; init; }
+
+        /// <summary>
+        /// 使った許容差（scene3d と同じ単位）。TIN では持たない
+        /// </summary>
+        [JsonPropertyName("tolerance")]
+        public double? Tolerance { get; init; }
+
+        /// <summary>
+        /// 点群・DEM で limit のために一部を省いたか。点群・DEM だけが持つ
+        /// </summary>
+        [JsonPropertyName("truncated")]
+        public bool? Truncated { get; init; }
+
+        /// <summary>
+        /// 書き出した件数
+        /// </summary>
+        [JsonPropertyName("counts")]
+        public Tiles3dCounts Counts { get; init; } = default!;
+
+        /// <summary>
+        /// tileset.json（種類が file の blob）の番号。zm_take で取り出す
+        /// </summary>
+        [JsonPropertyName("tileset_blob")]
+        public uint TilesetBlob { get; init; }
+
+        /// <summary>
+        /// コンテンツタイル（.glb）と blob 番号の一覧（決定的な URI 順）
+        /// </summary>
+        [JsonPropertyName("tiles")]
+        public IReadOnlyList<Tiles3dTileEntry> Tiles { get; init; } = default!;
     }
 
     /// <summary>
@@ -16812,6 +17240,7 @@ namespace Zumen.Messages
                 ["scene3d_export"] = (typeof(Scene3dExportRequest), typeof(Scene3dExportResult)),
                 ["drawing_diff"] = (typeof(DrawingDiffRequest), typeof(DrawingDiffResult)),
                 ["extract_tables"] = (typeof(ExtractTablesRequest), typeof(ExtractTablesResult)),
+                ["tiles3d_export"] = (typeof(Tiles3dExportRequest), typeof(Tiles3dExportResult)),
             };
     }
 }

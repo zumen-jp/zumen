@@ -8,7 +8,7 @@ pub const ABI_VERSION: u32 = 1;
 /// メッセージのスキーマのメジャーバージョン。要求と応答の `v`
 pub const SCHEMA_MAJOR: u64 = 1;
 /// メッセージのスキーマのマイナーバージョン。`capabilities` が返す
-pub const SCHEMA_MINOR: u64 = 123;
+pub const SCHEMA_MINOR: u64 = 124;
 
 /// 状態コード。理由は応答の診断で返す
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,6 +165,7 @@ pub const MODULES: &[Module] = &[
             "civil",
             "scene3d",
             "scene3d_export",
+            "tiles3d_export",
             "building_drawing",
         ],
     },
@@ -184,6 +185,7 @@ pub const MODULES: &[Module] = &[
             "geo",
             "scene3d",
             "scene3d_export",
+            "tiles3d_export",
             "georeference",
         ],
     },
@@ -201,6 +203,7 @@ pub const MODULES: &[Module] = &[
             "deviation",
             "scene3d",
             "scene3d_export",
+            "tiles3d_export",
         ],
     },
     // プラグインの図面の形式を読み、図面モデルのバイナリにする
@@ -273,6 +276,7 @@ pub fn has_op(op: &str) -> bool {
                     | "civil"
                     | "scene3d"
                     | "scene3d_export"
+                    | "tiles3d_export"
                     | "building_drawing"
             ))
         || (cfg!(feature = "civil")
@@ -287,6 +291,7 @@ pub fn has_op(op: &str) -> bool {
                     | "geo"
                     | "scene3d"
                     | "scene3d_export"
+                    | "tiles3d_export"
                     | "georeference"
             ))
         || (cfg!(feature = "pointcloud")
@@ -301,6 +306,7 @@ pub fn has_op(op: &str) -> bool {
                     | "deviation"
                     | "scene3d"
                     | "scene3d_export"
+                    | "tiles3d_export"
             ))
         || (cfg!(feature = "plugin")
             && matches!(op, "capabilities" | "open" | "close" | "describe" | "lift"))

@@ -214,7 +214,7 @@ impl VerticalCrs {
 }
 
 /// EPSG のコードの書き方から、コードを取り出す。書き方が違えば `None`
-fn epsg_code(name: &str) -> Option<u32> {
+pub(crate) fn epsg_code(name: &str) -> Option<u32> {
     let name = name.trim();
     let digits = ["EPSG:", "epsg:", "urn:ogc:def:crs:EPSG::"]
         .iter()

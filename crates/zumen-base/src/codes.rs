@@ -6249,6 +6249,84 @@ pub const TIFF_TAG_UNSUPPORTED: Code = Code::new(
     &["tag"],
 );
 
+/// 明示指定により座標参照系を変換せず局所座標で 3D Tiles を書き出した
+///
+/// `tiles3d.crs.assumed`（0.4.0 から）
+pub const TILES3D_CRS_ASSUMED: Code = Code::new(
+    "tiles3d.crs.assumed",
+    Severity::Warning,
+    None,
+    &[Param::new("mode", ParamType::Key)],
+    &["mode"],
+);
+
+/// 水平の座標参照系が不明なため、ECEF の 3D Tiles を書き出さなかった
+///
+/// `tiles3d.crs.missing`（0.4.0 から）
+pub const TILES3D_CRS_MISSING: Code =
+    Code::new("tiles3d.crs.missing", Severity::Error, None, &[], &[]);
+
+/// 指定または入力の座標参照系が 3D Tiles の ECEF 変換に対応していないため、書き出さなかった
+///
+/// `tiles3d.crs.unsupported`（0.4.0 から）
+pub const TILES3D_CRS_UNSUPPORTED: Code = Code::new(
+    "tiles3d.crs.unsupported",
+    Severity::Error,
+    None,
+    &[Param::new("crs", ParamType::Text)],
+    &["crs"],
+);
+
+/// ジオイド格子の範囲外または無効な格子点があり、楕円体高へ換算できなかった
+///
+/// `tiles3d.geoid.missing`（0.4.0 から）
+pub const TILES3D_GEOID_MISSING: Code =
+    Code::new("tiles3d.geoid.missing", Severity::Error, None, &[], &[]);
+
+/// 入力に高さの基準がないため、要求で指定された高さの扱いを仮定した
+///
+/// `tiles3d.height-datum.assumed`（0.4.0 から）
+pub const TILES3D_HEIGHT_DATUM_ASSUMED: Code = Code::new(
+    "tiles3d.height-datum.assumed",
+    Severity::Info,
+    None,
+    &[Param::new("reference", ParamType::Key)],
+    &["reference"],
+);
+
+/// 高さの基準が不明なため、ECEF の 3D Tiles を書き出さなかった
+///
+/// `tiles3d.height-datum.missing`（0.4.0 から）
+pub const TILES3D_HEIGHT_DATUM_MISSING: Code = Code::new(
+    "tiles3d.height-datum.missing",
+    Severity::Error,
+    None,
+    &[],
+    &[],
+);
+
+/// 入力の高さの基準が 3D Tiles の ECEF 変換に対応していないため、書き出さなかった
+///
+/// `tiles3d.height-datum.unsupported`（0.4.0 から）
+pub const TILES3D_HEIGHT_DATUM_UNSUPPORTED: Code = Code::new(
+    "tiles3d.height-datum.unsupported",
+    Severity::Error,
+    None,
+    &[Param::new("datum", ParamType::Text)],
+    &["datum"],
+);
+
+/// ジオイド高の格子なしで標高を楕円体高として近似し、3D Tiles を書き出した
+///
+/// `tiles3d.height.approximated`（0.4.0 から）
+pub const TILES3D_HEIGHT_APPROXIMATED: Code = Code::new(
+    "tiles3d.height.approximated",
+    Severity::Warning,
+    Some(Fidelity::Approximated),
+    &[Param::new("reason", ParamType::Key)],
+    &["reason"],
+);
+
 /// セルの参照か共有文字列の番号が読めないので、そのセルか結合セルを飛ばした（#391）
 ///
 /// `xlsx.cell.invalid`（0.2.0 から）
@@ -7079,6 +7157,14 @@ pub const ALL: &[Code] = &[
     TIFF_GRID_UNSUPPORTED,
     TIFF_NODATA_INVALID,
     TIFF_TAG_UNSUPPORTED,
+    TILES3D_CRS_ASSUMED,
+    TILES3D_CRS_MISSING,
+    TILES3D_CRS_UNSUPPORTED,
+    TILES3D_GEOID_MISSING,
+    TILES3D_HEIGHT_DATUM_ASSUMED,
+    TILES3D_HEIGHT_DATUM_MISSING,
+    TILES3D_HEIGHT_DATUM_UNSUPPORTED,
+    TILES3D_HEIGHT_APPROXIMATED,
     XLSX_CELL_INVALID,
     XLSX_FILE_INVALID,
     XLSX_PART_INVALID,

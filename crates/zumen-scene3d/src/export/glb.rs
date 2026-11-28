@@ -545,7 +545,7 @@ pub(super) fn write(
     })
 }
 
-fn assemble_glb(json_raw: &[u8], bin_raw: &[u8], cx: &mut Cx) -> Result<Vec<u8>, Error> {
+pub(super) fn assemble_glb(json_raw: &[u8], bin_raw: &[u8], cx: &mut Cx) -> Result<Vec<u8>, Error> {
     let json_len = (json_raw.len() as u64 + 3) & !3;
     let bin_len = (bin_raw.len() as u64 + 3) & !3;
     let total_len = 12u64

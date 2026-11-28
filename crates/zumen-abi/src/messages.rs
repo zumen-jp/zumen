@@ -107,6 +107,8 @@ pub enum Request {
     DrawingDiff(DrawingDiffRequest),
     /// 指定した空間・用紙・範囲から、明示的な表（ACAD_TABLE）と罫線表、および明示的な表題欄属性（SXF・ATTRIB）と罫線・文字による表題欄を構造化して抽出する。文書を変更しない。マイナーバージョン 123 から
     ExtractTables(ExtractTablesRequest),
+    /// 開いた建物（地図変換付き IFC）・地物（CityGML など）・点群（LAS・LAZ 等）・地形（J-LandXML の TIN・GeoTIFF の DEM）から OGC 3D Tiles 1.1 のタイルセット（tileset.json と GLB タイル群）を決定的に書き出し、file の blob 群で返す（#941）。座標参照系や高さ基準が不明な入力は推測せず診断で拒むか、coordinate_mode に local を明示したときだけ局所座標で出力する。予算停止・中断・失敗では blob を残さない。マイナーバージョン 124 から
+    Tiles3dExport(Tiles3dExportRequest),
 }
 
 impl Request {
@@ -160,6 +162,7 @@ impl Request {
         "scene3d_export",
         "drawing_diff",
         "extract_tables",
+        "tiles3d_export",
     ];
 
     /// タグのフィールド（`op`）の値
@@ -213,6 +216,7 @@ impl Request {
             Self::Scene3dExport(_) => "scene3d_export",
             Self::DrawingDiff(_) => "drawing_diff",
             Self::ExtractTables(_) => "extract_tables",
+            Self::Tiles3dExport(_) => "tiles3d_export",
         }
     }
 }
@@ -289,6 +293,9 @@ impl FromJson for Request {
             "extract_tables" => {
                 Self::ExtractTables(ExtractTablesRequest::read_fields(&mut object)?)
             }
+            "tiles3d_export" => {
+                Self::Tiles3dExport(Tiles3dExportRequest::read_fields(&mut object)?)
+            }
             other => return Err(Invalid::new(Problem::Tag(other.to_string())).in_key("op")),
         };
         object.finish()?;
@@ -347,6 +354,7 @@ impl ToJson for Request {
             Self::Scene3dExport(value) => value.to_json(out),
             Self::DrawingDiff(value) => value.to_json(out),
             Self::ExtractTables(value) => value.to_json(out),
+            Self::Tiles3dExport(value) => value.to_json(out),
         }
     }
 }
@@ -13411,6 +13419,742 @@ impl FromJson for Scene3dExportResult {
 }
 
 impl ToJson for Scene3dExportResult {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 3D Tiles 1.1 の出力座標空間。ecef は既知の座標参照系から WGS 84 地心直交座標（ECEF）へ変換し、local は座標参照系を変換せず局所 Z 上座標（単位行列）で書き出す。マイナーバージョン 124 から
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Tiles3dCoordinateMode {
+    /// `ecef`
+    Ecef,
+    /// `local`
+    Local,
+}
+
+impl Tiles3dCoordinateMode {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[Self::Ecef, Self::Local];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Ecef => "ecef",
+            Self::Local => "local",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "ecef" => Some(Self::Ecef),
+            "local" => Some(Self::Local),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for Tiles3dCoordinateMode {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for Tiles3dCoordinateMode {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
+    }
+}
+
+/// 入力に高さ基準がないときに明示指定する高さの扱い。ellipsoidal は楕円体高、orthometric は標高（ジオイド高を足して楕円体高へ換算する対象）。マイナーバージョン 124 から
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Tiles3dHeightReference {
+    /// `ellipsoidal`
+    Ellipsoidal,
+    /// `orthometric`
+    Orthometric,
+}
+
+impl Tiles3dHeightReference {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[Self::Ellipsoidal, Self::Orthometric];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Ellipsoidal => "ellipsoidal",
+            Self::Orthometric => "orthometric",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "ellipsoidal" => Some(Self::Ellipsoidal),
+            "orthometric" => Some(Self::Orthometric),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for Tiles3dHeightReference {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for Tiles3dHeightReference {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
+    }
+}
+
+/// 3D Tiles 1.1 の空間分割方式。quadtree は水平 4 分割（メッシュの既定）、octree は 3 次元 8 分割（点群の既定）。マイナーバージョン 124 から
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Tiles3dPartition {
+    /// `quadtree`
+    Quadtree,
+    /// `octree`
+    Octree,
+}
+
+impl Tiles3dPartition {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[Self::Quadtree, Self::Octree];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Quadtree => "quadtree",
+            Self::Octree => "octree",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "quadtree" => Some(Self::Quadtree),
+            "octree" => Some(Self::Octree),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for Tiles3dPartition {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for Tiles3dPartition {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
+    }
+}
+
+/// 3D Tiles 1.1 のタイル境界体積の種類。box は有向境界箱（既定）、region は WGS 84 経緯度（ラジアン）と楕円体高（メートル）の領域（ecef のみ）。マイナーバージョン 124 から
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Tiles3dBoundingVolume {
+    /// `box`
+    Box,
+    /// `region`
+    Region,
+}
+
+impl Tiles3dBoundingVolume {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[Self::Box, Self::Region];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Box => "box",
+            Self::Region => "region",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "box" => Some(Self::Box),
+            "region" => Some(Self::Region),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for Tiles3dBoundingVolume {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for Tiles3dBoundingVolume {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
+    }
+}
+
+/// 3D Tiles 1.1 のタイル内容の種類。mesh は三角形メッシュ、points は glTF POINTS プリミティブ点群。マイナーバージョン 124 から
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Tiles3dContentKind {
+    /// `mesh`
+    Mesh,
+    /// `points`
+    Points,
+}
+
+impl Tiles3dContentKind {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[Self::Mesh, Self::Points];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Mesh => "mesh",
+            Self::Points => "points",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "mesh" => Some(Self::Mesh),
+            "points" => Some(Self::Points),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for Tiles3dContentKind {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for Tiles3dContentKind {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
+    }
+}
+
+/// 開いた建物（地図変換付き IFC）・地物（CityGML など）・点群（LAS・LAZ 等）・地形（J-LandXML の TIN・GeoTIFF の DEM）から OGC 3D Tiles 1.1 のタイルセット（tileset.json と GLB タイル群）を決定的に書き出し、file の blob 群で返す（#941）。座標参照系や高さ基準が不明な入力は推測せず診断で拒むか、coordinate_mode に local を明示したときだけ局所座標で出力する。予算停止・中断・失敗では blob を残さない。マイナーバージョン 124 から
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tiles3dExportRequest {
+    /// `request_common` のフィールド
+    pub request_common: RequestCommon,
+    /// open で作った建物・地物・点群・土木（TIN）・GeoTIFF（DEM）の文書名
+    pub doc: String,
+    /// 出力座標空間。省略時は ecef
+    pub coordinate_mode: Option<Tiles3dCoordinateMode>,
+    /// 入力に高さ基準がないときの明示指定。省略時は推測せず拒む
+    pub height_reference: Option<Tiles3dHeightReference>,
+    /// 標高（T.P.）を楕円体高へ換算する ISG 2.0 ジオイド格子の入力名（zm_push で登録したもの）
+    pub geoid: Option<String>,
+    /// 標高へ一様に加えるジオイド高（メートル）。geoid と同時には指定できない
+    pub geoid_offset: Option<f64>,
+    /// 空間分割方式。省略時はメッシュが quadtree、点群が octree
+    pub partition: Option<Tiles3dPartition>,
+    /// 境界体積の種類。省略時は box
+    pub bounding_volume: Option<Tiles3dBoundingVolume>,
+    /// 空間分割の最大深さ（0〜16。省略時は 8）
+    pub max_depth: Option<u64>,
+    /// 生成するコンテンツタイル数の上限（1〜4096。省略時は 256）
+    pub max_tiles: Option<u64>,
+    /// メッシュ 1 タイルあたりの目標最大三角形数（省略時は 10000）
+    pub max_triangles_per_tile: Option<u64>,
+    /// 点群 1 タイルあたりの目標最大点数（省略時は 50000）
+    pub max_points_per_tile: Option<u64>,
+    /// GLB タイルへ EXT_mesh_features と EXT_structural_metadata を埋め込むか。省略時は true
+    pub include_metadata: Option<bool>,
+    /// 建物だけに指定する所属階の要素 ID。省略は全階、空の配列は何も選ばない
+    pub storeys: Option<Vec<String>>,
+    /// 建物のクラス名・地物の型・TIN の役割（existing・design など）。大文字・小文字を区別する。省略は全種類、空の配列は何も選ばない
+    pub classes: Option<Vec<String>>,
+    /// 建物の要素・地物・TIN の公開 ID。省略は全要素、空の配列は何も選ばない
+    pub ids: Option<Vec<String>>,
+    /// 地物で平面直角座標系へ投影するときの系（1〜19）
+    pub zone: Option<u64>,
+    /// 地物だけに指定する LOD（0〜4）
+    pub lod: Option<u64>,
+    /// 対象を選ぶ箱（scene3d と同じ座標単位）。重なる要素・点を選ぶ
+    pub r#box: Option<Scene3dBox>,
+    /// 点群・GeoTIFF の DEM に指定する点数・格子点数の上限
+    pub limit: Option<u64>,
+    /// scene3d と同じ正の有限値。建物では文書単位の弦の誤差、地物では丸めの上限の 4 倍、点群・DEM では間隔（メートル）
+    pub tolerance: Option<f64>,
+}
+
+impl Tiles3dExportRequest {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let request_common = RequestCommon::read_fields(object)?;
+        object.constant("op", "tiles3d_export")?;
+        let doc = object.required("doc", json::string)?;
+        let coordinate_mode =
+            object.optional("coordinate_mode", Tiles3dCoordinateMode::from_json)?;
+        let height_reference =
+            object.optional("height_reference", Tiles3dHeightReference::from_json)?;
+        let geoid = object.optional("geoid", json::string)?;
+        let geoid_offset = object.optional("geoid_offset", json::number)?;
+        let partition = object.optional("partition", Tiles3dPartition::from_json)?;
+        let bounding_volume =
+            object.optional("bounding_volume", Tiles3dBoundingVolume::from_json)?;
+        let max_depth = object.optional("max_depth", |value| json::uint(value, 0, 16))?;
+        let max_tiles = object.optional("max_tiles", |value| json::uint(value, 1, 4096))?;
+        let max_triangles_per_tile = object.optional("max_triangles_per_tile", |value| {
+            json::uint(value, 1, 4294967295)
+        })?;
+        let max_points_per_tile = object.optional("max_points_per_tile", |value| {
+            json::uint(value, 1, 4294967295)
+        })?;
+        let include_metadata = object.optional("include_metadata", json::boolean)?;
+        let storeys = object.optional("storeys", |value| json::array(value, json::string))?;
+        let classes = object.optional("classes", |value| json::array(value, json::string))?;
+        let ids = object.optional("ids", |value| json::array(value, json::string))?;
+        let zone = object.optional("zone", |value| json::uint(value, 1, 19))?;
+        let lod = object.optional("lod", |value| json::uint(value, 0, 4))?;
+        let r#box = object.optional("box", Scene3dBox::from_json)?;
+        let limit = object.optional("limit", |value| json::uint(value, 0, 4294967295))?;
+        let tolerance = object.optional("tolerance", json::number)?;
+        Ok(Self {
+            request_common,
+            doc,
+            coordinate_mode,
+            height_reference,
+            geoid,
+            geoid_offset,
+            partition,
+            bounding_volume,
+            max_depth,
+            max_tiles,
+            max_triangles_per_tile,
+            max_points_per_tile,
+            include_metadata,
+            storeys,
+            classes,
+            ids,
+            zone,
+            lod,
+            r#box,
+            limit,
+            tolerance,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        self.request_common.write_fields(out);
+        out.key("op");
+        out.string("tiles3d_export");
+        out.key("doc");
+        out.string(&self.doc);
+        if let Some(value) = &self.coordinate_mode {
+            out.key("coordinate_mode");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.height_reference {
+            out.key("height_reference");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.geoid {
+            out.key("geoid");
+            out.string(value);
+        }
+        if let Some(value) = &self.geoid_offset {
+            out.key("geoid_offset");
+            out.float(*value);
+        }
+        if let Some(value) = &self.partition {
+            out.key("partition");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.bounding_volume {
+            out.key("bounding_volume");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.max_depth {
+            out.key("max_depth");
+            out.uint(*value);
+        }
+        if let Some(value) = &self.max_tiles {
+            out.key("max_tiles");
+            out.uint(*value);
+        }
+        if let Some(value) = &self.max_triangles_per_tile {
+            out.key("max_triangles_per_tile");
+            out.uint(*value);
+        }
+        if let Some(value) = &self.max_points_per_tile {
+            out.key("max_points_per_tile");
+            out.uint(*value);
+        }
+        if let Some(value) = &self.include_metadata {
+            out.key("include_metadata");
+            out.bool(*value);
+        }
+        if let Some(value) = &self.storeys {
+            out.key("storeys");
+            out.array(value, |out, item| out.string(item));
+        }
+        if let Some(value) = &self.classes {
+            out.key("classes");
+            out.array(value, |out, item| out.string(item));
+        }
+        if let Some(value) = &self.ids {
+            out.key("ids");
+            out.array(value, |out, item| out.string(item));
+        }
+        if let Some(value) = &self.zone {
+            out.key("zone");
+            out.uint(*value);
+        }
+        if let Some(value) = &self.lod {
+            out.key("lod");
+            out.uint(*value);
+        }
+        if let Some(value) = &self.r#box {
+            out.key("box");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.limit {
+            out.key("limit");
+            out.uint(*value);
+        }
+        if let Some(value) = &self.tolerance {
+            out.key("tolerance");
+            out.float(*value);
+        }
+    }
+}
+
+impl FromJson for Tiles3dExportRequest {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for Tiles3dExportRequest {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 書き出した 3D Tiles 1.1 の 1 つのコンテンツタイル（.glb）と対応する blob 番号
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tiles3dTileEntry {
+    /// tileset.json 内の content.uri と同じ相対 URI
+    pub uri: String,
+    /// 種類が file の blob の番号。zm_take で取り出す
+    pub blob: u64,
+    /// タイル木における深さ（根は 0）
+    pub depth: u64,
+    /// GLB に書いたメッシュ頂点数（点群では 0）
+    pub vertices: u64,
+    /// GLB に書いた三角形数（点群では 0）
+    pub triangles: u64,
+    /// GLB に書いた点数（メッシュでは 0）
+    pub points: u64,
+    /// GLB バイト列の長さ
+    pub bytes: u64,
+}
+
+impl Tiles3dTileEntry {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let uri = object.required("uri", json::string)?;
+        let blob = object.required("blob", |value| json::uint(value, 0, 4294967295))?;
+        let depth = object.required("depth", |value| json::uint(value, 0, 4294967295))?;
+        let vertices =
+            object.required("vertices", |value| json::uint(value, 0, 9007199254740991))?;
+        let triangles =
+            object.required("triangles", |value| json::uint(value, 0, 9007199254740991))?;
+        let points = object.required("points", |value| json::uint(value, 0, 9007199254740991))?;
+        let bytes = object.required("bytes", |value| json::uint(value, 0, 9007199254740991))?;
+        Ok(Self {
+            uri,
+            blob,
+            depth,
+            vertices,
+            triangles,
+            points,
+            bytes,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("uri");
+        out.string(&self.uri);
+        out.key("blob");
+        out.uint(self.blob);
+        out.key("depth");
+        out.uint(self.depth);
+        out.key("vertices");
+        out.uint(self.vertices);
+        out.key("triangles");
+        out.uint(self.triangles);
+        out.key("points");
+        out.uint(self.points);
+        out.key("bytes");
+        out.uint(self.bytes);
+    }
+}
+
+impl FromJson for Tiles3dTileEntry {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for Tiles3dTileEntry {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 書き出した 3D Tiles 1.1 タイルセット全体の件数
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tiles3dCounts {
+    /// コンテンツタイル（.glb）の数
+    pub tiles: u64,
+    /// 生成されたタイル木の最大深さ
+    pub max_depth: u64,
+    /// 三角形を書き出した要素の総数（点群では 0）
+    pub elements: u64,
+    /// タイル全体で生成したマテリアル数
+    pub materials: u64,
+    /// タイル全体のメッシュ頂点数（点群では 0）
+    pub vertices: u64,
+    /// タイル全体の三角形数（点群では 0）
+    pub triangles: u64,
+    /// タイル全体の点数（メッシュでは 0）
+    pub points: u64,
+}
+
+impl Tiles3dCounts {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let tiles = object.required("tiles", |value| json::uint(value, 0, 9007199254740991))?;
+        let max_depth =
+            object.required("max_depth", |value| json::uint(value, 0, 9007199254740991))?;
+        let elements =
+            object.required("elements", |value| json::uint(value, 0, 9007199254740991))?;
+        let materials =
+            object.required("materials", |value| json::uint(value, 0, 9007199254740991))?;
+        let vertices =
+            object.required("vertices", |value| json::uint(value, 0, 9007199254740991))?;
+        let triangles =
+            object.required("triangles", |value| json::uint(value, 0, 9007199254740991))?;
+        let points = object.required("points", |value| json::uint(value, 0, 9007199254740991))?;
+        Ok(Self {
+            tiles,
+            max_depth,
+            elements,
+            materials,
+            vertices,
+            triangles,
+            points,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("tiles");
+        out.uint(self.tiles);
+        out.key("max_depth");
+        out.uint(self.max_depth);
+        out.key("elements");
+        out.uint(self.elements);
+        out.key("materials");
+        out.uint(self.materials);
+        out.key("vertices");
+        out.uint(self.vertices);
+        out.key("triangles");
+        out.uint(self.triangles);
+        out.key("points");
+        out.uint(self.points);
+    }
+}
+
+impl FromJson for Tiles3dCounts {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for Tiles3dCounts {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 書き出した 3D Tiles 1.1 タイルセットの座標系・根変換・範囲・件数と blob 番号の一覧
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tiles3dExportResult {
+    /// 元の文書名
+    pub doc: String,
+    /// タイル内容の種類
+    pub content_kind: Tiles3dContentKind,
+    /// 出力座標空間
+    pub coordinate_mode: Tiles3dCoordinateMode,
+    /// 使用した空間分割方式
+    pub partition: Tiles3dPartition,
+    /// 使用した境界体積の種類
+    pub bounding_volume: Tiles3dBoundingVolume,
+    /// 入力の水平座標参照系（EPSG:6677 など）。不明なら持たない
+    pub source_crs: Option<String>,
+    /// 元の高さの基準と成果を表す EPSG。不明なら持たない
+    pub height_crs: Option<u64>,
+    /// 元の文書の長さの単位
+    pub source_unit: BuildingUnit,
+    /// 書き出した座標の長さの単位（常に meter）
+    pub unit: Unit,
+    /// 根タイルの 4×4 列優先変換行列（16 要素）。ecef では局所 ENU から WGS 84 ECEF への変換、local では単位行列または平行移動
+    pub root_transform: Vec<f64>,
+    /// 根タイル局所座標（Z が上・メートル）の範囲。空なら持たない
+    pub extent: Option<Scene3dBox>,
+    /// WGS 84 領域 [west, south, east, north, min_height, max_height]（ラジアンと楕円体高メートル）。ecef で非空のときだけ持つ
+    pub region: Option<Vec<f64>>,
+    /// 地物で選択した LOD。なければ持たない
+    pub lod: Option<u64>,
+    /// 使った許容差（scene3d と同じ単位）。TIN では持たない
+    pub tolerance: Option<f64>,
+    /// 点群・DEM で limit のために一部を省いたか。点群・DEM だけが持つ
+    pub truncated: Option<bool>,
+    /// 書き出した件数
+    pub counts: Tiles3dCounts,
+    /// tileset.json（種類が file の blob）の番号。zm_take で取り出す
+    pub tileset_blob: u64,
+    /// コンテンツタイル（.glb）と blob 番号の一覧（決定的な URI 順）
+    pub tiles: Vec<Tiles3dTileEntry>,
+}
+
+impl Tiles3dExportResult {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let doc = object.required("doc", json::string)?;
+        let content_kind = object.required("content_kind", Tiles3dContentKind::from_json)?;
+        let coordinate_mode =
+            object.required("coordinate_mode", Tiles3dCoordinateMode::from_json)?;
+        let partition = object.required("partition", Tiles3dPartition::from_json)?;
+        let bounding_volume =
+            object.required("bounding_volume", Tiles3dBoundingVolume::from_json)?;
+        let source_crs = object.optional("source_crs", json::string)?;
+        let height_crs =
+            object.optional("height_crs", |value| json::uint(value, 0, 9007199254740991))?;
+        let source_unit = object.required("source_unit", BuildingUnit::from_json)?;
+        let unit = object.required("unit", Unit::from_json)?;
+        let root_transform =
+            object.required("root_transform", |value| json::array(value, json::number))?;
+        let extent = object.optional("extent", Scene3dBox::from_json)?;
+        let region = object.optional("region", |value| json::array(value, json::number))?;
+        let lod = object.optional("lod", |value| json::uint(value, 0, 4))?;
+        let tolerance = object.optional("tolerance", json::number)?;
+        let truncated = object.optional("truncated", json::boolean)?;
+        let counts = object.required("counts", Tiles3dCounts::from_json)?;
+        let tileset_blob =
+            object.required("tileset_blob", |value| json::uint(value, 0, 4294967295))?;
+        let tiles = object.required("tiles", |value| {
+            json::array(value, Tiles3dTileEntry::from_json)
+        })?;
+        Ok(Self {
+            doc,
+            content_kind,
+            coordinate_mode,
+            partition,
+            bounding_volume,
+            source_crs,
+            height_crs,
+            source_unit,
+            unit,
+            root_transform,
+            extent,
+            region,
+            lod,
+            tolerance,
+            truncated,
+            counts,
+            tileset_blob,
+            tiles,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("doc");
+        out.string(&self.doc);
+        out.key("content_kind");
+        self.content_kind.to_json(out);
+        out.key("coordinate_mode");
+        self.coordinate_mode.to_json(out);
+        out.key("partition");
+        self.partition.to_json(out);
+        out.key("bounding_volume");
+        self.bounding_volume.to_json(out);
+        if let Some(value) = &self.source_crs {
+            out.key("source_crs");
+            out.string(value);
+        }
+        if let Some(value) = &self.height_crs {
+            out.key("height_crs");
+            out.uint(*value);
+        }
+        out.key("source_unit");
+        self.source_unit.to_json(out);
+        out.key("unit");
+        self.unit.to_json(out);
+        out.key("root_transform");
+        out.array(&self.root_transform, |out, item| out.float(*item));
+        if let Some(value) = &self.extent {
+            out.key("extent");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.region {
+            out.key("region");
+            out.array(value, |out, item| out.float(*item));
+        }
+        if let Some(value) = &self.lod {
+            out.key("lod");
+            out.uint(*value);
+        }
+        if let Some(value) = &self.tolerance {
+            out.key("tolerance");
+            out.float(*value);
+        }
+        if let Some(value) = &self.truncated {
+            out.key("truncated");
+            out.bool(*value);
+        }
+        out.key("counts");
+        self.counts.to_json(out);
+        out.key("tileset_blob");
+        out.uint(self.tileset_blob);
+        out.key("tiles");
+        out.array(&self.tiles, |out, item| item.to_json(out));
+    }
+}
+
+impl FromJson for Tiles3dExportResult {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for Tiles3dExportResult {
     fn to_json(&self, out: &mut Writer) {
         out.begin_object();
         self.write_fields(out);

@@ -53,7 +53,8 @@ export type Request =
   | GeoreferenceRequest
   | Scene3dExportRequest
   | DrawingDiffRequest
-  | ExtractTablesRequest;
+  | ExtractTablesRequest
+  | Tiles3dExportRequest;
 
 /** どの op の要求にも置けるフィールド */
 export interface RequestCommon {
@@ -2743,6 +2744,158 @@ export interface Scene3dExportResult {
   counts: Scene3dExportCounts;
   /** 種類が file の blob の番号。zm_take で取り出す */
   blob: number;
+}
+
+/** 3D Tiles 1.1 の出力座標空間。ecef は既知の座標参照系から WGS 84 地心直交座標（ECEF）へ変換し、local は座標参照系を変換せず局所 Z 上座標（単位行列）で書き出す。マイナーバージョン 124 から */
+export type Tiles3dCoordinateMode =
+  | "ecef"
+  | "local"
+  | (string & {});
+
+/** 入力に高さ基準がないときに明示指定する高さの扱い。ellipsoidal は楕円体高、orthometric は標高（ジオイド高を足して楕円体高へ換算する対象）。マイナーバージョン 124 から */
+export type Tiles3dHeightReference =
+  | "ellipsoidal"
+  | "orthometric"
+  | (string & {});
+
+/** 3D Tiles 1.1 の空間分割方式。quadtree は水平 4 分割（メッシュの既定）、octree は 3 次元 8 分割（点群の既定）。マイナーバージョン 124 から */
+export type Tiles3dPartition =
+  | "quadtree"
+  | "octree"
+  | (string & {});
+
+/** 3D Tiles 1.1 のタイル境界体積の種類。box は有向境界箱（既定）、region は WGS 84 経緯度（ラジアン）と楕円体高（メートル）の領域（ecef のみ）。マイナーバージョン 124 から */
+export type Tiles3dBoundingVolume =
+  | "box"
+  | "region"
+  | (string & {});
+
+/** 3D Tiles 1.1 のタイル内容の種類。mesh は三角形メッシュ、points は glTF POINTS プリミティブ点群。マイナーバージョン 124 から */
+export type Tiles3dContentKind =
+  | "mesh"
+  | "points"
+  | (string & {});
+
+/** 開いた建物（地図変換付き IFC）・地物（CityGML など）・点群（LAS・LAZ 等）・地形（J-LandXML の TIN・GeoTIFF の DEM）から OGC 3D Tiles 1.1 のタイルセット（tileset.json と GLB タイル群）を決定的に書き出し、file の blob 群で返す（#941）。座標参照系や高さ基準が不明な入力は推測せず診断で拒むか、coordinate_mode に local を明示したときだけ局所座標で出力する。予算停止・中断・失敗では blob を残さない。マイナーバージョン 124 から */
+export interface Tiles3dExportRequest extends RequestCommon {
+  /** op の名前 */
+  op: "tiles3d_export";
+  /** open で作った建物・地物・点群・土木（TIN）・GeoTIFF（DEM）の文書名 */
+  doc: string;
+  /** 出力座標空間。省略時は ecef */
+  coordinate_mode?: Tiles3dCoordinateMode;
+  /** 入力に高さ基準がないときの明示指定。省略時は推測せず拒む */
+  height_reference?: Tiles3dHeightReference;
+  /** 標高（T.P.）を楕円体高へ換算する ISG 2.0 ジオイド格子の入力名（zm_push で登録したもの） */
+  geoid?: string;
+  /** 標高へ一様に加えるジオイド高（メートル）。geoid と同時には指定できない */
+  geoid_offset?: number;
+  /** 空間分割方式。省略時はメッシュが quadtree、点群が octree */
+  partition?: Tiles3dPartition;
+  /** 境界体積の種類。省略時は box */
+  bounding_volume?: Tiles3dBoundingVolume;
+  /** 空間分割の最大深さ（0〜16。省略時は 8） */
+  max_depth?: number;
+  /** 生成するコンテンツタイル数の上限（1〜4096。省略時は 256） */
+  max_tiles?: number;
+  /** メッシュ 1 タイルあたりの目標最大三角形数（省略時は 10000） */
+  max_triangles_per_tile?: number;
+  /** 点群 1 タイルあたりの目標最大点数（省略時は 50000） */
+  max_points_per_tile?: number;
+  /** GLB タイルへ EXT_mesh_features と EXT_structural_metadata を埋め込むか。省略時は true */
+  include_metadata?: boolean;
+  /** 建物だけに指定する所属階の要素 ID。省略は全階、空の配列は何も選ばない */
+  storeys?: string[];
+  /** 建物のクラス名・地物の型・TIN の役割（existing・design など）。大文字・小文字を区別する。省略は全種類、空の配列は何も選ばない */
+  classes?: string[];
+  /** 建物の要素・地物・TIN の公開 ID。省略は全要素、空の配列は何も選ばない */
+  ids?: string[];
+  /** 地物で平面直角座標系へ投影するときの系（1〜19） */
+  zone?: number;
+  /** 地物だけに指定する LOD（0〜4） */
+  lod?: number;
+  /** 対象を選ぶ箱（scene3d と同じ座標単位）。重なる要素・点を選ぶ */
+  box?: Scene3dBox;
+  /** 点群・GeoTIFF の DEM に指定する点数・格子点数の上限 */
+  limit?: number;
+  /** scene3d と同じ正の有限値。建物では文書単位の弦の誤差、地物では丸めの上限の 4 倍、点群・DEM では間隔（メートル） */
+  tolerance?: number;
+}
+
+/** 書き出した 3D Tiles 1.1 の 1 つのコンテンツタイル（.glb）と対応する blob 番号 */
+export interface Tiles3dTileEntry {
+  /** tileset.json 内の content.uri と同じ相対 URI */
+  uri: string;
+  /** 種類が file の blob の番号。zm_take で取り出す */
+  blob: number;
+  /** タイル木における深さ（根は 0） */
+  depth: number;
+  /** GLB に書いたメッシュ頂点数（点群では 0） */
+  vertices: number;
+  /** GLB に書いた三角形数（点群では 0） */
+  triangles: number;
+  /** GLB に書いた点数（メッシュでは 0） */
+  points: number;
+  /** GLB バイト列の長さ */
+  bytes: number;
+}
+
+/** 書き出した 3D Tiles 1.1 タイルセット全体の件数 */
+export interface Tiles3dCounts {
+  /** コンテンツタイル（.glb）の数 */
+  tiles: number;
+  /** 生成されたタイル木の最大深さ */
+  max_depth: number;
+  /** 三角形を書き出した要素の総数（点群では 0） */
+  elements: number;
+  /** タイル全体で生成したマテリアル数 */
+  materials: number;
+  /** タイル全体のメッシュ頂点数（点群では 0） */
+  vertices: number;
+  /** タイル全体の三角形数（点群では 0） */
+  triangles: number;
+  /** タイル全体の点数（メッシュでは 0） */
+  points: number;
+}
+
+/** 書き出した 3D Tiles 1.1 タイルセットの座標系・根変換・範囲・件数と blob 番号の一覧 */
+export interface Tiles3dExportResult {
+  /** 元の文書名 */
+  doc: string;
+  /** タイル内容の種類 */
+  content_kind: Tiles3dContentKind;
+  /** 出力座標空間 */
+  coordinate_mode: Tiles3dCoordinateMode;
+  /** 使用した空間分割方式 */
+  partition: Tiles3dPartition;
+  /** 使用した境界体積の種類 */
+  bounding_volume: Tiles3dBoundingVolume;
+  /** 入力の水平座標参照系（EPSG:6677 など）。不明なら持たない */
+  source_crs?: string;
+  /** 元の高さの基準と成果を表す EPSG。不明なら持たない */
+  height_crs?: number;
+  /** 元の文書の長さの単位 */
+  source_unit: BuildingUnit;
+  /** 書き出した座標の長さの単位（常に meter） */
+  unit: Unit;
+  /** 根タイルの 4×4 列優先変換行列（16 要素）。ecef では局所 ENU から WGS 84 ECEF への変換、local では単位行列または平行移動 */
+  root_transform: number[];
+  /** 根タイル局所座標（Z が上・メートル）の範囲。空なら持たない */
+  extent?: Scene3dBox;
+  /** WGS 84 領域 [west, south, east, north, min_height, max_height]（ラジアンと楕円体高メートル）。ecef で非空のときだけ持つ */
+  region?: number[];
+  /** 地物で選択した LOD。なければ持たない */
+  lod?: number;
+  /** 使った許容差（scene3d と同じ単位）。TIN では持たない */
+  tolerance?: number;
+  /** 点群・DEM で limit のために一部を省いたか。点群・DEM だけが持つ */
+  truncated?: boolean;
+  /** 書き出した件数 */
+  counts: Tiles3dCounts;
+  /** tileset.json（種類が file の blob）の番号。zm_take で取り出す */
+  tileset_blob: number;
+  /** コンテンツタイル（.glb）と blob 番号の一覧（決定的な URI 順） */
+  tiles: Tiles3dTileEntry[];
 }
 
 /** 開いた文書を scene と同じ起点・配置・フォントで 2D のシーンにし、画像を blob で返す（決定 0272・0275・0277）。字形の輪郭だけを描き、字形のない空でない文字・外部画像・名前付きの点記号は元の ID と unit を診断して描かない。シーン生成と描画で同じ予算と中断の合図を使い、失敗では画像を返さない。PNG は最大 16777216 画素で、変換後の座標は絶対値 2^31 ピクセル以内。SVG はマイナーバージョン 64、PNG は 65 から */
@@ -6172,4 +6325,5 @@ export interface Operations {
   scene3d_export: { request: Scene3dExportRequest; result: Scene3dExportResult };
   drawing_diff: { request: DrawingDiffRequest; result: DrawingDiffResult };
   extract_tables: { request: ExtractTablesRequest; result: ExtractTablesResult };
+  tiles3d_export: { request: Tiles3dExportRequest; result: Tiles3dExportResult };
 }

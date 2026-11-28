@@ -15,6 +15,7 @@ mod geo;
 pub(in crate::session) mod points;
 #[cfg(any(feature = "civil", feature = "pointcloud"))]
 mod terrain;
+mod tiles3d;
 
 fn scene_error(cx: &mut Cx, error: Error) -> Failed {
     match error {

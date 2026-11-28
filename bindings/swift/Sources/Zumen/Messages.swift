@@ -253,6 +253,11 @@ public struct Request: Message {
     public var asExtractTablesRequest: ExtractTablesRequest? {
         taggedView("op", "extract_tables")
     }
+
+    /// op が tiles3d_export の形なら、そのビュー。違えば nil
+    public var asTiles3dExportRequest: Tiles3dExportRequest? {
+        taggedView("op", "tiles3d_export")
+    }
 }
 
 /// どの op の要求にも置けるフィールド
@@ -9177,6 +9182,458 @@ public struct Scene3dExportResult: Message {
     public var blob: Int64? {
         get { readField("blob") }
         set { writeField("blob", newValue) }
+    }
+}
+
+/// 3D Tiles 1.1 の出力座標空間。ecef は既知の座標参照系から WGS 84 地心直交座標（ECEF）へ変換し、local は座標参照系を変換せず局所 Z 上座標（単位行列）で書き出す。マイナーバージョン 124 から
+///
+/// 列挙の値。知らない値も受け取る
+public enum Tiles3dCoordinateMode {
+    public static let ecef = "ecef"
+    public static let local = "local"
+}
+
+/// 入力に高さ基準がないときに明示指定する高さの扱い。ellipsoidal は楕円体高、orthometric は標高（ジオイド高を足して楕円体高へ換算する対象）。マイナーバージョン 124 から
+///
+/// 列挙の値。知らない値も受け取る
+public enum Tiles3dHeightReference {
+    public static let ellipsoidal = "ellipsoidal"
+    public static let orthometric = "orthometric"
+}
+
+/// 3D Tiles 1.1 の空間分割方式。quadtree は水平 4 分割（メッシュの既定）、octree は 3 次元 8 分割（点群の既定）。マイナーバージョン 124 から
+///
+/// 列挙の値。知らない値も受け取る
+public enum Tiles3dPartition {
+    public static let quadtree = "quadtree"
+    public static let octree = "octree"
+}
+
+/// 3D Tiles 1.1 のタイル境界体積の種類。box は有向境界箱（既定）、region は WGS 84 経緯度（ラジアン）と楕円体高（メートル）の領域（ecef のみ）。マイナーバージョン 124 から
+///
+/// 列挙の値。知らない値も受け取る
+public enum Tiles3dBoundingVolume {
+    public static let box = "box"
+    public static let region = "region"
+}
+
+/// 3D Tiles 1.1 のタイル内容の種類。mesh は三角形メッシュ、points は glTF POINTS プリミティブ点群。マイナーバージョン 124 から
+///
+/// 列挙の値。知らない値も受け取る
+public enum Tiles3dContentKind {
+    public static let mesh = "mesh"
+    public static let points = "points"
+}
+
+/// 開いた建物（地図変換付き IFC）・地物（CityGML など）・点群（LAS・LAZ 等）・地形（J-LandXML の TIN・GeoTIFF の DEM）から OGC 3D Tiles 1.1 のタイルセット（tileset.json と GLB タイル群）を決定的に書き出し、file の blob 群で返す（#941）。座標参照系や高さ基準が不明な入力は推測せず診断で拒むか、coordinate_mode に local を明示したときだけ局所座標で出力する。予算停止・中断・失敗では blob を残さない。マイナーバージョン 124 から
+public struct Tiles3dExportRequest: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["op": .string("tiles3d_export")]
+    }
+
+    /// メッセージのスキーマのメジャーバージョン。今は 1
+    public var v: Int64? {
+        get { readField("v") }
+        set { writeField("v", newValue) }
+    }
+
+    /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+    public var budget: Budget? {
+        get { readField("budget") }
+        set { writeField("budget", newValue) }
+    }
+
+    /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+    public var partial: Bool? {
+        get { readField("partial") }
+        set { writeField("partial", newValue) }
+    }
+
+    /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+    public var maxPlaces: Int64? {
+        get { readField("max_places") }
+        set { writeField("max_places", newValue) }
+    }
+
+    /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+    public var timeLimitMs: Int64? {
+        get { readField("time_limit_ms") }
+        set { writeField("time_limit_ms", newValue) }
+    }
+
+    /// op の名前
+    public var op: String? {
+        get { readField("op") }
+        set { writeField("op", newValue) }
+    }
+
+    /// open で作った建物・地物・点群・土木（TIN）・GeoTIFF（DEM）の文書名
+    public var doc: String? {
+        get { readField("doc") }
+        set { writeField("doc", newValue) }
+    }
+
+    /// 出力座標空間。省略時は ecef
+    public var coordinateMode: String? {
+        get { readField("coordinate_mode") }
+        set { writeField("coordinate_mode", newValue) }
+    }
+
+    /// 入力に高さ基準がないときの明示指定。省略時は推測せず拒む
+    public var heightReference: String? {
+        get { readField("height_reference") }
+        set { writeField("height_reference", newValue) }
+    }
+
+    /// 標高（T.P.）を楕円体高へ換算する ISG 2.0 ジオイド格子の入力名（zm_push で登録したもの）
+    public var geoid: String? {
+        get { readField("geoid") }
+        set { writeField("geoid", newValue) }
+    }
+
+    /// 標高へ一様に加えるジオイド高（メートル）。geoid と同時には指定できない
+    public var geoidOffset: Double? {
+        get { readField("geoid_offset") }
+        set { writeField("geoid_offset", newValue) }
+    }
+
+    /// 空間分割方式。省略時はメッシュが quadtree、点群が octree
+    public var partition: String? {
+        get { readField("partition") }
+        set { writeField("partition", newValue) }
+    }
+
+    /// 境界体積の種類。省略時は box
+    public var boundingVolume: String? {
+        get { readField("bounding_volume") }
+        set { writeField("bounding_volume", newValue) }
+    }
+
+    /// 空間分割の最大深さ（0〜16。省略時は 8）
+    public var maxDepth: Int64? {
+        get { readField("max_depth") }
+        set { writeField("max_depth", newValue) }
+    }
+
+    /// 生成するコンテンツタイル数の上限（1〜4096。省略時は 256）
+    public var maxTiles: Int64? {
+        get { readField("max_tiles") }
+        set { writeField("max_tiles", newValue) }
+    }
+
+    /// メッシュ 1 タイルあたりの目標最大三角形数（省略時は 10000）
+    public var maxTrianglesPerTile: Int64? {
+        get { readField("max_triangles_per_tile") }
+        set { writeField("max_triangles_per_tile", newValue) }
+    }
+
+    /// 点群 1 タイルあたりの目標最大点数（省略時は 50000）
+    public var maxPointsPerTile: Int64? {
+        get { readField("max_points_per_tile") }
+        set { writeField("max_points_per_tile", newValue) }
+    }
+
+    /// GLB タイルへ EXT_mesh_features と EXT_structural_metadata を埋め込むか。省略時は true
+    public var includeMetadata: Bool? {
+        get { readField("include_metadata") }
+        set { writeField("include_metadata", newValue) }
+    }
+
+    /// 建物だけに指定する所属階の要素 ID。省略は全階、空の配列は何も選ばない
+    public var storeys: [String]? {
+        get { readField("storeys") }
+        set { writeField("storeys", newValue) }
+    }
+
+    /// 建物のクラス名・地物の型・TIN の役割（existing・design など）。大文字・小文字を区別する。省略は全種類、空の配列は何も選ばない
+    public var classes: [String]? {
+        get { readField("classes") }
+        set { writeField("classes", newValue) }
+    }
+
+    /// 建物の要素・地物・TIN の公開 ID。省略は全要素、空の配列は何も選ばない
+    public var ids: [String]? {
+        get { readField("ids") }
+        set { writeField("ids", newValue) }
+    }
+
+    /// 地物で平面直角座標系へ投影するときの系（1〜19）
+    public var zone: Int64? {
+        get { readField("zone") }
+        set { writeField("zone", newValue) }
+    }
+
+    /// 地物だけに指定する LOD（0〜4）
+    public var lod: Int64? {
+        get { readField("lod") }
+        set { writeField("lod", newValue) }
+    }
+
+    /// 対象を選ぶ箱（scene3d と同じ座標単位）。重なる要素・点を選ぶ
+    public var box: Scene3dBox? {
+        get { readField("box") }
+        set { writeField("box", newValue) }
+    }
+
+    /// 点群・GeoTIFF の DEM に指定する点数・格子点数の上限
+    public var limit: Int64? {
+        get { readField("limit") }
+        set { writeField("limit", newValue) }
+    }
+
+    /// scene3d と同じ正の有限値。建物では文書単位の弦の誤差、地物では丸めの上限の 4 倍、点群・DEM では間隔（メートル）
+    public var tolerance: Double? {
+        get { readField("tolerance") }
+        set { writeField("tolerance", newValue) }
+    }
+}
+
+/// 書き出した 3D Tiles 1.1 の 1 つのコンテンツタイル（.glb）と対応する blob 番号
+public struct Tiles3dTileEntry: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// tileset.json 内の content.uri と同じ相対 URI
+    public var uri: String? {
+        get { readField("uri") }
+        set { writeField("uri", newValue) }
+    }
+
+    /// 種類が file の blob の番号。zm_take で取り出す
+    public var blob: Int64? {
+        get { readField("blob") }
+        set { writeField("blob", newValue) }
+    }
+
+    /// タイル木における深さ（根は 0）
+    public var depth: Int64? {
+        get { readField("depth") }
+        set { writeField("depth", newValue) }
+    }
+
+    /// GLB に書いたメッシュ頂点数（点群では 0）
+    public var vertices: Int64? {
+        get { readField("vertices") }
+        set { writeField("vertices", newValue) }
+    }
+
+    /// GLB に書いた三角形数（点群では 0）
+    public var triangles: Int64? {
+        get { readField("triangles") }
+        set { writeField("triangles", newValue) }
+    }
+
+    /// GLB に書いた点数（メッシュでは 0）
+    public var points: Int64? {
+        get { readField("points") }
+        set { writeField("points", newValue) }
+    }
+
+    /// GLB バイト列の長さ
+    public var bytes: Int64? {
+        get { readField("bytes") }
+        set { writeField("bytes", newValue) }
+    }
+}
+
+/// 書き出した 3D Tiles 1.1 タイルセット全体の件数
+public struct Tiles3dCounts: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// コンテンツタイル（.glb）の数
+    public var tiles: Int64? {
+        get { readField("tiles") }
+        set { writeField("tiles", newValue) }
+    }
+
+    /// 生成されたタイル木の最大深さ
+    public var maxDepth: Int64? {
+        get { readField("max_depth") }
+        set { writeField("max_depth", newValue) }
+    }
+
+    /// 三角形を書き出した要素の総数（点群では 0）
+    public var elements: Int64? {
+        get { readField("elements") }
+        set { writeField("elements", newValue) }
+    }
+
+    /// タイル全体で生成したマテリアル数
+    public var materials: Int64? {
+        get { readField("materials") }
+        set { writeField("materials", newValue) }
+    }
+
+    /// タイル全体のメッシュ頂点数（点群では 0）
+    public var vertices: Int64? {
+        get { readField("vertices") }
+        set { writeField("vertices", newValue) }
+    }
+
+    /// タイル全体の三角形数（点群では 0）
+    public var triangles: Int64? {
+        get { readField("triangles") }
+        set { writeField("triangles", newValue) }
+    }
+
+    /// タイル全体の点数（メッシュでは 0）
+    public var points: Int64? {
+        get { readField("points") }
+        set { writeField("points", newValue) }
+    }
+}
+
+/// 書き出した 3D Tiles 1.1 タイルセットの座標系・根変換・範囲・件数と blob 番号の一覧
+public struct Tiles3dExportResult: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 元の文書名
+    public var doc: String? {
+        get { readField("doc") }
+        set { writeField("doc", newValue) }
+    }
+
+    /// タイル内容の種類
+    public var contentKind: String? {
+        get { readField("content_kind") }
+        set { writeField("content_kind", newValue) }
+    }
+
+    /// 出力座標空間
+    public var coordinateMode: String? {
+        get { readField("coordinate_mode") }
+        set { writeField("coordinate_mode", newValue) }
+    }
+
+    /// 使用した空間分割方式
+    public var partition: String? {
+        get { readField("partition") }
+        set { writeField("partition", newValue) }
+    }
+
+    /// 使用した境界体積の種類
+    public var boundingVolume: String? {
+        get { readField("bounding_volume") }
+        set { writeField("bounding_volume", newValue) }
+    }
+
+    /// 入力の水平座標参照系（EPSG:6677 など）。不明なら持たない
+    public var sourceCrs: String? {
+        get { readField("source_crs") }
+        set { writeField("source_crs", newValue) }
+    }
+
+    /// 元の高さの基準と成果を表す EPSG。不明なら持たない
+    public var heightCrs: Int64? {
+        get { readField("height_crs") }
+        set { writeField("height_crs", newValue) }
+    }
+
+    /// 元の文書の長さの単位
+    public var sourceUnit: BuildingUnit? {
+        get { readField("source_unit") }
+        set { writeField("source_unit", newValue) }
+    }
+
+    /// 書き出した座標の長さの単位（常に meter）
+    public var unit: String? {
+        get { readField("unit") }
+        set { writeField("unit", newValue) }
+    }
+
+    /// 根タイルの 4×4 列優先変換行列（16 要素）。ecef では局所 ENU から WGS 84 ECEF への変換、local では単位行列または平行移動
+    public var rootTransform: [Double]? {
+        get { readField("root_transform") }
+        set { writeField("root_transform", newValue) }
+    }
+
+    /// 根タイル局所座標（Z が上・メートル）の範囲。空なら持たない
+    public var extent: Scene3dBox? {
+        get { readField("extent") }
+        set { writeField("extent", newValue) }
+    }
+
+    /// WGS 84 領域 [west, south, east, north, min_height, max_height]（ラジアンと楕円体高メートル）。ecef で非空のときだけ持つ
+    public var region: [Double]? {
+        get { readField("region") }
+        set { writeField("region", newValue) }
+    }
+
+    /// 地物で選択した LOD。なければ持たない
+    public var lod: Int64? {
+        get { readField("lod") }
+        set { writeField("lod", newValue) }
+    }
+
+    /// 使った許容差（scene3d と同じ単位）。TIN では持たない
+    public var tolerance: Double? {
+        get { readField("tolerance") }
+        set { writeField("tolerance", newValue) }
+    }
+
+    /// 点群・DEM で limit のために一部を省いたか。点群・DEM だけが持つ
+    public var truncated: Bool? {
+        get { readField("truncated") }
+        set { writeField("truncated", newValue) }
+    }
+
+    /// 書き出した件数
+    public var counts: Tiles3dCounts? {
+        get { readField("counts") }
+        set { writeField("counts", newValue) }
+    }
+
+    /// tileset.json（種類が file の blob）の番号。zm_take で取り出す
+    public var tilesetBlob: Int64? {
+        get { readField("tileset_blob") }
+        set { writeField("tileset_blob", newValue) }
+    }
+
+    /// コンテンツタイル（.glb）と blob 番号の一覧（決定的な URI 順）
+    public var tiles: [Tiles3dTileEntry]? {
+        get { readField("tiles") }
+        set { writeField("tiles", newValue) }
     }
 }
 
@@ -20396,4 +20853,5 @@ public enum Operations {
     public static let scene3dExport = "scene3d_export"
     public static let drawingDiff = "drawing_diff"
     public static let extractTables = "extract_tables"
+    public static let tiles3dExport = "tiles3d_export"
 }

@@ -446,3 +446,10 @@ path = "fuzz_targets/stl.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "tiles3d"
+path = "fuzz_targets/tiles3d.rs"
+test = false
+doc = false
+bench = false

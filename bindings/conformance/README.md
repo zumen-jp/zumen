@@ -219,6 +219,8 @@ scene3d.json は自作の IFC4 です。共有メッシュ、開口を引く壁�
 
 `scene3d_export.json`（BIM モジュール: 自作 IFC4）・`scene3d_export_geo.json`（土木・地理モジュール: 自作 CityGML 2.0 と J-LandXML TIN）・`scene3d_export_dem.json`（点群モジュール: 平面直角座標系の GeoTIFF DEM）は、`scene3d_export` で書き出した GLB・Wavefront OBJ・バイナリ STL の応答と `file` blob の全バイト列ハッシュ、大きな座標の原点移動と解除、色と透明度（BLEND）、役割・要素・LOD・`limit` 絞り込み、空のシーン、不正な条件、予算停止と失敗後の再利用を照らします（#940）。形式の正しさは Khronos 公式の `glTF-Validator` と `pygltflib`・`trimesh` で別に確かめます（[glTF 2.0（GLB）](../../docs/formats/gltf.md)・[Wavefront OBJ](../../docs/formats/obj.md)・[STL（バイナリ）](../../docs/formats/stl.md)）。
 
+`tiles3d_export.json`（BIM モジュール: 地図変換付きと変換なしの自作 IFC4）・`tiles3d_export_geo.json`（土木・地理モジュール: PLATEAU EPSG:6697・WGS 84 EPSG:4326・2D のみ EPSG:6677 の自作 CityGML 2.0）・`tiles3d_export_pointcloud.json`（点群モジュール: EPSG:6677 と 6695 の自作 LAS 1.2）は、`tiles3d_export` で書き出した `tileset.json` と全 GLB タイル（メッシュ・`POINTS` 点群・`EXT_mesh_features`・`EXT_structural_metadata`）の応答と `file` blob の全バイト列ハッシュ、ISG 2.0 ジオイド格子・`box`/`region`・四分木と八分木の分割・座標系や高さ基準の欠落拒否と明示 `local` モード・空タイルセット・予算停止と失敗後の再利用を照らします（#941）。形式と座標の正しさは Cesium 公式の `3d-tiles-validator`・Khronos 公式の `glTF-Validator`・`CesiumJS` で別に確かめます（[3D Tiles 1.1](../../docs/formats/tiles3d.md)）。
+
 `convert_cad` は自作 DXF から P21/JWW への見積もり・実変換・再読を照らします。明細上限によらないハッシュと集計、対応外のスプラインの欠落、作業量・確保量の予算の境界を含みます。`cargo run -p zumen-abi --example convert_cad_case` で入力を作り直します。
 
 ### 表の結果（Arrow・TSV）
