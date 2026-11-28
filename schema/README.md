@@ -268,6 +268,38 @@ DXF・DWG は 4 種類の表、JWW・SXF は各形式が追加できるレイヤ
 
 条件を省略したときは、応答と予算の消費を保ちます。条件の複製・索引・並べ替え・要素ごとの比較を予算へ数えます。絞り込みを、属性や形を複製する前に行い、選ばれない要素の属性を返すための処理を省きます。停止時には部分結果を返さず、その後も文書を使えます。値と順序は[絞り込みの適合テスト](../bindings/conformance/README.md#要素の絞り込み)で確かめます。
 
+### 用紙上のビューによる絞り込み
+
+メッセージのスキーマ 1.125 から、`entities` に用紙上のビューの ID を指す `view` を指定できます（#943）。形式は `<用紙の公開 ID>/view/<0 始まりの番号>`（例: `sheet/0/view/0`・`sheet/h51/view/0`。番号に先頭の 0 は付けません）で、`place` とは同時に指定できません。
+
+- **可視レイヤ**: 指定したビューが参照するモデル空間の要素のうち、`Drawing2D::walk` と同じく `view.hidden_layers` に含まれるレイヤと、図面の `layers` 表で同じ ID の先頭定義が非表示またはフリーズのレイヤを除きます。`layers` 表に定義のないレイヤは可視として扱います。
+- **切り抜き範囲**: ビューの切り抜き多角形（`clip`）をアフィン変換の逆行列でモデル空間へ移し、要素の範囲（`bbox`）がその多角形と重なる（境界での接触を含む）要素だけを残します。回転・反転・せん断されたビューでも、多角形の外接矩形ではなく逆変換した多角形そのもので判定します。切り抜きが空のビューでは、参照するモデル空間の可視要素すべてを対象にします。
+- **順序・他条件・形式**: `ids`・`layers`・`kinds`・`source`・`region`・`offset`・`limit`・`format`（`json`・`arrow`・`tsv`）と併用できます。要素の順序と公開 ID（同じ出所の重複番号を含む）は、絞り込み前の元の入力順を保ちます。
+- **診断と予算**: 不正な形式・存在しない用紙またはビュー番号・`place` との併用は `call.value.invalid`（`pointer: "/view"`）、参照先のモデル空間がない・変換行列が特異または非有限・切り抜き点が非有限などの壊れたビューは `drawing.metadata.failed` で失敗します。ビューの解決・レイヤ集合の作成・多角形判定は予算（`work`・`decoded_bytes`）へ数え、予算停止や中断では部分結果も blob も残しません。
+
+## 要素の形（geometry）
+
+メッセージのスキーマ 1.125 から、`entities` の `fields` に `geometry` を指定すると、`Drawing2D` の全 14 種類の要素すべてについて形の値を返します（#943）。既存の図形種の JSON 形は後方互換を保ちます。要素が非有限の座標や空間と合わない単位の長さなど表せない壊れた値を持つ場合だけ `geometry` を省き、種類と出所を持つ警告 `drawing.entity-geometry.unsupported` を返します。
+
+| `Drawing2D` の要素種（`kind`） | `geometry.shape` | 返す主な値・1.125 での拡張 | `apply` での書き込み |
+| --- | --- | --- | --- |
+| `line` | `line` | `start`・`end` | 可 |
+| `circle` | `circle` | `center`・`radius` | 可 |
+| `curve` | `line`・`arc`・`ellipse`・`spline`・`clothoid` | `Edge::Line` を `line`、`Edge::Clothoid` を `clothoid`（`origin`・`parameter`・`angle`・`counterclockwise`・`start`・`end`）で返す。`spline` は制御点とフィット点・接線を併せ持つ曲線も返す。単独の `arc`・`ellipse` は従来どおり反時計回りへ正規化して返す（ハッチング境界 `edges` 内の時計回り辺では `counterclockwise: false` を添える） | `line`・`arc`・`ellipse`・従来形式の `spline` は可。`clothoid`・`counterclockwise: false` は読み取り専用 |
+| `polyline` | `polyline` | `points`・`closed`・`bulges`。1.125 から一定幅（`width`）と頂点ごとの幅（`vertex_widths`）を持つ折れ線も返す | 幅なしの折れ線は可。`width`・`vertex_widths` 付きの追加および異なる幅への置換は読み取り専用 |
+| `text` | `text` | `content`・`position`・`height`（用紙長さ時は `height_on_paper: true`）・`rotation`・位置合わせ・2 点基準・`style` など | 可 |
+| `formatted_text` | `formatted_text` | `content`・`position`・`height`・`rotation`・`width`・`attachment`（標準外の組み合わせでは省略）・`style` | 可 |
+| `dimension` | `dimension` | `dimension_kind`・定義点・`text`・`text_position`・`style` など | 可 |
+| `leader` | `leader` | `points`・`spline`・`arrow`・`style` | 可 |
+| `callout` | `callout` | `branches`・`content`・`style`。枝が空の要素も返す | 枝を持つ通常の形は可 |
+| `table` | `table` | `position`・`direction`・`row_heights`・`column_widths`・`cells`（標準外名前空間の記号セルでは `symbol_namespace` を添える）・`style`。0 行 0 列の表も返す | 従来の表の移動・幅変更は可。`symbol_namespace` 付きセルは読み取り専用 |
+| `underlay` | `underlay` | 1.125 で追加。`kind`（`image`・`pdf`・`dwf`・`dgn`）・`path`・`page`・`frame`（`pixels`・`corners`・`scaled`）・`clip`（`vertices`・`inverted`）・`visible` | 読み取り専用 |
+| `symbol` | `symbol` | `name`・`position`・`scale`・`rotation`・`grid`・`attributes`。標準外名前空間のときだけ `namespace` を添える（切り抜きは後方互換のため含めない） | 標準名前空間の記号は可。`namespace` 付きは読み取り専用 |
+| `hatch` | `hatch` | `loops`・`islands`・`fill`（`solid`・`pattern`・`gradient`）・`pattern`・`gradient`・`pattern_in_drawing_units`・`associative`・`seeds`。境界は `polyline`・`circle`（単一の反時計回り全円弧）・`edges`（`line`・`arc`・`ellipse`・`spline`・`clothoid`）を返し、輪ごとの `derived`・`text_box`・`sources` も含む | 従来の `solid`/`pattern`＋閉じた `polyline`/`circle` 境界は可。`edges`・開いた `polyline`・`gradient`・`associative`・`derived`・`text_box`・`sources`・`pattern_in_drawing_units` は読み取り専用 |
+| `point` | `point` | `position`・`rotation` | 可 |
+
+`apply` の `add`・`replace` に読み取り専用の図形種やフィールドを渡すと、文書を変更せずに失敗します。`format: "arrow"`・`"tsv"` でも同じ JSON 形の `geometry` 列を返します。全 14 種の形と `view` 指定は[適合テスト](../bindings/conformance/README.md#要素の絞り込み)でネイティブと wasm の一致を確かめます。
+
 ## 要素のスタイルと拡張
 
 メッセージのスキーマ 1.79 から、`entities.fields` に `style` と `extensions` を指定できます。指定したフィールドだけを返し、省略した既存の応答・ID・ハッシュを保ちます。ページと場所の指定はほかのフィールドと共通です。

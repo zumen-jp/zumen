@@ -5229,8 +5229,10 @@ pub struct EntitiesRequest {
     pub fields: Option<Vec<EntityField>>,
     /// [最小の X, 最小の Y, 最大の X, 最大の Y]。範囲がこの長方形と重なるか接する要素だけを返す。空間か用紙それぞれの座標で比べる（決定 0118）
     pub region: Option<Vec<f64>>,
-    /// 空間か用紙の ID（space/0・sheet/h22 など）。書けば、その空間か用紙の要素だけを返す。記号の定義の空間（space/h1F など。BLOCK のハンドルから作る、決定 0156）も指せ、書かなければ定義の中の要素は返さない。ない ID なら要素を返さない。マイナーバージョン 31 から（決定 0177）
+    /// 空間か用紙の ID（space/0・sheet/h22 など）。書けば、その空間か用紙の要素だけを返す。記号の定義の空間（space/h1F など。BLOCK のハンドルから作る、決定 0156）も指せ、書かなければ定義の中の要素は返さない。ない ID なら要素を返さない。view とは同時に指定できない。マイナーバージョン 31 から（決定 0177）
     pub place: Option<String>,
+    /// 用紙上のビュー ID（sheet/0/view/0・sheet/h22/view/1 など。drawing の sheets[].id と /view/ と view_details の 0 始まりの添字で組む）。指定したビューが参照するモデル空間から、そのビューで見えるレイヤ（非表示・フリーズ・ビュー固有の非表示を除く）にあり、切り抜き範囲と重なるか接する要素だけを入力の順で返す。切り抜きが空なら可視レイヤの全要素を返す。place とは同時に指定できない。不正な ID や存在しないビューは call.value.invalid で失敗する。マイナーバージョン 125 から
+    pub view: Option<String>,
     /// 要素の公開 ID の一覧。いずれかに一致する要素だけを返す。空なら要素を返さず、ない ID は無視する。重複しても要素を増やさない。ほかの条件とも合わせる。マイナーバージョン 80 から
     pub ids: Option<Vec<String>>,
     /// tables.layers の公開 ID の一覧。名前ではない。いずれかのレイヤの要素だけを返す。空なら要素を返さず、ない ID は無視する。ほかの条件とも合わせる。マイナーバージョン 80 から
@@ -5254,6 +5256,7 @@ impl EntitiesRequest {
             object.optional("fields", |value| json::array(value, EntityField::from_json))?;
         let region = object.optional("region", |value| json::array(value, json::number))?;
         let place = object.optional("place", json::string)?;
+        let view = object.optional("view", json::string)?;
         let ids = object.optional("ids", |value| json::array(value, json::string))?;
         let layers = object.optional("layers", |value| json::array(value, json::string))?;
         let kinds = object.optional("kinds", |value| json::array(value, EntityKind::from_json))?;
@@ -5267,6 +5270,7 @@ impl EntitiesRequest {
             fields,
             region,
             place,
+            view,
             ids,
             layers,
             kinds,
@@ -5299,6 +5303,10 @@ impl EntitiesRequest {
         }
         if let Some(value) = &self.place {
             out.key("place");
+            out.string(value);
+        }
+        if let Some(value) = &self.view {
+            out.key("view");
             out.string(value);
         }
         if let Some(value) = &self.ids {
@@ -5482,7 +5490,7 @@ pub struct Entity {
     pub bbox: Option<Extent>,
     /// 要素のレイヤ・スタイル・形のハッシュ。出所の位置は含めない。変更の前提条件に使う（v2: と 32 桁の 16 進、決定 0156）
     pub hash: Option<String>,
-    /// 形の値。線分・円・円弧・楕円・幅を持たない折れ線・1 点か 2 点の間に置く文字・書式つきの文字・ブロックの記号・制御点かフィット点で決まるスプライン・寸法・引出線（LEADER）・点・引出線つきの注記・表（ACAD_TABLE）だけが持つ。apply の replace と add に渡せる形（決定 0139）。マイナーバージョン 10 から
+    /// 形の値。Drawing2D の全 14 種類の要素（線分・円・曲線（円弧・楕円・スプライン・クロソイド）・折れ線・文字・書式つきの文字・寸法・引出線・引出線つきの注記・表・アンダーレイ・記号・ハッチング・点）を返す。点と違う座標の系の長さを持つ形など、形の値で表せない壊れた値だけは省いて drawing.entity-geometry.unsupported を診断する。apply の replace・add で書ける範囲は各形の説明に従う（決定 0139）。マイナーバージョン 10 から、全種類への拡張はマイナーバージョン 125 から
     pub geometry: Option<Geometry>,
     /// 要素自身のスタイル。fields に style を指定したときだけ返す。マイナーバージョン 79 から
     pub style: Option<EntityStyle>,
@@ -6202,19 +6210,19 @@ pub enum Geometry {
     Line(LineGeometry),
     /// 円
     Circle(CircleGeometry),
-    /// 円弧。始まりの角度から終わりの角度へ、反時計回りにたどる
+    /// 円弧。始まりの角度から終わりの角度へ、反時計回りにたどる（ハッチングの境界の辺では counterclockwise が偽のとき時計回り）
     Arc(ArcGeometry),
-    /// 楕円か楕円の弧。始まりの角度から終わりの角度へ、反時計回りにたどる。閉じた楕円は 0 度から 360 度。マイナーバージョン 11 から
+    /// 楕円か楕円の弧。始まりの角度から終わりの角度へ、反時計回りにたどる（ハッチングの境界の辺では counterclockwise が偽のとき時計回り）。閉じた楕円は 0 度から 360 度。マイナーバージョン 11 から
     Ellipse(EllipseGeometry),
-    /// 頂点を結んだ折れ線。幅は持たない
+    /// 頂点を結んだ折れ線。entities は一定の幅（width）と頂点ごとの幅（vertex_widths）も返す（マイナーバージョン 125 から）。apply の add は幅を持たない折れ線だけを受ける
     Polyline(PolylineGeometry),
     /// 1 点か 2 点の間に置く文字。置き換えるときは、位置合わせを元の値のままにし、書かない幅の倍率・斜体・反転も元の値を受け継ぐ。足すときは、2 点目がなければ書かない位置合わせを左の基準線にし、幅の倍率 1・斜体なし・反転なしにする
     Text(TextGeometry),
     /// 書式つきの文字（DXF の MTEXT）。置き換えるときは、枠の高さ・書き進める向き・行送り・背景・高さの意味を元の値のままにする。足すときは、枠の高さなし・左から右・行送り 1 倍・背景なしにする。マイナーバージョン 13 から
     FormattedText(FormattedTextGeometry),
-    /// 記号（DXF・DWG のブロックの INSERT）。定義の点を、尺度・回転・移動の順に写す。切り抜きは形の値に含めない。置き換えるときは切り抜きを元のままにし、属性は値だけを変えられる。属性を持つ記号の置く点・尺度・回転は変えない（属性ごと動かすなら transform を使う）。足すときは切り抜きを持たない。マイナーバージョン 14 から
+    /// 記号（DXF・DWG のブロックの INSERT、JWW のブロック、SXF の作図部品など）。定義の点を、尺度・回転・移動の順に写す。切り抜きは形の値に含めない。entities は任意の定義の名前空間も返す（マイナーバージョン 125 から）。置き換えるときは切り抜きを元のままにし、属性は値だけを変えられる。属性を持つ記号の置く点・尺度・回転は変えない（属性ごと動かすなら transform を使う）。足すときは切り抜きを持たない。マイナーバージョン 14 から
     Symbol(SymbolGeometry),
-    /// スプライン（NURBS）。制御点で決まるもの（マイナーバージョン 15 から）と、フィット点で決まるもの（マイナーバージョン 18 から）がある。フィット点で決まるものは、ノットと制御点を空にし、フィット点（fit）と、あれば両端の接線を持つ。元の図形に制御点やノットもあるときは形の値を返さず、置き換えない。置き換えでは、制御点で決まるものとフィット点で決まるものを入れ替えない
+    /// スプライン（NURBS）。制御点で決まるもの（マイナーバージョン 15 から）と、フィット点で決まるもの（マイナーバージョン 18 から）がある。entities は制御点とフィット点の両方を持つスプラインや接線付きのスプラインもそのまま返す（マイナーバージョン 125 から）。apply は従来どおり制御点だけかフィット点だけ（非ゼロの接線）のスプラインを受け、置き換えでは両者を入れ替えない
     Spline(SplineGeometry),
     /// 寸法。種類（kind）ごとに、その種類の定義点のフィールドを持つ。測定値（measurement）は元の形式が保存した値で、定義点から測り直さない。寸法を描いた部品（ブロック）は形の値に含めない。置き換え（DXF と DWG の DIMENSION・対応する ARC_DIMENSION）では定義点と文字を書き直し、測定値を測り直して表示の部品を作り直す（マイナーバージョン 74 から。それまでは置き換えも change.edit.unsupported だった）。measurement は省くか元と同じ値を書く。通常寸法 7 種は対応する DXF・DWG に、弧長寸法は R2004 以降の対応形式に追加できる。DWG の弧長寸法には ARC_DIMENSION クラスが必要。マイナーバージョン 19 から
     Dimension(DimensionGeometry),
@@ -6226,8 +6234,12 @@ pub enum Geometry {
     Callout(CalloutGeometry),
     /// 表（DXF・DWG の ACAD_TABLE、決定 0113）。挿入点・行の向き・行の高さ・列の幅と、行ごとのセルの並びを持つ。表のスタイル・セルの書式・型のある値・表示の部品（ブロック）は形の値に含めない。置き換え（DXF の ACAD_TABLE）では、行と列の数・セルの結合・文字でないセル（記号）を変えず、挿入点・行の向き・行の高さ・列の幅・文字と空のセルの内容と回転を書き直し、表示の部品を作り直す。R2004 以降の DXF で Standard スタイルを使って追加できる。R2004 DWG では ACAD_TABLE クラスと読み取れる Standard 表スタイルのある図面に、未結合・無回転の文字と空のセルの表を追加できる。既存の対応する DWG 表ではセル文字・行高さ・列幅・向きの変更と平行移動も扱う。マイナーバージョン 74 から
     Table(TableGeometry),
-    /// 非連動のハッチング。閉じた折れ線（膨らみ付き）と円を境界にできる。塗りは単色か、線の定義を明示した模様。参照・勾配・自動検出した境界は扱わない。DXF と DWG に追加できる。置き換え・変換はまだ扱わない。entities は用紙上の模様を返さない。用紙への模様の追加は、原点が 0 で 1 単位が 1 mm のときに限る。マイナーバージョン 75 から
+    /// ハッチング（塗りつぶし・SOLID・TRACE・模様・グラデーション）。entities は連動・辺の並びの境界・グラデーション・用紙上の模様・境界の出所も含めて返す（マイナーバージョン 125 から）。apply（DXF と DWG への追加）は従来どおり非連動で、閉じた折れ線（膨らみ付き）と円の境界、単色か線の定義を明示した模様だけを受ける。用紙への模様の追加は原点が 0 で 1 単位が 1 mm のときに限る。マイナーバージョン 75 から
     Hatch(HatchGeometry),
+    /// クロソイド（決定 0123）。原点（曲率が 0 の点）からの長さ s の点での接線の向きは、原点での向きから s²/2A² ラジアンだけ曲がる向きへ回る。entities の読み取り専用で、apply ではまだ書けない。マイナーバージョン 125 から
+    Clothoid(ClothoidGeometry),
+    /// ラスター画像や外部アンダーレイ（PDF・DWF・DGN、決定 0114）。資源は参照名で返し、コアは外部ファイルを開かない。entities の読み取り専用で、apply ではまだ書けない。マイナーバージョン 125 から
+    Underlay(UnderlayGeometry),
 }
 
 impl Geometry {
@@ -6248,6 +6260,8 @@ impl Geometry {
         "callout",
         "table",
         "hatch",
+        "clothoid",
+        "underlay",
     ];
 
     /// タグのフィールド（`shape`）の値
@@ -6268,6 +6282,8 @@ impl Geometry {
             Self::Callout(_) => "callout",
             Self::Table(_) => "table",
             Self::Hatch(_) => "hatch",
+            Self::Clothoid(_) => "clothoid",
+            Self::Underlay(_) => "underlay",
         }
     }
 }
@@ -6293,6 +6309,8 @@ impl FromJson for Geometry {
             "callout" => Self::Callout(CalloutGeometry::read_fields(&mut object)?),
             "table" => Self::Table(TableGeometry::read_fields(&mut object)?),
             "hatch" => Self::Hatch(HatchGeometry::read_fields(&mut object)?),
+            "clothoid" => Self::Clothoid(ClothoidGeometry::read_fields(&mut object)?),
+            "underlay" => Self::Underlay(UnderlayGeometry::read_fields(&mut object)?),
             other => return Err(Invalid::new(Problem::Tag(other.to_string())).in_key("shape")),
         };
         object.finish()?;
@@ -6318,14 +6336,16 @@ impl ToJson for Geometry {
             Self::Callout(value) => value.to_json(out),
             Self::Table(value) => value.to_json(out),
             Self::Hatch(value) => value.to_json(out),
+            Self::Clothoid(value) => value.to_json(out),
+            Self::Underlay(value) => value.to_json(out),
         }
     }
 }
 
-/// 非連動のハッチング。閉じた折れ線（膨らみ付き）と円を境界にできる。塗りは単色か、線の定義を明示した模様。参照・勾配・自動検出した境界は扱わない。DXF と DWG に追加できる。置き換え・変換はまだ扱わない。entities は用紙上の模様を返さない。用紙への模様の追加は、原点が 0 で 1 単位が 1 mm のときに限る。マイナーバージョン 75 から
+/// ハッチング（塗りつぶし・SOLID・TRACE・模様・グラデーション）。entities は連動・辺の並びの境界・グラデーション・用紙上の模様・境界の出所も含めて返す（マイナーバージョン 125 から）。apply（DXF と DWG への追加）は従来どおり非連動で、閉じた折れ線（膨らみ付き）と円の境界、単色か線の定義を明示した模様だけを受ける。用紙への模様の追加は原点が 0 で 1 単位が 1 mm のときに限る。マイナーバージョン 75 から
 #[derive(Clone, Debug, PartialEq)]
 pub struct HatchGeometry {
-    /// 境界の輪。入力の順。1 つ以上
+    /// 境界の輪。入力の順。apply では 1 つ以上
     pub loops: Vec<HatchLoop>,
     /// 輪の中の輪の埋め方
     pub islands: HatchIslands,
@@ -6333,6 +6353,12 @@ pub struct HatchGeometry {
     pub fill: HatchFill,
     /// fill が pattern のときだけ持つ模様の定義
     pub pattern: Option<HatchPattern>,
+    /// fill が gradient のときだけ持つグラデーションの定義。entities の読み取り専用。マイナーバージョン 125 から
+    pub gradient: Option<HatchGradient>,
+    /// 用紙上のハッチングで、模様の長さが図面の単位のままであることを示す。真のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+    pub pattern_in_drawing_units: Option<bool>,
+    /// 境界を作った要素に合わせて境界を作り直すか。真のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+    pub associative: Option<bool>,
     /// 境界を探した点 [[X, Y], ...]。書かなければ空
     pub seeds: Option<Vec<Vec<f64>>>,
 }
@@ -6344,6 +6370,10 @@ impl HatchGeometry {
         let islands = object.required("islands", HatchIslands::from_json)?;
         let fill = object.required("fill", HatchFill::from_json)?;
         let pattern = object.optional("pattern", HatchPattern::from_json)?;
+        let gradient = object.optional("gradient", HatchGradient::from_json)?;
+        let pattern_in_drawing_units =
+            object.optional("pattern_in_drawing_units", json::boolean)?;
+        let associative = object.optional("associative", json::boolean)?;
         let seeds = object.optional("seeds", |value| {
             json::array(value, |value| json::array(value, json::number))
         })?;
@@ -6352,6 +6382,9 @@ impl HatchGeometry {
             islands,
             fill,
             pattern,
+            gradient,
+            pattern_in_drawing_units,
+            associative,
             seeds,
         })
     }
@@ -6368,6 +6401,18 @@ impl HatchGeometry {
         if let Some(value) = &self.pattern {
             out.key("pattern");
             value.to_json(out);
+        }
+        if let Some(value) = &self.gradient {
+            out.key("gradient");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.pattern_in_drawing_units {
+            out.key("pattern_in_drawing_units");
+            out.bool(*value);
+        }
+        if let Some(value) = &self.associative {
+            out.key("associative");
+            out.bool(*value);
         }
         if let Some(value) = &self.seeds {
             out.key("seeds");
@@ -6395,15 +6440,21 @@ impl ToJson for HatchGeometry {
     }
 }
 
-/// ハッチングの境界の輪。参照を持たない
+/// ハッチングの境界の輪
 #[derive(Clone, Debug, PartialEq)]
 pub struct HatchLoop {
-    /// 閉じた折れ線か円
+    /// 折れ線・円・辺の並び
     pub boundary: HatchBoundary,
     /// 外側の輪
     pub external: bool,
     /// いちばん外の輪
     pub outermost: bool,
+    /// 境界を探して作った輪か。真のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+    pub derived: Option<bool>,
+    /// 文字の枠か。真のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+    pub text_box: Option<bool>,
+    /// 輪を作った要素の出所。入力の順。空のときは省く。entities の読み取り専用。マイナーバージョン 125 から
+    pub sources: Option<Vec<Source>>,
 }
 
 impl HatchLoop {
@@ -6411,10 +6462,16 @@ impl HatchLoop {
         let boundary = object.required("boundary", HatchBoundary::from_json)?;
         let external = object.required("external", json::boolean)?;
         let outermost = object.required("outermost", json::boolean)?;
+        let derived = object.optional("derived", json::boolean)?;
+        let text_box = object.optional("text_box", json::boolean)?;
+        let sources = object.optional("sources", |value| json::array(value, Source::from_json))?;
         Ok(Self {
             boundary,
             external,
             outermost,
+            derived,
+            text_box,
+            sources,
         })
     }
 
@@ -6425,6 +6482,18 @@ impl HatchLoop {
         out.bool(self.external);
         out.key("outermost");
         out.bool(self.outermost);
+        if let Some(value) = &self.derived {
+            out.key("derived");
+            out.bool(*value);
+        }
+        if let Some(value) = &self.text_box {
+            out.key("text_box");
+            out.bool(*value);
+        }
+        if let Some(value) = &self.sources {
+            out.key("sources");
+            out.array(value, |out, item| item.to_json(out));
+        }
     }
 }
 
@@ -6445,25 +6514,28 @@ impl ToJson for HatchLoop {
     }
 }
 
-/// 輪の形。折れ線は closed が真で頂点が 2 つ以上。最後の点から最初の点へ結ぶ
+/// 輪の形。折れ線・円・辺の並び。apply では closed が真で頂点が 2 つ以上の折れ線と円だけを受ける
 #[derive(Clone, Debug, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum HatchBoundary {
-    /// 頂点を結んだ折れ線。幅は持たない
+    /// 頂点を結んだ折れ線。entities は一定の幅（width）と頂点ごとの幅（vertex_widths）も返す（マイナーバージョン 125 から）。apply の add は幅を持たない折れ線だけを受ける
     Polyline(PolylineGeometry),
     /// 円
     Circle(CircleGeometry),
+    /// 辺の並びで表すハッチングの境界の輪。entities の読み取り専用。マイナーバージョン 125 から
+    Edges(HatchEdgesBoundary),
 }
 
 impl HatchBoundary {
     /// タグのフィールド（`shape`）の値（スキーマの順）
-    pub const TAGS: &[&str] = &["polyline", "circle"];
+    pub const TAGS: &[&str] = &["polyline", "circle", "edges"];
 
     /// タグのフィールド（`shape`）の値
     pub const fn tag(&self) -> &'static str {
         match self {
             Self::Polyline(_) => "polyline",
             Self::Circle(_) => "circle",
+            Self::Edges(_) => "edges",
         }
     }
 }
@@ -6474,6 +6546,7 @@ impl FromJson for HatchBoundary {
         let this = match object.tag("shape")? {
             "polyline" => Self::Polyline(PolylineGeometry::read_fields(&mut object)?),
             "circle" => Self::Circle(CircleGeometry::read_fields(&mut object)?),
+            "edges" => Self::Edges(HatchEdgesBoundary::read_fields(&mut object)?),
             other => return Err(Invalid::new(Problem::Tag(other.to_string())).in_key("shape")),
         };
         object.finish()?;
@@ -6486,6 +6559,106 @@ impl ToJson for HatchBoundary {
         match self {
             Self::Polyline(value) => value.to_json(out),
             Self::Circle(value) => value.to_json(out),
+            Self::Edges(value) => value.to_json(out),
+        }
+    }
+}
+
+/// 辺の並びで表すハッチングの境界の輪。entities の読み取り専用。マイナーバージョン 125 から
+#[derive(Clone, Debug, PartialEq)]
+pub struct HatchEdgesBoundary {
+    /// 輪をなす辺の並び。入力の順
+    pub edges: Vec<HatchEdge>,
+}
+
+impl HatchEdgesBoundary {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("shape", "edges")?;
+        let edges = object.required("edges", |value| json::array(value, HatchEdge::from_json))?;
+        Ok(Self { edges })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("shape");
+        out.string("edges");
+        out.key("edges");
+        out.array(&self.edges, |out, item| item.to_json(out));
+    }
+}
+
+impl FromJson for HatchEdgesBoundary {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for HatchEdgesBoundary {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// ハッチングの境界をなす 1 本の辺。shape の値で形が決まる
+#[derive(Clone, Debug, PartialEq)]
+#[allow(clippy::large_enum_variant)]
+pub enum HatchEdge {
+    /// 線分
+    Line(LineGeometry),
+    /// 円弧。始まりの角度から終わりの角度へ、反時計回りにたどる（ハッチングの境界の辺では counterclockwise が偽のとき時計回り）
+    Arc(ArcGeometry),
+    /// 楕円か楕円の弧。始まりの角度から終わりの角度へ、反時計回りにたどる（ハッチングの境界の辺では counterclockwise が偽のとき時計回り）。閉じた楕円は 0 度から 360 度。マイナーバージョン 11 から
+    Ellipse(EllipseGeometry),
+    /// スプライン（NURBS）。制御点で決まるもの（マイナーバージョン 15 から）と、フィット点で決まるもの（マイナーバージョン 18 から）がある。entities は制御点とフィット点の両方を持つスプラインや接線付きのスプラインもそのまま返す（マイナーバージョン 125 から）。apply は従来どおり制御点だけかフィット点だけ（非ゼロの接線）のスプラインを受け、置き換えでは両者を入れ替えない
+    Spline(SplineGeometry),
+    /// クロソイド（決定 0123）。原点（曲率が 0 の点）からの長さ s の点での接線の向きは、原点での向きから s²/2A² ラジアンだけ曲がる向きへ回る。entities の読み取り専用で、apply ではまだ書けない。マイナーバージョン 125 から
+    Clothoid(ClothoidGeometry),
+}
+
+impl HatchEdge {
+    /// タグのフィールド（`shape`）の値（スキーマの順）
+    pub const TAGS: &[&str] = &["line", "arc", "ellipse", "spline", "clothoid"];
+
+    /// タグのフィールド（`shape`）の値
+    pub const fn tag(&self) -> &'static str {
+        match self {
+            Self::Line(_) => "line",
+            Self::Arc(_) => "arc",
+            Self::Ellipse(_) => "ellipse",
+            Self::Spline(_) => "spline",
+            Self::Clothoid(_) => "clothoid",
+        }
+    }
+}
+
+impl FromJson for HatchEdge {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = match object.tag("shape")? {
+            "line" => Self::Line(LineGeometry::read_fields(&mut object)?),
+            "arc" => Self::Arc(ArcGeometry::read_fields(&mut object)?),
+            "ellipse" => Self::Ellipse(EllipseGeometry::read_fields(&mut object)?),
+            "spline" => Self::Spline(SplineGeometry::read_fields(&mut object)?),
+            "clothoid" => Self::Clothoid(ClothoidGeometry::read_fields(&mut object)?),
+            other => return Err(Invalid::new(Problem::Tag(other.to_string())).in_key("shape")),
+        };
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for HatchEdge {
+    fn to_json(&self, out: &mut Writer) {
+        match self {
+            Self::Line(value) => value.to_json(out),
+            Self::Arc(value) => value.to_json(out),
+            Self::Ellipse(value) => value.to_json(out),
+            Self::Spline(value) => value.to_json(out),
+            Self::Clothoid(value) => value.to_json(out),
         }
     }
 }
@@ -6537,24 +6710,27 @@ impl ToJson for HatchIslands {
     }
 }
 
-/// solid は要素の色で塗り、pattern は線の組で埋める
+/// solid は要素の色で塗り、pattern は線の組で埋め、gradient はグラデーションで塗る（マイナーバージョン 125 から）
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum HatchFill {
     /// `solid`
     Solid,
     /// `pattern`
     Pattern,
+    /// `gradient`
+    Gradient,
 }
 
 impl HatchFill {
     /// すべての値（スキーマの順）
-    pub const ALL: &[Self] = &[Self::Solid, Self::Pattern];
+    pub const ALL: &[Self] = &[Self::Solid, Self::Pattern, Self::Gradient];
 
     /// JSON での名前
     pub const fn name(self) -> &'static str {
         match self {
             Self::Solid => "solid",
             Self::Pattern => "pattern",
+            Self::Gradient => "gradient",
         }
     }
 
@@ -6563,6 +6739,7 @@ impl HatchFill {
         match name {
             "solid" => Some(Self::Solid),
             "pattern" => Some(Self::Pattern),
+            "gradient" => Some(Self::Gradient),
             _ => None,
         }
     }
@@ -6577,6 +6754,76 @@ impl FromJson for HatchFill {
 impl ToJson for HatchFill {
     fn to_json(&self, out: &mut Writer) {
         out.string(self.name());
+    }
+}
+
+/// ハッチングのグラデーションの定義。マイナーバージョン 125 から
+#[derive(Clone, Debug, PartialEq)]
+pub struct HatchGradient {
+    /// 元の名前。翻訳しない
+    pub name: String,
+    /// 回転（度）
+    pub angle: f64,
+    /// 中心からのずれ。0 は中心
+    pub shift: f64,
+    /// 色の RGB [[R, G, B], ...]。入力の順
+    pub colors: Vec<Vec<u64>>,
+    /// 1 色で塗るときの色の濃さ。2 色なら省く
+    pub tint: Option<f64>,
+}
+
+impl HatchGradient {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let name = object.required("name", json::string)?;
+        let angle = object.required("angle", json::number)?;
+        let shift = object.required("shift", json::number)?;
+        let colors = object.required("colors", |value| {
+            json::array(value, |value| {
+                json::array(value, |value| json::uint(value, 0, 255))
+            })
+        })?;
+        let tint = object.optional("tint", json::number)?;
+        Ok(Self {
+            name,
+            angle,
+            shift,
+            colors,
+            tint,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("name");
+        out.string(&self.name);
+        out.key("angle");
+        out.float(self.angle);
+        out.key("shift");
+        out.float(self.shift);
+        out.key("colors");
+        out.array(&self.colors, |out, item| {
+            out.array(item, |out, item| out.uint(*item))
+        });
+        if let Some(value) = &self.tint {
+            out.key("tint");
+            out.float(*value);
+        }
+    }
+}
+
+impl FromJson for HatchGradient {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for HatchGradient {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
     }
 }
 
@@ -6841,7 +7088,7 @@ impl ToJson for CircleGeometry {
     }
 }
 
-/// 円弧。始まりの角度から終わりの角度へ、反時計回りにたどる
+/// 円弧。始まりの角度から終わりの角度へ、反時計回りにたどる（ハッチングの境界の辺では counterclockwise が偽のとき時計回り）
 #[derive(Clone, Debug, PartialEq)]
 pub struct ArcGeometry {
     /// 中心 [X, Y]
@@ -6852,6 +7099,8 @@ pub struct ArcGeometry {
     pub start_angle: f64,
     /// 終わりの角度（度）
     pub end_angle: f64,
+    /// 反時計回りにたどるか。省けば真。ハッチングの境界の辺が時計回りのときだけ偽を返す。apply では真または省略だけを受ける。マイナーバージョン 125 から
+    pub counterclockwise: Option<bool>,
 }
 
 impl ArcGeometry {
@@ -6861,11 +7110,13 @@ impl ArcGeometry {
         let radius = object.required("radius", json::number)?;
         let start_angle = object.required("start_angle", json::number)?;
         let end_angle = object.required("end_angle", json::number)?;
+        let counterclockwise = object.optional("counterclockwise", json::boolean)?;
         Ok(Self {
             center,
             radius,
             start_angle,
             end_angle,
+            counterclockwise,
         })
     }
 
@@ -6880,6 +7131,10 @@ impl ArcGeometry {
         out.float(self.start_angle);
         out.key("end_angle");
         out.float(self.end_angle);
+        if let Some(value) = &self.counterclockwise {
+            out.key("counterclockwise");
+            out.bool(*value);
+        }
     }
 }
 
@@ -6900,7 +7155,7 @@ impl ToJson for ArcGeometry {
     }
 }
 
-/// 楕円か楕円の弧。始まりの角度から終わりの角度へ、反時計回りにたどる。閉じた楕円は 0 度から 360 度。マイナーバージョン 11 から
+/// 楕円か楕円の弧。始まりの角度から終わりの角度へ、反時計回りにたどる（ハッチングの境界の辺では counterclockwise が偽のとき時計回り）。閉じた楕円は 0 度から 360 度。マイナーバージョン 11 から
 #[derive(Clone, Debug, PartialEq)]
 pub struct EllipseGeometry {
     /// 中心 [X, Y]
@@ -6913,6 +7168,8 @@ pub struct EllipseGeometry {
     pub start_angle: f64,
     /// 終わりの角度（度）。楕円を円に引き延ばしたときの角度
     pub end_angle: f64,
+    /// 反時計回りにたどるか。省けば真。ハッチングの境界の辺が時計回りのときだけ偽を返す。apply では真または省略だけを受ける。マイナーバージョン 125 から
+    pub counterclockwise: Option<bool>,
 }
 
 impl EllipseGeometry {
@@ -6923,12 +7180,14 @@ impl EllipseGeometry {
         let ratio = object.required("ratio", json::number)?;
         let start_angle = object.required("start_angle", json::number)?;
         let end_angle = object.required("end_angle", json::number)?;
+        let counterclockwise = object.optional("counterclockwise", json::boolean)?;
         Ok(Self {
             center,
             major,
             ratio,
             start_angle,
             end_angle,
+            counterclockwise,
         })
     }
 
@@ -6945,6 +7204,10 @@ impl EllipseGeometry {
         out.float(self.start_angle);
         out.key("end_angle");
         out.float(self.end_angle);
+        if let Some(value) = &self.counterclockwise {
+            out.key("counterclockwise");
+            out.bool(*value);
+        }
     }
 }
 
@@ -6965,15 +7228,472 @@ impl ToJson for EllipseGeometry {
     }
 }
 
-/// 頂点を結んだ折れ線。幅は持たない
+/// クロソイド（決定 0123）。原点（曲率が 0 の点）からの長さ s の点での接線の向きは、原点での向きから s²/2A² ラジアンだけ曲がる向きへ回る。entities の読み取り専用で、apply ではまだ書けない。マイナーバージョン 125 から
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClothoidGeometry {
+    /// 原点 [X, Y]
+    pub origin: Vec<f64>,
+    /// パラメーター A。0 より大きい
+    pub parameter: f64,
+    /// 原点での接線の向き（度）
+    pub angle: f64,
+    /// 反時計回り（左）に曲がるか
+    pub counterclockwise: bool,
+    /// 原点からの始まりの長さ。原点より手前は負
+    pub start: f64,
+    /// 原点からの終わりの長さ。原点より手前は負
+    pub end: f64,
+}
+
+impl ClothoidGeometry {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("shape", "clothoid")?;
+        let origin = object.required("origin", |value| json::array(value, json::number))?;
+        let parameter = object.required("parameter", json::number)?;
+        let angle = object.required("angle", json::number)?;
+        let counterclockwise = object.required("counterclockwise", json::boolean)?;
+        let start = object.required("start", json::number)?;
+        let end = object.required("end", json::number)?;
+        Ok(Self {
+            origin,
+            parameter,
+            angle,
+            counterclockwise,
+            start,
+            end,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("shape");
+        out.string("clothoid");
+        out.key("origin");
+        out.array(&self.origin, |out, item| out.float(*item));
+        out.key("parameter");
+        out.float(self.parameter);
+        out.key("angle");
+        out.float(self.angle);
+        out.key("counterclockwise");
+        out.bool(self.counterclockwise);
+        out.key("start");
+        out.float(self.start);
+        out.key("end");
+        out.float(self.end);
+    }
+}
+
+impl FromJson for ClothoidGeometry {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for ClothoidGeometry {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// ラスター画像や外部アンダーレイ（PDF・DWF・DGN、決定 0114）。資源は参照名で返し、コアは外部ファイルを開かない。entities の読み取り専用で、apply ではまだ書けない。マイナーバージョン 125 から
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnderlayGeometry {
+    /// 資源の種類
+    pub kind: UnderlayKind,
+    /// 元の参照名（ファイルのパスなど）。翻訳も正規化もしない
+    pub path: String,
+    /// 資源の中のページなど。元の形式が持たなければ省く
+    pub page: Option<String>,
+    /// 置き方
+    pub frame: UnderlayFrame,
+    /// 切り抜き。頂点は元の形式のアンダーレイの座標。切り抜かなければ省く
+    pub clip: Option<GeometryClip>,
+    /// 表示するか
+    pub visible: bool,
+}
+
+impl UnderlayGeometry {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("shape", "underlay")?;
+        let kind = object.required("kind", UnderlayKind::from_json)?;
+        let path = object.required("path", json::string)?;
+        let page = object.optional("page", json::string)?;
+        let frame = object.required("frame", UnderlayFrame::from_json)?;
+        let clip = object.optional("clip", GeometryClip::from_json)?;
+        let visible = object.required("visible", json::boolean)?;
+        Ok(Self {
+            kind,
+            path,
+            page,
+            frame,
+            clip,
+            visible,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("shape");
+        out.string("underlay");
+        out.key("kind");
+        self.kind.to_json(out);
+        out.key("path");
+        out.string(&self.path);
+        if let Some(value) = &self.page {
+            out.key("page");
+            out.string(value);
+        }
+        out.key("frame");
+        self.frame.to_json(out);
+        if let Some(value) = &self.clip {
+            out.key("clip");
+            value.to_json(out);
+        }
+        out.key("visible");
+        out.bool(self.visible);
+    }
+}
+
+impl FromJson for UnderlayGeometry {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for UnderlayGeometry {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// アンダーレイの資源の種類
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum UnderlayKind {
+    /// `image`
+    Image,
+    /// `pdf`
+    Pdf,
+    /// `dwf`
+    Dwf,
+    /// `dgn`
+    Dgn,
+}
+
+impl UnderlayKind {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[Self::Image, Self::Pdf, Self::Dwf, Self::Dgn];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Image => "image",
+            Self::Pdf => "pdf",
+            Self::Dwf => "dwf",
+            Self::Dgn => "dgn",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "image" => Some(Self::Image),
+            "pdf" => Some(Self::Pdf),
+            "dwf" => Some(Self::Dwf),
+            "dgn" => Some(Self::Dgn),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for UnderlayKind {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for UnderlayKind {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
+    }
+}
+
+/// アンダーレイの置き方。kind の値で形が決まる
+#[derive(Clone, Debug, PartialEq)]
+#[allow(clippy::large_enum_variant)]
+pub enum UnderlayFrame {
+    /// 画素の格子。元の形式が持つ画素の数と、左下・右下・左上の角
+    Pixels(UnderlayPixelsFrame),
+    /// 内容の全体を、左下・右下・左上の角の平行四辺形に収める置き方
+    Corners(UnderlayCornersFrame),
+    /// 資源の内容の座標を、尺度・回転・移動で写す置き方
+    Scaled(UnderlayScaledFrame),
+}
+
+impl UnderlayFrame {
+    /// タグのフィールド（`kind`）の値（スキーマの順）
+    pub const TAGS: &[&str] = &["pixels", "corners", "scaled"];
+
+    /// タグのフィールド（`kind`）の値
+    pub const fn tag(&self) -> &'static str {
+        match self {
+            Self::Pixels(_) => "pixels",
+            Self::Corners(_) => "corners",
+            Self::Scaled(_) => "scaled",
+        }
+    }
+}
+
+impl FromJson for UnderlayFrame {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = match object.tag("kind")? {
+            "pixels" => Self::Pixels(UnderlayPixelsFrame::read_fields(&mut object)?),
+            "corners" => Self::Corners(UnderlayCornersFrame::read_fields(&mut object)?),
+            "scaled" => Self::Scaled(UnderlayScaledFrame::read_fields(&mut object)?),
+            other => return Err(Invalid::new(Problem::Tag(other.to_string())).in_key("kind")),
+        };
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for UnderlayFrame {
+    fn to_json(&self, out: &mut Writer) {
+        match self {
+            Self::Pixels(value) => value.to_json(out),
+            Self::Corners(value) => value.to_json(out),
+            Self::Scaled(value) => value.to_json(out),
+        }
+    }
+}
+
+/// 画素の格子。元の形式が持つ画素の数と、左下・右下・左上の角
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnderlayPixelsFrame {
+    /// 画素の数 [横, 縦]
+    pub size: Vec<f64>,
+    /// 左下の角 [X, Y]
+    pub origin: Vec<f64>,
+    /// 右下の角 [X, Y]
+    pub right: Vec<f64>,
+    /// 左上の角 [X, Y]
+    pub top: Vec<f64>,
+}
+
+impl UnderlayPixelsFrame {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("kind", "pixels")?;
+        let size = object.required("size", |value| json::array(value, json::number))?;
+        let origin = object.required("origin", |value| json::array(value, json::number))?;
+        let right = object.required("right", |value| json::array(value, json::number))?;
+        let top = object.required("top", |value| json::array(value, json::number))?;
+        Ok(Self {
+            size,
+            origin,
+            right,
+            top,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        out.string("pixels");
+        out.key("size");
+        out.array(&self.size, |out, item| out.float(*item));
+        out.key("origin");
+        out.array(&self.origin, |out, item| out.float(*item));
+        out.key("right");
+        out.array(&self.right, |out, item| out.float(*item));
+        out.key("top");
+        out.array(&self.top, |out, item| out.float(*item));
+    }
+}
+
+impl FromJson for UnderlayPixelsFrame {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for UnderlayPixelsFrame {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 内容の全体を、左下・右下・左上の角の平行四辺形に収める置き方
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnderlayCornersFrame {
+    /// 左下の角 [X, Y]
+    pub origin: Vec<f64>,
+    /// 右下の角 [X, Y]
+    pub right: Vec<f64>,
+    /// 左上の角 [X, Y]
+    pub top: Vec<f64>,
+}
+
+impl UnderlayCornersFrame {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("kind", "corners")?;
+        let origin = object.required("origin", |value| json::array(value, json::number))?;
+        let right = object.required("right", |value| json::array(value, json::number))?;
+        let top = object.required("top", |value| json::array(value, json::number))?;
+        Ok(Self { origin, right, top })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        out.string("corners");
+        out.key("origin");
+        out.array(&self.origin, |out, item| out.float(*item));
+        out.key("right");
+        out.array(&self.right, |out, item| out.float(*item));
+        out.key("top");
+        out.array(&self.top, |out, item| out.float(*item));
+    }
+}
+
+impl FromJson for UnderlayCornersFrame {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for UnderlayCornersFrame {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 資源の内容の座標を、尺度・回転・移動で写す置き方
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnderlayScaledFrame {
+    /// 内容の原点を置く点 [X, Y]
+    pub origin: Vec<f64>,
+    /// 内容の 1 単位の X と Y の長さ [X, Y]
+    pub scale: Vec<f64>,
+    /// 回転（度、反時計回り）
+    pub rotation: f64,
+}
+
+impl UnderlayScaledFrame {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        object.constant("kind", "scaled")?;
+        let origin = object.required("origin", |value| json::array(value, json::number))?;
+        let scale = object.required("scale", |value| json::array(value, json::number))?;
+        let rotation = object.required("rotation", json::number)?;
+        Ok(Self {
+            origin,
+            scale,
+            rotation,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        out.string("scaled");
+        out.key("origin");
+        out.array(&self.origin, |out, item| out.float(*item));
+        out.key("scale");
+        out.array(&self.scale, |out, item| out.float(*item));
+        out.key("rotation");
+        out.float(self.rotation);
+    }
+}
+
+impl FromJson for UnderlayScaledFrame {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for UnderlayScaledFrame {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// アンダーレイの切り抜き。vertices が 2 つなら向かい合う角の長方形
+#[derive(Clone, Debug, PartialEq)]
+pub struct GeometryClip {
+    /// 境界の頂点 [[X, Y], ...]
+    pub vertices: Vec<Vec<f64>>,
+    /// 境界の内側を隠すか
+    pub inverted: bool,
+}
+
+impl GeometryClip {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let vertices = object.required("vertices", |value| {
+            json::array(value, |value| json::array(value, json::number))
+        })?;
+        let inverted = object.required("inverted", json::boolean)?;
+        Ok(Self { vertices, inverted })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("vertices");
+        out.array(&self.vertices, |out, item| {
+            out.array(item, |out, item| out.float(*item))
+        });
+        out.key("inverted");
+        out.bool(self.inverted);
+    }
+}
+
+impl FromJson for GeometryClip {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for GeometryClip {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 頂点を結んだ折れ線。entities は一定の幅（width）と頂点ごとの幅（vertex_widths）も返す（マイナーバージョン 125 から）。apply の add は幅を持たない折れ線だけを受ける
 #[derive(Clone, Debug, PartialEq)]
 pub struct PolylineGeometry {
-    /// 頂点の [X, Y] の並び。2 つ以上
+    /// 頂点の [X, Y] の並び。apply では 2 つ以上
     pub points: Vec<Vec<f64>>,
     /// 頂点ごとの、次の頂点への弧の膨らみ（中心角の 4 分の 1 の正接。正は反時計回り）。points と同じ数。書かなければどれも 0
     pub bulges: Option<Vec<f64>>,
     /// 最後の頂点から最初の頂点へ結ぶ
     pub closed: bool,
+    /// 一定の幅。幅を持たないときは省く。apply の add では書けず、replace では元と同じ値か省略だけを受ける。マイナーバージョン 125 から
+    pub width: Option<f64>,
+    /// 頂点ごとの次の頂点までの始まりと終わりの幅 [[始端幅, 終端幅], ...]。幅を持たないときは省く。entities の読み取り専用。マイナーバージョン 125 から
+    pub vertex_widths: Option<Vec<Vec<f64>>>,
 }
 
 impl PolylineGeometry {
@@ -6984,10 +7704,16 @@ impl PolylineGeometry {
         })?;
         let bulges = object.optional("bulges", |value| json::array(value, json::number))?;
         let closed = object.required("closed", json::boolean)?;
+        let width = object.optional("width", json::number)?;
+        let vertex_widths = object.optional("vertex_widths", |value| {
+            json::array(value, |value| json::array(value, json::number))
+        })?;
         Ok(Self {
             points,
             bulges,
             closed,
+            width,
+            vertex_widths,
         })
     }
 
@@ -7004,6 +7730,16 @@ impl PolylineGeometry {
         }
         out.key("closed");
         out.bool(self.closed);
+        if let Some(value) = &self.width {
+            out.key("width");
+            out.float(*value);
+        }
+        if let Some(value) = &self.vertex_widths {
+            out.key("vertex_widths");
+            out.array(value, |out, item| {
+                out.array(item, |out, item| out.float(*item))
+            });
+        }
     }
 }
 
@@ -7407,22 +8143,22 @@ impl ToJson for FormattedTextGeometry {
     }
 }
 
-/// スプライン（NURBS）。制御点で決まるもの（マイナーバージョン 15 から）と、フィット点で決まるもの（マイナーバージョン 18 から）がある。フィット点で決まるものは、ノットと制御点を空にし、フィット点（fit）と、あれば両端の接線を持つ。元の図形に制御点やノットもあるときは形の値を返さず、置き換えない。置き換えでは、制御点で決まるものとフィット点で決まるものを入れ替えない
+/// スプライン（NURBS）。制御点で決まるもの（マイナーバージョン 15 から）と、フィット点で決まるもの（マイナーバージョン 18 から）がある。entities は制御点とフィット点の両方を持つスプラインや接線付きのスプラインもそのまま返す（マイナーバージョン 125 から）。apply は従来どおり制御点だけかフィット点だけ（非ゼロの接線）のスプラインを受け、置き換えでは両者を入れ替えない
 #[derive(Clone, Debug, PartialEq)]
 pub struct SplineGeometry {
     /// 次数。1 以上
     pub degree: u64,
-    /// ノットの並び。周期的でなければ、制御点の数と次数と 1 の和の数。フィット点で決まるものは空
+    /// ノットの並び。周期的でなければ、制御点の数と次数と 1 の和の数。フィット点だけで決まるものは空
     pub knots: Vec<f64>,
-    /// 制御点の [X, Y] の並び。次数より多い。フィット点で決まるものは空
+    /// 制御点の [X, Y] の並び。次数より多い。フィット点だけで決まるものは空
     pub control: Vec<Vec<f64>>,
     /// 制御点ごとの重み。0 より大きい。有理のスプラインだけが持ち、書かなければ有理でない
     pub weights: Option<Vec<f64>>,
-    /// フィット点の [X, Y] の並び。2 つ以上。書けば、ノットと制御点は空で、重みは書かない。マイナーバージョン 18 から
+    /// フィット点の [X, Y] の並び。apply では 2 つ以上で、ノットと制御点は空・重みなし。マイナーバージョン 18 から
     pub fit: Option<Vec<Vec<f64>>>,
-    /// フィット点で決まるスプラインの、始まりの接線の向き [X, Y]。0 でない。書かなければ読む側が決める。マイナーバージョン 18 から
+    /// 始まりの接線の向き [X, Y]。apply ではフィット点で決まるスプラインの 0 でない向きだけを受ける。マイナーバージョン 18 から
     pub start_tangent: Option<Vec<f64>>,
-    /// フィット点で決まるスプラインの、終わりの接線の向き [X, Y]。0 でない。書かなければ読む側が決める。マイナーバージョン 18 から
+    /// 終わりの接線の向き [X, Y]。apply ではフィット点で決まるスプラインの 0 でない向きだけを受ける。マイナーバージョン 18 から
     pub end_tangent: Option<Vec<f64>>,
     /// 閉じている
     pub closed: bool,
@@ -8199,6 +8935,8 @@ pub struct TableCell {
     pub text: Option<String>,
     /// 記号のブロックの名前。content が symbol のときだけ持つ
     pub symbol: Option<String>,
+    /// 記号の定義の名前空間。dxf.block 以外の名前空間のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+    pub symbol_namespace: Option<String>,
     /// 結合して広げる列と行の数 [列, 行]。結合しなければ [1, 1]（省けば [1, 1]）
     pub span: Option<Vec<u64>>,
     /// ほかのセルに結合されて覆われるか。偽のときは省ける
@@ -8212,6 +8950,7 @@ impl TableCell {
         let content = object.required("content", TableCellContent::from_json)?;
         let text = object.optional("text", json::string)?;
         let symbol = object.optional("symbol", json::string)?;
+        let symbol_namespace = object.optional("symbol_namespace", json::string)?;
         let span = object.optional("span", |value| {
             json::array(value, |value| json::uint(value, 1, 32767))
         })?;
@@ -8221,6 +8960,7 @@ impl TableCell {
             content,
             text,
             symbol,
+            symbol_namespace,
             span,
             covered,
             rotation,
@@ -8236,6 +8976,10 @@ impl TableCell {
         }
         if let Some(value) = &self.symbol {
             out.key("symbol");
+            out.string(value);
+        }
+        if let Some(value) = &self.symbol_namespace {
+            out.key("symbol_namespace");
             out.string(value);
         }
         if let Some(value) = &self.span {
@@ -8596,11 +9340,13 @@ impl ToJson for DimensionLabel {
     }
 }
 
-/// 記号（DXF・DWG のブロックの INSERT）。定義の点を、尺度・回転・移動の順に写す。切り抜きは形の値に含めない。置き換えるときは切り抜きを元のままにし、属性は値だけを変えられる。属性を持つ記号の置く点・尺度・回転は変えない（属性ごと動かすなら transform を使う）。足すときは切り抜きを持たない。マイナーバージョン 14 から
+/// 記号（DXF・DWG のブロックの INSERT、JWW のブロック、SXF の作図部品など）。定義の点を、尺度・回転・移動の順に写す。切り抜きは形の値に含めない。entities は任意の定義の名前空間も返す（マイナーバージョン 125 から）。置き換えるときは切り抜きを元のままにし、属性は値だけを変えられる。属性を持つ記号の置く点・尺度・回転は変えない（属性ごと動かすなら transform を使う）。足すときは切り抜きを持たない。マイナーバージョン 14 から
 #[derive(Clone, Debug, PartialEq)]
 pub struct SymbolGeometry {
     /// 記号の定義（ブロック）の元の名前。足すときは図面にある定義の名前を指す
     pub name: String,
+    /// 記号の定義の名前空間。dxf.block・jww.block・sxf.sfig 以外の名前空間のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+    pub namespace: Option<String>,
     /// 定義の基点を置く点 [X, Y]
     pub position: Vec<f64>,
     /// X と Y の尺度 [X, Y]。0 でない。負なら反転する
@@ -8617,6 +9363,7 @@ impl SymbolGeometry {
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("shape", "symbol")?;
         let name = object.required("name", json::string)?;
+        let namespace = object.optional("namespace", json::string)?;
         let position = object.required("position", |value| json::array(value, json::number))?;
         let scale = object.required("scale", |value| json::array(value, json::number))?;
         let rotation = object.required("rotation", json::number)?;
@@ -8626,6 +9373,7 @@ impl SymbolGeometry {
         })?;
         Ok(Self {
             name,
+            namespace,
             position,
             scale,
             rotation,
@@ -8639,6 +9387,10 @@ impl SymbolGeometry {
         out.string("symbol");
         out.key("name");
         out.string(&self.name);
+        if let Some(value) = &self.namespace {
+            out.key("namespace");
+            out.string(value);
+        }
         out.key("position");
         out.array(&self.position, |out, item| out.float(*item));
         out.key("scale");

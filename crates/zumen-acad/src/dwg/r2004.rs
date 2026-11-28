@@ -11,7 +11,7 @@ use zumen_base::{Cx, Diagnostic, Kind, Ref, SpecRef, codes};
 use zumen_sdk::Error;
 
 use super::edit::put;
-use super::{le32, stopped};
+use super::{le32, stopped_at};
 
 const R2004: SpecRef = SpecRef {
     spec: "ods_dwg_5_4_1",
@@ -145,6 +145,7 @@ impl Container {
 struct Page {
     number: i32,
     address: u64,
+    size: u32,
 }
 
 /// コンテナーを読む。ヘッダーとページの CRC が合わないときは `dwg.crc.invalid` を返して読み続ける
@@ -158,8 +159,8 @@ pub(super) fn read(src: &[u8], cx: &mut Cx) -> Result<Container, Error> {
         .find(|page| i64::from(page.number) == i64::from(section_map_id))
         .map(|page| page.address)
         .ok_or_else(|| invalid(cx, "section map", HEADER))?;
-    let map = system_page(src, section_map_at, SECTION_MAP_TYPE, "section map", cx)?;
-    let sections = section_map(src, &map, &pages, cx)?;
+    let (map, map_span) = system_page(src, section_map_at, SECTION_MAP_TYPE, "section map", cx)?;
+    let sections = section_map(src, &map, map_span, &pages, cx)?;
     let mut map_head = [0; SECTION_MAP_HEAD];
     map_head.copy_from_slice(
         map.get(..SECTION_MAP_HEAD)
@@ -204,10 +205,10 @@ fn crypt(bytes: &[u8; 0x6C]) -> [u8; 0x6C] {
 
 /// ページのマップを読む。ページの位置は、`0x100` からページの大きさを足していく
 fn page_map(src: &[u8], at: u64, cx: &mut Cx) -> Result<Vec<Page>, Error> {
-    let map = system_page(src, at, PAGE_MAP_TYPE, "page map", cx)?;
+    let (map, span) = system_page(src, at, PAGE_MAP_TYPE, "page map", cx)?;
     let count = map.len() / 8;
     cx.check(Kind::Records, count as u64)
-        .map_err(|stop| stopped(cx, stop))?;
+        .map_err(|stop| stopped_at(cx, stop, Ref::at_bytes(span.start as u64, span.end as u64)))?;
     let mut pages = Vec::with_capacity(count);
     let mut address = PAGES_START;
     let mut pos = 0;
@@ -221,14 +222,24 @@ fn page_map(src: &[u8], at: u64, cx: &mut Cx) -> Result<Vec<Page>, Error> {
         if number < 0 {
             pos += 16;
         }
-        pages.push(Page { number, address });
+        pages.push(Page {
+            number,
+            address,
+            size,
+        });
         address = address.saturating_add(u64::from(size));
     }
     Ok(pages)
 }
 
 /// マップのページのヘッダーを確かめ、データを展開する
-fn system_page(src: &[u8], at: u64, kind: u32, part: &str, cx: &mut Cx) -> Result<Vec<u8>, Error> {
+fn system_page(
+    src: &[u8],
+    at: u64,
+    kind: u32,
+    part: &str,
+    cx: &mut Cx,
+) -> Result<(Vec<u8>, Range<usize>), Error> {
     let start = usize::try_from(at).unwrap_or(usize::MAX);
     let head = start
         .checked_add(SYSTEM_PAGE_HEADER)
@@ -245,25 +256,38 @@ fn system_page(src: &[u8], at: u64, kind: u32, part: &str, cx: &mut Cx) -> Resul
         .and_then(|size| data_start.checked_add(size))
         .and_then(|end| src.get(data_start..end))
         .ok_or_else(|| invalid(cx, part, page_range(at)))?;
+    let span = start..data_start + data.len();
     let mut zeroed = [0; SYSTEM_PAGE_HEADER];
     zeroed.copy_from_slice(head);
     zeroed[16..].fill(0);
     if adler(adler(0, &zeroed), data) != checksum {
-        cx.report(crc_invalid(part, start..data_start + data.len()));
+        cx.report(crc_invalid(part, span.clone()));
     }
     let size = usize::try_from(decompressed).unwrap_or(usize::MAX);
     cx.check(Kind::DecodedBytes, size as u64)
-        .map_err(|stop| stopped(cx, stop))?;
-    decompress(data, size)
+        .map_err(|stop| stopped_at(cx, stop, Ref::at_bytes(span.start as u64, span.end as u64)))?;
+    let out = decompress(data, size)
         .filter(|out| out.len() == size)
-        .ok_or_else(|| invalid(cx, part, start..data_start + data.len()))
+        .ok_or_else(|| invalid(cx, part, span.clone()))?;
+    Ok((out, span))
 }
 
 /// セクションのマップを読み、セクションごとにページを展開してつなげる。暗号化したセクションは読まない
-fn section_map(src: &[u8], map: &[u8], pages: &[Page], cx: &mut Cx) -> Result<Vec<Section>, Error> {
+fn section_map(
+    src: &[u8],
+    map: &[u8],
+    map_span: Range<usize>,
+    pages: &[Page],
+    cx: &mut Cx,
+) -> Result<Vec<Section>, Error> {
     let count = le32(map, 0).ok_or_else(|| invalid(cx, "section map", HEADER))?;
-    cx.check(Kind::Records, u64::from(count))
-        .map_err(|stop| stopped(cx, stop))?;
+    cx.check(Kind::Records, u64::from(count)).map_err(|stop| {
+        stopped_at(
+            cx,
+            stop,
+            Ref::at_bytes(map_span.start as u64, map_span.end as u64),
+        )
+    })?;
     let mut sections = Vec::new();
     let mut pos: usize = 20;
     for _ in 0..count {
@@ -286,15 +310,24 @@ fn section_map(src: &[u8], map: &[u8], pages: &[Page], cx: &mut Cx) -> Result<Ve
             .ok_or_else(|| invalid(cx, "section map", HEADER))?;
         pos += list.len();
         let mut places = Vec::with_capacity(list.len() / DESCRIPTION_PAGE_SIZE);
+        let mut section_span = None;
         for entry in list.as_chunks::<DESCRIPTION_PAGE_SIZE>().0 {
             let number = le32(entry, 0).unwrap_or_default() as i32;
             let offset = le64(entry, 8).unwrap_or_default();
-            let address = pages
+            let page = pages
                 .iter()
                 .find(|page| page.number == number)
-                .map(|page| page.address)
                 .ok_or_else(|| invalid(cx, "section map", HEADER))?;
-            places.push((address, offset));
+            if section_span.is_none() {
+                let end = page.address.saturating_add(u64::from(page.size));
+                section_span = Some(if end > page.address {
+                    page.address..end
+                } else {
+                    let fallback = page_range(page.address);
+                    fallback.start as u64..fallback.end as u64
+                });
+            }
+            places.push((page.address, offset));
         }
         let mut section = Section {
             description,
@@ -308,8 +341,9 @@ fn section_map(src: &[u8], map: &[u8], pages: &[Page], cx: &mut Cx) -> Result<Ve
             continue;
         }
         let size = usize::try_from(size).unwrap_or(usize::MAX);
+        let at_span = section_span.unwrap_or(map_span.start as u64..map_span.end as u64);
         cx.check(Kind::DecodedBytes, size as u64)
-            .map_err(|stop| stopped(cx, stop))?;
+            .map_err(|stop| stopped_at(cx, stop, Ref::at_bytes(at_span.start, at_span.end)))?;
         let mut data = vec![0; size];
         for &(address, offset) in &section.pages {
             let page = data_page(src, address, compressed == 2, max_size, cx)?;

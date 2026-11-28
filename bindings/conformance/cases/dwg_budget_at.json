@@ -1,0 +1,249 @@
+{
+  "description": "DWG のヘッダー・クラス・オブジェクト位置表・R2004 コンテナー（ページマップ・セクションマップ・データセクション展開）で予算停止したとき、診断の at に扱っていた元バイト範囲が記録されることを確かめる（#943）。dwg_budget_at_case.rs から生成する",
+  "module": "drawing",
+  "steps": [
+    {
+      "push": {
+        "name": "r2000.dwg",
+        "hex": "414331303135000000000000000000000000001e0003000000000000000000000000016d0000007600000002600000000d00000002d195a04e2899821ae55e41e05f9d3a4d0009004c8f8000000040a90001f009004c8f8000000044290021f1000702c6000e0d9640000201d08da1c4b8c4a9f8c5c0dcf45fe7cfb68a500000003d00642569d5b595b905c1c0010941634462546573740043569553515397d51154d517d040079809ea03212b4eadacadc82e0e00084a0b1a2312a32b9ba0021ab4aa9a8a9cbea88aa6a8be84003cc0405d38725e3b473b56073a3f230ba018304975"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "r2000.dwg",
+        "budget": {
+          "records": 2
+        }
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "budget.records.exceeded",
+        "/diagnostics/0/at/0/bytes/start": 25,
+        "/diagnostics/0/at/0/bytes/end": 52
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "r2000.dwg",
+        "budget": {
+          "records": 3
+        }
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "budget.records.exceeded",
+        "/diagnostics/0/at/0/bytes/start": 129,
+        "/diagnostics/0/at/0/bytes/end": 209
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "r2000.dwg",
+        "budget": {
+          "work": 0
+        }
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "budget.work.exceeded",
+        "/diagnostics/0/at/0/bytes/start": 98,
+        "/diagnostics/0/at/0/bytes/end": 103
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "r2000.dwg",
+        "budget": {
+          "records": 5
+        }
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "budget.records.exceeded",
+        "/diagnostics/0/at/0/bytes/start": 98,
+        "/diagnostics/0/at/0/bytes/end": 101
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "r2000.dwg"
+      },
+      "expect": {
+        "/result/format": "dwg",
+        "/diagnostics": []
+      }
+    },
+    {
+      "push": {
+        "name": "r2004.dwg",
+        "file": "samples/dwg/zumen-layout-r2004.dwg"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "r2004.dwg",
+        "budget": {
+          "decoded_bytes": 0
+        }
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "budget.decoded-bytes.exceeded",
+        "/diagnostics/0/at/0/bytes/start": 59200,
+        "/diagnostics/0/at/0/bytes/end": 59372
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "r2004.dwg",
+        "budget": {
+          "records": 0
+        }
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "budget.records.exceeded",
+        "/diagnostics/0/at/0/bytes/start": 59200,
+        "/diagnostics/0/at/0/bytes/end": 59372
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "r2004.dwg",
+        "budget": {
+          "decoded_bytes": 160
+        }
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "budget.decoded-bytes.exceeded",
+        "/diagnostics/0/at/0/bytes/start": 58592,
+        "/diagnostics/0/at/0/bytes/end": 59167
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "r2004.dwg",
+        "budget": {
+          "records": 20
+        }
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "budget.records.exceeded",
+        "/diagnostics/0/at/0/bytes/start": 58592,
+        "/diagnostics/0/at/0/bytes/end": 59167
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "r2004.dwg",
+        "budget": {
+          "decoded_bytes": 1812
+        }
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "budget.decoded-bytes.exceeded",
+        "/diagnostics/0/at/0/bytes/start": 23296,
+        "/diagnostics/0/at/0/bytes/end": 23648
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "r2004.dwg",
+        "budget": {
+          "records": 34
+        }
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "budget.records.exceeded",
+        "/diagnostics/0/at/0/bytes/start": 24,
+        "/diagnostics/0/at/0/bytes/end": 1094
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "r2004.dwg",
+        "budget": {
+          "work": 0
+        }
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "budget.work.exceeded",
+        "/diagnostics/0/at/0/bytes/start": 2,
+        "/diagnostics/0/at/0/bytes/end": 841
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "r2004.dwg"
+      },
+      "expect": {
+        "/result/format": "dwg",
+        "/diagnostics": []
+      }
+    }
+  ]
+}

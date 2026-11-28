@@ -528,8 +528,18 @@ fn header(src: &[u8], cx: &mut Cx) -> Result<(u16, Vec<Locator>), Error> {
         .and_then(|size| size.checked_add(LOCATORS_START))
         .filter(|end| end.saturating_add(18) <= src.len())
         .ok_or_else(|| invalid(cx, "header", 0..src.len()))?;
-    cx.check(Kind::Records, count as u64)
-        .map_err(|stop| stopped(cx, stop))?;
+    let locator_span = if count > 0 {
+        LOCATORS_START..crc_at
+    } else {
+        0..crc_at + 18
+    };
+    cx.check(Kind::Records, count as u64).map_err(|stop| {
+        stopped_at(
+            cx,
+            stop,
+            Ref::at_bytes(locator_span.start as u64, locator_span.end as u64),
+        )
+    })?;
     let locators = (0..count)
         .filter_map(|i| {
             let at = LOCATORS_START + i * LOCATOR_SIZE;
@@ -607,8 +617,9 @@ fn classes(src: &[u8], start: usize, release: Release, cx: &mut Cx) -> Result<Ve
     }
     let mut classes = Vec::new();
     while bits.pos().saturating_add(8) <= end {
+        let class_at = data_at + bits.pos() / 8;
         cx.check(Kind::Records, 1)
-            .map_err(|stop| stopped(cx, stop))?;
+            .map_err(|stop| stopped_at(cx, stop, Ref::at_bytes(class_at as u64, crc_at as u64)))?;
         let class =
             class(&mut bits, release).ok_or_else(|| invalid(cx, "classes", data_at..crc_at))?;
         classes.push(class);
@@ -687,7 +698,10 @@ fn object_map(
         let mut location: i64 = 0;
         let mut at = 0;
         while at < section.len() {
-            cx.check(Kind::Work, 1).map_err(|stop| stopped(cx, stop))?;
+            let entry_start = body.start + at;
+            cx.check(Kind::Work, 1).map_err(|stop| {
+                stopped_at(cx, stop, Ref::at_bytes(entry_start as u64, body.end as u64))
+            })?;
             let pair =
                 modular_char(section, &mut at, false).zip(modular_char(section, &mut at, true));
             let Some((handle_offset, location_offset)) = pair else {
@@ -695,8 +709,14 @@ fn object_map(
             };
             handle = handle.saturating_add(handle_offset.unsigned_abs());
             location = location.saturating_add(location_offset);
-            cx.check(Kind::Records, 1)
-                .map_err(|stop| stopped(cx, stop))?;
+            let entry_end = body.start + at;
+            cx.check(Kind::Records, 1).map_err(|stop| {
+                stopped_at(
+                    cx,
+                    stop,
+                    Ref::at_bytes(entry_start as u64, entry_end as u64),
+                )
+            })?;
             let offset = usize::try_from(location).unwrap_or(usize::MAX);
             entries.push(entry(objects, handle, offset, release, cx)?);
         }

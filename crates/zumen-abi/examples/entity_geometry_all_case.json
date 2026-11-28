@@ -1,0 +1,203 @@
+{
+  "description": "entities の fields: [geometry] で Drawing2D 全 14 種類の図形と拡張バリアント（クロソイド・下敷き・辺の並びとグラデーションのハッチング・幅付き折れ線等）を返し、表せない壊れた要素のみ警告付きで省くこと、tsv/arrow 出力、apply での読み取り専用形の拒否を確かめる。entity_geometry_all_case.rs から生成する",
+  "module": "drawing",
+  "steps": [
+    {
+      "push": {
+        "name": "geom",
+        "hex": "$HEX"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "geom"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "doc": "geom",
+        "fields": [
+          "id",
+          "kind",
+          "geometry"
+        ]
+      },
+      "expect": {
+        "/result/total": 22,
+        "/result/items/0/geometry/shape": "line",
+        "/result/items/1/geometry/shape": "circle",
+        "/result/items/2/geometry/shape": "line",
+        "/result/items/3/geometry/shape": "arc",
+        "/result/items/4/geometry/shape": "ellipse",
+        "/result/items/5/geometry/shape": "spline",
+        "/result/items/6/geometry/shape": "clothoid",
+        "/result/items/7/geometry/shape": "polyline",
+        "/result/items/7/geometry/width": 0.4,
+        "/result/items/7/geometry/vertex_widths/0": [
+          0.2,
+          0.6
+        ],
+        "/result/items/8/geometry/shape": "text",
+        "/result/items/9/geometry/shape": "formatted_text",
+        "/result/items/10/geometry/shape": "dimension",
+        "/result/items/11/geometry/shape": "leader",
+        "/result/items/12/geometry/shape": "callout",
+        "/result/items/13/geometry/shape": "table",
+        "/result/items/13/geometry/cells/0/symbol_namespace": "custom.ns",
+        "/result/items/14/geometry/shape": "underlay",
+        "/result/items/14/geometry/kind": "image",
+        "/result/items/14/geometry/frame/kind": "pixels",
+        "/result/items/15/geometry/frame/kind": "corners",
+        "/result/items/16/geometry/frame/kind": "scaled",
+        "/result/items/16/geometry/clip/inverted": true,
+        "/result/items/17/geometry/shape": "symbol",
+        "/result/items/17/geometry/namespace": "custom.sym",
+        "/result/items/18/geometry/shape": "hatch",
+        "/result/items/18/geometry/fill": "gradient",
+        "/result/items/18/geometry/associative": true,
+        "/result/items/18/geometry/loops/0/boundary/shape": "edges",
+        "/result/items/18/geometry/loops/0/boundary/edges/1/counterclockwise": false,
+        "/result/items/18/geometry/loops/0/boundary/edges/4/shape": "clothoid",
+        "/result/items/18/geometry/loops/0/derived": true,
+        "/result/items/18/geometry/loops/0/sources/0/handle": "1",
+        "/result/items/19/geometry/shape": "point",
+        "/result/items/21/geometry/shape": "hatch",
+        "/result/items/21/geometry/pattern_in_drawing_units": true,
+        "/result/items/21/geometry/loops/0/text_box": true,
+        "/diagnostics/0/code": "drawing.entity-geometry.unsupported",
+        "/diagnostics/0/params/kind": "circle",
+        "/diagnostics/0/at/0/record": 21
+      },
+      "absent": [
+        "/result/items/20/geometry",
+        "/result/items/9/geometry/attachment"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "doc": "geom",
+        "fields": [
+          "id",
+          "kind",
+          "geometry"
+        ],
+        "format": "tsv"
+      },
+      "expect": {
+        "/result/items": [],
+        "/result/total": 22,
+        "/result/blob": 0,
+        "/blobs/0/kind": "tsv"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "doc": "geom",
+        "fields": [
+          "id",
+          "kind",
+          "geometry"
+        ],
+        "format": "arrow"
+      },
+      "expect": {
+        "/result/items": [],
+        "/result/total": 22,
+        "/result/blob": 0,
+        "/blobs/0/kind": "arrow"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "create",
+        "format": "dxf",
+        "to": "empty",
+        "unit": "millimeter"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "apply",
+        "doc": "empty",
+        "edits": [
+          {
+            "kind": "add",
+            "place": "space/0",
+            "layer": "0",
+            "geometry": {
+              "shape": "clothoid",
+              "origin": [
+                0,
+                0
+              ],
+              "parameter": 10,
+              "angle": 0,
+              "counterclockwise": true,
+              "start": 0,
+              "end": 5
+            }
+          }
+        ]
+      },
+      "status": "failed",
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "apply",
+        "doc": "empty",
+        "edits": [
+          {
+            "kind": "add",
+            "place": "space/0",
+            "layer": "0",
+            "geometry": {
+              "shape": "underlay",
+              "kind": "image",
+              "path": "photo.png",
+              "frame": {
+                "kind": "corners",
+                "origin": [
+                  0,
+                  0
+                ],
+                "right": [
+                  10,
+                  0
+                ],
+                "top": [
+                  0,
+                  10
+                ]
+              },
+              "visible": true
+            }
+          }
+        ]
+      },
+      "status": "failed",
+      "absent": [
+        "/result"
+      ]
+    }
+  ]
+}

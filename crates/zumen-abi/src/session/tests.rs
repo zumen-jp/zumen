@@ -5052,13 +5052,25 @@ fn spline_with_fit_and_control_is_not_silently_replaced() {
         call(&mut session, r#"{"v":1,"op":"open","input":"fit.dxf"}"#).0,
         Status::Ok
     );
-    assert_eq!(shapes(&mut session, "fit.dxf"), [""]);
-    let (id, hash) = seen(&mut session, "fit.dxf")[0].clone();
-    let request = format!(
-        r#"{{"v":1,"op":"apply","doc":"fit.dxf","edits":[{{"kind":"replace","id":"{id}","hash":"{hash}","geometry":{{"shape":"spline","degree":1,"knots":[],"control":[],"fit":[[0,0],[1,2]],"closed":false,"periodic":false}}}}]}}"#
+    // 読み取りは制御点とフィット点の両方を返す（#943）が、apply での書き戻しは黙って置き換えない
+    let returned = shapes(&mut session, "fit.dxf");
+    assert_eq!(
+        returned,
+        [
+            r#"{"shape":"spline","degree":1,"knots":[0,0,1,1],"control":[[0,0],[1,0]],"fit":[[0,0],[1,2]],"closed":false,"periodic":false}"#
+        ]
     );
-    assert_eq!(call(&mut session, &request).0, Status::Failed);
-    assert_eq!(seen(&mut session, "fit.dxf")[0], (id, hash));
+    let (id, hash) = seen(&mut session, "fit.dxf")[0].clone();
+    for geometry in [
+        r#"{"shape":"spline","degree":1,"knots":[],"control":[],"fit":[[0,0],[1,2]],"closed":false,"periodic":false}"#,
+        returned[0].as_str(),
+    ] {
+        let request = format!(
+            r#"{{"v":1,"op":"apply","doc":"fit.dxf","edits":[{{"kind":"replace","id":"{id}","hash":"{hash}","geometry":{geometry}}}]}}"#
+        );
+        assert_eq!(call(&mut session, &request).0, Status::Failed);
+        assert_eq!(seen(&mut session, "fit.dxf")[0], (id.clone(), hash.clone()));
+    }
 }
 
 #[test]
@@ -5146,7 +5158,7 @@ fn returning_fit_points_obeys_the_work_budget() {
 }
 
 #[test]
-fn fit_spline_with_zero_tangent_is_not_returned_or_replaced() {
+fn fit_spline_with_zero_tangent_is_returned_read_only_and_not_replaced() {
     let src = b"0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1015\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nSPLINE\n5\n20\n8\n0\n70\n8\n71\n1\n72\n0\n73\n0\n74\n2\n12\n0\n22\n0\n11\n0\n21\n0\n11\n1\n21\n2\n0\nENDSEC\n0\nEOF\n";
     let mut session = Session::new(b"").unwrap();
     session.push(b"fit.dxf", src).unwrap();
@@ -5154,13 +5166,25 @@ fn fit_spline_with_zero_tangent_is_not_returned_or_replaced() {
         call(&mut session, r#"{"v":1,"op":"open","input":"fit.dxf"}"#).0,
         Status::Ok
     );
-    assert_eq!(shapes(&mut session, "fit.dxf"), [""]);
-    let (id, hash) = seen(&mut session, "fit.dxf")[0].clone();
-    let request = format!(
-        r#"{{"v":1,"op":"apply","doc":"fit.dxf","edits":[{{"kind":"replace","id":"{id}","hash":"{hash}","geometry":{{"shape":"spline","degree":1,"knots":[],"control":[],"fit":[[0,0],[1,2]],"closed":false,"periodic":false}}}}]}}"#
+    // 読み取りは 0 接線を保って返す（#943）が、apply での書き戻しは拒む
+    let returned = shapes(&mut session, "fit.dxf");
+    assert_eq!(
+        returned,
+        [
+            r#"{"shape":"spline","degree":1,"knots":[],"control":[],"fit":[[0,0],[1,2]],"start_tangent":[0,0],"closed":false,"periodic":false}"#
+        ]
     );
-    assert_eq!(call(&mut session, &request).0, Status::Failed);
-    assert_eq!(seen(&mut session, "fit.dxf")[0], (id, hash));
+    let (id, hash) = seen(&mut session, "fit.dxf")[0].clone();
+    for geometry in [
+        r#"{"shape":"spline","degree":1,"knots":[],"control":[],"fit":[[0,0],[1,2]],"closed":false,"periodic":false}"#,
+        returned[0].as_str(),
+    ] {
+        let request = format!(
+            r#"{{"v":1,"op":"apply","doc":"fit.dxf","edits":[{{"kind":"replace","id":"{id}","hash":"{hash}","geometry":{geometry}}}]}}"#
+        );
+        assert_eq!(call(&mut session, &request).0, Status::Failed);
+        assert_eq!(seen(&mut session, "fit.dxf")[0], (id.clone(), hash.clone()));
+    }
 }
 
 /// レイヤ・線種・文字スタイル・属性を持つ記号・ハッチングを持つ R2000 の DXF

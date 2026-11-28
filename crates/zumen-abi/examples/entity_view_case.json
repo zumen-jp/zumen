@@ -1,0 +1,265 @@
+{
+  "description": "entities の view 指定による可視レイヤ・縮小および 45 度回転切り抜き多角形・空の切り抜き・region/offset/limit 併用・tsv/arrow 形式・不正な view ID・place との併用拒否・予算停止と再利用。entity_view_case.rs から生成する",
+  "module": "drawing",
+  "steps": [
+    {
+      "push": {
+        "name": "view",
+        "hex": "$HEX"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "view"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "doc": "view",
+        "view": "sheet/h51/view/0",
+        "fields": [
+          "id"
+        ]
+      },
+      "absent": [
+        "/result/next_offset"
+      ],
+      "expect": {
+        "/result/items": [
+          {
+            "id": "space/0/h1"
+          },
+          {
+            "id": "space/0/h5"
+          },
+          {
+            "id": "space/0/h6"
+          }
+        ],
+        "/result/total": 3,
+        "/diagnostics": []
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "doc": "view",
+        "view": "sheet/h51/view/1",
+        "fields": [
+          "id"
+        ]
+      },
+      "absent": [
+        "/result/next_offset"
+      ],
+      "expect": {
+        "/result/items": [
+          {
+            "id": "space/0/h1"
+          },
+          {
+            "id": "space/0/h4"
+          }
+        ],
+        "/result/total": 2,
+        "/diagnostics": []
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "doc": "view",
+        "view": "sheet/h51/view/2",
+        "fields": [
+          "id"
+        ]
+      },
+      "absent": [
+        "/result/next_offset"
+      ],
+      "expect": {
+        "/result/items": [
+          {
+            "id": "space/0/h1"
+          },
+          {
+            "id": "space/0/h4"
+          },
+          {
+            "id": "space/0/h5"
+          },
+          {
+            "id": "space/0/h6"
+          },
+          {
+            "id": "space/0/h7"
+          }
+        ],
+        "/result/total": 5,
+        "/diagnostics": []
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "doc": "view",
+        "view": "sheet/h51/view/0",
+        "region": [
+          0,
+          0,
+          25,
+          25
+        ],
+        "offset": 1,
+        "limit": 1,
+        "fields": [
+          "id"
+        ]
+      },
+      "expect": {
+        "/result/items": [
+          {
+            "id": "space/0/h5"
+          }
+        ],
+        "/result/total": 3,
+        "/result/next_offset": 2
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "doc": "view",
+        "view": "sheet/h51/view/0",
+        "fields": [
+          "id",
+          "kind"
+        ],
+        "format": "tsv"
+      },
+      "expect": {
+        "/result/items": [],
+        "/result/total": 3,
+        "/result/blob": 0,
+        "/blobs/0/kind": "tsv"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "doc": "view",
+        "view": "sheet/h51/view/0",
+        "fields": [
+          "id",
+          "kind"
+        ],
+        "format": "arrow"
+      },
+      "expect": {
+        "/result/items": [],
+        "/result/total": 3,
+        "/result/blob": 0,
+        "/blobs/0/kind": "arrow"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "doc": "view",
+        "view": "sheet/h51/view/01"
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "call.value.invalid",
+        "/diagnostics/0/params/pointer": "/view"
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "doc": "view",
+        "view": "sheet/h51/view/99"
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "call.value.invalid",
+        "/diagnostics/0/params/pointer": "/view"
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "doc": "view",
+        "place": "space/0",
+        "view": "sheet/h51/view/0"
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "call.value.invalid",
+        "/diagnostics/0/params/pointer": "/view"
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "doc": "view",
+        "view": "sheet/h51/view/0",
+        "format": "tsv",
+        "budget": {
+          "work": 1
+        }
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "budget.work.exceeded",
+        "/blobs": []
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "doc": "view",
+        "view": "sheet/h51/view/0",
+        "fields": [
+          "id"
+        ]
+      },
+      "expect": {
+        "/result/total": 3,
+        "/result/items/0/id": "space/0/h1"
+      }
+    }
+  ]
+}

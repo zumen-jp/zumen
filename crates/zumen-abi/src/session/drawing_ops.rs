@@ -16,6 +16,7 @@ mod live;
 mod metadata;
 #[cfg(any(feature = "drawing", feature = "plugin"))]
 mod prepared;
+mod view;
 use metadata::summary;
 #[cfg(any(feature = "drawing", feature = "plugin"))]
 pub(in crate::session) use prepared::quiet_lift;
@@ -60,8 +61,20 @@ impl Session {
             }
             Some(_) => return Err(fail(cx, invalid_value("/region"))),
         };
+        if let Some(view_id) = request.view.as_deref() {
+            cx.check(Kind::Work, view_id.len() as u64)
+                .map_err(|stop| stopped(cx, stop))?;
+            if request.place.is_some() || view::parse_view_id(view_id).is_none() {
+                return Err(fail(cx, invalid_value("/view")));
+            }
+        }
         let (items, fields, total, next_offset) = {
             let drawing = self.lift(&request.doc, cx)?;
+            let view = request
+                .view
+                .as_deref()
+                .map(|view_id| view::resolve(view_id, &drawing, cx))
+                .transpose()?;
             let filters = filters::Filters::new(request, &drawing, cx)?;
             let offset = request.offset.unwrap_or(0);
             let limit = request.limit.unwrap_or(ENTITIES_LIMIT);
@@ -76,37 +89,41 @@ impl Session {
                 details: None,
                 filters,
             };
-            // 空間か用紙を指せば、その要素だけを返す。記号の定義の空間は、指したときだけ返す（決定 0177）
-            let wanted = |place: &str| {
-                request
-                    .place
-                    .as_deref()
-                    .is_none_or(|wanted| wanted == place)
-            };
-            for space in &drawing.spaces {
-                let place = id::space(space.id);
-                if wanted(&place) {
-                    page.collect(&drawing, &place, &space.elements, cx)?;
-                }
-            }
-            if request.place.is_some() {
-                let mut definitions = id::DefinitionNamer::default();
-                for definition in &drawing.symbols {
-                    cx.check(Kind::Work, 1)
-                        .map_err(|stop| fail(cx, stop.to_diagnostic()))?;
-                    let place = definitions.next(definition);
+            if let Some(view) = &view {
+                page.collect_in_view(&drawing, &view.place, &view.space.elements, Some(view), cx)?;
+            } else {
+                // 空間か用紙を指せば、その要素だけを返す。記号の定義の空間は、指したときだけ返す（決定 0177）
+                let wanted = |place: &str| {
+                    request
+                        .place
+                        .as_deref()
+                        .is_none_or(|wanted| wanted == place)
+                };
+                for space in &drawing.spaces {
+                    let place = id::space(space.id);
                     if wanted(&place) {
-                        page.collect(&drawing, &place, &definition.space.elements, cx)?;
+                        page.collect(&drawing, &place, &space.elements, cx)?;
                     }
                 }
-            }
-            let mut sheets = id::SheetNamer::default();
-            for sheet in &drawing.sheets {
-                cx.check(Kind::Work, 1)
-                    .map_err(|stop| fail(cx, stop.to_diagnostic()))?;
-                let place = sheets.next(sheet);
-                if wanted(&place) {
-                    page.collect(&drawing, &place, &sheet.elements, cx)?;
+                if request.place.is_some() {
+                    let mut definitions = id::DefinitionNamer::default();
+                    for definition in &drawing.symbols {
+                        cx.check(Kind::Work, 1)
+                            .map_err(|stop| fail(cx, stop.to_diagnostic()))?;
+                        let place = definitions.next(definition);
+                        if wanted(&place) {
+                            page.collect(&drawing, &place, &definition.space.elements, cx)?;
+                        }
+                    }
+                }
+                let mut sheets = id::SheetNamer::default();
+                for sheet in &drawing.sheets {
+                    cx.check(Kind::Work, 1)
+                        .map_err(|stop| fail(cx, stop.to_diagnostic()))?;
+                    let place = sheets.next(sheet);
+                    if wanted(&place) {
+                        page.collect(&drawing, &place, &sheet.elements, cx)?;
+                    }
                 }
             }
             let total = page.position;
@@ -867,6 +884,18 @@ impl Page {
         elements: &[Element<P>],
         cx: &mut Cx<'_>,
     ) -> Result<(), Failed> {
+        self.collect_in_view(drawing, place, elements, None, cx)
+    }
+
+    /// ビュー指定があれば可視レイヤと切り抜き範囲で絞って要素を数え、返す範囲にあるものを足す
+    fn collect_in_view<P: geometry::Spot + Encode>(
+        &mut self,
+        drawing: &Drawing2D,
+        place: &str,
+        elements: &[Element<P>],
+        view: Option<&view::ViewFilter<'_>>,
+        cx: &mut Cx<'_>,
+    ) -> Result<(), Failed> {
         let mut namer = id::Namer::new(place);
         // 引出線の注記の出所から、同じ並びの要素の ID。注記を持つ引出線の形の値を返すときに作る。同じ出所の
         // 要素が複数あれば、どれか決まらないので `None`
@@ -882,6 +911,13 @@ impl Page {
                 }
                 fail(cx, diagnostic)
             };
+            if let Some(view) = view
+                && !view
+                    .layer_visible(element.layer, cx)
+                    .map_err(|stop| stop_at(cx, stop))?
+            {
+                continue;
+            }
             if let Some(filters) = &self.filters
                 && !filters
                     .matches(&id, element, cx)
@@ -889,9 +925,26 @@ impl Page {
             {
                 continue;
             }
-            if let Some(region) = &self.region {
+            let view_clipped = view.is_some_and(view::ViewFilter::has_clip);
+            if view_clipped {
                 cx.check(Kind::Work, 1).map_err(|stop| stop_at(cx, stop))?;
                 bbox = bounds::bbox(&element.shape);
+                let Some(extent) = bbox.as_ref() else {
+                    continue;
+                };
+                if let Some(view) = view
+                    && !view
+                        .overlaps_clip(extent, cx)
+                        .map_err(|stop| stop_at(cx, stop))?
+                {
+                    continue;
+                }
+            }
+            if let Some(region) = &self.region {
+                cx.check(Kind::Work, 1).map_err(|stop| stop_at(cx, stop))?;
+                if !view_clipped {
+                    bbox = bounds::bbox(&element.shape);
+                }
                 if !bbox
                     .as_ref()
                     .is_some_and(|extent| bounds::overlaps(extent, region))
@@ -924,7 +977,7 @@ impl Page {
                 .map(|index| index.extension_range(drawing, &id, cx))
                 .transpose()
                 .map_err(|error| details::failed(error, &id, &element.source, cx))?;
-            if has(EntityField::Bbox) && self.region.is_none() {
+            if has(EntityField::Bbox) && self.region.is_none() && !view_clipped {
                 bbox = bounds::bbox(&element.shape);
             }
             let hash_value = if has(EntityField::Hash)
@@ -959,7 +1012,9 @@ impl Page {
                     geometry::hatch_work(hatch, cx).map_err(|stop| stop_at(cx, stop))?;
                 }
                 let size = match &element.shape {
-                    Shape::Polyline(line) => line.vertices.len(),
+                    Shape::Polyline(line) => {
+                        line.vertices.len().saturating_add(line.vertex_widths.len())
+                    }
                     Shape::Curve(zumen_drawing::Edge::Spline(spline)) => spline
                         .control
                         .len()
@@ -969,6 +1024,12 @@ impl Page {
                     Shape::Text(text) => text.content.len().saturating_add(text.style.len()),
                     Shape::Formatted(text) => text.content.len().saturating_add(text.style.len()),
                     Shape::Symbol(symbol) => symbol.key.name.len(),
+                    Shape::Underlay(underlay) => underlay
+                        .resource
+                        .path
+                        .len()
+                        .saturating_add(underlay.page.as_ref().map_or(0, String::len))
+                        .saturating_add(underlay.clip.as_ref().map_or(0, |c| c.vertices.len())),
                     _ => 0,
                 };
                 cx.check(Kind::Work, u64::try_from(size).unwrap_or(u64::MAX))

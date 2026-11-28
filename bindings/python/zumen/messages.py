@@ -1791,8 +1791,10 @@ _EntitiesRequestOptional = TypedDict(
         "fields": List["EntityField"],
         # [最小の X, 最小の Y, 最大の X, 最大の Y]。範囲がこの長方形と重なるか接する要素だけを返す。空間か用紙それぞれの座標で比べる（決定 0118）
         "region": List[float],
-        # 空間か用紙の ID（space/0・sheet/h22 など）。書けば、その空間か用紙の要素だけを返す。記号の定義の空間（space/h1F など。BLOCK のハンドルから作る、決定 0156）も指せ、書かなければ定義の中の要素は返さない。ない ID なら要素を返さない。マイナーバージョン 31 から（決定 0177）
+        # 空間か用紙の ID（space/0・sheet/h22 など）。書けば、その空間か用紙の要素だけを返す。記号の定義の空間（space/h1F など。BLOCK のハンドルから作る、決定 0156）も指せ、書かなければ定義の中の要素は返さない。ない ID なら要素を返さない。view とは同時に指定できない。マイナーバージョン 31 から（決定 0177）
         "place": str,
+        # 用紙上のビュー ID（sheet/0/view/0・sheet/h22/view/1 など。drawing の sheets[].id と /view/ と view_details の 0 始まりの添字で組む）。指定したビューが参照するモデル空間から、そのビューで見えるレイヤ（非表示・フリーズ・ビュー固有の非表示を除く）にあり、切り抜き範囲と重なるか接する要素だけを入力の順で返す。切り抜きが空なら可視レイヤの全要素を返す。place とは同時に指定できない。不正な ID や存在しないビューは call.value.invalid で失敗する。マイナーバージョン 125 から
+        "view": str,
         # 要素の公開 ID の一覧。いずれかに一致する要素だけを返す。空なら要素を返さず、ない ID は無視する。重複しても要素を増やさない。ほかの条件とも合わせる。マイナーバージョン 80 から
         "ids": List[str],
         # tables.layers の公開 ID の一覧。名前ではない。いずれかのレイヤの要素だけを返す。空なら要素を返さず、ない ID は無視する。ほかの条件とも合わせる。マイナーバージョン 80 から
@@ -1876,7 +1878,7 @@ _EntityOptional = TypedDict(
         "bbox": "Extent",
         # 要素のレイヤ・スタイル・形のハッシュ。出所の位置は含めない。変更の前提条件に使う（v2: と 32 桁の 16 進、決定 0156）
         "hash": str,
-        # 形の値。線分・円・円弧・楕円・幅を持たない折れ線・1 点か 2 点の間に置く文字・書式つきの文字・ブロックの記号・制御点かフィット点で決まるスプライン・寸法・引出線（LEADER）・点・引出線つきの注記・表（ACAD_TABLE）だけが持つ。apply の replace と add に渡せる形（決定 0139）。マイナーバージョン 10 から
+        # 形の値。Drawing2D の全 14 種類の要素（線分・円・曲線（円弧・楕円・スプライン・クロソイド）・折れ線・文字・書式つきの文字・寸法・引出線・引出線つきの注記・表・アンダーレイ・記号・ハッチング・点）を返す。点と違う座標の系の長さを持つ形など、形の値で表せない壊れた値だけは省いて drawing.entity-geometry.unsupported を診断する。apply の replace・add で書ける範囲は各形の説明に従う（決定 0139）。マイナーバージョン 10 から、全種類への拡張はマイナーバージョン 125 から
         "geometry": "Geometry",
         # 要素自身のスタイル。fields に style を指定したときだけ返す。マイナーバージョン 79 から
         "style": "EntityStyle",
@@ -2104,16 +2106,18 @@ Geometry = Union[
     "CalloutGeometry",
     "TableGeometry",
     "HatchGeometry",
+    "ClothoidGeometry",
+    "UnderlayGeometry",
 ]
 
 
-# 非連動のハッチング。閉じた折れ線（膨らみ付き）と円を境界にできる。塗りは単色か、線の定義を明示した模様。参照・勾配・自動検出した境界は扱わない。DXF と DWG に追加できる。置き換え・変換はまだ扱わない。entities は用紙上の模様を返さない。用紙への模様の追加は、原点が 0 で 1 単位が 1 mm のときに限る。マイナーバージョン 75 から
+# ハッチング（塗りつぶし・SOLID・TRACE・模様・グラデーション）。entities は連動・辺の並びの境界・グラデーション・用紙上の模様・境界の出所も含めて返す（マイナーバージョン 125 から）。apply（DXF と DWG への追加）は従来どおり非連動で、閉じた折れ線（膨らみ付き）と円の境界、単色か線の定義を明示した模様だけを受ける。用紙への模様の追加は原点が 0 で 1 単位が 1 mm のときに限る。マイナーバージョン 75 から
 _HatchGeometryRequired = TypedDict(
     "_HatchGeometryRequired",
     {
         # 形の種類
         "shape": Literal["hatch"],
-        # 境界の輪。入力の順。1 つ以上
+        # 境界の輪。入力の順。apply では 1 つ以上
         "loops": List["HatchLoop"],
         # 輪の中の輪の埋め方
         "islands": "HatchIslands",
@@ -2126,6 +2130,12 @@ _HatchGeometryOptional = TypedDict(
     {
         # fill が pattern のときだけ持つ模様の定義
         "pattern": "HatchPattern",
+        # fill が gradient のときだけ持つグラデーションの定義。entities の読み取り専用。マイナーバージョン 125 から
+        "gradient": "HatchGradient",
+        # 用紙上のハッチングで、模様の長さが図面の単位のままであることを示す。真のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+        "pattern_in_drawing_units": bool,
+        # 境界を作った要素に合わせて境界を作り直すか。真のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+        "associative": bool,
         # 境界を探した点 [[X, Y], ...]。書かなければ空
         "seeds": List[List[float]],
     },
@@ -2134,14 +2144,14 @@ _HatchGeometryOptional = TypedDict(
 
 
 class HatchGeometry(_HatchGeometryRequired, _HatchGeometryOptional):
-    "非連動のハッチング。閉じた折れ線（膨らみ付き）と円を境界にできる。塗りは単色か、線の定義を明示した模様。参照・勾配・自動検出した境界は扱わない。DXF と DWG に追加できる。置き換え・変換はまだ扱わない。entities は用紙上の模様を返さない。用紙への模様の追加は、原点が 0 で 1 単位が 1 mm のときに限る。マイナーバージョン 75 から"
+    "ハッチング（塗りつぶし・SOLID・TRACE・模様・グラデーション）。entities は連動・辺の並びの境界・グラデーション・用紙上の模様・境界の出所も含めて返す（マイナーバージョン 125 から）。apply（DXF と DWG への追加）は従来どおり非連動で、閉じた折れ線（膨らみ付き）と円の境界、単色か線の定義を明示した模様だけを受ける。用紙への模様の追加は原点が 0 で 1 単位が 1 mm のときに限る。マイナーバージョン 75 から"
 
 
-# ハッチングの境界の輪。参照を持たない
-HatchLoop = TypedDict(
-    "HatchLoop",
+# ハッチングの境界の輪
+_HatchLoopRequired = TypedDict(
+    "_HatchLoopRequired",
     {
-        # 閉じた折れ線か円
+        # 折れ線・円・辺の並び
         "boundary": "HatchBoundary",
         # 外側の輪
         "external": bool,
@@ -2149,11 +2159,49 @@ HatchLoop = TypedDict(
         "outermost": bool,
     },
 )
+_HatchLoopOptional = TypedDict(
+    "_HatchLoopOptional",
+    {
+        # 境界を探して作った輪か。真のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+        "derived": bool,
+        # 文字の枠か。真のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+        "text_box": bool,
+        # 輪を作った要素の出所。入力の順。空のときは省く。entities の読み取り専用。マイナーバージョン 125 から
+        "sources": List["Source"],
+    },
+    total=False,
+)
 
-# 輪の形。折れ線は closed が真で頂点が 2 つ以上。最後の点から最初の点へ結ぶ
+
+class HatchLoop(_HatchLoopRequired, _HatchLoopOptional):
+    "ハッチングの境界の輪"
+
+# 輪の形。折れ線・円・辺の並び。apply では closed が真で頂点が 2 つ以上の折れ線と円だけを受ける
 HatchBoundary = Union[
     "PolylineGeometry",
     "CircleGeometry",
+    "HatchEdgesBoundary",
+]
+
+
+# 辺の並びで表すハッチングの境界の輪。entities の読み取り専用。マイナーバージョン 125 から
+HatchEdgesBoundary = TypedDict(
+    "HatchEdgesBoundary",
+    {
+        # 境界の種類
+        "shape": Literal["edges"],
+        # 輪をなす辺の並び。入力の順
+        "edges": List["HatchEdge"],
+    },
+)
+
+# ハッチングの境界をなす 1 本の辺。shape の値で形が決まる
+HatchEdge = Union[
+    "LineGeometry",
+    "ArcGeometry",
+    "EllipseGeometry",
+    "SplineGeometry",
+    "ClothoidGeometry",
 ]
 
 # nested は外から奇数番目の内側、outer はいちばん外と次の輪の間、ignore は内側の輪を無視して埋める
@@ -2166,14 +2214,43 @@ HatchIslands = Union[
     str,
 ]
 
-# solid は要素の色で塗り、pattern は線の組で埋める
+# solid は要素の色で塗り、pattern は線の組で埋め、gradient はグラデーションで塗る（マイナーバージョン 125 から）
 HatchFill = Union[
     Literal[
         "solid",
         "pattern",
+        "gradient",
     ],
     str,
 ]
+
+
+# ハッチングのグラデーションの定義。マイナーバージョン 125 から
+_HatchGradientRequired = TypedDict(
+    "_HatchGradientRequired",
+    {
+        # 元の名前。翻訳しない
+        "name": str,
+        # 回転（度）
+        "angle": float,
+        # 中心からのずれ。0 は中心
+        "shift": float,
+        # 色の RGB [[R, G, B], ...]。入力の順
+        "colors": List[List[int]],
+    },
+)
+_HatchGradientOptional = TypedDict(
+    "_HatchGradientOptional",
+    {
+        # 1 色で塗るときの色の濃さ。2 色なら省く
+        "tint": float,
+    },
+    total=False,
+)
+
+
+class HatchGradient(_HatchGradientRequired, _HatchGradientOptional):
+    "ハッチングのグラデーションの定義。マイナーバージョン 125 から"
 
 
 # 模様の名前と線の定義。外部の定義ファイルを読まず、lines の値を使う
@@ -2250,9 +2327,9 @@ CircleGeometry = TypedDict(
 )
 
 
-# 円弧。始まりの角度から終わりの角度へ、反時計回りにたどる
-ArcGeometry = TypedDict(
-    "ArcGeometry",
+# 円弧。始まりの角度から終わりの角度へ、反時計回りにたどる（ハッチングの境界の辺では counterclockwise が偽のとき時計回り）
+_ArcGeometryRequired = TypedDict(
+    "_ArcGeometryRequired",
     {
         # 形の種類
         "shape": Literal["arc"],
@@ -2266,11 +2343,23 @@ ArcGeometry = TypedDict(
         "end_angle": float,
     },
 )
+_ArcGeometryOptional = TypedDict(
+    "_ArcGeometryOptional",
+    {
+        # 反時計回りにたどるか。省けば真。ハッチングの境界の辺が時計回りのときだけ偽を返す。apply では真または省略だけを受ける。マイナーバージョン 125 から
+        "counterclockwise": bool,
+    },
+    total=False,
+)
 
 
-# 楕円か楕円の弧。始まりの角度から終わりの角度へ、反時計回りにたどる。閉じた楕円は 0 度から 360 度。マイナーバージョン 11 から
-EllipseGeometry = TypedDict(
-    "EllipseGeometry",
+class ArcGeometry(_ArcGeometryRequired, _ArcGeometryOptional):
+    "円弧。始まりの角度から終わりの角度へ、反時計回りにたどる（ハッチングの境界の辺では counterclockwise が偽のとき時計回り）"
+
+
+# 楕円か楕円の弧。始まりの角度から終わりの角度へ、反時計回りにたどる（ハッチングの境界の辺では counterclockwise が偽のとき時計回り）。閉じた楕円は 0 度から 360 度。マイナーバージョン 11 から
+_EllipseGeometryRequired = TypedDict(
+    "_EllipseGeometryRequired",
     {
         # 形の種類
         "shape": Literal["ellipse"],
@@ -2286,15 +2375,161 @@ EllipseGeometry = TypedDict(
         "end_angle": float,
     },
 )
+_EllipseGeometryOptional = TypedDict(
+    "_EllipseGeometryOptional",
+    {
+        # 反時計回りにたどるか。省けば真。ハッチングの境界の辺が時計回りのときだけ偽を返す。apply では真または省略だけを受ける。マイナーバージョン 125 から
+        "counterclockwise": bool,
+    },
+    total=False,
+)
 
 
-# 頂点を結んだ折れ線。幅は持たない
+class EllipseGeometry(_EllipseGeometryRequired, _EllipseGeometryOptional):
+    "楕円か楕円の弧。始まりの角度から終わりの角度へ、反時計回りにたどる（ハッチングの境界の辺では counterclockwise が偽のとき時計回り）。閉じた楕円は 0 度から 360 度。マイナーバージョン 11 から"
+
+
+# クロソイド（決定 0123）。原点（曲率が 0 の点）からの長さ s の点での接線の向きは、原点での向きから s²/2A² ラジアンだけ曲がる向きへ回る。entities の読み取り専用で、apply ではまだ書けない。マイナーバージョン 125 から
+ClothoidGeometry = TypedDict(
+    "ClothoidGeometry",
+    {
+        # 形の種類
+        "shape": Literal["clothoid"],
+        # 原点 [X, Y]
+        "origin": List[float],
+        # パラメーター A。0 より大きい
+        "parameter": float,
+        # 原点での接線の向き（度）
+        "angle": float,
+        # 反時計回り（左）に曲がるか
+        "counterclockwise": bool,
+        # 原点からの始まりの長さ。原点より手前は負
+        "start": float,
+        # 原点からの終わりの長さ。原点より手前は負
+        "end": float,
+    },
+)
+
+
+# ラスター画像や外部アンダーレイ（PDF・DWF・DGN、決定 0114）。資源は参照名で返し、コアは外部ファイルを開かない。entities の読み取り専用で、apply ではまだ書けない。マイナーバージョン 125 から
+_UnderlayGeometryRequired = TypedDict(
+    "_UnderlayGeometryRequired",
+    {
+        # 形の種類
+        "shape": Literal["underlay"],
+        # 資源の種類
+        "kind": "UnderlayKind",
+        # 元の参照名（ファイルのパスなど）。翻訳も正規化もしない
+        "path": str,
+        # 置き方
+        "frame": "UnderlayFrame",
+        # 表示するか
+        "visible": bool,
+    },
+)
+_UnderlayGeometryOptional = TypedDict(
+    "_UnderlayGeometryOptional",
+    {
+        # 資源の中のページなど。元の形式が持たなければ省く
+        "page": str,
+        # 切り抜き。頂点は元の形式のアンダーレイの座標。切り抜かなければ省く
+        "clip": "GeometryClip",
+    },
+    total=False,
+)
+
+
+class UnderlayGeometry(_UnderlayGeometryRequired, _UnderlayGeometryOptional):
+    "ラスター画像や外部アンダーレイ（PDF・DWF・DGN、決定 0114）。資源は参照名で返し、コアは外部ファイルを開かない。entities の読み取り専用で、apply ではまだ書けない。マイナーバージョン 125 から"
+
+# アンダーレイの資源の種類
+UnderlayKind = Union[
+    Literal[
+        "image",
+        "pdf",
+        "dwf",
+        "dgn",
+    ],
+    str,
+]
+
+# アンダーレイの置き方。kind の値で形が決まる
+UnderlayFrame = Union[
+    "UnderlayPixelsFrame",
+    "UnderlayCornersFrame",
+    "UnderlayScaledFrame",
+]
+
+
+# 画素の格子。元の形式が持つ画素の数と、左下・右下・左上の角
+UnderlayPixelsFrame = TypedDict(
+    "UnderlayPixelsFrame",
+    {
+        # 置き方の種類
+        "kind": Literal["pixels"],
+        # 画素の数 [横, 縦]
+        "size": List[float],
+        # 左下の角 [X, Y]
+        "origin": List[float],
+        # 右下の角 [X, Y]
+        "right": List[float],
+        # 左上の角 [X, Y]
+        "top": List[float],
+    },
+)
+
+
+# 内容の全体を、左下・右下・左上の角の平行四辺形に収める置き方
+UnderlayCornersFrame = TypedDict(
+    "UnderlayCornersFrame",
+    {
+        # 置き方の種類
+        "kind": Literal["corners"],
+        # 左下の角 [X, Y]
+        "origin": List[float],
+        # 右下の角 [X, Y]
+        "right": List[float],
+        # 左上の角 [X, Y]
+        "top": List[float],
+    },
+)
+
+
+# 資源の内容の座標を、尺度・回転・移動で写す置き方
+UnderlayScaledFrame = TypedDict(
+    "UnderlayScaledFrame",
+    {
+        # 置き方の種類
+        "kind": Literal["scaled"],
+        # 内容の原点を置く点 [X, Y]
+        "origin": List[float],
+        # 内容の 1 単位の X と Y の長さ [X, Y]
+        "scale": List[float],
+        # 回転（度、反時計回り）
+        "rotation": float,
+    },
+)
+
+
+# アンダーレイの切り抜き。vertices が 2 つなら向かい合う角の長方形
+GeometryClip = TypedDict(
+    "GeometryClip",
+    {
+        # 境界の頂点 [[X, Y], ...]
+        "vertices": List[List[float]],
+        # 境界の内側を隠すか
+        "inverted": bool,
+    },
+)
+
+
+# 頂点を結んだ折れ線。entities は一定の幅（width）と頂点ごとの幅（vertex_widths）も返す（マイナーバージョン 125 から）。apply の add は幅を持たない折れ線だけを受ける
 _PolylineGeometryRequired = TypedDict(
     "_PolylineGeometryRequired",
     {
         # 形の種類
         "shape": Literal["polyline"],
-        # 頂点の [X, Y] の並び。2 つ以上
+        # 頂点の [X, Y] の並び。apply では 2 つ以上
         "points": List[List[float]],
         # 最後の頂点から最初の頂点へ結ぶ
         "closed": bool,
@@ -2305,13 +2540,17 @@ _PolylineGeometryOptional = TypedDict(
     {
         # 頂点ごとの、次の頂点への弧の膨らみ（中心角の 4 分の 1 の正接。正は反時計回り）。points と同じ数。書かなければどれも 0
         "bulges": List[float],
+        # 一定の幅。幅を持たないときは省く。apply の add では書けず、replace では元と同じ値か省略だけを受ける。マイナーバージョン 125 から
+        "width": float,
+        # 頂点ごとの次の頂点までの始まりと終わりの幅 [[始端幅, 終端幅], ...]。幅を持たないときは省く。entities の読み取り専用。マイナーバージョン 125 から
+        "vertex_widths": List[List[float]],
     },
     total=False,
 )
 
 
 class PolylineGeometry(_PolylineGeometryRequired, _PolylineGeometryOptional):
-    "頂点を結んだ折れ線。幅は持たない"
+    "頂点を結んだ折れ線。entities は一定の幅（width）と頂点ごとの幅（vertex_widths）も返す（マイナーバージョン 125 から）。apply の add は幅を持たない折れ線だけを受ける"
 
 
 # 1 点か 2 点の間に置く文字。置き換えるときは、位置合わせを元の値のままにし、書かない幅の倍率・斜体・反転も元の値を受け継ぐ。足すときは、2 点目がなければ書かない位置合わせを左の基準線にし、幅の倍率 1・斜体なし・反転なしにする
@@ -2431,7 +2670,7 @@ class FormattedTextGeometry(_FormattedTextGeometryRequired, _FormattedTextGeomet
     "書式つきの文字（DXF の MTEXT）。置き換えるときは、枠の高さ・書き進める向き・行送り・背景・高さの意味を元の値のままにする。足すときは、枠の高さなし・左から右・行送り 1 倍・背景なしにする。マイナーバージョン 13 から"
 
 
-# スプライン（NURBS）。制御点で決まるもの（マイナーバージョン 15 から）と、フィット点で決まるもの（マイナーバージョン 18 から）がある。フィット点で決まるものは、ノットと制御点を空にし、フィット点（fit）と、あれば両端の接線を持つ。元の図形に制御点やノットもあるときは形の値を返さず、置き換えない。置き換えでは、制御点で決まるものとフィット点で決まるものを入れ替えない
+# スプライン（NURBS）。制御点で決まるもの（マイナーバージョン 15 から）と、フィット点で決まるもの（マイナーバージョン 18 から）がある。entities は制御点とフィット点の両方を持つスプラインや接線付きのスプラインもそのまま返す（マイナーバージョン 125 から）。apply は従来どおり制御点だけかフィット点だけ（非ゼロの接線）のスプラインを受け、置き換えでは両者を入れ替えない
 _SplineGeometryRequired = TypedDict(
     "_SplineGeometryRequired",
     {
@@ -2439,9 +2678,9 @@ _SplineGeometryRequired = TypedDict(
         "shape": Literal["spline"],
         # 次数。1 以上
         "degree": int,
-        # ノットの並び。周期的でなければ、制御点の数と次数と 1 の和の数。フィット点で決まるものは空
+        # ノットの並び。周期的でなければ、制御点の数と次数と 1 の和の数。フィット点だけで決まるものは空
         "knots": List[float],
-        # 制御点の [X, Y] の並び。次数より多い。フィット点で決まるものは空
+        # 制御点の [X, Y] の並び。次数より多い。フィット点だけで決まるものは空
         "control": List[List[float]],
         # 閉じている
         "closed": bool,
@@ -2454,11 +2693,11 @@ _SplineGeometryOptional = TypedDict(
     {
         # 制御点ごとの重み。0 より大きい。有理のスプラインだけが持ち、書かなければ有理でない
         "weights": List[float],
-        # フィット点の [X, Y] の並び。2 つ以上。書けば、ノットと制御点は空で、重みは書かない。マイナーバージョン 18 から
+        # フィット点の [X, Y] の並び。apply では 2 つ以上で、ノットと制御点は空・重みなし。マイナーバージョン 18 から
         "fit": List[List[float]],
-        # フィット点で決まるスプラインの、始まりの接線の向き [X, Y]。0 でない。書かなければ読む側が決める。マイナーバージョン 18 から
+        # 始まりの接線の向き [X, Y]。apply ではフィット点で決まるスプラインの 0 でない向きだけを受ける。マイナーバージョン 18 から
         "start_tangent": List[float],
-        # フィット点で決まるスプラインの、終わりの接線の向き [X, Y]。0 でない。書かなければ読む側が決める。マイナーバージョン 18 から
+        # 終わりの接線の向き [X, Y]。apply ではフィット点で決まるスプラインの 0 でない向きだけを受ける。マイナーバージョン 18 から
         "end_tangent": List[float],
     },
     total=False,
@@ -2466,7 +2705,7 @@ _SplineGeometryOptional = TypedDict(
 
 
 class SplineGeometry(_SplineGeometryRequired, _SplineGeometryOptional):
-    "スプライン（NURBS）。制御点で決まるもの（マイナーバージョン 15 から）と、フィット点で決まるもの（マイナーバージョン 18 から）がある。フィット点で決まるものは、ノットと制御点を空にし、フィット点（fit）と、あれば両端の接線を持つ。元の図形に制御点やノットもあるときは形の値を返さず、置き換えない。置き換えでは、制御点で決まるものとフィット点で決まるものを入れ替えない"
+    "スプライン（NURBS）。制御点で決まるもの（マイナーバージョン 15 から）と、フィット点で決まるもの（マイナーバージョン 18 から）がある。entities は制御点とフィット点の両方を持つスプラインや接線付きのスプラインもそのまま返す（マイナーバージョン 125 から）。apply は従来どおり制御点だけかフィット点だけ（非ゼロの接線）のスプラインを受け、置き換えでは両者を入れ替えない"
 
 
 # 寸法。種類（kind）ごとに、その種類の定義点のフィールドを持つ。測定値（measurement）は元の形式が保存した値で、定義点から測り直さない。寸法を描いた部品（ブロック）は形の値に含めない。置き換え（DXF と DWG の DIMENSION・対応する ARC_DIMENSION）では定義点と文字を書き直し、測定値を測り直して表示の部品を作り直す（マイナーバージョン 74 から。それまでは置き換えも change.edit.unsupported だった）。measurement は省くか元と同じ値を書く。通常寸法 7 種は対応する DXF・DWG に、弧長寸法は R2004 以降の対応形式に追加できる。DWG の弧長寸法には ARC_DIMENSION クラスが必要。マイナーバージョン 19 から
@@ -2700,6 +2939,8 @@ _TableCellOptional = TypedDict(
         "text": str,
         # 記号のブロックの名前。content が symbol のときだけ持つ
         "symbol": str,
+        # 記号の定義の名前空間。dxf.block 以外の名前空間のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+        "symbol_namespace": str,
         # 結合して広げる列と行の数 [列, 行]。結合しなければ [1, 1]（省けば [1, 1]）
         "span": List[int],
         # ほかのセルに結合されて覆われるか。偽のときは省ける
@@ -2801,7 +3042,7 @@ DimensionLabel = Union[
 ]
 
 
-# 記号（DXF・DWG のブロックの INSERT）。定義の点を、尺度・回転・移動の順に写す。切り抜きは形の値に含めない。置き換えるときは切り抜きを元のままにし、属性は値だけを変えられる。属性を持つ記号の置く点・尺度・回転は変えない（属性ごと動かすなら transform を使う）。足すときは切り抜きを持たない。マイナーバージョン 14 から
+# 記号（DXF・DWG のブロックの INSERT、JWW のブロック、SXF の作図部品など）。定義の点を、尺度・回転・移動の順に写す。切り抜きは形の値に含めない。entities は任意の定義の名前空間も返す（マイナーバージョン 125 から）。置き換えるときは切り抜きを元のままにし、属性は値だけを変えられる。属性を持つ記号の置く点・尺度・回転は変えない（属性ごと動かすなら transform を使う）。足すときは切り抜きを持たない。マイナーバージョン 14 から
 _SymbolGeometryRequired = TypedDict(
     "_SymbolGeometryRequired",
     {
@@ -2820,6 +3061,8 @@ _SymbolGeometryRequired = TypedDict(
 _SymbolGeometryOptional = TypedDict(
     "_SymbolGeometryOptional",
     {
+        # 記号の定義の名前空間。dxf.block・jww.block・sxf.sfig 以外の名前空間のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+        "namespace": str,
         # 格子に並べて置く列と行。書かなければ 1 つだけ置く
         "grid": "SymbolGrid",
         # 属性のタグと値。entities は記号の属性を入力の順に返す。足すときは、定義の属性の定義（値が決まったものを除く）から属性を作り、ここに書いたタグの値で既定の値を替える。タグは大文字と小文字を区別せず、重複を受けない。必要な属性を作れなければ失敗する。置き換えるときは、元と同じ数・順・タグを受け、値を変えた属性の ATTRIB の値を書き直す（表題欄の項目の書き換えなど）。書式つきの値（複数行の属性）を持つ属性の値は変えられない。マイナーバージョン 16 から。置き換えで値を変えるのはマイナーバージョン 21 から
@@ -2830,7 +3073,7 @@ _SymbolGeometryOptional = TypedDict(
 
 
 class SymbolGeometry(_SymbolGeometryRequired, _SymbolGeometryOptional):
-    "記号（DXF・DWG のブロックの INSERT）。定義の点を、尺度・回転・移動の順に写す。切り抜きは形の値に含めない。置き換えるときは切り抜きを元のままにし、属性は値だけを変えられる。属性を持つ記号の置く点・尺度・回転は変えない（属性ごと動かすなら transform を使う）。足すときは切り抜きを持たない。マイナーバージョン 14 から"
+    "記号（DXF・DWG のブロックの INSERT、JWW のブロック、SXF の作図部品など）。定義の点を、尺度・回転・移動の順に写す。切り抜きは形の値に含めない。entities は任意の定義の名前空間も返す（マイナーバージョン 125 から）。置き換えるときは切り抜きを元のままにし、属性は値だけを変えられる。属性を持つ記号の置く点・尺度・回転は変えない（属性ごと動かすなら transform を使う）。足すときは切り抜きを持たない。マイナーバージョン 14 から"
 
 
 # 記号の属性のタグと値

@@ -172,11 +172,26 @@ impl DwgFile {
         let header = self
             .header_section()
             .and_then(|(src, span)| header::header(src, span, self.release, cx));
+        let classes_place = self
+            .locators
+            .iter()
+            .find(|l| l.number == super::CLASSES_NUMBER && l.size > 0)
+            .map(|l| Ref::at_bytes(u64::from(l.seeker), u64::from(l.seeker) + u64::from(l.size)))
+            .or_else(|| {
+                self.container
+                    .as_ref()
+                    .and_then(|c| c.section(b"AcDb:Classes"))
+                    .filter(|s| !s.is_empty())
+                    .map(|s| Ref::at_bytes(0, s.len() as u64))
+            });
         // オブジェクトごとに全クラスを探索しない。重複した番号を読むときは従来通り最初の宣言を使う。
         let mut classes = BTreeMap::new();
         for class in &self.classes {
             cx.check(Kind::Work, 1)
-                .map_err(|stop| super::stopped(cx, stop))?;
+                .map_err(|stop| match &classes_place {
+                    Some(place) => stopped_at(cx, stop, place.clone()),
+                    None => super::stopped(cx, stop),
+                })?;
             classes.entry(class.number).or_insert_with(|| class.kind());
         }
         let mut found = Vec::with_capacity(self.entries.len());
@@ -192,7 +207,7 @@ impl DwgFile {
             });
             found.push((kind, fields));
         }
-        if self.entries.iter().any(|entry| {
+        if let Some(first_sub) = self.entries.iter().find(|entry| {
             matches!(
                 entry.type_code,
                 ATTRIB | VERTEX_2D..=VERTEX_PFACE_FACE | SEQEND
@@ -202,7 +217,13 @@ impl DwgFile {
                 Kind::DecodedBytes,
                 (self.entries.len() as u64).saturating_mul(32),
             )
-            .map_err(|stop| super::stopped(cx, stop))?;
+            .map_err(|stop| {
+                stopped_at(
+                    cx,
+                    stop,
+                    Ref::at_bytes(first_sub.span.start as u64, first_sub.span.end as u64),
+                )
+            })?;
             let handle_to_rec: BTreeMap<u64, usize> = self
                 .entries
                 .iter()
@@ -392,14 +413,14 @@ impl DwgFile {
             }
             let place = Ref::at_bytes(entry.span.start as u64, entry.span.end as u64);
             cx.check(Kind::Work, 1)
-                .map_err(|stop| stopped_at(cx, stop, place))?;
+                .map_err(|stop| stopped_at(cx, stop, place.clone()))?;
             if let Some(children) = self.parent_owned_subentities(entry, &lookup_record, cx)? {
                 for child_handle in children {
                     if let Some(&sub_type) = unowned_subs.get(&child_handle)
                         && expected_subentity_parent(sub_type, entry.type_code)
                     {
                         cx.check(Kind::DecodedBytes, 32)
-                            .map_err(|stop| super::stopped(cx, stop))?;
+                            .map_err(|stop| stopped_at(cx, stop, place.clone()))?;
                         owners.entry(child_handle).or_insert(entry.handle);
                     }
                 }

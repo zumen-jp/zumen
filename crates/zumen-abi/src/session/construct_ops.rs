@@ -116,6 +116,7 @@ fn geometry(shape: construction::Shape) -> Geometry {
             radius,
             start_angle: start,
             end_angle: end,
+            counterclockwise: None,
         }),
     }
 }

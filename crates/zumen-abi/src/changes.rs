@@ -761,7 +761,10 @@ fn count_geometry(value: Option<&messages::Geometry>, cx: &mut Cx<'_>) -> Result
             .loops
             .len()
             .saturating_add(hatch.seeds.as_ref().map_or(0, Vec::len)),
-        Some(messages::Geometry::Polyline(line)) => line.points.len(),
+        Some(messages::Geometry::Polyline(line)) => line
+            .points
+            .len()
+            .saturating_add(line.vertex_widths.as_ref().map_or(0, Vec::len)),
         Some(messages::Geometry::Spline(spline)) => spline
             .control
             .len()
@@ -778,7 +781,10 @@ fn count_geometry(value: Option<&messages::Geometry>, cx: &mut Cx<'_>) -> Result
             .as_ref()
             .map_or(0, String::len)
             .saturating_add(text.style_id.as_ref().map_or(0, String::len)),
-        Some(messages::Geometry::Symbol(symbol)) => symbol.name.len(),
+        Some(messages::Geometry::Symbol(symbol)) => symbol
+            .name
+            .len()
+            .saturating_add(symbol.namespace.as_ref().map_or(0, String::len)),
         Some(messages::Geometry::Leader(leader)) => leader
             .path
             .len()
@@ -809,6 +815,11 @@ fn count_geometry(value: Option<&messages::Geometry>, cx: &mut Cx<'_>) -> Result
             .fold(callout.branches.len(), usize::saturating_add)
             .saturating_add(callout.text.as_ref().map_or(0, String::len))
             .saturating_add(callout.symbol.as_ref().map_or(0, String::len)),
+        Some(messages::Geometry::Underlay(underlay)) => underlay
+            .path
+            .len()
+            .saturating_add(underlay.page.as_ref().map_or(0, String::len))
+            .saturating_add(underlay.clip.as_ref().map_or(0, |c| c.vertices.len())),
         _ => 0,
     };
     cx.check(Kind::Work, u64::try_from(size).unwrap_or(u64::MAX))
@@ -819,16 +830,38 @@ fn count_geometry(value: Option<&messages::Geometry>, cx: &mut Cx<'_>) -> Result
                 messages::HatchBoundary::Polyline(line) => line
                     .points
                     .len()
-                    .saturating_add(line.bulges.as_ref().map_or(0, Vec::len)),
+                    .saturating_add(line.bulges.as_ref().map_or(0, Vec::len))
+                    .saturating_add(line.vertex_widths.as_ref().map_or(0, Vec::len)),
                 messages::HatchBoundary::Circle(circle) => circle.center.len(),
+                messages::HatchBoundary::Edges(edges) => edges.edges.len(),
             };
-            cx.check(Kind::Work, size as u64)
-                .map_err(|stop| stopped(cx, stop))?;
-            if let messages::HatchBoundary::Polyline(line) = &path.boundary {
-                for point in &line.points {
-                    cx.check(Kind::Work, point.len() as u64)
-                        .map_err(|stop| stopped(cx, stop))?;
+            cx.check(
+                Kind::Work,
+                (size as u64).saturating_add(path.sources.as_ref().map_or(0, Vec::len) as u64),
+            )
+            .map_err(|stop| stopped(cx, stop))?;
+            match &path.boundary {
+                messages::HatchBoundary::Polyline(line) => {
+                    for point in &line.points {
+                        cx.check(Kind::Work, point.len() as u64)
+                            .map_err(|stop| stopped(cx, stop))?;
+                    }
                 }
+                messages::HatchBoundary::Edges(edges) => {
+                    for edge in &edges.edges {
+                        if let messages::HatchEdge::Spline(spline) = edge {
+                            let n = spline
+                                .control
+                                .len()
+                                .saturating_add(spline.knots.len())
+                                .saturating_add(spline.weights.as_ref().map_or(0, Vec::len))
+                                .saturating_add(spline.fit.as_ref().map_or(0, Vec::len));
+                            cx.check(Kind::Work, n as u64)
+                                .map_err(|stop| stopped(cx, stop))?;
+                        }
+                    }
+                }
+                messages::HatchBoundary::Circle(_) => {}
             }
         }
         if let Some(pattern) = &hatch.pattern {
@@ -846,6 +879,13 @@ fn count_geometry(value: Option<&messages::Geometry>, cx: &mut Cx<'_>) -> Result
                 cx.check(Kind::Work, size as u64)
                     .map_err(|stop| stopped(cx, stop))?;
             }
+        }
+        if let Some(gradient) = &hatch.gradient {
+            cx.check(
+                Kind::Work,
+                (gradient.name.len() as u64).saturating_add(gradient.colors.len() as u64),
+            )
+            .map_err(|stop| stopped(cx, stop))?;
         }
         for point in hatch.seeds.iter().flatten() {
             cx.check(Kind::Work, point.len() as u64)
@@ -872,7 +912,8 @@ fn count_geometry(value: Option<&messages::Geometry>, cx: &mut Cx<'_>) -> Result
         for cell in &table.cells {
             let size = 1_usize
                 .saturating_add(cell.text.as_ref().map_or(0, String::len))
-                .saturating_add(cell.symbol.as_ref().map_or(0, String::len));
+                .saturating_add(cell.symbol.as_ref().map_or(0, String::len))
+                .saturating_add(cell.symbol_namespace.as_ref().map_or(0, String::len));
             cx.check(Kind::Work, u64::try_from(size).unwrap_or(u64::MAX))
                 .map_err(|stop| stopped(cx, stop))?;
         }

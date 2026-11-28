@@ -6114,7 +6114,7 @@ public final class Messages {
             return this;
         }
 
-        /** 空間か用紙の ID（space/0・sheet/h22 など）。書けば、その空間か用紙の要素だけを返す。記号の定義の空間（space/h1F など。BLOCK のハンドルから作る、決定 0156）も指せ、書かなければ定義の中の要素は返さない。ない ID なら要素を返さない。マイナーバージョン 31 から（決定 0177） */
+        /** 空間か用紙の ID（space/0・sheet/h22 など）。書けば、その空間か用紙の要素だけを返す。記号の定義の空間（space/h1F など。BLOCK のハンドルから作る、決定 0156）も指せ、書かなければ定義の中の要素は返さない。ない ID なら要素を返さない。view とは同時に指定できない。マイナーバージョン 31 から（決定 0177） */
         public String getPlace() {
             return Json.read(json.get("place"), Json::string);
         }
@@ -6122,6 +6122,17 @@ public final class Messages {
         /** {@link #getPlace()} を書く。null ならフィールドを除く */
         public EntitiesRequest withPlace(String value) {
             put("place", value);
+            return this;
+        }
+
+        /** 用紙上のビュー ID（sheet/0/view/0・sheet/h22/view/1 など。drawing の sheets[].id と /view/ と view_details の 0 始まりの添字で組む）。指定したビューが参照するモデル空間から、そのビューで見えるレイヤ（非表示・フリーズ・ビュー固有の非表示を除く）にあり、切り抜き範囲と重なるか接する要素だけを入力の順で返す。切り抜きが空なら可視レイヤの全要素を返す。place とは同時に指定できない。不正な ID や存在しないビューは call.value.invalid で失敗する。マイナーバージョン 125 から */
+        public String getView() {
+            return Json.read(json.get("view"), Json::string);
+        }
+
+        /** {@link #getView()} を書く。null ならフィールドを除く */
+        public EntitiesRequest withView(String value) {
+            put("view", value);
             return this;
         }
 
@@ -6391,7 +6402,7 @@ public final class Messages {
             return this;
         }
 
-        /** 形の値。線分・円・円弧・楕円・幅を持たない折れ線・1 点か 2 点の間に置く文字・書式つきの文字・ブロックの記号・制御点かフィット点で決まるスプライン・寸法・引出線（LEADER）・点・引出線つきの注記・表（ACAD_TABLE）だけが持つ。apply の replace と add に渡せる形（決定 0139）。マイナーバージョン 10 から */
+        /** 形の値。Drawing2D の全 14 種類の要素（線分・円・曲線（円弧・楕円・スプライン・クロソイド）・折れ線・文字・書式つきの文字・寸法・引出線・引出線つきの注記・表・アンダーレイ・記号・ハッチング・点）を返す。点と違う座標の系の長さを持つ形など、形の値で表せない壊れた値だけは省いて drawing.entity-geometry.unsupported を診断する。apply の replace・add で書ける範囲は各形の説明に従う（決定 0139）。マイナーバージョン 10 から、全種類への拡張はマイナーバージョン 125 から */
         public Geometry getGeometry() {
             return Json.read(json.get("geometry"), Geometry::of);
         }
@@ -7109,9 +7120,19 @@ public final class Messages {
         public HatchGeometry asHatchGeometry() {
             return "hatch".equals(json.get("shape")) ? new HatchGeometry(json) : null;
         }
+
+        /** shape が clothoid の形なら、そのビュー。違えば null */
+        public ClothoidGeometry asClothoidGeometry() {
+            return "clothoid".equals(json.get("shape")) ? new ClothoidGeometry(json) : null;
+        }
+
+        /** shape が underlay の形なら、そのビュー。違えば null */
+        public UnderlayGeometry asUnderlayGeometry() {
+            return "underlay".equals(json.get("shape")) ? new UnderlayGeometry(json) : null;
+        }
     }
 
-    /** 非連動のハッチング。閉じた折れ線（膨らみ付き）と円を境界にできる。塗りは単色か、線の定義を明示した模様。参照・勾配・自動検出した境界は扱わない。DXF と DWG に追加できる。置き換え・変換はまだ扱わない。entities は用紙上の模様を返さない。用紙への模様の追加は、原点が 0 で 1 単位が 1 mm のときに限る。マイナーバージョン 75 から */
+    /** ハッチング（塗りつぶし・SOLID・TRACE・模様・グラデーション）。entities は連動・辺の並びの境界・グラデーション・用紙上の模様・境界の出所も含めて返す（マイナーバージョン 125 から）。apply（DXF と DWG への追加）は従来どおり非連動で、閉じた折れ線（膨らみ付き）と円の境界、単色か線の定義を明示した模様だけを受ける。用紙への模様の追加は原点が 0 で 1 単位が 1 mm のときに限る。マイナーバージョン 75 から */
     public static final class HatchGeometry extends Message {
         /** 読んだ JSON のオブジェクトを包む */
         public HatchGeometry(Map<String, Object> json) {
@@ -7141,7 +7162,7 @@ public final class Messages {
             return this;
         }
 
-        /** 境界の輪。入力の順。1 つ以上 */
+        /** 境界の輪。入力の順。apply では 1 つ以上 */
         public List<HatchLoop> getLoops() {
             return Json.read(json.get("loops"), v0 -> Json.list(v0, HatchLoop::of));
         }
@@ -7185,6 +7206,39 @@ public final class Messages {
             return this;
         }
 
+        /** fill が gradient のときだけ持つグラデーションの定義。entities の読み取り専用。マイナーバージョン 125 から */
+        public HatchGradient getGradient() {
+            return Json.read(json.get("gradient"), HatchGradient::of);
+        }
+
+        /** {@link #getGradient()} を書く。null ならフィールドを除く */
+        public HatchGeometry withGradient(HatchGradient value) {
+            put("gradient", value);
+            return this;
+        }
+
+        /** 用紙上のハッチングで、模様の長さが図面の単位のままであることを示す。真のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から */
+        public Boolean getPatternInDrawingUnits() {
+            return Json.read(json.get("pattern_in_drawing_units"), Json::bool);
+        }
+
+        /** {@link #getPatternInDrawingUnits()} を書く。null ならフィールドを除く */
+        public HatchGeometry withPatternInDrawingUnits(Boolean value) {
+            put("pattern_in_drawing_units", value);
+            return this;
+        }
+
+        /** 境界を作った要素に合わせて境界を作り直すか。真のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から */
+        public Boolean getAssociative() {
+            return Json.read(json.get("associative"), Json::bool);
+        }
+
+        /** {@link #getAssociative()} を書く。null ならフィールドを除く */
+        public HatchGeometry withAssociative(Boolean value) {
+            put("associative", value);
+            return this;
+        }
+
         /** 境界を探した点 [[X, Y], ...]。書かなければ空 */
         public List<List<Double>> getSeeds() {
             return Json.read(json.get("seeds"), v0 -> Json.list(v0, v1 -> Json.list(v1, Json::number)));
@@ -7197,7 +7251,7 @@ public final class Messages {
         }
     }
 
-    /** ハッチングの境界の輪。参照を持たない */
+    /** ハッチングの境界の輪 */
     public static final class HatchLoop extends Message {
         /** 読んだ JSON のオブジェクトを包む */
         public HatchLoop(Map<String, Object> json) {
@@ -7215,7 +7269,7 @@ public final class Messages {
             super(new LinkedHashMap<String, Object>());
         }
 
-        /** 閉じた折れ線か円 */
+        /** 折れ線・円・辺の並び */
         public HatchBoundary getBoundary() {
             return Json.read(json.get("boundary"), HatchBoundary::of);
         }
@@ -7247,9 +7301,42 @@ public final class Messages {
             put("outermost", value);
             return this;
         }
+
+        /** 境界を探して作った輪か。真のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から */
+        public Boolean getDerived() {
+            return Json.read(json.get("derived"), Json::bool);
+        }
+
+        /** {@link #getDerived()} を書く。null ならフィールドを除く */
+        public HatchLoop withDerived(Boolean value) {
+            put("derived", value);
+            return this;
+        }
+
+        /** 文字の枠か。真のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から */
+        public Boolean getTextBox() {
+            return Json.read(json.get("text_box"), Json::bool);
+        }
+
+        /** {@link #getTextBox()} を書く。null ならフィールドを除く */
+        public HatchLoop withTextBox(Boolean value) {
+            put("text_box", value);
+            return this;
+        }
+
+        /** 輪を作った要素の出所。入力の順。空のときは省く。entities の読み取り専用。マイナーバージョン 125 から */
+        public List<Source> getSources() {
+            return Json.read(json.get("sources"), v0 -> Json.list(v0, Source::of));
+        }
+
+        /** {@link #getSources()} を書く。null ならフィールドを除く */
+        public HatchLoop withSources(List<Source> value) {
+            put("sources", value);
+            return this;
+        }
     }
 
-    /** 輪の形。折れ線は closed が真で頂点が 2 つ以上。最後の点から最初の点へ結ぶ */
+    /** 輪の形。折れ線・円・辺の並び。apply では closed が真で頂点が 2 つ以上の折れ線と円だけを受ける */
     public static final class HatchBoundary extends Message {
         /** 読んだ JSON のオブジェクトを包む */
         public HatchBoundary(Map<String, Object> json) {
@@ -7271,6 +7358,92 @@ public final class Messages {
         public CircleGeometry asCircleGeometry() {
             return "circle".equals(json.get("shape")) ? new CircleGeometry(json) : null;
         }
+
+        /** shape が edges の形なら、そのビュー。違えば null */
+        public HatchEdgesBoundary asHatchEdgesBoundary() {
+            return "edges".equals(json.get("shape")) ? new HatchEdgesBoundary(json) : null;
+        }
+    }
+
+    /** 辺の並びで表すハッチングの境界の輪。entities の読み取り専用。マイナーバージョン 125 から */
+    public static final class HatchEdgesBoundary extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public HatchEdgesBoundary(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static HatchEdgesBoundary of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new HatchEdgesBoundary(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public HatchEdgesBoundary() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("shape", "edges");
+        }
+
+        /** 境界の種類 */
+        public String getShape() {
+            return Json.read(json.get("shape"), Json::string);
+        }
+
+        /** {@link #getShape()} を書く。null ならフィールドを除く */
+        public HatchEdgesBoundary withShape(String value) {
+            put("shape", value);
+            return this;
+        }
+
+        /** 輪をなす辺の並び。入力の順 */
+        public List<HatchEdge> getEdges() {
+            return Json.read(json.get("edges"), v0 -> Json.list(v0, HatchEdge::of));
+        }
+
+        /** {@link #getEdges()} を書く。null ならフィールドを除く */
+        public HatchEdgesBoundary withEdges(List<HatchEdge> value) {
+            put("edges", value);
+            return this;
+        }
+    }
+
+    /** ハッチングの境界をなす 1 本の辺。shape の値で形が決まる */
+    public static final class HatchEdge extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public HatchEdge(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static HatchEdge of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new HatchEdge(json);
+        }
+
+        /** shape が line の形なら、そのビュー。違えば null */
+        public LineGeometry asLineGeometry() {
+            return "line".equals(json.get("shape")) ? new LineGeometry(json) : null;
+        }
+
+        /** shape が arc の形なら、そのビュー。違えば null */
+        public ArcGeometry asArcGeometry() {
+            return "arc".equals(json.get("shape")) ? new ArcGeometry(json) : null;
+        }
+
+        /** shape が ellipse の形なら、そのビュー。違えば null */
+        public EllipseGeometry asEllipseGeometry() {
+            return "ellipse".equals(json.get("shape")) ? new EllipseGeometry(json) : null;
+        }
+
+        /** shape が spline の形なら、そのビュー。違えば null */
+        public SplineGeometry asSplineGeometry() {
+            return "spline".equals(json.get("shape")) ? new SplineGeometry(json) : null;
+        }
+
+        /** shape が clothoid の形なら、そのビュー。違えば null */
+        public ClothoidGeometry asClothoidGeometry() {
+            return "clothoid".equals(json.get("shape")) ? new ClothoidGeometry(json) : null;
+        }
     }
 
     /**
@@ -7289,7 +7462,7 @@ public final class Messages {
     }
 
     /**
-     * solid は要素の色で塗り、pattern は線の組で埋める
+     * solid は要素の色で塗り、pattern は線の組で埋め、gradient はグラデーションで塗る（マイナーバージョン 125 から）
      *
      * 列挙の値。知らない値も受け取る
      */
@@ -7299,6 +7472,82 @@ public final class Messages {
         public static final String SOLID = "solid";
 
         public static final String PATTERN = "pattern";
+
+        public static final String GRADIENT = "gradient";
+    }
+
+    /** ハッチングのグラデーションの定義。マイナーバージョン 125 から */
+    public static final class HatchGradient extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public HatchGradient(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static HatchGradient of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new HatchGradient(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public HatchGradient() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 元の名前。翻訳しない */
+        public String getName() {
+            return Json.read(json.get("name"), Json::string);
+        }
+
+        /** {@link #getName()} を書く。null ならフィールドを除く */
+        public HatchGradient withName(String value) {
+            put("name", value);
+            return this;
+        }
+
+        /** 回転（度） */
+        public Double getAngle() {
+            return Json.read(json.get("angle"), Json::number);
+        }
+
+        /** {@link #getAngle()} を書く。null ならフィールドを除く */
+        public HatchGradient withAngle(Double value) {
+            put("angle", value);
+            return this;
+        }
+
+        /** 中心からのずれ。0 は中心 */
+        public Double getShift() {
+            return Json.read(json.get("shift"), Json::number);
+        }
+
+        /** {@link #getShift()} を書く。null ならフィールドを除く */
+        public HatchGradient withShift(Double value) {
+            put("shift", value);
+            return this;
+        }
+
+        /** 色の RGB [[R, G, B], ...]。入力の順 */
+        public List<List<Long>> getColors() {
+            return Json.read(json.get("colors"), v0 -> Json.list(v0, v1 -> Json.list(v1, Json::integer)));
+        }
+
+        /** {@link #getColors()} を書く。null ならフィールドを除く */
+        public HatchGradient withColors(List<List<Long>> value) {
+            put("colors", value);
+            return this;
+        }
+
+        /** 1 色で塗るときの色の濃さ。2 色なら省く */
+        public Double getTint() {
+            return Json.read(json.get("tint"), Json::number);
+        }
+
+        /** {@link #getTint()} を書く。null ならフィールドを除く */
+        public HatchGradient withTint(Double value) {
+            put("tint", value);
+            return this;
+        }
     }
 
     /** 模様の名前と線の定義。外部の定義ファイルを読まず、lines の値を使う */
@@ -7570,7 +7819,7 @@ public final class Messages {
         }
     }
 
-    /** 円弧。始まりの角度から終わりの角度へ、反時計回りにたどる */
+    /** 円弧。始まりの角度から終わりの角度へ、反時計回りにたどる（ハッチングの境界の辺では counterclockwise が偽のとき時計回り） */
     public static final class ArcGeometry extends Message {
         /** 読んだ JSON のオブジェクトを包む */
         public ArcGeometry(Map<String, Object> json) {
@@ -7643,9 +7892,20 @@ public final class Messages {
             put("end_angle", value);
             return this;
         }
+
+        /** 反時計回りにたどるか。省けば真。ハッチングの境界の辺が時計回りのときだけ偽を返す。apply では真または省略だけを受ける。マイナーバージョン 125 から */
+        public Boolean getCounterclockwise() {
+            return Json.read(json.get("counterclockwise"), Json::bool);
+        }
+
+        /** {@link #getCounterclockwise()} を書く。null ならフィールドを除く */
+        public ArcGeometry withCounterclockwise(Boolean value) {
+            put("counterclockwise", value);
+            return this;
+        }
     }
 
-    /** 楕円か楕円の弧。始まりの角度から終わりの角度へ、反時計回りにたどる。閉じた楕円は 0 度から 360 度。マイナーバージョン 11 から */
+    /** 楕円か楕円の弧。始まりの角度から終わりの角度へ、反時計回りにたどる（ハッチングの境界の辺では counterclockwise が偽のとき時計回り）。閉じた楕円は 0 度から 360 度。マイナーバージョン 11 から */
     public static final class EllipseGeometry extends Message {
         /** 読んだ JSON のオブジェクトを包む */
         public EllipseGeometry(Map<String, Object> json) {
@@ -7729,9 +7989,504 @@ public final class Messages {
             put("end_angle", value);
             return this;
         }
+
+        /** 反時計回りにたどるか。省けば真。ハッチングの境界の辺が時計回りのときだけ偽を返す。apply では真または省略だけを受ける。マイナーバージョン 125 から */
+        public Boolean getCounterclockwise() {
+            return Json.read(json.get("counterclockwise"), Json::bool);
+        }
+
+        /** {@link #getCounterclockwise()} を書く。null ならフィールドを除く */
+        public EllipseGeometry withCounterclockwise(Boolean value) {
+            put("counterclockwise", value);
+            return this;
+        }
     }
 
-    /** 頂点を結んだ折れ線。幅は持たない */
+    /** クロソイド（決定 0123）。原点（曲率が 0 の点）からの長さ s の点での接線の向きは、原点での向きから s²/2A² ラジアンだけ曲がる向きへ回る。entities の読み取り専用で、apply ではまだ書けない。マイナーバージョン 125 から */
+    public static final class ClothoidGeometry extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public ClothoidGeometry(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static ClothoidGeometry of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new ClothoidGeometry(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public ClothoidGeometry() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("shape", "clothoid");
+        }
+
+        /** 形の種類 */
+        public String getShape() {
+            return Json.read(json.get("shape"), Json::string);
+        }
+
+        /** {@link #getShape()} を書く。null ならフィールドを除く */
+        public ClothoidGeometry withShape(String value) {
+            put("shape", value);
+            return this;
+        }
+
+        /** 原点 [X, Y] */
+        public List<Double> getOrigin() {
+            return Json.read(json.get("origin"), v0 -> Json.list(v0, Json::number));
+        }
+
+        /** {@link #getOrigin()} を書く。null ならフィールドを除く */
+        public ClothoidGeometry withOrigin(List<Double> value) {
+            put("origin", value);
+            return this;
+        }
+
+        /** パラメーター A。0 より大きい */
+        public Double getParameter() {
+            return Json.read(json.get("parameter"), Json::number);
+        }
+
+        /** {@link #getParameter()} を書く。null ならフィールドを除く */
+        public ClothoidGeometry withParameter(Double value) {
+            put("parameter", value);
+            return this;
+        }
+
+        /** 原点での接線の向き（度） */
+        public Double getAngle() {
+            return Json.read(json.get("angle"), Json::number);
+        }
+
+        /** {@link #getAngle()} を書く。null ならフィールドを除く */
+        public ClothoidGeometry withAngle(Double value) {
+            put("angle", value);
+            return this;
+        }
+
+        /** 反時計回り（左）に曲がるか */
+        public Boolean getCounterclockwise() {
+            return Json.read(json.get("counterclockwise"), Json::bool);
+        }
+
+        /** {@link #getCounterclockwise()} を書く。null ならフィールドを除く */
+        public ClothoidGeometry withCounterclockwise(Boolean value) {
+            put("counterclockwise", value);
+            return this;
+        }
+
+        /** 原点からの始まりの長さ。原点より手前は負 */
+        public Double getStart() {
+            return Json.read(json.get("start"), Json::number);
+        }
+
+        /** {@link #getStart()} を書く。null ならフィールドを除く */
+        public ClothoidGeometry withStart(Double value) {
+            put("start", value);
+            return this;
+        }
+
+        /** 原点からの終わりの長さ。原点より手前は負 */
+        public Double getEnd() {
+            return Json.read(json.get("end"), Json::number);
+        }
+
+        /** {@link #getEnd()} を書く。null ならフィールドを除く */
+        public ClothoidGeometry withEnd(Double value) {
+            put("end", value);
+            return this;
+        }
+    }
+
+    /** ラスター画像や外部アンダーレイ（PDF・DWF・DGN、決定 0114）。資源は参照名で返し、コアは外部ファイルを開かない。entities の読み取り専用で、apply ではまだ書けない。マイナーバージョン 125 から */
+    public static final class UnderlayGeometry extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public UnderlayGeometry(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static UnderlayGeometry of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new UnderlayGeometry(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public UnderlayGeometry() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("shape", "underlay");
+        }
+
+        /** 形の種類 */
+        public String getShape() {
+            return Json.read(json.get("shape"), Json::string);
+        }
+
+        /** {@link #getShape()} を書く。null ならフィールドを除く */
+        public UnderlayGeometry withShape(String value) {
+            put("shape", value);
+            return this;
+        }
+
+        /** 資源の種類 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public UnderlayGeometry withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** 元の参照名（ファイルのパスなど）。翻訳も正規化もしない */
+        public String getPath() {
+            return Json.read(json.get("path"), Json::string);
+        }
+
+        /** {@link #getPath()} を書く。null ならフィールドを除く */
+        public UnderlayGeometry withPath(String value) {
+            put("path", value);
+            return this;
+        }
+
+        /** 資源の中のページなど。元の形式が持たなければ省く */
+        public String getPage() {
+            return Json.read(json.get("page"), Json::string);
+        }
+
+        /** {@link #getPage()} を書く。null ならフィールドを除く */
+        public UnderlayGeometry withPage(String value) {
+            put("page", value);
+            return this;
+        }
+
+        /** 置き方 */
+        public UnderlayFrame getFrame() {
+            return Json.read(json.get("frame"), UnderlayFrame::of);
+        }
+
+        /** {@link #getFrame()} を書く。null ならフィールドを除く */
+        public UnderlayGeometry withFrame(UnderlayFrame value) {
+            put("frame", value);
+            return this;
+        }
+
+        /** 切り抜き。頂点は元の形式のアンダーレイの座標。切り抜かなければ省く */
+        public GeometryClip getClip() {
+            return Json.read(json.get("clip"), GeometryClip::of);
+        }
+
+        /** {@link #getClip()} を書く。null ならフィールドを除く */
+        public UnderlayGeometry withClip(GeometryClip value) {
+            put("clip", value);
+            return this;
+        }
+
+        /** 表示するか */
+        public Boolean getVisible() {
+            return Json.read(json.get("visible"), Json::bool);
+        }
+
+        /** {@link #getVisible()} を書く。null ならフィールドを除く */
+        public UnderlayGeometry withVisible(Boolean value) {
+            put("visible", value);
+            return this;
+        }
+    }
+
+    /**
+     * アンダーレイの資源の種類
+     *
+     * 列挙の値。知らない値も受け取る
+     */
+    public static final class UnderlayKind {
+        private UnderlayKind() {}
+
+        public static final String IMAGE = "image";
+
+        public static final String PDF = "pdf";
+
+        public static final String DWF = "dwf";
+
+        public static final String DGN = "dgn";
+    }
+
+    /** アンダーレイの置き方。kind の値で形が決まる */
+    public static final class UnderlayFrame extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public UnderlayFrame(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static UnderlayFrame of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new UnderlayFrame(json);
+        }
+
+        /** kind が pixels の形なら、そのビュー。違えば null */
+        public UnderlayPixelsFrame asUnderlayPixelsFrame() {
+            return "pixels".equals(json.get("kind")) ? new UnderlayPixelsFrame(json) : null;
+        }
+
+        /** kind が corners の形なら、そのビュー。違えば null */
+        public UnderlayCornersFrame asUnderlayCornersFrame() {
+            return "corners".equals(json.get("kind")) ? new UnderlayCornersFrame(json) : null;
+        }
+
+        /** kind が scaled の形なら、そのビュー。違えば null */
+        public UnderlayScaledFrame asUnderlayScaledFrame() {
+            return "scaled".equals(json.get("kind")) ? new UnderlayScaledFrame(json) : null;
+        }
+    }
+
+    /** 画素の格子。元の形式が持つ画素の数と、左下・右下・左上の角 */
+    public static final class UnderlayPixelsFrame extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public UnderlayPixelsFrame(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static UnderlayPixelsFrame of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new UnderlayPixelsFrame(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public UnderlayPixelsFrame() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("kind", "pixels");
+        }
+
+        /** 置き方の種類 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public UnderlayPixelsFrame withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** 画素の数 [横, 縦] */
+        public List<Double> getSize() {
+            return Json.read(json.get("size"), v0 -> Json.list(v0, Json::number));
+        }
+
+        /** {@link #getSize()} を書く。null ならフィールドを除く */
+        public UnderlayPixelsFrame withSize(List<Double> value) {
+            put("size", value);
+            return this;
+        }
+
+        /** 左下の角 [X, Y] */
+        public List<Double> getOrigin() {
+            return Json.read(json.get("origin"), v0 -> Json.list(v0, Json::number));
+        }
+
+        /** {@link #getOrigin()} を書く。null ならフィールドを除く */
+        public UnderlayPixelsFrame withOrigin(List<Double> value) {
+            put("origin", value);
+            return this;
+        }
+
+        /** 右下の角 [X, Y] */
+        public List<Double> getRight() {
+            return Json.read(json.get("right"), v0 -> Json.list(v0, Json::number));
+        }
+
+        /** {@link #getRight()} を書く。null ならフィールドを除く */
+        public UnderlayPixelsFrame withRight(List<Double> value) {
+            put("right", value);
+            return this;
+        }
+
+        /** 左上の角 [X, Y] */
+        public List<Double> getTop() {
+            return Json.read(json.get("top"), v0 -> Json.list(v0, Json::number));
+        }
+
+        /** {@link #getTop()} を書く。null ならフィールドを除く */
+        public UnderlayPixelsFrame withTop(List<Double> value) {
+            put("top", value);
+            return this;
+        }
+    }
+
+    /** 内容の全体を、左下・右下・左上の角の平行四辺形に収める置き方 */
+    public static final class UnderlayCornersFrame extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public UnderlayCornersFrame(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static UnderlayCornersFrame of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new UnderlayCornersFrame(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public UnderlayCornersFrame() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("kind", "corners");
+        }
+
+        /** 置き方の種類 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public UnderlayCornersFrame withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** 左下の角 [X, Y] */
+        public List<Double> getOrigin() {
+            return Json.read(json.get("origin"), v0 -> Json.list(v0, Json::number));
+        }
+
+        /** {@link #getOrigin()} を書く。null ならフィールドを除く */
+        public UnderlayCornersFrame withOrigin(List<Double> value) {
+            put("origin", value);
+            return this;
+        }
+
+        /** 右下の角 [X, Y] */
+        public List<Double> getRight() {
+            return Json.read(json.get("right"), v0 -> Json.list(v0, Json::number));
+        }
+
+        /** {@link #getRight()} を書く。null ならフィールドを除く */
+        public UnderlayCornersFrame withRight(List<Double> value) {
+            put("right", value);
+            return this;
+        }
+
+        /** 左上の角 [X, Y] */
+        public List<Double> getTop() {
+            return Json.read(json.get("top"), v0 -> Json.list(v0, Json::number));
+        }
+
+        /** {@link #getTop()} を書く。null ならフィールドを除く */
+        public UnderlayCornersFrame withTop(List<Double> value) {
+            put("top", value);
+            return this;
+        }
+    }
+
+    /** 資源の内容の座標を、尺度・回転・移動で写す置き方 */
+    public static final class UnderlayScaledFrame extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public UnderlayScaledFrame(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static UnderlayScaledFrame of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new UnderlayScaledFrame(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public UnderlayScaledFrame() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("kind", "scaled");
+        }
+
+        /** 置き方の種類 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public UnderlayScaledFrame withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** 内容の原点を置く点 [X, Y] */
+        public List<Double> getOrigin() {
+            return Json.read(json.get("origin"), v0 -> Json.list(v0, Json::number));
+        }
+
+        /** {@link #getOrigin()} を書く。null ならフィールドを除く */
+        public UnderlayScaledFrame withOrigin(List<Double> value) {
+            put("origin", value);
+            return this;
+        }
+
+        /** 内容の 1 単位の X と Y の長さ [X, Y] */
+        public List<Double> getScale() {
+            return Json.read(json.get("scale"), v0 -> Json.list(v0, Json::number));
+        }
+
+        /** {@link #getScale()} を書く。null ならフィールドを除く */
+        public UnderlayScaledFrame withScale(List<Double> value) {
+            put("scale", value);
+            return this;
+        }
+
+        /** 回転（度、反時計回り） */
+        public Double getRotation() {
+            return Json.read(json.get("rotation"), Json::number);
+        }
+
+        /** {@link #getRotation()} を書く。null ならフィールドを除く */
+        public UnderlayScaledFrame withRotation(Double value) {
+            put("rotation", value);
+            return this;
+        }
+    }
+
+    /** アンダーレイの切り抜き。vertices が 2 つなら向かい合う角の長方形 */
+    public static final class GeometryClip extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public GeometryClip(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static GeometryClip of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new GeometryClip(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public GeometryClip() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 境界の頂点 [[X, Y], ...] */
+        public List<List<Double>> getVertices() {
+            return Json.read(json.get("vertices"), v0 -> Json.list(v0, v1 -> Json.list(v1, Json::number)));
+        }
+
+        /** {@link #getVertices()} を書く。null ならフィールドを除く */
+        public GeometryClip withVertices(List<List<Double>> value) {
+            put("vertices", value);
+            return this;
+        }
+
+        /** 境界の内側を隠すか */
+        public Boolean getInverted() {
+            return Json.read(json.get("inverted"), Json::bool);
+        }
+
+        /** {@link #getInverted()} を書く。null ならフィールドを除く */
+        public GeometryClip withInverted(Boolean value) {
+            put("inverted", value);
+            return this;
+        }
+    }
+
+    /** 頂点を結んだ折れ線。entities は一定の幅（width）と頂点ごとの幅（vertex_widths）も返す（マイナーバージョン 125 から）。apply の add は幅を持たない折れ線だけを受ける */
     public static final class PolylineGeometry extends Message {
         /** 読んだ JSON のオブジェクトを包む */
         public PolylineGeometry(Map<String, Object> json) {
@@ -7761,7 +8516,7 @@ public final class Messages {
             return this;
         }
 
-        /** 頂点の [X, Y] の並び。2 つ以上 */
+        /** 頂点の [X, Y] の並び。apply では 2 つ以上 */
         public List<List<Double>> getPoints() {
             return Json.read(json.get("points"), v0 -> Json.list(v0, v1 -> Json.list(v1, Json::number)));
         }
@@ -7791,6 +8546,28 @@ public final class Messages {
         /** {@link #getClosed()} を書く。null ならフィールドを除く */
         public PolylineGeometry withClosed(Boolean value) {
             put("closed", value);
+            return this;
+        }
+
+        /** 一定の幅。幅を持たないときは省く。apply の add では書けず、replace では元と同じ値か省略だけを受ける。マイナーバージョン 125 から */
+        public Double getWidth() {
+            return Json.read(json.get("width"), Json::number);
+        }
+
+        /** {@link #getWidth()} を書く。null ならフィールドを除く */
+        public PolylineGeometry withWidth(Double value) {
+            put("width", value);
+            return this;
+        }
+
+        /** 頂点ごとの次の頂点までの始まりと終わりの幅 [[始端幅, 終端幅], ...]。幅を持たないときは省く。entities の読み取り専用。マイナーバージョン 125 から */
+        public List<List<Double>> getVertexWidths() {
+            return Json.read(json.get("vertex_widths"), v0 -> Json.list(v0, v1 -> Json.list(v1, Json::number)));
+        }
+
+        /** {@link #getVertexWidths()} を書く。null ならフィールドを除く */
+        public PolylineGeometry withVertexWidths(List<List<Double>> value) {
+            put("vertex_widths", value);
             return this;
         }
     }
@@ -8157,7 +8934,7 @@ public final class Messages {
         }
     }
 
-    /** スプライン（NURBS）。制御点で決まるもの（マイナーバージョン 15 から）と、フィット点で決まるもの（マイナーバージョン 18 から）がある。フィット点で決まるものは、ノットと制御点を空にし、フィット点（fit）と、あれば両端の接線を持つ。元の図形に制御点やノットもあるときは形の値を返さず、置き換えない。置き換えでは、制御点で決まるものとフィット点で決まるものを入れ替えない */
+    /** スプライン（NURBS）。制御点で決まるもの（マイナーバージョン 15 から）と、フィット点で決まるもの（マイナーバージョン 18 から）がある。entities は制御点とフィット点の両方を持つスプラインや接線付きのスプラインもそのまま返す（マイナーバージョン 125 から）。apply は従来どおり制御点だけかフィット点だけ（非ゼロの接線）のスプラインを受け、置き換えでは両者を入れ替えない */
     public static final class SplineGeometry extends Message {
         /** 読んだ JSON のオブジェクトを包む */
         public SplineGeometry(Map<String, Object> json) {
@@ -8198,7 +8975,7 @@ public final class Messages {
             return this;
         }
 
-        /** ノットの並び。周期的でなければ、制御点の数と次数と 1 の和の数。フィット点で決まるものは空 */
+        /** ノットの並び。周期的でなければ、制御点の数と次数と 1 の和の数。フィット点だけで決まるものは空 */
         public List<Double> getKnots() {
             return Json.read(json.get("knots"), v0 -> Json.list(v0, Json::number));
         }
@@ -8209,7 +8986,7 @@ public final class Messages {
             return this;
         }
 
-        /** 制御点の [X, Y] の並び。次数より多い。フィット点で決まるものは空 */
+        /** 制御点の [X, Y] の並び。次数より多い。フィット点だけで決まるものは空 */
         public List<List<Double>> getControl() {
             return Json.read(json.get("control"), v0 -> Json.list(v0, v1 -> Json.list(v1, Json::number)));
         }
@@ -8231,7 +9008,7 @@ public final class Messages {
             return this;
         }
 
-        /** フィット点の [X, Y] の並び。2 つ以上。書けば、ノットと制御点は空で、重みは書かない。マイナーバージョン 18 から */
+        /** フィット点の [X, Y] の並び。apply では 2 つ以上で、ノットと制御点は空・重みなし。マイナーバージョン 18 から */
         public List<List<Double>> getFit() {
             return Json.read(json.get("fit"), v0 -> Json.list(v0, v1 -> Json.list(v1, Json::number)));
         }
@@ -8242,7 +9019,7 @@ public final class Messages {
             return this;
         }
 
-        /** フィット点で決まるスプラインの、始まりの接線の向き [X, Y]。0 でない。書かなければ読む側が決める。マイナーバージョン 18 から */
+        /** 始まりの接線の向き [X, Y]。apply ではフィット点で決まるスプラインの 0 でない向きだけを受ける。マイナーバージョン 18 から */
         public List<Double> getStartTangent() {
             return Json.read(json.get("start_tangent"), v0 -> Json.list(v0, Json::number));
         }
@@ -8253,7 +9030,7 @@ public final class Messages {
             return this;
         }
 
-        /** フィット点で決まるスプラインの、終わりの接線の向き [X, Y]。0 でない。書かなければ読む側が決める。マイナーバージョン 18 から */
+        /** 終わりの接線の向き [X, Y]。apply ではフィット点で決まるスプラインの 0 でない向きだけを受ける。マイナーバージョン 18 から */
         public List<Double> getEndTangent() {
             return Json.read(json.get("end_tangent"), v0 -> Json.list(v0, Json::number));
         }
@@ -9080,6 +9857,17 @@ public final class Messages {
             return this;
         }
 
+        /** 記号の定義の名前空間。dxf.block 以外の名前空間のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から */
+        public String getSymbolNamespace() {
+            return Json.read(json.get("symbol_namespace"), Json::string);
+        }
+
+        /** {@link #getSymbolNamespace()} を書く。null ならフィールドを除く */
+        public TableCell withSymbolNamespace(String value) {
+            put("symbol_namespace", value);
+            return this;
+        }
+
         /** 結合して広げる列と行の数 [列, 行]。結合しなければ [1, 1]（省けば [1, 1]） */
         public List<Long> getSpan() {
             return Json.read(json.get("span"), v0 -> Json.list(v0, Json::integer));
@@ -9309,7 +10097,7 @@ public final class Messages {
         public static final String HIDDEN = "hidden";
     }
 
-    /** 記号（DXF・DWG のブロックの INSERT）。定義の点を、尺度・回転・移動の順に写す。切り抜きは形の値に含めない。置き換えるときは切り抜きを元のままにし、属性は値だけを変えられる。属性を持つ記号の置く点・尺度・回転は変えない（属性ごと動かすなら transform を使う）。足すときは切り抜きを持たない。マイナーバージョン 14 から */
+    /** 記号（DXF・DWG のブロックの INSERT、JWW のブロック、SXF の作図部品など）。定義の点を、尺度・回転・移動の順に写す。切り抜きは形の値に含めない。entities は任意の定義の名前空間も返す（マイナーバージョン 125 から）。置き換えるときは切り抜きを元のままにし、属性は値だけを変えられる。属性を持つ記号の置く点・尺度・回転は変えない（属性ごと動かすなら transform を使う）。足すときは切り抜きを持たない。マイナーバージョン 14 から */
     public static final class SymbolGeometry extends Message {
         /** 読んだ JSON のオブジェクトを包む */
         public SymbolGeometry(Map<String, Object> json) {
@@ -9347,6 +10135,17 @@ public final class Messages {
         /** {@link #getName()} を書く。null ならフィールドを除く */
         public SymbolGeometry withName(String value) {
             put("name", value);
+            return this;
+        }
+
+        /** 記号の定義の名前空間。dxf.block・jww.block・sxf.sfig 以外の名前空間のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から */
+        public String getNamespace() {
+            return Json.read(json.get("namespace"), Json::string);
+        }
+
+        /** {@link #getNamespace()} を書く。null ならフィールドを除く */
+        public SymbolGeometry withNamespace(String value) {
+            put("namespace", value);
             return this;
         }
 

@@ -1,12 +1,31 @@
-//! 非連動のハッチングの追加と、値の取得。
+//! ハッチングの追加と、値の取得。
 
 use super::{Point, Spot};
 use crate::messages as api;
+use zumen_base::{Key, Ref};
 use zumen_drawing::{
     Boundary, Edge, Fill, Hatch, HatchLoop, Islands, Pattern, PatternLine, PatternOrigin, Vertex,
 };
 
-/// API の応答へ境界・模様・種点を複製する前に、入れ子の列にも作業量の上限を当てる。
+fn source_of(at: &Ref) -> api::Source {
+    api::Source {
+        record: at.record(),
+        bytes: at.bytes().map(|bytes| api::ByteRange {
+            start: bytes.start,
+            end: bytes.end,
+        }),
+        handle: match at.key() {
+            Some(Key::Handle(handle)) => Some(format!("{handle:X}")),
+            _ => None,
+        },
+        instance: match at.key() {
+            Some(Key::Instance(number)) => Some(number.to_string()),
+            _ => None,
+        },
+    }
+}
+
+/// API の応答へ境界・模様・グラデーション・種点を複製する前に、入れ子の列にも作業量の上限を当てる。
 pub(crate) fn work<P>(hatch: &Hatch<P>, cx: &mut zumen_base::Cx) -> Result<(), zumen_base::Stop> {
     use zumen_base::Kind;
     cx.check(
@@ -19,32 +38,57 @@ pub(crate) fn work<P>(hatch: &Hatch<P>, cx: &mut zumen_base::Cx) -> Result<(), z
             Boundary::Edges(edges) => edges.len(),
         };
         cx.check(Kind::Work, count as u64)?;
+        if !path.sources.is_empty() {
+            cx.check(Kind::Work, path.sources.len() as u64)?;
+        }
+        if let Boundary::Edges(edges) = &path.boundary {
+            for edge in edges {
+                if let Edge::Spline(spline) = edge {
+                    let size = spline
+                        .control
+                        .len()
+                        .saturating_add(spline.knots.len())
+                        .saturating_add(spline.weights.len())
+                        .saturating_add(spline.fit.len());
+                    cx.check(Kind::Work, u64::try_from(size).unwrap_or(u64::MAX))?;
+                }
+            }
+        }
     }
-    if let Fill::Pattern(pattern) = &hatch.fill {
-        cx.check(
-            Kind::Work,
-            (pattern.name.len() as u64).saturating_add(pattern.lines.len() as u64),
-        )?;
-        for line in &pattern.lines {
-            cx.check(Kind::Work, line.dashes.len() as u64)?;
+    match &hatch.fill {
+        Fill::Solid => {}
+        Fill::Pattern(pattern) => {
+            cx.check(
+                Kind::Work,
+                (pattern.name.len() as u64).saturating_add(pattern.lines.len() as u64),
+            )?;
+            for line in &pattern.lines {
+                cx.check(Kind::Work, line.dashes.len() as u64)?;
+            }
+        }
+        Fill::Gradient(gradient) => {
+            cx.check(
+                Kind::Work,
+                (gradient.name.len() as u64).saturating_add(gradient.colors.len() as u64),
+            )?;
         }
     }
     Ok(())
 }
 
 pub(super) fn geometry_of<P: Spot>(hatch: &Hatch<P>) -> Option<api::HatchGeometry> {
-    if hatch.associative || hatch.loops.is_empty() {
-        return None;
-    }
     let loops = hatch
         .loops
         .iter()
         .map(|path| {
-            if path.derived || path.text_box || !path.sources.is_empty() {
-                return None;
-            }
             let boundary = match &path.boundary {
-                Boundary::Polyline { vertices, closed } if *closed && vertices.len() >= 2 => {
+                Boundary::Polyline { vertices, closed } => {
+                    if !vertices.iter().all(|v| {
+                        let [x, y] = Point::xy(v.point);
+                        x.is_finite() && y.is_finite() && v.bulge.is_finite()
+                    }) {
+                        return None;
+                    }
                     api::HatchBoundary::Polyline(api::PolylineGeometry {
                         points: vertices
                             .iter()
@@ -54,11 +98,13 @@ pub(super) fn geometry_of<P: Spot>(hatch: &Hatch<P>) -> Option<api::HatchGeometr
                             .iter()
                             .any(|v| v.bulge != 0.0)
                             .then(|| vertices.iter().map(|v| v.bulge).collect()),
-                        closed: true,
+                        closed: *closed,
+                        width: None,
+                        vertex_widths: None,
                     })
                 }
                 Boundary::Edges(edges) => {
-                    let [
+                    if let [
                         Edge::Arc {
                             center,
                             radius,
@@ -67,56 +113,116 @@ pub(super) fn geometry_of<P: Spot>(hatch: &Hatch<P>) -> Option<api::HatchGeometr
                             counterclockwise: true,
                         },
                     ] = edges.as_slice()
-                    else {
-                        return None;
-                    };
-                    api::HatchBoundary::Circle(api::CircleGeometry {
-                        center: Point::xy(*center).to_vec(),
-                        radius: center.length(*radius)?,
-                    })
+                    {
+                        let [cx, cy] = Point::xy(*center);
+                        let r = center.length(*radius)?;
+                        if !cx.is_finite() || !cy.is_finite() || !r.is_finite() {
+                            return None;
+                        }
+                        api::HatchBoundary::Circle(api::CircleGeometry {
+                            center: vec![cx, cy],
+                            radius: r,
+                        })
+                    } else {
+                        let converted = edges
+                            .iter()
+                            .map(super::hatch_edge_of)
+                            .collect::<Option<Vec<_>>>()?;
+                        api::HatchBoundary::Edges(api::HatchEdgesBoundary { edges: converted })
+                    }
                 }
-                _ => return None,
             };
             Some(api::HatchLoop {
                 boundary,
                 external: path.external,
                 outermost: path.outermost,
+                derived: path.derived.then_some(true),
+                text_box: path.text_box.then_some(true),
+                sources: (!path.sources.is_empty())
+                    .then(|| path.sources.iter().map(source_of).collect()),
             })
         })
         .collect::<Option<Vec<_>>>()?;
-    let (fill, pattern) = match &hatch.fill {
-        Fill::Solid => (api::HatchFill::Solid, None),
-        // 既存の読取側は用紙上の模様を座標変換しないので、API の mm としては返さない。
-        Fill::Pattern(pattern) if !P::PAPER => (
-            api::HatchFill::Pattern,
-            Some(api::HatchPattern {
-                name: pattern.name.clone(),
-                origin: match pattern.origin {
-                    PatternOrigin::UserDefined => api::HatchPatternOrigin::UserDefined,
-                    PatternOrigin::Predefined => api::HatchPatternOrigin::Predefined,
-                    PatternOrigin::Custom => api::HatchPatternOrigin::Custom,
-                },
-                angle: pattern.angle,
-                scale: pattern.scale,
-                double: pattern.double,
-                lines: pattern
-                    .lines
-                    .iter()
-                    .map(|line| api::HatchPatternLine {
-                        angle: line.angle,
-                        base: line.base.to_vec(),
-                        offset: line.offset.to_vec(),
-                        dashes: line.dashes.clone(),
-                    })
-                    .collect(),
-            }),
-        ),
-        _ => return None,
+    let (fill, pattern, gradient, pattern_in_drawing_units) = match &hatch.fill {
+        Fill::Solid => (api::HatchFill::Solid, None, None, None),
+        Fill::Pattern(pattern) => {
+            if !pattern.angle.is_finite()
+                || !pattern.scale.is_finite()
+                || !pattern.lines.iter().all(|line| {
+                    line.angle.is_finite()
+                        && line.base.iter().all(|v| v.is_finite())
+                        && line.offset.iter().all(|v| v.is_finite())
+                        && line.dashes.iter().all(|v| v.is_finite())
+                })
+            {
+                return None;
+            }
+            (
+                api::HatchFill::Pattern,
+                Some(api::HatchPattern {
+                    name: pattern.name.clone(),
+                    origin: match pattern.origin {
+                        PatternOrigin::UserDefined => api::HatchPatternOrigin::UserDefined,
+                        PatternOrigin::Predefined => api::HatchPatternOrigin::Predefined,
+                        PatternOrigin::Custom => api::HatchPatternOrigin::Custom,
+                    },
+                    angle: pattern.angle,
+                    scale: pattern.scale,
+                    double: pattern.double,
+                    lines: pattern
+                        .lines
+                        .iter()
+                        .map(|line| api::HatchPatternLine {
+                            angle: line.angle,
+                            base: line.base.to_vec(),
+                            offset: line.offset.to_vec(),
+                            dashes: line.dashes.clone(),
+                        })
+                        .collect(),
+                }),
+                None,
+                // 既存の読取側は用紙上の模様を座標変換しないので、図面の単位のままであることを示す。
+                P::PAPER.then_some(true),
+            )
+        }
+        Fill::Gradient(gradient) => {
+            if !gradient.angle.is_finite()
+                || !gradient.shift.is_finite()
+                || gradient.tint.is_some_and(|t| !t.is_finite())
+            {
+                return None;
+            }
+            (
+                api::HatchFill::Gradient,
+                None,
+                Some(api::HatchGradient {
+                    name: gradient.name.clone(),
+                    angle: gradient.angle,
+                    shift: gradient.shift,
+                    colors: gradient
+                        .colors
+                        .iter()
+                        .map(|rgb| rgb.iter().copied().map(u64::from).collect())
+                        .collect(),
+                    tint: gradient.tint,
+                }),
+                None,
+            )
+        }
     };
+    if !hatch.seeds.iter().all(|point| {
+        let [x, y] = Point::xy(*point);
+        x.is_finite() && y.is_finite()
+    }) {
+        return None;
+    }
     Some(api::HatchGeometry {
         loops,
         fill,
         pattern,
+        gradient,
+        pattern_in_drawing_units,
+        associative: hatch.associative.then_some(true),
         islands: match hatch.islands {
             Islands::Nested => api::HatchIslands::Nested,
             Islands::Outer => api::HatchIslands::Outer,
@@ -145,16 +251,40 @@ pub(super) fn shape_of<P: Spot>(given: &api::HatchGeometry, origin: P) -> Result
             Err(invalid(field))
         }
     };
+    if given.associative == Some(true) {
+        return Err(invalid("associative"));
+    }
+    if given.pattern_in_drawing_units == Some(true) {
+        return Err(invalid("pattern_in_drawing_units"));
+    }
+    if given.gradient.is_some() {
+        return Err(invalid("gradient"));
+    }
     if given.loops.is_empty() || given.loops.len() > i32::MAX as usize {
         return Err(invalid("loops"));
     }
     let mut loops = Vec::with_capacity(given.loops.len());
     for (index, path) in given.loops.iter().enumerate() {
+        if path.derived == Some(true) {
+            return Err(invalid(&format!("loops/{index}/derived")));
+        }
+        if path.text_box == Some(true) {
+            return Err(invalid(&format!("loops/{index}/text_box")));
+        }
+        if path.sources.as_ref().is_some_and(|s| !s.is_empty()) {
+            return Err(invalid(&format!("loops/{index}/sources")));
+        }
         let at = format!("loops/{index}/boundary");
         let boundary = match &path.boundary {
             api::HatchBoundary::Polyline(line) => {
                 if !line.closed {
                     return Err(invalid(&format!("{at}/closed")));
+                }
+                if line.width.is_some() {
+                    return Err(invalid(&format!("{at}/width")));
+                }
+                if line.vertex_widths.is_some() {
+                    return Err(invalid(&format!("{at}/vertex_widths")));
                 }
                 if line.points.len() < 2 || line.points.len() > i32::MAX as usize {
                     return Err(invalid(&format!("{at}/points")));
@@ -201,6 +331,7 @@ pub(super) fn shape_of<P: Spot>(given: &api::HatchGeometry, origin: P) -> Result
                     counterclockwise: true,
                 }])
             }
+            api::HatchBoundary::Edges(_) => return Err(invalid(&at)),
         };
         loops.push(HatchLoop {
             boundary,
@@ -259,6 +390,7 @@ pub(super) fn shape_of<P: Spot>(given: &api::HatchGeometry, origin: P) -> Result
                 lines,
             })
         }
+        (api::HatchFill::Gradient, _) => return Err(invalid("fill")),
         _ => return Err(invalid("pattern")),
     };
     let seeds = given

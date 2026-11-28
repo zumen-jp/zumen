@@ -3056,10 +3056,16 @@ namespace Zumen.Messages
         public IReadOnlyList<double>? Region { get; init; }
 
         /// <summary>
-        /// 空間か用紙の ID（space/0・sheet/h22 など）。書けば、その空間か用紙の要素だけを返す。記号の定義の空間（space/h1F など。BLOCK のハンドルから作る、決定 0156）も指せ、書かなければ定義の中の要素は返さない。ない ID なら要素を返さない。マイナーバージョン 31 から（決定 0177）
+        /// 空間か用紙の ID（space/0・sheet/h22 など）。書けば、その空間か用紙の要素だけを返す。記号の定義の空間（space/h1F など。BLOCK のハンドルから作る、決定 0156）も指せ、書かなければ定義の中の要素は返さない。ない ID なら要素を返さない。view とは同時に指定できない。マイナーバージョン 31 から（決定 0177）
         /// </summary>
         [JsonPropertyName("place")]
         public string? Place { get; init; }
+
+        /// <summary>
+        /// 用紙上のビュー ID（sheet/0/view/0・sheet/h22/view/1 など。drawing の sheets[].id と /view/ と view_details の 0 始まりの添字で組む）。指定したビューが参照するモデル空間から、そのビューで見えるレイヤ（非表示・フリーズ・ビュー固有の非表示を除く）にあり、切り抜き範囲と重なるか接する要素だけを入力の順で返す。切り抜きが空なら可視レイヤの全要素を返す。place とは同時に指定できない。不正な ID や存在しないビューは call.value.invalid で失敗する。マイナーバージョン 125 から
+        /// </summary>
+        [JsonPropertyName("view")]
+        public string? View { get; init; }
 
         /// <summary>
         /// 要素の公開 ID の一覧。いずれかに一致する要素だけを返す。空なら要素を返さず、ない ID は無視する。重複しても要素を増やさない。ほかの条件とも合わせる。マイナーバージョン 80 から
@@ -3194,7 +3200,7 @@ namespace Zumen.Messages
         public string? Hash { get; init; }
 
         /// <summary>
-        /// 形の値。線分・円・円弧・楕円・幅を持たない折れ線・1 点か 2 点の間に置く文字・書式つきの文字・ブロックの記号・制御点かフィット点で決まるスプライン・寸法・引出線（LEADER）・点・引出線つきの注記・表（ACAD_TABLE）だけが持つ。apply の replace と add に渡せる形（決定 0139）。マイナーバージョン 10 から
+        /// 形の値。Drawing2D の全 14 種類の要素（線分・円・曲線（円弧・楕円・スプライン・クロソイド）・折れ線・文字・書式つきの文字・寸法・引出線・引出線つきの注記・表・アンダーレイ・記号・ハッチング・点）を返す。点と違う座標の系の長さを持つ形など、形の値で表せない壊れた値だけは省いて drawing.entity-geometry.unsupported を診断する。apply の replace・add で書ける範囲は各形の説明に従う（決定 0139）。マイナーバージョン 10 から、全種類への拡張はマイナーバージョン 125 から
         /// </summary>
         [JsonPropertyName("geometry")]
         public JsonAny? Geometry { get; init; }
@@ -3523,11 +3529,13 @@ namespace Zumen.Messages
             ["callout"] = typeof(CalloutGeometry),
             ["table"] = typeof(TableGeometry),
             ["hatch"] = typeof(HatchGeometry),
+            ["clothoid"] = typeof(ClothoidGeometry),
+            ["underlay"] = typeof(UnderlayGeometry),
         };
     }
 
     /// <summary>
-    /// 非連動のハッチング。閉じた折れ線（膨らみ付き）と円を境界にできる。塗りは単色か、線の定義を明示した模様。参照・勾配・自動検出した境界は扱わない。DXF と DWG に追加できる。置き換え・変換はまだ扱わない。entities は用紙上の模様を返さない。用紙への模様の追加は、原点が 0 で 1 単位が 1 mm のときに限る。マイナーバージョン 75 から
+    /// ハッチング（塗りつぶし・SOLID・TRACE・模様・グラデーション）。entities は連動・辺の並びの境界・グラデーション・用紙上の模様・境界の出所も含めて返す（マイナーバージョン 125 から）。apply（DXF と DWG への追加）は従来どおり非連動で、閉じた折れ線（膨らみ付き）と円の境界、単色か線の定義を明示した模様だけを受ける。用紙への模様の追加は原点が 0 で 1 単位が 1 mm のときに限る。マイナーバージョン 75 から
     /// </summary>
     public sealed record HatchGeometry
     {
@@ -3538,7 +3546,7 @@ namespace Zumen.Messages
         public string Shape { get; init; } = "hatch";
 
         /// <summary>
-        /// 境界の輪。入力の順。1 つ以上
+        /// 境界の輪。入力の順。apply では 1 つ以上
         /// </summary>
         [JsonPropertyName("loops")]
         public IReadOnlyList<HatchLoop> Loops { get; init; } = default!;
@@ -3562,6 +3570,24 @@ namespace Zumen.Messages
         public HatchPattern? Pattern { get; init; }
 
         /// <summary>
+        /// fill が gradient のときだけ持つグラデーションの定義。entities の読み取り専用。マイナーバージョン 125 から
+        /// </summary>
+        [JsonPropertyName("gradient")]
+        public HatchGradient? Gradient { get; init; }
+
+        /// <summary>
+        /// 用紙上のハッチングで、模様の長さが図面の単位のままであることを示す。真のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+        /// </summary>
+        [JsonPropertyName("pattern_in_drawing_units")]
+        public bool? PatternInDrawingUnits { get; init; }
+
+        /// <summary>
+        /// 境界を作った要素に合わせて境界を作り直すか。真のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+        /// </summary>
+        [JsonPropertyName("associative")]
+        public bool? Associative { get; init; }
+
+        /// <summary>
         /// 境界を探した点 [[X, Y], ...]。書かなければ空
         /// </summary>
         [JsonPropertyName("seeds")]
@@ -3569,12 +3595,12 @@ namespace Zumen.Messages
     }
 
     /// <summary>
-    /// ハッチングの境界の輪。参照を持たない
+    /// ハッチングの境界の輪
     /// </summary>
     public sealed record HatchLoop
     {
         /// <summary>
-        /// 閉じた折れ線か円
+        /// 折れ線・円・辺の並び
         /// </summary>
         [JsonPropertyName("boundary")]
         public JsonAny Boundary { get; init; }
@@ -3590,10 +3616,28 @@ namespace Zumen.Messages
         /// </summary>
         [JsonPropertyName("outermost")]
         public bool Outermost { get; init; }
+
+        /// <summary>
+        /// 境界を探して作った輪か。真のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+        /// </summary>
+        [JsonPropertyName("derived")]
+        public bool? Derived { get; init; }
+
+        /// <summary>
+        /// 文字の枠か。真のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+        /// </summary>
+        [JsonPropertyName("text_box")]
+        public bool? TextBox { get; init; }
+
+        /// <summary>
+        /// 輪を作った要素の出所。入力の順。空のときは省く。entities の読み取り専用。マイナーバージョン 125 から
+        /// </summary>
+        [JsonPropertyName("sources")]
+        public IReadOnlyList<Source>? Sources { get; init; }
     }
 
     /// <summary>
-    /// 輪の形。折れ線は closed が真で頂点が 2 つ以上。最後の点から最初の点へ結ぶ
+    /// 輪の形。折れ線・円・辺の並び。apply では closed が真で頂点が 2 つ以上の折れ線と円だけを受ける
     /// </summary>
     public static class HatchBoundary
     {
@@ -3605,6 +3649,44 @@ namespace Zumen.Messages
         {
             ["polyline"] = typeof(PolylineGeometry),
             ["circle"] = typeof(CircleGeometry),
+            ["edges"] = typeof(HatchEdgesBoundary),
+        };
+    }
+
+    /// <summary>
+    /// 辺の並びで表すハッチングの境界の輪。entities の読み取り専用。マイナーバージョン 125 から
+    /// </summary>
+    public sealed record HatchEdgesBoundary
+    {
+        /// <summary>
+        /// 境界の種類
+        /// </summary>
+        [JsonPropertyName("shape")]
+        public string Shape { get; init; } = "edges";
+
+        /// <summary>
+        /// 輪をなす辺の並び。入力の順
+        /// </summary>
+        [JsonPropertyName("edges")]
+        public IReadOnlyList<JsonAny> Edges { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// ハッチングの境界をなす 1 本の辺。shape の値で形が決まる
+    /// </summary>
+    public static class HatchEdge
+    {
+        /// <summary>タグのフィールドの名前</summary>
+        public const string Tag = "shape";
+
+        /// <summary>タグの値と、その形の型</summary>
+        public static readonly IReadOnlyDictionary<string, global::System.Type> Variants = new Dictionary<string, global::System.Type>
+        {
+            ["line"] = typeof(LineGeometry),
+            ["arc"] = typeof(ArcGeometry),
+            ["ellipse"] = typeof(EllipseGeometry),
+            ["spline"] = typeof(SplineGeometry),
+            ["clothoid"] = typeof(ClothoidGeometry),
         };
     }
 
@@ -3622,7 +3704,7 @@ namespace Zumen.Messages
     }
 
     /// <summary>
-    /// solid は要素の色で塗り、pattern は線の組で埋める
+    /// solid は要素の色で塗り、pattern は線の組で埋め、gradient はグラデーションで塗る（マイナーバージョン 125 から）
     /// </summary>
     public static class HatchFill
     {
@@ -3630,6 +3712,44 @@ namespace Zumen.Messages
         public const string Solid = "solid";
         /// <summary>pattern</summary>
         public const string Pattern = "pattern";
+        /// <summary>gradient</summary>
+        public const string Gradient = "gradient";
+    }
+
+    /// <summary>
+    /// ハッチングのグラデーションの定義。マイナーバージョン 125 から
+    /// </summary>
+    public sealed record HatchGradient
+    {
+        /// <summary>
+        /// 元の名前。翻訳しない
+        /// </summary>
+        [JsonPropertyName("name")]
+        public string Name { get; init; } = default!;
+
+        /// <summary>
+        /// 回転（度）
+        /// </summary>
+        [JsonPropertyName("angle")]
+        public double Angle { get; init; }
+
+        /// <summary>
+        /// 中心からのずれ。0 は中心
+        /// </summary>
+        [JsonPropertyName("shift")]
+        public double Shift { get; init; }
+
+        /// <summary>
+        /// 色の RGB [[R, G, B], ...]。入力の順
+        /// </summary>
+        [JsonPropertyName("colors")]
+        public IReadOnlyList<IReadOnlyList<uint>> Colors { get; init; } = default!;
+
+        /// <summary>
+        /// 1 色で塗るときの色の濃さ。2 色なら省く
+        /// </summary>
+        [JsonPropertyName("tint")]
+        public double? Tint { get; init; }
     }
 
     /// <summary>
@@ -3766,7 +3886,7 @@ namespace Zumen.Messages
     }
 
     /// <summary>
-    /// 円弧。始まりの角度から終わりの角度へ、反時計回りにたどる
+    /// 円弧。始まりの角度から終わりの角度へ、反時計回りにたどる（ハッチングの境界の辺では counterclockwise が偽のとき時計回り）
     /// </summary>
     public sealed record ArcGeometry
     {
@@ -3799,10 +3919,16 @@ namespace Zumen.Messages
         /// </summary>
         [JsonPropertyName("end_angle")]
         public double EndAngle { get; init; }
+
+        /// <summary>
+        /// 反時計回りにたどるか。省けば真。ハッチングの境界の辺が時計回りのときだけ偽を返す。apply では真または省略だけを受ける。マイナーバージョン 125 から
+        /// </summary>
+        [JsonPropertyName("counterclockwise")]
+        public bool? Counterclockwise { get; init; }
     }
 
     /// <summary>
-    /// 楕円か楕円の弧。始まりの角度から終わりの角度へ、反時計回りにたどる。閉じた楕円は 0 度から 360 度。マイナーバージョン 11 から
+    /// 楕円か楕円の弧。始まりの角度から終わりの角度へ、反時計回りにたどる（ハッチングの境界の辺では counterclockwise が偽のとき時計回り）。閉じた楕円は 0 度から 360 度。マイナーバージョン 11 から
     /// </summary>
     public sealed record EllipseGeometry
     {
@@ -3841,10 +3967,258 @@ namespace Zumen.Messages
         /// </summary>
         [JsonPropertyName("end_angle")]
         public double EndAngle { get; init; }
+
+        /// <summary>
+        /// 反時計回りにたどるか。省けば真。ハッチングの境界の辺が時計回りのときだけ偽を返す。apply では真または省略だけを受ける。マイナーバージョン 125 から
+        /// </summary>
+        [JsonPropertyName("counterclockwise")]
+        public bool? Counterclockwise { get; init; }
     }
 
     /// <summary>
-    /// 頂点を結んだ折れ線。幅は持たない
+    /// クロソイド（決定 0123）。原点（曲率が 0 の点）からの長さ s の点での接線の向きは、原点での向きから s²/2A² ラジアンだけ曲がる向きへ回る。entities の読み取り専用で、apply ではまだ書けない。マイナーバージョン 125 から
+    /// </summary>
+    public sealed record ClothoidGeometry
+    {
+        /// <summary>
+        /// 形の種類
+        /// </summary>
+        [JsonPropertyName("shape")]
+        public string Shape { get; init; } = "clothoid";
+
+        /// <summary>
+        /// 原点 [X, Y]
+        /// </summary>
+        [JsonPropertyName("origin")]
+        public IReadOnlyList<double> Origin { get; init; } = default!;
+
+        /// <summary>
+        /// パラメーター A。0 より大きい
+        /// </summary>
+        [JsonPropertyName("parameter")]
+        public double Parameter { get; init; }
+
+        /// <summary>
+        /// 原点での接線の向き（度）
+        /// </summary>
+        [JsonPropertyName("angle")]
+        public double Angle { get; init; }
+
+        /// <summary>
+        /// 反時計回り（左）に曲がるか
+        /// </summary>
+        [JsonPropertyName("counterclockwise")]
+        public bool Counterclockwise { get; init; }
+
+        /// <summary>
+        /// 原点からの始まりの長さ。原点より手前は負
+        /// </summary>
+        [JsonPropertyName("start")]
+        public double Start { get; init; }
+
+        /// <summary>
+        /// 原点からの終わりの長さ。原点より手前は負
+        /// </summary>
+        [JsonPropertyName("end")]
+        public double End { get; init; }
+    }
+
+    /// <summary>
+    /// ラスター画像や外部アンダーレイ（PDF・DWF・DGN、決定 0114）。資源は参照名で返し、コアは外部ファイルを開かない。entities の読み取り専用で、apply ではまだ書けない。マイナーバージョン 125 から
+    /// </summary>
+    public sealed record UnderlayGeometry
+    {
+        /// <summary>
+        /// 形の種類
+        /// </summary>
+        [JsonPropertyName("shape")]
+        public string Shape { get; init; } = "underlay";
+
+        /// <summary>
+        /// 資源の種類
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = default!;
+
+        /// <summary>
+        /// 元の参照名（ファイルのパスなど）。翻訳も正規化もしない
+        /// </summary>
+        [JsonPropertyName("path")]
+        public string Path { get; init; } = default!;
+
+        /// <summary>
+        /// 資源の中のページなど。元の形式が持たなければ省く
+        /// </summary>
+        [JsonPropertyName("page")]
+        public string? Page { get; init; }
+
+        /// <summary>
+        /// 置き方
+        /// </summary>
+        [JsonPropertyName("frame")]
+        public JsonAny Frame { get; init; }
+
+        /// <summary>
+        /// 切り抜き。頂点は元の形式のアンダーレイの座標。切り抜かなければ省く
+        /// </summary>
+        [JsonPropertyName("clip")]
+        public GeometryClip? Clip { get; init; }
+
+        /// <summary>
+        /// 表示するか
+        /// </summary>
+        [JsonPropertyName("visible")]
+        public bool Visible { get; init; }
+    }
+
+    /// <summary>
+    /// アンダーレイの資源の種類
+    /// </summary>
+    public static class UnderlayKind
+    {
+        /// <summary>image</summary>
+        public const string Image = "image";
+        /// <summary>pdf</summary>
+        public const string Pdf = "pdf";
+        /// <summary>dwf</summary>
+        public const string Dwf = "dwf";
+        /// <summary>dgn</summary>
+        public const string Dgn = "dgn";
+    }
+
+    /// <summary>
+    /// アンダーレイの置き方。kind の値で形が決まる
+    /// </summary>
+    public static class UnderlayFrame
+    {
+        /// <summary>タグのフィールドの名前</summary>
+        public const string Tag = "kind";
+
+        /// <summary>タグの値と、その形の型</summary>
+        public static readonly IReadOnlyDictionary<string, global::System.Type> Variants = new Dictionary<string, global::System.Type>
+        {
+            ["pixels"] = typeof(UnderlayPixelsFrame),
+            ["corners"] = typeof(UnderlayCornersFrame),
+            ["scaled"] = typeof(UnderlayScaledFrame),
+        };
+    }
+
+    /// <summary>
+    /// 画素の格子。元の形式が持つ画素の数と、左下・右下・左上の角
+    /// </summary>
+    public sealed record UnderlayPixelsFrame
+    {
+        /// <summary>
+        /// 置き方の種類
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = "pixels";
+
+        /// <summary>
+        /// 画素の数 [横, 縦]
+        /// </summary>
+        [JsonPropertyName("size")]
+        public IReadOnlyList<double> Size { get; init; } = default!;
+
+        /// <summary>
+        /// 左下の角 [X, Y]
+        /// </summary>
+        [JsonPropertyName("origin")]
+        public IReadOnlyList<double> Origin { get; init; } = default!;
+
+        /// <summary>
+        /// 右下の角 [X, Y]
+        /// </summary>
+        [JsonPropertyName("right")]
+        public IReadOnlyList<double> Right { get; init; } = default!;
+
+        /// <summary>
+        /// 左上の角 [X, Y]
+        /// </summary>
+        [JsonPropertyName("top")]
+        public IReadOnlyList<double> Top { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// 内容の全体を、左下・右下・左上の角の平行四辺形に収める置き方
+    /// </summary>
+    public sealed record UnderlayCornersFrame
+    {
+        /// <summary>
+        /// 置き方の種類
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = "corners";
+
+        /// <summary>
+        /// 左下の角 [X, Y]
+        /// </summary>
+        [JsonPropertyName("origin")]
+        public IReadOnlyList<double> Origin { get; init; } = default!;
+
+        /// <summary>
+        /// 右下の角 [X, Y]
+        /// </summary>
+        [JsonPropertyName("right")]
+        public IReadOnlyList<double> Right { get; init; } = default!;
+
+        /// <summary>
+        /// 左上の角 [X, Y]
+        /// </summary>
+        [JsonPropertyName("top")]
+        public IReadOnlyList<double> Top { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// 資源の内容の座標を、尺度・回転・移動で写す置き方
+    /// </summary>
+    public sealed record UnderlayScaledFrame
+    {
+        /// <summary>
+        /// 置き方の種類
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = "scaled";
+
+        /// <summary>
+        /// 内容の原点を置く点 [X, Y]
+        /// </summary>
+        [JsonPropertyName("origin")]
+        public IReadOnlyList<double> Origin { get; init; } = default!;
+
+        /// <summary>
+        /// 内容の 1 単位の X と Y の長さ [X, Y]
+        /// </summary>
+        [JsonPropertyName("scale")]
+        public IReadOnlyList<double> Scale { get; init; } = default!;
+
+        /// <summary>
+        /// 回転（度、反時計回り）
+        /// </summary>
+        [JsonPropertyName("rotation")]
+        public double Rotation { get; init; }
+    }
+
+    /// <summary>
+    /// アンダーレイの切り抜き。vertices が 2 つなら向かい合う角の長方形
+    /// </summary>
+    public sealed record GeometryClip
+    {
+        /// <summary>
+        /// 境界の頂点 [[X, Y], ...]
+        /// </summary>
+        [JsonPropertyName("vertices")]
+        public IReadOnlyList<IReadOnlyList<double>> Vertices { get; init; } = default!;
+
+        /// <summary>
+        /// 境界の内側を隠すか
+        /// </summary>
+        [JsonPropertyName("inverted")]
+        public bool Inverted { get; init; }
+    }
+
+    /// <summary>
+    /// 頂点を結んだ折れ線。entities は一定の幅（width）と頂点ごとの幅（vertex_widths）も返す（マイナーバージョン 125 から）。apply の add は幅を持たない折れ線だけを受ける
     /// </summary>
     public sealed record PolylineGeometry
     {
@@ -3855,7 +4229,7 @@ namespace Zumen.Messages
         public string Shape { get; init; } = "polyline";
 
         /// <summary>
-        /// 頂点の [X, Y] の並び。2 つ以上
+        /// 頂点の [X, Y] の並び。apply では 2 つ以上
         /// </summary>
         [JsonPropertyName("points")]
         public IReadOnlyList<IReadOnlyList<double>> Points { get; init; } = default!;
@@ -3871,6 +4245,18 @@ namespace Zumen.Messages
         /// </summary>
         [JsonPropertyName("closed")]
         public bool Closed { get; init; }
+
+        /// <summary>
+        /// 一定の幅。幅を持たないときは省く。apply の add では書けず、replace では元と同じ値か省略だけを受ける。マイナーバージョン 125 から
+        /// </summary>
+        [JsonPropertyName("width")]
+        public double? Width { get; init; }
+
+        /// <summary>
+        /// 頂点ごとの次の頂点までの始まりと終わりの幅 [[始端幅, 終端幅], ...]。幅を持たないときは省く。entities の読み取り専用。マイナーバージョン 125 から
+        /// </summary>
+        [JsonPropertyName("vertex_widths")]
+        public IReadOnlyList<IReadOnlyList<double>>? VertexWidths { get; init; }
     }
 
     /// <summary>
@@ -4077,7 +4463,7 @@ namespace Zumen.Messages
     }
 
     /// <summary>
-    /// スプライン（NURBS）。制御点で決まるもの（マイナーバージョン 15 から）と、フィット点で決まるもの（マイナーバージョン 18 から）がある。フィット点で決まるものは、ノットと制御点を空にし、フィット点（fit）と、あれば両端の接線を持つ。元の図形に制御点やノットもあるときは形の値を返さず、置き換えない。置き換えでは、制御点で決まるものとフィット点で決まるものを入れ替えない
+    /// スプライン（NURBS）。制御点で決まるもの（マイナーバージョン 15 から）と、フィット点で決まるもの（マイナーバージョン 18 から）がある。entities は制御点とフィット点の両方を持つスプラインや接線付きのスプラインもそのまま返す（マイナーバージョン 125 から）。apply は従来どおり制御点だけかフィット点だけ（非ゼロの接線）のスプラインを受け、置き換えでは両者を入れ替えない
     /// </summary>
     public sealed record SplineGeometry
     {
@@ -4094,13 +4480,13 @@ namespace Zumen.Messages
         public uint Degree { get; init; }
 
         /// <summary>
-        /// ノットの並び。周期的でなければ、制御点の数と次数と 1 の和の数。フィット点で決まるものは空
+        /// ノットの並び。周期的でなければ、制御点の数と次数と 1 の和の数。フィット点だけで決まるものは空
         /// </summary>
         [JsonPropertyName("knots")]
         public IReadOnlyList<double> Knots { get; init; } = default!;
 
         /// <summary>
-        /// 制御点の [X, Y] の並び。次数より多い。フィット点で決まるものは空
+        /// 制御点の [X, Y] の並び。次数より多い。フィット点だけで決まるものは空
         /// </summary>
         [JsonPropertyName("control")]
         public IReadOnlyList<IReadOnlyList<double>> Control { get; init; } = default!;
@@ -4112,19 +4498,19 @@ namespace Zumen.Messages
         public IReadOnlyList<double>? Weights { get; init; }
 
         /// <summary>
-        /// フィット点の [X, Y] の並び。2 つ以上。書けば、ノットと制御点は空で、重みは書かない。マイナーバージョン 18 から
+        /// フィット点の [X, Y] の並び。apply では 2 つ以上で、ノットと制御点は空・重みなし。マイナーバージョン 18 から
         /// </summary>
         [JsonPropertyName("fit")]
         public IReadOnlyList<IReadOnlyList<double>>? Fit { get; init; }
 
         /// <summary>
-        /// フィット点で決まるスプラインの、始まりの接線の向き [X, Y]。0 でない。書かなければ読む側が決める。マイナーバージョン 18 から
+        /// 始まりの接線の向き [X, Y]。apply ではフィット点で決まるスプラインの 0 でない向きだけを受ける。マイナーバージョン 18 から
         /// </summary>
         [JsonPropertyName("start_tangent")]
         public IReadOnlyList<double>? StartTangent { get; init; }
 
         /// <summary>
-        /// フィット点で決まるスプラインの、終わりの接線の向き [X, Y]。0 でない。書かなければ読む側が決める。マイナーバージョン 18 から
+        /// 終わりの接線の向き [X, Y]。apply ではフィット点で決まるスプラインの 0 でない向きだけを受ける。マイナーバージョン 18 から
         /// </summary>
         [JsonPropertyName("end_tangent")]
         public IReadOnlyList<double>? EndTangent { get; init; }
@@ -4552,6 +4938,12 @@ namespace Zumen.Messages
         public string? Symbol { get; init; }
 
         /// <summary>
+        /// 記号の定義の名前空間。dxf.block 以外の名前空間のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+        /// </summary>
+        [JsonPropertyName("symbol_namespace")]
+        public string? SymbolNamespace { get; init; }
+
+        /// <summary>
         /// 結合して広げる列と行の数 [列, 行]。結合しなければ [1, 1]（省けば [1, 1]）
         /// </summary>
         [JsonPropertyName("span")]
@@ -4691,7 +5083,7 @@ namespace Zumen.Messages
     }
 
     /// <summary>
-    /// 記号（DXF・DWG のブロックの INSERT）。定義の点を、尺度・回転・移動の順に写す。切り抜きは形の値に含めない。置き換えるときは切り抜きを元のままにし、属性は値だけを変えられる。属性を持つ記号の置く点・尺度・回転は変えない（属性ごと動かすなら transform を使う）。足すときは切り抜きを持たない。マイナーバージョン 14 から
+    /// 記号（DXF・DWG のブロックの INSERT、JWW のブロック、SXF の作図部品など）。定義の点を、尺度・回転・移動の順に写す。切り抜きは形の値に含めない。entities は任意の定義の名前空間も返す（マイナーバージョン 125 から）。置き換えるときは切り抜きを元のままにし、属性は値だけを変えられる。属性を持つ記号の置く点・尺度・回転は変えない（属性ごと動かすなら transform を使う）。足すときは切り抜きを持たない。マイナーバージョン 14 から
     /// </summary>
     public sealed record SymbolGeometry
     {
@@ -4706,6 +5098,12 @@ namespace Zumen.Messages
         /// </summary>
         [JsonPropertyName("name")]
         public string Name { get; init; } = default!;
+
+        /// <summary>
+        /// 記号の定義の名前空間。dxf.block・jww.block・sxf.sfig 以外の名前空間のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+        /// </summary>
+        [JsonPropertyName("namespace")]
+        public string? Namespace { get; init; }
 
         /// <summary>
         /// 定義の基点を置く点 [X, Y]

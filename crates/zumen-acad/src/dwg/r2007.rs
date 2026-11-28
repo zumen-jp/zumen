@@ -8,7 +8,7 @@ use core::ops::Range;
 use zumen_base::{Cx, Diagnostic, Kind, Ref, SpecRef, codes};
 use zumen_sdk::Error;
 
-use super::stopped;
+use super::stopped_at;
 
 const R2007: SpecRef = SpecRef {
     spec: "ods_dwg_5_4_1",
@@ -99,11 +99,12 @@ pub(super) fn read(src: &[u8], cx: &mut Cx) -> Result<Sections, Error> {
     let sm_uncomp = le64(&meta, 0xC8).unwrap_or_default();
     let sm_corr = le64(&meta, 0xD8).unwrap_or_default();
 
-    let pm_bytes = system_page(src, pm_offset, pm_comp, pm_uncomp, pm_corr, "page map", cx)?;
-    let pages = page_map(&pm_bytes, pm_offset, cx)?;
+    let (pm_bytes, pm_span) =
+        system_page(src, pm_offset, pm_comp, pm_uncomp, pm_corr, "page map", cx)?;
+    let pages = page_map(&pm_bytes, pm_span, pm_offset, cx)?;
 
     let sm_page = find_page(&pages, sm_id).ok_or_else(|| invalid(cx, "section map", HEADER))?;
-    let sm_bytes = system_page(
+    let (sm_bytes, sm_span) = system_page(
         src,
         sm_page.offset,
         sm_comp,
@@ -113,7 +114,7 @@ pub(super) fn read(src: &[u8], cx: &mut Cx) -> Result<Sections, Error> {
         cx,
     )?;
 
-    section_map(src, &sm_bytes, &pages, cx)
+    section_map(src, &sm_bytes, sm_span, &pages, cx)
 }
 
 enum DecodeError {
@@ -136,7 +137,11 @@ fn map_decode<T>(
     match res {
         Ok(value) => Ok(value),
         Err(DecodeError::Invalid) => Err(invalid(cx, part, at)),
-        Err(DecodeError::Stopped(stop)) => Err(stopped(cx, stop)),
+        Err(DecodeError::Stopped(stop)) => Err(stopped_at(
+            cx,
+            stop,
+            Ref::at_bytes(at.start as u64, at.end as u64),
+        )),
     }
 }
 
@@ -204,7 +209,7 @@ fn system_page(
     correction_factor: u64,
     part: &str,
     cx: &mut Cx,
-) -> Result<Vec<u8>, Error> {
+) -> Result<(Vec<u8>, Range<usize>), Error> {
     let at = PAGES_START
         .checked_add(page_offset)
         .ok_or_else(|| invalid(cx, part, HEADER))?;
@@ -257,23 +262,36 @@ fn system_page(
         .get(..comp_len)
         .ok_or_else(|| invalid(cx, part, span.clone()))?;
     cx.check(Kind::DecodedBytes, uncompressed_size)
-        .map_err(|stop| stopped(cx, stop))?;
+        .map_err(|stop| stopped_at(cx, stop, Ref::at_bytes(span.start as u64, span.end as u64)))?;
     let uncomp_len =
         checked_alloc_len(uncompressed_size).ok_or_else(|| invalid(cx, part, span.clone()))?;
-    map_decode(decompress_to_vec(comp, uncomp_len, cx), cx, part, span)
+    let out = map_decode(
+        decompress_to_vec(comp, uncomp_len, cx),
+        cx,
+        part,
+        span.clone(),
+    )?;
+    Ok((out, span))
 }
 
 /// ページマップの `(size: i64, id: i64)` の並びを読む
-fn page_map(map: &[u8], page_offset: u64, cx: &mut Cx) -> Result<Vec<Page>, Error> {
+fn page_map(
+    map: &[u8],
+    map_span: Range<usize>,
+    page_offset: u64,
+    cx: &mut Cx,
+) -> Result<Vec<Page>, Error> {
     let at = PAGES_START.saturating_add(page_offset);
+    let place = || Ref::at_bytes(map_span.start as u64, map_span.end as u64);
     let count = (map.len() / 16) as u64;
     cx.check(Kind::Records, count)
-        .map_err(|stop| stopped(cx, stop))?;
+        .map_err(|stop| stopped_at(cx, stop, place()))?;
     let mut pages = Vec::new();
     let mut offset = 0u64;
     let mut pos = 0usize;
     while pos + 16 <= map.len() {
-        cx.check(Kind::Work, 1).map_err(|stop| stopped(cx, stop))?;
+        cx.check(Kind::Work, 1)
+            .map_err(|stop| stopped_at(cx, stop, place()))?;
         let (Some(size_raw), Some(id_raw)) = (le64(map, pos), le64(map, pos + 8)) else {
             return Err(invalid(cx, "page map", page_range(at)));
         };
@@ -303,7 +321,14 @@ fn find_page(pages: &[Page], id: i64) -> Option<Page> {
 }
 
 /// セクションマップを読み、必須の 4 セクション（Header・Classes・Handles・AcDbObjects）を展開する
-fn section_map(src: &[u8], map: &[u8], pages: &[Page], cx: &mut Cx) -> Result<Sections, Error> {
+fn section_map(
+    src: &[u8],
+    map: &[u8],
+    map_span: Range<usize>,
+    pages: &[Page],
+    cx: &mut Cx,
+) -> Result<Sections, Error> {
+    let place = || Ref::at_bytes(map_span.start as u64, map_span.end as u64);
     let mut header = None;
     let mut classes = None;
     let mut handles = None;
@@ -311,8 +336,9 @@ fn section_map(src: &[u8], map: &[u8], pages: &[Page], cx: &mut Cx) -> Result<Se
     let mut pos = 0usize;
     while pos + SECTION_HEAD_SIZE <= map.len() {
         cx.check(Kind::Records, 1)
-            .map_err(|stop| stopped(cx, stop))?;
-        cx.check(Kind::Work, 1).map_err(|stop| stopped(cx, stop))?;
+            .map_err(|stop| stopped_at(cx, stop, place()))?;
+        cx.check(Kind::Work, 1)
+            .map_err(|stop| stopped_at(cx, stop, place()))?;
         let head = map
             .get(pos..pos + SECTION_HEAD_SIZE)
             .ok_or_else(|| invalid(cx, "section map", HEADER))?;
@@ -366,6 +392,7 @@ fn section_map(src: &[u8], map: &[u8], pages: &[Page], cx: &mut Cx) -> Result<Se
             encoding,
             local_pages,
             pages,
+            map_span.clone(),
             cx,
         )?);
     }
@@ -424,15 +451,29 @@ fn read_data_section(
     encoding: u64,
     local_pages: &[u8],
     pages: &[Page],
+    map_span: Range<usize>,
     cx: &mut Cx,
 ) -> Result<Vec<u8>, Error> {
+    let section_place = || {
+        local_pages
+            .as_chunks::<LOCAL_PAGE_SIZE>()
+            .0
+            .first()
+            .and_then(|entry| find_page(pages, le64(entry, 0x10).unwrap_or_default() as i64))
+            .and_then(|rec| {
+                let start = PAGES_START.checked_add(rec.offset)?;
+                let end = start.checked_add(rec.size)?;
+                (end > start).then(|| Ref::at_bytes(start, end))
+            })
+            .unwrap_or_else(|| Ref::at_bytes(map_span.start as u64, map_span.end as u64))
+    };
     if encoding != 1 && encoding != 4 {
         return Err(invalid(cx, "data page", HEADER));
     }
     cx.check(Kind::DecodedBytes, data_size)
-        .map_err(|stop| stopped(cx, stop))?;
+        .map_err(|stop| stopped_at(cx, stop, section_place()))?;
     cx.check(Kind::Records, (local_pages.len() / LOCAL_PAGE_SIZE) as u64)
-        .map_err(|stop| stopped(cx, stop))?;
+        .map_err(|stop| stopped_at(cx, stop, section_place()))?;
     let total_size =
         checked_alloc_len(data_size).ok_or_else(|| invalid(cx, "data page", HEADER))?;
     if local_pages.is_empty() && total_size > 0 {
@@ -441,7 +482,6 @@ fn read_data_section(
 
     let mut out = Vec::new();
     for entry in local_pages.as_chunks::<LOCAL_PAGE_SIZE>().0 {
-        cx.check(Kind::Work, 1).map_err(|stop| stopped(cx, stop))?;
         let page_offset = le64(entry, 0x00).unwrap_or_default();
         let page_id = le64(entry, 0x10).unwrap_or_default() as i64;
         let uncomp_size = le64(entry, 0x18).unwrap_or_default();
@@ -458,10 +498,13 @@ fn read_data_section(
         let (Ok(start), Ok(end)) = (usize::try_from(at), usize::try_from(rec_end)) else {
             return Err(invalid(cx, "data page", page_range(at)));
         };
+        let span = start..end;
+        cx.check(Kind::Work, 1).map_err(|stop| {
+            stopped_at(cx, stop, Ref::at_bytes(span.start as u64, span.end as u64))
+        })?;
         let raw = src
             .get(start..end)
             .ok_or_else(|| invalid(cx, "data page", page_range(at)))?;
-        let span = start..end;
 
         let decoded_storage: Vec<u8>;
         let page_input: &[u8] = if encoding == 4 {
@@ -503,8 +546,9 @@ fn read_data_section(
 
         let decompressed_storage: Vec<u8>;
         let page_plain: &[u8] = if encoding == 4 && comp_size != uncomp_size {
-            cx.check(Kind::DecodedBytes, uncomp_size)
-                .map_err(|stop| stopped(cx, stop))?;
+            cx.check(Kind::DecodedBytes, uncomp_size).map_err(|stop| {
+                stopped_at(cx, stop, Ref::at_bytes(span.start as u64, span.end as u64))
+            })?;
             let uncomp_len = checked_alloc_len(uncomp_size)
                 .ok_or_else(|| invalid(cx, "data page", span.clone()))?;
             let comp_len = usize::try_from(comp_size)

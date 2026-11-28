@@ -2013,8 +2013,11 @@ type EntitiesRequest struct {
 	// [最小の X, 最小の Y, 最大の X, 最大の Y]。範囲がこの長方形と重なるか接する要素だけを返す。空間か用紙それぞれの座標で比べる（決定 0118）
 	Region []float64 `json:"region,omitempty"`
 
-	// 空間か用紙の ID（space/0・sheet/h22 など）。書けば、その空間か用紙の要素だけを返す。記号の定義の空間（space/h1F など。BLOCK のハンドルから作る、決定 0156）も指せ、書かなければ定義の中の要素は返さない。ない ID なら要素を返さない。マイナーバージョン 31 から（決定 0177）
+	// 空間か用紙の ID（space/0・sheet/h22 など）。書けば、その空間か用紙の要素だけを返す。記号の定義の空間（space/h1F など。BLOCK のハンドルから作る、決定 0156）も指せ、書かなければ定義の中の要素は返さない。ない ID なら要素を返さない。view とは同時に指定できない。マイナーバージョン 31 から（決定 0177）
 	Place *string `json:"place,omitempty"`
+
+	// 用紙上のビュー ID（sheet/0/view/0・sheet/h22/view/1 など。drawing の sheets[].id と /view/ と view_details の 0 始まりの添字で組む）。指定したビューが参照するモデル空間から、そのビューで見えるレイヤ（非表示・フリーズ・ビュー固有の非表示を除く）にあり、切り抜き範囲と重なるか接する要素だけを入力の順で返す。切り抜きが空なら可視レイヤの全要素を返す。place とは同時に指定できない。不正な ID や存在しないビューは call.value.invalid で失敗する。マイナーバージョン 125 から
+	View *string `json:"view,omitempty"`
 
 	// 要素の公開 ID の一覧。いずれかに一致する要素だけを返す。空なら要素を返さず、ない ID は無視する。重複しても要素を増やさない。ほかの条件とも合わせる。マイナーバージョン 80 から
 	Ids []string `json:"ids,omitempty"`
@@ -2089,7 +2092,7 @@ type Entity struct {
 	// 要素のレイヤ・スタイル・形のハッシュ。出所の位置は含めない。変更の前提条件に使う（v2: と 32 桁の 16 進、決定 0156）
 	Hash *string `json:"hash,omitempty"`
 
-	// 形の値。線分・円・円弧・楕円・幅を持たない折れ線・1 点か 2 点の間に置く文字・書式つきの文字・ブロックの記号・制御点かフィット点で決まるスプライン・寸法・引出線（LEADER）・点・引出線つきの注記・表（ACAD_TABLE）だけが持つ。apply の replace と add に渡せる形（決定 0139）。マイナーバージョン 10 から
+	// 形の値。Drawing2D の全 14 種類の要素（線分・円・曲線（円弧・楕円・スプライン・クロソイド）・折れ線・文字・書式つきの文字・寸法・引出線・引出線つきの注記・表・アンダーレイ・記号・ハッチング・点）を返す。点と違う座標の系の長さを持つ形など、形の値で表せない壊れた値だけは省いて drawing.entity-geometry.unsupported を診断する。apply の replace・add で書ける範囲は各形の説明に従う（決定 0139）。マイナーバージョン 10 から、全種類への拡張はマイナーバージョン 125 から
 	Geometry Geometry `json:"geometry,omitempty"`
 
 	// 要素自身のスタイル。fields に style を指定したときだけ返す。マイナーバージョン 79 から
@@ -2442,12 +2445,22 @@ func (u Geometry) AsHatchGeometry() *HatchGeometry {
 	return asTagged[HatchGeometry](u, "shape", "hatch")
 }
 
-// HatchGeometry: 非連動のハッチング。閉じた折れ線（膨らみ付き）と円を境界にできる。塗りは単色か、線の定義を明示した模様。参照・勾配・自動検出した境界は扱わない。DXF と DWG に追加できる。置き換え・変換はまだ扱わない。entities は用紙上の模様を返さない。用紙への模様の追加は、原点が 0 で 1 単位が 1 mm のときに限る。マイナーバージョン 75 から
+// AsClothoidGeometry は、shape が clothoid の形なら、その型で読む。違えば nil。
+func (u Geometry) AsClothoidGeometry() *ClothoidGeometry {
+	return asTagged[ClothoidGeometry](u, "shape", "clothoid")
+}
+
+// AsUnderlayGeometry は、shape が underlay の形なら、その型で読む。違えば nil。
+func (u Geometry) AsUnderlayGeometry() *UnderlayGeometry {
+	return asTagged[UnderlayGeometry](u, "shape", "underlay")
+}
+
+// HatchGeometry: ハッチング（塗りつぶし・SOLID・TRACE・模様・グラデーション）。entities は連動・辺の並びの境界・グラデーション・用紙上の模様・境界の出所も含めて返す（マイナーバージョン 125 から）。apply（DXF と DWG への追加）は従来どおり非連動で、閉じた折れ線（膨らみ付き）と円の境界、単色か線の定義を明示した模様だけを受ける。用紙への模様の追加は原点が 0 で 1 単位が 1 mm のときに限る。マイナーバージョン 75 から
 type HatchGeometry struct {
 	// 形の種類
 	Shape string `json:"shape,omitempty"`
 
-	// 境界の輪。入力の順。1 つ以上
+	// 境界の輪。入力の順。apply では 1 つ以上
 	Loops []HatchLoop `json:"loops,omitempty"`
 
 	// 輪の中の輪の埋め方
@@ -2458,6 +2471,15 @@ type HatchGeometry struct {
 
 	// fill が pattern のときだけ持つ模様の定義
 	Pattern *HatchPattern `json:"pattern,omitempty"`
+
+	// fill が gradient のときだけ持つグラデーションの定義。entities の読み取り専用。マイナーバージョン 125 から
+	Gradient *HatchGradient `json:"gradient,omitempty"`
+
+	// 用紙上のハッチングで、模様の長さが図面の単位のままであることを示す。真のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+	PatternInDrawingUnits *bool `json:"pattern_in_drawing_units,omitempty"`
+
+	// 境界を作った要素に合わせて境界を作り直すか。真のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+	Associative *bool `json:"associative,omitempty"`
 
 	// 境界を探した点 [[X, Y], ...]。書かなければ空
 	Seeds [][]float64 `json:"seeds,omitempty"`
@@ -2470,9 +2492,9 @@ func (m HatchGeometry) MarshalJSON() ([]byte, error) {
 	return json.Marshal(plain(m))
 }
 
-// HatchLoop: ハッチングの境界の輪。参照を持たない
+// HatchLoop: ハッチングの境界の輪
 type HatchLoop struct {
-	// 閉じた折れ線か円
+	// 折れ線・円・辺の並び
 	Boundary HatchBoundary `json:"boundary,omitempty"`
 
 	// 外側の輪
@@ -2480,9 +2502,18 @@ type HatchLoop struct {
 
 	// いちばん外の輪
 	Outermost *bool `json:"outermost,omitempty"`
+
+	// 境界を探して作った輪か。真のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+	Derived *bool `json:"derived,omitempty"`
+
+	// 文字の枠か。真のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+	TextBox *bool `json:"text_box,omitempty"`
+
+	// 輪を作った要素の出所。入力の順。空のときは省く。entities の読み取り専用。マイナーバージョン 125 から
+	Sources []Source `json:"sources,omitempty"`
 }
 
-// HatchBoundary: 輪の形。折れ線は closed が真で頂点が 2 つ以上。最後の点から最初の点へ結ぶ
+// HatchBoundary: 輪の形。折れ線・円・辺の並び。apply では closed が真で頂点が 2 つ以上の折れ線と円だけを受ける
 //
 // 読んだ JSON をそのまま持つ。形は As で始まるメソッドで読み、HatchBoundaryOf で作る。
 type HatchBoundary json.RawMessage
@@ -2514,6 +2545,74 @@ func (u HatchBoundary) AsCircleGeometry() *CircleGeometry {
 	return asTagged[CircleGeometry](u, "shape", "circle")
 }
 
+// AsHatchEdgesBoundary は、shape が edges の形なら、その型で読む。違えば nil。
+func (u HatchBoundary) AsHatchEdgesBoundary() *HatchEdgesBoundary {
+	return asTagged[HatchEdgesBoundary](u, "shape", "edges")
+}
+
+// HatchEdgesBoundary: 辺の並びで表すハッチングの境界の輪。entities の読み取り専用。マイナーバージョン 125 から
+type HatchEdgesBoundary struct {
+	// 境界の種類
+	Shape string `json:"shape,omitempty"`
+
+	// 輪をなす辺の並び。入力の順
+	Edges []HatchEdge `json:"edges,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m HatchEdgesBoundary) MarshalJSON() ([]byte, error) {
+	type plain HatchEdgesBoundary
+	m.Shape = "edges"
+	return json.Marshal(plain(m))
+}
+
+// HatchEdge: ハッチングの境界をなす 1 本の辺。shape の値で形が決まる
+//
+// 読んだ JSON をそのまま持つ。形は As で始まるメソッドで読み、HatchEdgeOf で作る。
+type HatchEdge json.RawMessage
+
+// HatchEdgeOf は、形の値を JSON にして HatchEdge にする。
+func HatchEdgeOf(value any) (HatchEdge, error) {
+	data, err := json.Marshal(value)
+	return HatchEdge(data), err
+}
+
+// MarshalJSON は、持っている JSON をそのまま書く。
+func (u HatchEdge) MarshalJSON() ([]byte, error) {
+	return rawJSON(u), nil
+}
+
+// UnmarshalJSON は、読んだ JSON をそのまま持つ。
+func (u *HatchEdge) UnmarshalJSON(data []byte) error {
+	*u = append((*u)[:0], data...)
+	return nil
+}
+
+// AsLineGeometry は、shape が line の形なら、その型で読む。違えば nil。
+func (u HatchEdge) AsLineGeometry() *LineGeometry {
+	return asTagged[LineGeometry](u, "shape", "line")
+}
+
+// AsArcGeometry は、shape が arc の形なら、その型で読む。違えば nil。
+func (u HatchEdge) AsArcGeometry() *ArcGeometry {
+	return asTagged[ArcGeometry](u, "shape", "arc")
+}
+
+// AsEllipseGeometry は、shape が ellipse の形なら、その型で読む。違えば nil。
+func (u HatchEdge) AsEllipseGeometry() *EllipseGeometry {
+	return asTagged[EllipseGeometry](u, "shape", "ellipse")
+}
+
+// AsSplineGeometry は、shape が spline の形なら、その型で読む。違えば nil。
+func (u HatchEdge) AsSplineGeometry() *SplineGeometry {
+	return asTagged[SplineGeometry](u, "shape", "spline")
+}
+
+// AsClothoidGeometry は、shape が clothoid の形なら、その型で読む。違えば nil。
+func (u HatchEdge) AsClothoidGeometry() *ClothoidGeometry {
+	return asTagged[ClothoidGeometry](u, "shape", "clothoid")
+}
+
 // HatchIslands: nested は外から奇数番目の内側、outer はいちばん外と次の輪の間、ignore は内側の輪を無視して埋める
 //
 // 列挙の値。知らない値も受け取る。
@@ -2528,7 +2627,7 @@ const HatchIslandsOuter HatchIslands = "outer"
 // HatchIslandsIgnore は ignore。
 const HatchIslandsIgnore HatchIslands = "ignore"
 
-// HatchFill: solid は要素の色で塗り、pattern は線の組で埋める
+// HatchFill: solid は要素の色で塗り、pattern は線の組で埋め、gradient はグラデーションで塗る（マイナーバージョン 125 から）
 //
 // 列挙の値。知らない値も受け取る。
 type HatchFill string
@@ -2538,6 +2637,27 @@ const HatchFillSolid HatchFill = "solid"
 
 // HatchFillPattern は pattern。
 const HatchFillPattern HatchFill = "pattern"
+
+// HatchFillGradient は gradient。
+const HatchFillGradient HatchFill = "gradient"
+
+// HatchGradient: ハッチングのグラデーションの定義。マイナーバージョン 125 から
+type HatchGradient struct {
+	// 元の名前。翻訳しない
+	Name *string `json:"name,omitempty"`
+
+	// 回転（度）
+	Angle *float64 `json:"angle,omitempty"`
+
+	// 中心からのずれ。0 は中心
+	Shift *float64 `json:"shift,omitempty"`
+
+	// 色の RGB [[R, G, B], ...]。入力の順
+	Colors [][]int64 `json:"colors,omitempty"`
+
+	// 1 色で塗るときの色の濃さ。2 色なら省く
+	Tint *float64 `json:"tint,omitempty"`
+}
 
 // HatchPattern: 模様の名前と線の定義。外部の定義ファイルを読まず、lines の値を使う
 type HatchPattern struct {
@@ -2627,7 +2747,7 @@ func (m CircleGeometry) MarshalJSON() ([]byte, error) {
 	return json.Marshal(plain(m))
 }
 
-// ArcGeometry: 円弧。始まりの角度から終わりの角度へ、反時計回りにたどる
+// ArcGeometry: 円弧。始まりの角度から終わりの角度へ、反時計回りにたどる（ハッチングの境界の辺では counterclockwise が偽のとき時計回り）
 type ArcGeometry struct {
 	// 形の種類
 	Shape string `json:"shape,omitempty"`
@@ -2643,6 +2763,9 @@ type ArcGeometry struct {
 
 	// 終わりの角度（度）
 	EndAngle *float64 `json:"end_angle,omitempty"`
+
+	// 反時計回りにたどるか。省けば真。ハッチングの境界の辺が時計回りのときだけ偽を返す。apply では真または省略だけを受ける。マイナーバージョン 125 から
+	Counterclockwise *bool `json:"counterclockwise,omitempty"`
 }
 
 // MarshalJSON は、タグのフィールドを入れて書く。
@@ -2652,7 +2775,7 @@ func (m ArcGeometry) MarshalJSON() ([]byte, error) {
 	return json.Marshal(plain(m))
 }
 
-// EllipseGeometry: 楕円か楕円の弧。始まりの角度から終わりの角度へ、反時計回りにたどる。閉じた楕円は 0 度から 360 度。マイナーバージョン 11 から
+// EllipseGeometry: 楕円か楕円の弧。始まりの角度から終わりの角度へ、反時計回りにたどる（ハッチングの境界の辺では counterclockwise が偽のとき時計回り）。閉じた楕円は 0 度から 360 度。マイナーバージョン 11 から
 type EllipseGeometry struct {
 	// 形の種類
 	Shape string `json:"shape,omitempty"`
@@ -2671,6 +2794,9 @@ type EllipseGeometry struct {
 
 	// 終わりの角度（度）。楕円を円に引き延ばしたときの角度
 	EndAngle *float64 `json:"end_angle,omitempty"`
+
+	// 反時計回りにたどるか。省けば真。ハッチングの境界の辺が時計回りのときだけ偽を返す。apply では真または省略だけを受ける。マイナーバージョン 125 から
+	Counterclockwise *bool `json:"counterclockwise,omitempty"`
 }
 
 // MarshalJSON は、タグのフィールドを入れて書く。
@@ -2680,12 +2806,206 @@ func (m EllipseGeometry) MarshalJSON() ([]byte, error) {
 	return json.Marshal(plain(m))
 }
 
-// PolylineGeometry: 頂点を結んだ折れ線。幅は持たない
+// ClothoidGeometry: クロソイド（決定 0123）。原点（曲率が 0 の点）からの長さ s の点での接線の向きは、原点での向きから s²/2A² ラジアンだけ曲がる向きへ回る。entities の読み取り専用で、apply ではまだ書けない。マイナーバージョン 125 から
+type ClothoidGeometry struct {
+	// 形の種類
+	Shape string `json:"shape,omitempty"`
+
+	// 原点 [X, Y]
+	Origin []float64 `json:"origin,omitempty"`
+
+	// パラメーター A。0 より大きい
+	Parameter *float64 `json:"parameter,omitempty"`
+
+	// 原点での接線の向き（度）
+	Angle *float64 `json:"angle,omitempty"`
+
+	// 反時計回り（左）に曲がるか
+	Counterclockwise *bool `json:"counterclockwise,omitempty"`
+
+	// 原点からの始まりの長さ。原点より手前は負
+	Start *float64 `json:"start,omitempty"`
+
+	// 原点からの終わりの長さ。原点より手前は負
+	End *float64 `json:"end,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m ClothoidGeometry) MarshalJSON() ([]byte, error) {
+	type plain ClothoidGeometry
+	m.Shape = "clothoid"
+	return json.Marshal(plain(m))
+}
+
+// UnderlayGeometry: ラスター画像や外部アンダーレイ（PDF・DWF・DGN、決定 0114）。資源は参照名で返し、コアは外部ファイルを開かない。entities の読み取り専用で、apply ではまだ書けない。マイナーバージョン 125 から
+type UnderlayGeometry struct {
+	// 形の種類
+	Shape string `json:"shape,omitempty"`
+
+	// 資源の種類
+	Kind *UnderlayKind `json:"kind,omitempty"`
+
+	// 元の参照名（ファイルのパスなど）。翻訳も正規化もしない
+	Path *string `json:"path,omitempty"`
+
+	// 資源の中のページなど。元の形式が持たなければ省く
+	Page *string `json:"page,omitempty"`
+
+	// 置き方
+	Frame UnderlayFrame `json:"frame,omitempty"`
+
+	// 切り抜き。頂点は元の形式のアンダーレイの座標。切り抜かなければ省く
+	Clip *GeometryClip `json:"clip,omitempty"`
+
+	// 表示するか
+	Visible *bool `json:"visible,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m UnderlayGeometry) MarshalJSON() ([]byte, error) {
+	type plain UnderlayGeometry
+	m.Shape = "underlay"
+	return json.Marshal(plain(m))
+}
+
+// UnderlayKind: アンダーレイの資源の種類
+//
+// 列挙の値。知らない値も受け取る。
+type UnderlayKind string
+
+// UnderlayKindImage は image。
+const UnderlayKindImage UnderlayKind = "image"
+
+// UnderlayKindPdf は pdf。
+const UnderlayKindPdf UnderlayKind = "pdf"
+
+// UnderlayKindDwf は dwf。
+const UnderlayKindDwf UnderlayKind = "dwf"
+
+// UnderlayKindDgn は dgn。
+const UnderlayKindDgn UnderlayKind = "dgn"
+
+// UnderlayFrame: アンダーレイの置き方。kind の値で形が決まる
+//
+// 読んだ JSON をそのまま持つ。形は As で始まるメソッドで読み、UnderlayFrameOf で作る。
+type UnderlayFrame json.RawMessage
+
+// UnderlayFrameOf は、形の値を JSON にして UnderlayFrame にする。
+func UnderlayFrameOf(value any) (UnderlayFrame, error) {
+	data, err := json.Marshal(value)
+	return UnderlayFrame(data), err
+}
+
+// MarshalJSON は、持っている JSON をそのまま書く。
+func (u UnderlayFrame) MarshalJSON() ([]byte, error) {
+	return rawJSON(u), nil
+}
+
+// UnmarshalJSON は、読んだ JSON をそのまま持つ。
+func (u *UnderlayFrame) UnmarshalJSON(data []byte) error {
+	*u = append((*u)[:0], data...)
+	return nil
+}
+
+// AsUnderlayPixelsFrame は、kind が pixels の形なら、その型で読む。違えば nil。
+func (u UnderlayFrame) AsUnderlayPixelsFrame() *UnderlayPixelsFrame {
+	return asTagged[UnderlayPixelsFrame](u, "kind", "pixels")
+}
+
+// AsUnderlayCornersFrame は、kind が corners の形なら、その型で読む。違えば nil。
+func (u UnderlayFrame) AsUnderlayCornersFrame() *UnderlayCornersFrame {
+	return asTagged[UnderlayCornersFrame](u, "kind", "corners")
+}
+
+// AsUnderlayScaledFrame は、kind が scaled の形なら、その型で読む。違えば nil。
+func (u UnderlayFrame) AsUnderlayScaledFrame() *UnderlayScaledFrame {
+	return asTagged[UnderlayScaledFrame](u, "kind", "scaled")
+}
+
+// UnderlayPixelsFrame: 画素の格子。元の形式が持つ画素の数と、左下・右下・左上の角
+type UnderlayPixelsFrame struct {
+	// 置き方の種類
+	Kind string `json:"kind,omitempty"`
+
+	// 画素の数 [横, 縦]
+	Size []float64 `json:"size,omitempty"`
+
+	// 左下の角 [X, Y]
+	Origin []float64 `json:"origin,omitempty"`
+
+	// 右下の角 [X, Y]
+	Right []float64 `json:"right,omitempty"`
+
+	// 左上の角 [X, Y]
+	Top []float64 `json:"top,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m UnderlayPixelsFrame) MarshalJSON() ([]byte, error) {
+	type plain UnderlayPixelsFrame
+	m.Kind = "pixels"
+	return json.Marshal(plain(m))
+}
+
+// UnderlayCornersFrame: 内容の全体を、左下・右下・左上の角の平行四辺形に収める置き方
+type UnderlayCornersFrame struct {
+	// 置き方の種類
+	Kind string `json:"kind,omitempty"`
+
+	// 左下の角 [X, Y]
+	Origin []float64 `json:"origin,omitempty"`
+
+	// 右下の角 [X, Y]
+	Right []float64 `json:"right,omitempty"`
+
+	// 左上の角 [X, Y]
+	Top []float64 `json:"top,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m UnderlayCornersFrame) MarshalJSON() ([]byte, error) {
+	type plain UnderlayCornersFrame
+	m.Kind = "corners"
+	return json.Marshal(plain(m))
+}
+
+// UnderlayScaledFrame: 資源の内容の座標を、尺度・回転・移動で写す置き方
+type UnderlayScaledFrame struct {
+	// 置き方の種類
+	Kind string `json:"kind,omitempty"`
+
+	// 内容の原点を置く点 [X, Y]
+	Origin []float64 `json:"origin,omitempty"`
+
+	// 内容の 1 単位の X と Y の長さ [X, Y]
+	Scale []float64 `json:"scale,omitempty"`
+
+	// 回転（度、反時計回り）
+	Rotation *float64 `json:"rotation,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m UnderlayScaledFrame) MarshalJSON() ([]byte, error) {
+	type plain UnderlayScaledFrame
+	m.Kind = "scaled"
+	return json.Marshal(plain(m))
+}
+
+// GeometryClip: アンダーレイの切り抜き。vertices が 2 つなら向かい合う角の長方形
+type GeometryClip struct {
+	// 境界の頂点 [[X, Y], ...]
+	Vertices [][]float64 `json:"vertices,omitempty"`
+
+	// 境界の内側を隠すか
+	Inverted *bool `json:"inverted,omitempty"`
+}
+
+// PolylineGeometry: 頂点を結んだ折れ線。entities は一定の幅（width）と頂点ごとの幅（vertex_widths）も返す（マイナーバージョン 125 から）。apply の add は幅を持たない折れ線だけを受ける
 type PolylineGeometry struct {
 	// 形の種類
 	Shape string `json:"shape,omitempty"`
 
-	// 頂点の [X, Y] の並び。2 つ以上
+	// 頂点の [X, Y] の並び。apply では 2 つ以上
 	Points [][]float64 `json:"points,omitempty"`
 
 	// 頂点ごとの、次の頂点への弧の膨らみ（中心角の 4 分の 1 の正接。正は反時計回り）。points と同じ数。書かなければどれも 0
@@ -2693,6 +3013,12 @@ type PolylineGeometry struct {
 
 	// 最後の頂点から最初の頂点へ結ぶ
 	Closed *bool `json:"closed,omitempty"`
+
+	// 一定の幅。幅を持たないときは省く。apply の add では書けず、replace では元と同じ値か省略だけを受ける。マイナーバージョン 125 から
+	Width *float64 `json:"width,omitempty"`
+
+	// 頂点ごとの次の頂点までの始まりと終わりの幅 [[始端幅, 終端幅], ...]。幅を持たないときは省く。entities の読み取り専用。マイナーバージョン 125 から
+	VertexWidths [][]float64 `json:"vertex_widths,omitempty"`
 }
 
 // MarshalJSON は、タグのフィールドを入れて書く。
@@ -2842,7 +3168,7 @@ func (m FormattedTextGeometry) MarshalJSON() ([]byte, error) {
 	return json.Marshal(plain(m))
 }
 
-// SplineGeometry: スプライン（NURBS）。制御点で決まるもの（マイナーバージョン 15 から）と、フィット点で決まるもの（マイナーバージョン 18 から）がある。フィット点で決まるものは、ノットと制御点を空にし、フィット点（fit）と、あれば両端の接線を持つ。元の図形に制御点やノットもあるときは形の値を返さず、置き換えない。置き換えでは、制御点で決まるものとフィット点で決まるものを入れ替えない
+// SplineGeometry: スプライン（NURBS）。制御点で決まるもの（マイナーバージョン 15 から）と、フィット点で決まるもの（マイナーバージョン 18 から）がある。entities は制御点とフィット点の両方を持つスプラインや接線付きのスプラインもそのまま返す（マイナーバージョン 125 から）。apply は従来どおり制御点だけかフィット点だけ（非ゼロの接線）のスプラインを受け、置き換えでは両者を入れ替えない
 type SplineGeometry struct {
 	// 形の種類
 	Shape string `json:"shape,omitempty"`
@@ -2850,22 +3176,22 @@ type SplineGeometry struct {
 	// 次数。1 以上
 	Degree *int64 `json:"degree,omitempty"`
 
-	// ノットの並び。周期的でなければ、制御点の数と次数と 1 の和の数。フィット点で決まるものは空
+	// ノットの並び。周期的でなければ、制御点の数と次数と 1 の和の数。フィット点だけで決まるものは空
 	Knots []float64 `json:"knots,omitempty"`
 
-	// 制御点の [X, Y] の並び。次数より多い。フィット点で決まるものは空
+	// 制御点の [X, Y] の並び。次数より多い。フィット点だけで決まるものは空
 	Control [][]float64 `json:"control,omitempty"`
 
 	// 制御点ごとの重み。0 より大きい。有理のスプラインだけが持ち、書かなければ有理でない
 	Weights []float64 `json:"weights,omitempty"`
 
-	// フィット点の [X, Y] の並び。2 つ以上。書けば、ノットと制御点は空で、重みは書かない。マイナーバージョン 18 から
+	// フィット点の [X, Y] の並び。apply では 2 つ以上で、ノットと制御点は空・重みなし。マイナーバージョン 18 から
 	Fit [][]float64 `json:"fit,omitempty"`
 
-	// フィット点で決まるスプラインの、始まりの接線の向き [X, Y]。0 でない。書かなければ読む側が決める。マイナーバージョン 18 から
+	// 始まりの接線の向き [X, Y]。apply ではフィット点で決まるスプラインの 0 でない向きだけを受ける。マイナーバージョン 18 から
 	StartTangent []float64 `json:"start_tangent,omitempty"`
 
-	// フィット点で決まるスプラインの、終わりの接線の向き [X, Y]。0 でない。書かなければ読む側が決める。マイナーバージョン 18 から
+	// 終わりの接線の向き [X, Y]。apply ではフィット点で決まるスプラインの 0 でない向きだけを受ける。マイナーバージョン 18 から
 	EndTangent []float64 `json:"end_tangent,omitempty"`
 
 	// 閉じている
@@ -3129,6 +3455,9 @@ type TableCell struct {
 	// 記号のブロックの名前。content が symbol のときだけ持つ
 	Symbol *string `json:"symbol,omitempty"`
 
+	// 記号の定義の名前空間。dxf.block 以外の名前空間のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+	SymbolNamespace *string `json:"symbol_namespace,omitempty"`
+
 	// 結合して広げる列と行の数 [列, 行]。結合しなければ [1, 1]（省けば [1, 1]）
 	Span []int64 `json:"span,omitempty"`
 
@@ -3244,13 +3573,16 @@ const DimensionLabelOverride DimensionLabel = "override"
 // DimensionLabelHidden は hidden。
 const DimensionLabelHidden DimensionLabel = "hidden"
 
-// SymbolGeometry: 記号（DXF・DWG のブロックの INSERT）。定義の点を、尺度・回転・移動の順に写す。切り抜きは形の値に含めない。置き換えるときは切り抜きを元のままにし、属性は値だけを変えられる。属性を持つ記号の置く点・尺度・回転は変えない（属性ごと動かすなら transform を使う）。足すときは切り抜きを持たない。マイナーバージョン 14 から
+// SymbolGeometry: 記号（DXF・DWG のブロックの INSERT、JWW のブロック、SXF の作図部品など）。定義の点を、尺度・回転・移動の順に写す。切り抜きは形の値に含めない。entities は任意の定義の名前空間も返す（マイナーバージョン 125 から）。置き換えるときは切り抜きを元のままにし、属性は値だけを変えられる。属性を持つ記号の置く点・尺度・回転は変えない（属性ごと動かすなら transform を使う）。足すときは切り抜きを持たない。マイナーバージョン 14 から
 type SymbolGeometry struct {
 	// 形の種類
 	Shape string `json:"shape,omitempty"`
 
 	// 記号の定義（ブロック）の元の名前。足すときは図面にある定義の名前を指す
 	Name *string `json:"name,omitempty"`
+
+	// 記号の定義の名前空間。dxf.block・jww.block・sxf.sfig 以外の名前空間のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+	Namespace *string `json:"namespace,omitempty"`
 
 	// 定義の基点を置く点 [X, Y]
 	Position []float64 `json:"position,omitempty"`

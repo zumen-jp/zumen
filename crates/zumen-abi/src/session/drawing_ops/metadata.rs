@@ -5,7 +5,7 @@ use super::*;
 use crate::messages as m;
 use zumen_drawing::{SheetId, SymbolDefinition, View};
 
-fn failed(error: Error, id: &str, at: &Ref, cx: &mut Cx<'_>) -> Failed {
+pub(super) fn failed(error: Error, id: &str, at: &Ref, cx: &mut Cx<'_>) -> Failed {
     let diagnostic = match error {
         Error::Stopped(stop) => stop.to_diagnostic(),
         Error::Invalid(reason) => {

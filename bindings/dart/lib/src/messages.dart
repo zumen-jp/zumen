@@ -2455,9 +2455,13 @@ class EntitiesRequest extends Message {
   List<core.double>? get region => readField('region', listOf(asDouble));
   set region(List<core.double>? value) => writeField('region', value);
 
-  /// 空間か用紙の ID（space/0・sheet/h22 など）。書けば、その空間か用紙の要素だけを返す。記号の定義の空間（space/h1F など。BLOCK のハンドルから作る、決定 0156）も指せ、書かなければ定義の中の要素は返さない。ない ID なら要素を返さない。マイナーバージョン 31 から（決定 0177）
+  /// 空間か用紙の ID（space/0・sheet/h22 など）。書けば、その空間か用紙の要素だけを返す。記号の定義の空間（space/h1F など。BLOCK のハンドルから作る、決定 0156）も指せ、書かなければ定義の中の要素は返さない。ない ID なら要素を返さない。view とは同時に指定できない。マイナーバージョン 31 から（決定 0177）
   String? get place => readField('place', asString);
   set place(String? value) => writeField('place', value);
+
+  /// 用紙上のビュー ID（sheet/0/view/0・sheet/h22/view/1 など。drawing の sheets[].id と /view/ と view_details の 0 始まりの添字で組む）。指定したビューが参照するモデル空間から、そのビューで見えるレイヤ（非表示・フリーズ・ビュー固有の非表示を除く）にあり、切り抜き範囲と重なるか接する要素だけを入力の順で返す。切り抜きが空なら可視レイヤの全要素を返す。place とは同時に指定できない。不正な ID や存在しないビューは call.value.invalid で失敗する。マイナーバージョン 125 から
+  String? get view => readField('view', asString);
+  set view(String? value) => writeField('view', value);
 
   /// 要素の公開 ID の一覧。いずれかに一致する要素だけを返す。空なら要素を返さず、ない ID は無視する。重複しても要素を増やさない。ほかの条件とも合わせる。マイナーバージョン 80 から
   List<String>? get ids => readField('ids', listOf(asString));
@@ -2562,7 +2566,7 @@ class Entity extends Message {
   String? get hash => readField('hash', asString);
   set hash(String? value) => writeField('hash', value);
 
-  /// 形の値。線分・円・円弧・楕円・幅を持たない折れ線・1 点か 2 点の間に置く文字・書式つきの文字・ブロックの記号・制御点かフィット点で決まるスプライン・寸法・引出線（LEADER）・点・引出線つきの注記・表（ACAD_TABLE）だけが持つ。apply の replace と add に渡せる形（決定 0139）。マイナーバージョン 10 から
+  /// 形の値。Drawing2D の全 14 種類の要素（線分・円・曲線（円弧・楕円・スプライン・クロソイド）・折れ線・文字・書式つきの文字・寸法・引出線・引出線つきの注記・表・アンダーレイ・記号・ハッチング・点）を返す。点と違う座標の系の長さを持つ形など、形の値で表せない壊れた値だけは省いて drawing.entity-geometry.unsupported を診断する。apply の replace・add で書ける範囲は各形の説明に従う（決定 0139）。マイナーバージョン 10 から、全種類への拡張はマイナーバージョン 125 から
   Geometry? get geometry => readField('geometry', objectOf(Geometry.fromJson));
   set geometry(Geometry? value) => writeField('geometry', value);
 
@@ -2879,9 +2883,15 @@ class Geometry extends Message {
 
   /// shape が hatch の形なら、そのビュー。違えば null
   HatchGeometry? get asHatchGeometry => taggedView('shape', 'hatch', HatchGeometry.fromJson);
+
+  /// shape が clothoid の形なら、そのビュー。違えば null
+  ClothoidGeometry? get asClothoidGeometry => taggedView('shape', 'clothoid', ClothoidGeometry.fromJson);
+
+  /// shape が underlay の形なら、そのビュー。違えば null
+  UnderlayGeometry? get asUnderlayGeometry => taggedView('shape', 'underlay', UnderlayGeometry.fromJson);
 }
 
-/// 非連動のハッチング。閉じた折れ線（膨らみ付き）と円を境界にできる。塗りは単色か、線の定義を明示した模様。参照・勾配・自動検出した境界は扱わない。DXF と DWG に追加できる。置き換え・変換はまだ扱わない。entities は用紙上の模様を返さない。用紙への模様の追加は、原点が 0 で 1 単位が 1 mm のときに限る。マイナーバージョン 75 から
+/// ハッチング（塗りつぶし・SOLID・TRACE・模様・グラデーション）。entities は連動・辺の並びの境界・グラデーション・用紙上の模様・境界の出所も含めて返す（マイナーバージョン 125 から）。apply（DXF と DWG への追加）は従来どおり非連動で、閉じた折れ線（膨らみ付き）と円の境界、単色か線の定義を明示した模様だけを受ける。用紙への模様の追加は原点が 0 で 1 単位が 1 mm のときに限る。マイナーバージョン 75 から
 class HatchGeometry extends Message {
   /// 読んだ JSON のオブジェクトを包む
   HatchGeometry.fromJson(super.json);
@@ -2893,7 +2903,7 @@ class HatchGeometry extends Message {
   String? get shape => readField('shape', asString);
   set shape(String? value) => writeField('shape', value);
 
-  /// 境界の輪。入力の順。1 つ以上
+  /// 境界の輪。入力の順。apply では 1 つ以上
   List<HatchLoop>? get loops => readField('loops', listOf(objectOf(HatchLoop.fromJson)));
   set loops(List<HatchLoop>? value) => writeField('loops', value);
 
@@ -2909,12 +2919,24 @@ class HatchGeometry extends Message {
   HatchPattern? get pattern => readField('pattern', objectOf(HatchPattern.fromJson));
   set pattern(HatchPattern? value) => writeField('pattern', value);
 
+  /// fill が gradient のときだけ持つグラデーションの定義。entities の読み取り専用。マイナーバージョン 125 から
+  HatchGradient? get gradient => readField('gradient', objectOf(HatchGradient.fromJson));
+  set gradient(HatchGradient? value) => writeField('gradient', value);
+
+  /// 用紙上のハッチングで、模様の長さが図面の単位のままであることを示す。真のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+  core.bool? get patternInDrawingUnits => readField('pattern_in_drawing_units', asBool);
+  set patternInDrawingUnits(core.bool? value) => writeField('pattern_in_drawing_units', value);
+
+  /// 境界を作った要素に合わせて境界を作り直すか。真のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+  core.bool? get associative => readField('associative', asBool);
+  set associative(core.bool? value) => writeField('associative', value);
+
   /// 境界を探した点 [[X, Y], ...]。書かなければ空
   List<List<core.double>>? get seeds => readField('seeds', listOf(listOf(asDouble)));
   set seeds(List<List<core.double>>? value) => writeField('seeds', value);
 }
 
-/// ハッチングの境界の輪。参照を持たない
+/// ハッチングの境界の輪
 class HatchLoop extends Message {
   /// 読んだ JSON のオブジェクトを包む
   HatchLoop.fromJson(super.json);
@@ -2922,7 +2944,7 @@ class HatchLoop extends Message {
   /// 空のオブジェクトから作る
   HatchLoop() : super({});
 
-  /// 閉じた折れ線か円
+  /// 折れ線・円・辺の並び
   HatchBoundary? get boundary => readField('boundary', objectOf(HatchBoundary.fromJson));
   set boundary(HatchBoundary? value) => writeField('boundary', value);
 
@@ -2933,9 +2955,21 @@ class HatchLoop extends Message {
   /// いちばん外の輪
   core.bool? get outermost => readField('outermost', asBool);
   set outermost(core.bool? value) => writeField('outermost', value);
+
+  /// 境界を探して作った輪か。真のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+  core.bool? get derived => readField('derived', asBool);
+  set derived(core.bool? value) => writeField('derived', value);
+
+  /// 文字の枠か。真のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+  core.bool? get textBox => readField('text_box', asBool);
+  set textBox(core.bool? value) => writeField('text_box', value);
+
+  /// 輪を作った要素の出所。入力の順。空のときは省く。entities の読み取り専用。マイナーバージョン 125 から
+  List<Source>? get sources => readField('sources', listOf(objectOf(Source.fromJson)));
+  set sources(List<Source>? value) => writeField('sources', value);
 }
 
-/// 輪の形。折れ線は closed が真で頂点が 2 つ以上。最後の点から最初の点へ結ぶ
+/// 輪の形。折れ線・円・辺の並び。apply では closed が真で頂点が 2 つ以上の折れ線と円だけを受ける
 class HatchBoundary extends Message {
   /// 読んだ JSON のオブジェクトを包む
   HatchBoundary.fromJson(super.json);
@@ -2948,6 +2982,50 @@ class HatchBoundary extends Message {
 
   /// shape が circle の形なら、そのビュー。違えば null
   CircleGeometry? get asCircleGeometry => taggedView('shape', 'circle', CircleGeometry.fromJson);
+
+  /// shape が edges の形なら、そのビュー。違えば null
+  HatchEdgesBoundary? get asHatchEdgesBoundary => taggedView('shape', 'edges', HatchEdgesBoundary.fromJson);
+}
+
+/// 辺の並びで表すハッチングの境界の輪。entities の読み取り専用。マイナーバージョン 125 から
+class HatchEdgesBoundary extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  HatchEdgesBoundary.fromJson(super.json);
+
+  /// タグのフィールドだけを持つオブジェクトから作る
+  HatchEdgesBoundary() : super({'shape': 'edges'});
+
+  /// 境界の種類
+  String? get shape => readField('shape', asString);
+  set shape(String? value) => writeField('shape', value);
+
+  /// 輪をなす辺の並び。入力の順
+  List<HatchEdge>? get edges => readField('edges', listOf(objectOf(HatchEdge.fromJson)));
+  set edges(List<HatchEdge>? value) => writeField('edges', value);
+}
+
+/// ハッチングの境界をなす 1 本の辺。shape の値で形が決まる
+class HatchEdge extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  HatchEdge.fromJson(super.json);
+
+  /// 空のオブジェクトから作る
+  HatchEdge() : super({});
+
+  /// shape が line の形なら、そのビュー。違えば null
+  LineGeometry? get asLineGeometry => taggedView('shape', 'line', LineGeometry.fromJson);
+
+  /// shape が arc の形なら、そのビュー。違えば null
+  ArcGeometry? get asArcGeometry => taggedView('shape', 'arc', ArcGeometry.fromJson);
+
+  /// shape が ellipse の形なら、そのビュー。違えば null
+  EllipseGeometry? get asEllipseGeometry => taggedView('shape', 'ellipse', EllipseGeometry.fromJson);
+
+  /// shape が spline の形なら、そのビュー。違えば null
+  SplineGeometry? get asSplineGeometry => taggedView('shape', 'spline', SplineGeometry.fromJson);
+
+  /// shape が clothoid の形なら、そのビュー。違えば null
+  ClothoidGeometry? get asClothoidGeometry => taggedView('shape', 'clothoid', ClothoidGeometry.fromJson);
 }
 
 /// nested は外から奇数番目の内側、outer はいちばん外と次の輪の間、ignore は内側の輪を無視して埋める
@@ -2959,12 +3037,42 @@ abstract final class HatchIslands {
   static const ignore = 'ignore';
 }
 
-/// solid は要素の色で塗り、pattern は線の組で埋める
+/// solid は要素の色で塗り、pattern は線の組で埋め、gradient はグラデーションで塗る（マイナーバージョン 125 から）
 ///
 /// 列挙の値。知らない値も受け取る
 abstract final class HatchFill {
   static const solid = 'solid';
   static const pattern = 'pattern';
+  static const gradient = 'gradient';
+}
+
+/// ハッチングのグラデーションの定義。マイナーバージョン 125 から
+class HatchGradient extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  HatchGradient.fromJson(super.json);
+
+  /// 空のオブジェクトから作る
+  HatchGradient() : super({});
+
+  /// 元の名前。翻訳しない
+  String? get name => readField('name', asString);
+  set name(String? value) => writeField('name', value);
+
+  /// 回転（度）
+  core.double? get angle => readField('angle', asDouble);
+  set angle(core.double? value) => writeField('angle', value);
+
+  /// 中心からのずれ。0 は中心
+  core.double? get shift => readField('shift', asDouble);
+  set shift(core.double? value) => writeField('shift', value);
+
+  /// 色の RGB [[R, G, B], ...]。入力の順
+  List<List<core.int>>? get colors => readField('colors', listOf(listOf(asInt)));
+  set colors(List<List<core.int>>? value) => writeField('colors', value);
+
+  /// 1 色で塗るときの色の濃さ。2 色なら省く
+  core.double? get tint => readField('tint', asDouble);
+  set tint(core.double? value) => writeField('tint', value);
 }
 
 /// 模様の名前と線の定義。外部の定義ファイルを読まず、lines の値を使う
@@ -3076,7 +3184,7 @@ class CircleGeometry extends Message {
   set radius(core.double? value) => writeField('radius', value);
 }
 
-/// 円弧。始まりの角度から終わりの角度へ、反時計回りにたどる
+/// 円弧。始まりの角度から終わりの角度へ、反時計回りにたどる（ハッチングの境界の辺では counterclockwise が偽のとき時計回り）
 class ArcGeometry extends Message {
   /// 読んだ JSON のオブジェクトを包む
   ArcGeometry.fromJson(super.json);
@@ -3103,9 +3211,13 @@ class ArcGeometry extends Message {
   /// 終わりの角度（度）
   core.double? get endAngle => readField('end_angle', asDouble);
   set endAngle(core.double? value) => writeField('end_angle', value);
+
+  /// 反時計回りにたどるか。省けば真。ハッチングの境界の辺が時計回りのときだけ偽を返す。apply では真または省略だけを受ける。マイナーバージョン 125 から
+  core.bool? get counterclockwise => readField('counterclockwise', asBool);
+  set counterclockwise(core.bool? value) => writeField('counterclockwise', value);
 }
 
-/// 楕円か楕円の弧。始まりの角度から終わりの角度へ、反時計回りにたどる。閉じた楕円は 0 度から 360 度。マイナーバージョン 11 から
+/// 楕円か楕円の弧。始まりの角度から終わりの角度へ、反時計回りにたどる（ハッチングの境界の辺では counterclockwise が偽のとき時計回り）。閉じた楕円は 0 度から 360 度。マイナーバージョン 11 から
 class EllipseGeometry extends Message {
   /// 読んだ JSON のオブジェクトを包む
   EllipseGeometry.fromJson(super.json);
@@ -3136,9 +3248,211 @@ class EllipseGeometry extends Message {
   /// 終わりの角度（度）。楕円を円に引き延ばしたときの角度
   core.double? get endAngle => readField('end_angle', asDouble);
   set endAngle(core.double? value) => writeField('end_angle', value);
+
+  /// 反時計回りにたどるか。省けば真。ハッチングの境界の辺が時計回りのときだけ偽を返す。apply では真または省略だけを受ける。マイナーバージョン 125 から
+  core.bool? get counterclockwise => readField('counterclockwise', asBool);
+  set counterclockwise(core.bool? value) => writeField('counterclockwise', value);
 }
 
-/// 頂点を結んだ折れ線。幅は持たない
+/// クロソイド（決定 0123）。原点（曲率が 0 の点）からの長さ s の点での接線の向きは、原点での向きから s²/2A² ラジアンだけ曲がる向きへ回る。entities の読み取り専用で、apply ではまだ書けない。マイナーバージョン 125 から
+class ClothoidGeometry extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  ClothoidGeometry.fromJson(super.json);
+
+  /// タグのフィールドだけを持つオブジェクトから作る
+  ClothoidGeometry() : super({'shape': 'clothoid'});
+
+  /// 形の種類
+  String? get shape => readField('shape', asString);
+  set shape(String? value) => writeField('shape', value);
+
+  /// 原点 [X, Y]
+  List<core.double>? get origin => readField('origin', listOf(asDouble));
+  set origin(List<core.double>? value) => writeField('origin', value);
+
+  /// パラメーター A。0 より大きい
+  core.double? get parameter => readField('parameter', asDouble);
+  set parameter(core.double? value) => writeField('parameter', value);
+
+  /// 原点での接線の向き（度）
+  core.double? get angle => readField('angle', asDouble);
+  set angle(core.double? value) => writeField('angle', value);
+
+  /// 反時計回り（左）に曲がるか
+  core.bool? get counterclockwise => readField('counterclockwise', asBool);
+  set counterclockwise(core.bool? value) => writeField('counterclockwise', value);
+
+  /// 原点からの始まりの長さ。原点より手前は負
+  core.double? get start => readField('start', asDouble);
+  set start(core.double? value) => writeField('start', value);
+
+  /// 原点からの終わりの長さ。原点より手前は負
+  core.double? get end => readField('end', asDouble);
+  set end(core.double? value) => writeField('end', value);
+}
+
+/// ラスター画像や外部アンダーレイ（PDF・DWF・DGN、決定 0114）。資源は参照名で返し、コアは外部ファイルを開かない。entities の読み取り専用で、apply ではまだ書けない。マイナーバージョン 125 から
+class UnderlayGeometry extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  UnderlayGeometry.fromJson(super.json);
+
+  /// タグのフィールドだけを持つオブジェクトから作る
+  UnderlayGeometry() : super({'shape': 'underlay'});
+
+  /// 形の種類
+  String? get shape => readField('shape', asString);
+  set shape(String? value) => writeField('shape', value);
+
+  /// 資源の種類
+  String? get kind => readField('kind', asString);
+  set kind(String? value) => writeField('kind', value);
+
+  /// 元の参照名（ファイルのパスなど）。翻訳も正規化もしない
+  String? get path => readField('path', asString);
+  set path(String? value) => writeField('path', value);
+
+  /// 資源の中のページなど。元の形式が持たなければ省く
+  String? get page => readField('page', asString);
+  set page(String? value) => writeField('page', value);
+
+  /// 置き方
+  UnderlayFrame? get frame => readField('frame', objectOf(UnderlayFrame.fromJson));
+  set frame(UnderlayFrame? value) => writeField('frame', value);
+
+  /// 切り抜き。頂点は元の形式のアンダーレイの座標。切り抜かなければ省く
+  GeometryClip? get clip => readField('clip', objectOf(GeometryClip.fromJson));
+  set clip(GeometryClip? value) => writeField('clip', value);
+
+  /// 表示するか
+  core.bool? get visible => readField('visible', asBool);
+  set visible(core.bool? value) => writeField('visible', value);
+}
+
+/// アンダーレイの資源の種類
+///
+/// 列挙の値。知らない値も受け取る
+abstract final class UnderlayKind {
+  static const image = 'image';
+  static const pdf = 'pdf';
+  static const dwf = 'dwf';
+  static const dgn = 'dgn';
+}
+
+/// アンダーレイの置き方。kind の値で形が決まる
+class UnderlayFrame extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  UnderlayFrame.fromJson(super.json);
+
+  /// 空のオブジェクトから作る
+  UnderlayFrame() : super({});
+
+  /// kind が pixels の形なら、そのビュー。違えば null
+  UnderlayPixelsFrame? get asUnderlayPixelsFrame => taggedView('kind', 'pixels', UnderlayPixelsFrame.fromJson);
+
+  /// kind が corners の形なら、そのビュー。違えば null
+  UnderlayCornersFrame? get asUnderlayCornersFrame => taggedView('kind', 'corners', UnderlayCornersFrame.fromJson);
+
+  /// kind が scaled の形なら、そのビュー。違えば null
+  UnderlayScaledFrame? get asUnderlayScaledFrame => taggedView('kind', 'scaled', UnderlayScaledFrame.fromJson);
+}
+
+/// 画素の格子。元の形式が持つ画素の数と、左下・右下・左上の角
+class UnderlayPixelsFrame extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  UnderlayPixelsFrame.fromJson(super.json);
+
+  /// タグのフィールドだけを持つオブジェクトから作る
+  UnderlayPixelsFrame() : super({'kind': 'pixels'});
+
+  /// 置き方の種類
+  String? get kind => readField('kind', asString);
+  set kind(String? value) => writeField('kind', value);
+
+  /// 画素の数 [横, 縦]
+  List<core.double>? get size => readField('size', listOf(asDouble));
+  set size(List<core.double>? value) => writeField('size', value);
+
+  /// 左下の角 [X, Y]
+  List<core.double>? get origin => readField('origin', listOf(asDouble));
+  set origin(List<core.double>? value) => writeField('origin', value);
+
+  /// 右下の角 [X, Y]
+  List<core.double>? get right => readField('right', listOf(asDouble));
+  set right(List<core.double>? value) => writeField('right', value);
+
+  /// 左上の角 [X, Y]
+  List<core.double>? get top => readField('top', listOf(asDouble));
+  set top(List<core.double>? value) => writeField('top', value);
+}
+
+/// 内容の全体を、左下・右下・左上の角の平行四辺形に収める置き方
+class UnderlayCornersFrame extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  UnderlayCornersFrame.fromJson(super.json);
+
+  /// タグのフィールドだけを持つオブジェクトから作る
+  UnderlayCornersFrame() : super({'kind': 'corners'});
+
+  /// 置き方の種類
+  String? get kind => readField('kind', asString);
+  set kind(String? value) => writeField('kind', value);
+
+  /// 左下の角 [X, Y]
+  List<core.double>? get origin => readField('origin', listOf(asDouble));
+  set origin(List<core.double>? value) => writeField('origin', value);
+
+  /// 右下の角 [X, Y]
+  List<core.double>? get right => readField('right', listOf(asDouble));
+  set right(List<core.double>? value) => writeField('right', value);
+
+  /// 左上の角 [X, Y]
+  List<core.double>? get top => readField('top', listOf(asDouble));
+  set top(List<core.double>? value) => writeField('top', value);
+}
+
+/// 資源の内容の座標を、尺度・回転・移動で写す置き方
+class UnderlayScaledFrame extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  UnderlayScaledFrame.fromJson(super.json);
+
+  /// タグのフィールドだけを持つオブジェクトから作る
+  UnderlayScaledFrame() : super({'kind': 'scaled'});
+
+  /// 置き方の種類
+  String? get kind => readField('kind', asString);
+  set kind(String? value) => writeField('kind', value);
+
+  /// 内容の原点を置く点 [X, Y]
+  List<core.double>? get origin => readField('origin', listOf(asDouble));
+  set origin(List<core.double>? value) => writeField('origin', value);
+
+  /// 内容の 1 単位の X と Y の長さ [X, Y]
+  List<core.double>? get scale => readField('scale', listOf(asDouble));
+  set scale(List<core.double>? value) => writeField('scale', value);
+
+  /// 回転（度、反時計回り）
+  core.double? get rotation => readField('rotation', asDouble);
+  set rotation(core.double? value) => writeField('rotation', value);
+}
+
+/// アンダーレイの切り抜き。vertices が 2 つなら向かい合う角の長方形
+class GeometryClip extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  GeometryClip.fromJson(super.json);
+
+  /// 空のオブジェクトから作る
+  GeometryClip() : super({});
+
+  /// 境界の頂点 [[X, Y], ...]
+  List<List<core.double>>? get vertices => readField('vertices', listOf(listOf(asDouble)));
+  set vertices(List<List<core.double>>? value) => writeField('vertices', value);
+
+  /// 境界の内側を隠すか
+  core.bool? get inverted => readField('inverted', asBool);
+  set inverted(core.bool? value) => writeField('inverted', value);
+}
+
+/// 頂点を結んだ折れ線。entities は一定の幅（width）と頂点ごとの幅（vertex_widths）も返す（マイナーバージョン 125 から）。apply の add は幅を持たない折れ線だけを受ける
 class PolylineGeometry extends Message {
   /// 読んだ JSON のオブジェクトを包む
   PolylineGeometry.fromJson(super.json);
@@ -3150,7 +3464,7 @@ class PolylineGeometry extends Message {
   String? get shape => readField('shape', asString);
   set shape(String? value) => writeField('shape', value);
 
-  /// 頂点の [X, Y] の並び。2 つ以上
+  /// 頂点の [X, Y] の並び。apply では 2 つ以上
   List<List<core.double>>? get points => readField('points', listOf(listOf(asDouble)));
   set points(List<List<core.double>>? value) => writeField('points', value);
 
@@ -3161,6 +3475,14 @@ class PolylineGeometry extends Message {
   /// 最後の頂点から最初の頂点へ結ぶ
   core.bool? get closed => readField('closed', asBool);
   set closed(core.bool? value) => writeField('closed', value);
+
+  /// 一定の幅。幅を持たないときは省く。apply の add では書けず、replace では元と同じ値か省略だけを受ける。マイナーバージョン 125 から
+  core.double? get width => readField('width', asDouble);
+  set width(core.double? value) => writeField('width', value);
+
+  /// 頂点ごとの次の頂点までの始まりと終わりの幅 [[始端幅, 終端幅], ...]。幅を持たないときは省く。entities の読み取り専用。マイナーバージョン 125 から
+  List<List<core.double>>? get vertexWidths => readField('vertex_widths', listOf(listOf(asDouble)));
+  set vertexWidths(List<List<core.double>>? value) => writeField('vertex_widths', value);
 }
 
 /// 1 点か 2 点の間に置く文字。置き換えるときは、位置合わせを元の値のままにし、書かない幅の倍率・斜体・反転も元の値を受け継ぐ。足すときは、2 点目がなければ書かない位置合わせを左の基準線にし、幅の倍率 1・斜体なし・反転なしにする
@@ -3309,7 +3631,7 @@ class FormattedTextGeometry extends Message {
   set styleId(String? value) => writeField('style_id', value);
 }
 
-/// スプライン（NURBS）。制御点で決まるもの（マイナーバージョン 15 から）と、フィット点で決まるもの（マイナーバージョン 18 から）がある。フィット点で決まるものは、ノットと制御点を空にし、フィット点（fit）と、あれば両端の接線を持つ。元の図形に制御点やノットもあるときは形の値を返さず、置き換えない。置き換えでは、制御点で決まるものとフィット点で決まるものを入れ替えない
+/// スプライン（NURBS）。制御点で決まるもの（マイナーバージョン 15 から）と、フィット点で決まるもの（マイナーバージョン 18 から）がある。entities は制御点とフィット点の両方を持つスプラインや接線付きのスプラインもそのまま返す（マイナーバージョン 125 から）。apply は従来どおり制御点だけかフィット点だけ（非ゼロの接線）のスプラインを受け、置き換えでは両者を入れ替えない
 class SplineGeometry extends Message {
   /// 読んだ JSON のオブジェクトを包む
   SplineGeometry.fromJson(super.json);
@@ -3325,11 +3647,11 @@ class SplineGeometry extends Message {
   core.int? get degree => readField('degree', asInt);
   set degree(core.int? value) => writeField('degree', value);
 
-  /// ノットの並び。周期的でなければ、制御点の数と次数と 1 の和の数。フィット点で決まるものは空
+  /// ノットの並び。周期的でなければ、制御点の数と次数と 1 の和の数。フィット点だけで決まるものは空
   List<core.double>? get knots => readField('knots', listOf(asDouble));
   set knots(List<core.double>? value) => writeField('knots', value);
 
-  /// 制御点の [X, Y] の並び。次数より多い。フィット点で決まるものは空
+  /// 制御点の [X, Y] の並び。次数より多い。フィット点だけで決まるものは空
   List<List<core.double>>? get control => readField('control', listOf(listOf(asDouble)));
   set control(List<List<core.double>>? value) => writeField('control', value);
 
@@ -3337,15 +3659,15 @@ class SplineGeometry extends Message {
   List<core.double>? get weights => readField('weights', listOf(asDouble));
   set weights(List<core.double>? value) => writeField('weights', value);
 
-  /// フィット点の [X, Y] の並び。2 つ以上。書けば、ノットと制御点は空で、重みは書かない。マイナーバージョン 18 から
+  /// フィット点の [X, Y] の並び。apply では 2 つ以上で、ノットと制御点は空・重みなし。マイナーバージョン 18 から
   List<List<core.double>>? get fit => readField('fit', listOf(listOf(asDouble)));
   set fit(List<List<core.double>>? value) => writeField('fit', value);
 
-  /// フィット点で決まるスプラインの、始まりの接線の向き [X, Y]。0 でない。書かなければ読む側が決める。マイナーバージョン 18 から
+  /// 始まりの接線の向き [X, Y]。apply ではフィット点で決まるスプラインの 0 でない向きだけを受ける。マイナーバージョン 18 から
   List<core.double>? get startTangent => readField('start_tangent', listOf(asDouble));
   set startTangent(List<core.double>? value) => writeField('start_tangent', value);
 
-  /// フィット点で決まるスプラインの、終わりの接線の向き [X, Y]。0 でない。書かなければ読む側が決める。マイナーバージョン 18 から
+  /// 終わりの接線の向き [X, Y]。apply ではフィット点で決まるスプラインの 0 でない向きだけを受ける。マイナーバージョン 18 から
   List<core.double>? get endTangent => readField('end_tangent', listOf(asDouble));
   set endTangent(List<core.double>? value) => writeField('end_tangent', value);
 
@@ -3666,6 +3988,10 @@ class TableCell extends Message {
   String? get symbol => readField('symbol', asString);
   set symbol(String? value) => writeField('symbol', value);
 
+  /// 記号の定義の名前空間。dxf.block 以外の名前空間のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+  String? get symbolNamespace => readField('symbol_namespace', asString);
+  set symbolNamespace(String? value) => writeField('symbol_namespace', value);
+
   /// 結合して広げる列と行の数 [列, 行]。結合しなければ [1, 1]（省けば [1, 1]）
   List<core.int>? get span => readField('span', listOf(asInt));
   set span(List<core.int>? value) => writeField('span', value);
@@ -3769,7 +4095,7 @@ abstract final class DimensionLabel {
   static const hidden = 'hidden';
 }
 
-/// 記号（DXF・DWG のブロックの INSERT）。定義の点を、尺度・回転・移動の順に写す。切り抜きは形の値に含めない。置き換えるときは切り抜きを元のままにし、属性は値だけを変えられる。属性を持つ記号の置く点・尺度・回転は変えない（属性ごと動かすなら transform を使う）。足すときは切り抜きを持たない。マイナーバージョン 14 から
+/// 記号（DXF・DWG のブロックの INSERT、JWW のブロック、SXF の作図部品など）。定義の点を、尺度・回転・移動の順に写す。切り抜きは形の値に含めない。entities は任意の定義の名前空間も返す（マイナーバージョン 125 から）。置き換えるときは切り抜きを元のままにし、属性は値だけを変えられる。属性を持つ記号の置く点・尺度・回転は変えない（属性ごと動かすなら transform を使う）。足すときは切り抜きを持たない。マイナーバージョン 14 から
 class SymbolGeometry extends Message {
   /// 読んだ JSON のオブジェクトを包む
   SymbolGeometry.fromJson(super.json);
@@ -3784,6 +4110,10 @@ class SymbolGeometry extends Message {
   /// 記号の定義（ブロック）の元の名前。足すときは図面にある定義の名前を指す
   String? get name => readField('name', asString);
   set name(String? value) => writeField('name', value);
+
+  /// 記号の定義の名前空間。dxf.block・jww.block・sxf.sfig 以外の名前空間のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
+  String? get namespace => readField('namespace', asString);
+  set namespace(String? value) => writeField('namespace', value);
 
   /// 定義の基点を置く点 [X, Y]
   List<core.double>? get position => readField('position', listOf(asDouble));

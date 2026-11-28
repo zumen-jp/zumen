@@ -1,8 +1,7 @@
 //! 形の値（`geometry`）と図面モデルの形の行き来（決定 0139）。
 //!
-//! 線分・円・円弧・楕円・幅を持たない折れ線・文字・書式つきの文字・ブロックの記号・スプライン・寸法・引出線・点・
-//! 引出線つきの注記（決定 0185）だけを扱う。点は要素の空間か用紙の座標、長さは同じ
-//! 単位、角度は度で反時計回り。円弧と楕円は、反時計回りにたどる形で返す。
+//! `entities` の読み取りでは Drawing2D の全 14 種類の要素を返す。点は要素の空間か用紙の座標、長さは同じ単位、
+//! 角度は度で反時計回り。単独の円弧と楕円は反時計回りにたどる形で返す。
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,21 +9,23 @@ use std::collections::{BTreeMap, BTreeSet};
 use zumen_drawing::transform::{Point, transform};
 use zumen_drawing::{
     Affine, Attribute, Axis, Branch, Callout, CalloutContent, Cell as DrawingCell, CellContent,
-    CellFormat, Dimension, DimensionKind as Kind, DimensionText, Dogleg, Edge, Fit, Flow,
+    CellFormat, Clip, Dimension, DimensionKind as Kind, DimensionText, Dogleg, Edge, Fit, Flow,
     FormattedText, Grid, HeightMeaning, Horizontal, Label, Leader, Length, LineSpacing, MarkerKey,
     ModelLength, ModelPoint, PaperLength, PaperPoint, PathKind, Placement, PointLook, Polyline,
-    Rotation, Shape, Spline, Symbol, SymbolKey, Table, Text, Vertex, Vertical,
+    Rotation, Shape, Spline, Symbol, SymbolKey, Table, Text, Underlay,
+    UnderlayFrame as DrawingUnderlayFrame, UnderlayKind as DrawingUnderlayKind, Vertex, Vertical,
 };
 
 use crate::bounds::Planar;
 mod hatch;
 use crate::messages::{
     ArcGeometry, Attachment, CalloutBranch, CalloutDogleg, CalloutGeometry, CalloutPath,
-    CircleGeometry, DimensionAxis, DimensionGeometry, DimensionKind, DimensionLabel,
-    EllipseGeometry, FormattedTextGeometry, Geometry, LeaderGeometry, LineGeometry, PointGeometry,
-    PointMarker, PolylineGeometry, SplineGeometry, SymbolAttribute, SymbolGeometry, SymbolGrid,
-    TableCell, TableCellContent, TableGeometry, TextFit, TextGeometry, TextHorizontal,
-    TextVertical,
+    CircleGeometry, ClothoidGeometry, DimensionAxis, DimensionGeometry, DimensionKind,
+    DimensionLabel, EllipseGeometry, FormattedTextGeometry, Geometry, GeometryClip, HatchEdge,
+    LeaderGeometry, LineGeometry, PointGeometry, PointMarker, PolylineGeometry, SplineGeometry,
+    SymbolAttribute, SymbolGeometry, SymbolGrid, TableCell, TableCellContent, TableGeometry,
+    TextFit, TextGeometry, TextHorizontal, TextVertical, UnderlayCornersFrame, UnderlayFrame,
+    UnderlayGeometry, UnderlayKind, UnderlayPixelsFrame, UnderlayScaledFrame,
 };
 pub(crate) use hatch::work as hatch_work;
 
@@ -62,15 +63,17 @@ impl Spot for PaperPoint {
     }
 }
 
-/// 形の値。扱わない形と、点と違う座標の系の長さを持つ形は `None`
+/// 形の値。点と違う座標の系の長さを持つ形や非有限値など表せない形だけは `None`
 pub(crate) fn geometry_of<P: Spot>(shape: &Shape<P>) -> Option<Geometry> {
     let xy = |point: P| Point::xy(point).to_vec();
     Some(match shape {
         Shape::Hatch(fill) => Geometry::Hatch(hatch::geometry_of(fill)?),
-        Shape::Line { start, end } => Geometry::Line(LineGeometry {
-            start: xy(*start),
-            end: xy(*end),
-        }),
+        Shape::Line { start, end } | Shape::Curve(Edge::Line { start, end }) => {
+            Geometry::Line(LineGeometry {
+                start: xy(*start),
+                end: xy(*end),
+            })
+        }
         Shape::Circle { center, radius } => Geometry::Circle(CircleGeometry {
             center: xy(*center),
             radius: center.length(*radius)?,
@@ -92,6 +95,7 @@ pub(crate) fn geometry_of<P: Spot>(shape: &Shape<P>) -> Option<Geometry> {
                 radius: center.length(*radius)?,
                 start_angle: start,
                 end_angle: end,
+                counterclockwise: None,
             })
         }
         Shape::Curve(Edge::Elliptic {
@@ -114,53 +118,54 @@ pub(crate) fn geometry_of<P: Spot>(shape: &Shape<P>) -> Option<Geometry> {
                 ratio: *ratio,
                 start_angle: start,
                 end_angle: end,
+                counterclockwise: None,
             })
         }
-        Shape::Curve(Edge::Spline(spline))
-            if !spline.control.is_empty()
-                && spline.fit.is_empty()
-                && spline.start_tangent.is_none()
-                && spline.end_tangent.is_none() =>
-        {
-            Geometry::Spline(SplineGeometry {
-                degree: spline.degree.into(),
-                knots: spline.knots.clone(),
-                control: spline.control.iter().map(|point| xy(*point)).collect(),
-                weights: (!spline.weights.is_empty()).then(|| spline.weights.clone()),
-                fit: None,
-                start_tangent: None,
-                end_tangent: None,
-                closed: spline.closed,
-                periodic: spline.periodic,
-            })
-        }
-        // 制御点やノットも持つものは、それらがフィット点から再現できるか分からないので返さない。
-        Shape::Curve(Edge::Spline(spline))
-            if spline.fit.len() >= 2
-                && spline.control.is_empty()
-                && spline.knots.is_empty()
-                && spline.weights.is_empty()
-                && spline.start_tangent != Some([0.0, 0.0])
-                && spline.end_tangent != Some([0.0, 0.0]) =>
-        {
-            Geometry::Spline(SplineGeometry {
-                degree: spline.degree.into(),
-                knots: Vec::new(),
-                control: Vec::new(),
-                weights: None,
-                fit: Some(spline.fit.iter().map(|point| xy(*point)).collect()),
-                start_tangent: spline.start_tangent.map(Vec::from),
-                end_tangent: spline.end_tangent.map(Vec::from),
-                closed: spline.closed,
-                periodic: spline.periodic,
-            })
-        }
-        Shape::Polyline(line) if line.width.is_none() && line.vertex_widths.is_empty() => {
+        Shape::Curve(Edge::Spline(spline)) => Geometry::Spline(spline_geometry(spline)?),
+        Shape::Curve(Edge::Clothoid {
+            origin,
+            parameter,
+            angle,
+            counterclockwise,
+            start,
+            end,
+        }) => Geometry::Clothoid(clothoid_geometry(
+            *origin,
+            *parameter,
+            *angle,
+            *counterclockwise,
+            *start,
+            *end,
+        )?),
+        Shape::Polyline(line) => {
             let curved = line.vertices.iter().any(|v| v.bulge != 0.0);
+            let origin = line.vertices.first().map(|v| v.point);
+            let length_of = |value: Length| -> Option<f64> {
+                let v = match origin {
+                    Some(point) => point.length(value)?,
+                    None => spot_length::<P>(value)?,
+                };
+                v.is_finite().then_some(v)
+            };
+            let width = match line.width {
+                Some(w) => Some(length_of(w)?),
+                None => None,
+            };
+            let vertex_widths = if line.vertex_widths.is_empty() {
+                None
+            } else {
+                let mut out = Vec::with_capacity(line.vertex_widths.len());
+                for [start, end] in &line.vertex_widths {
+                    out.push(vec![length_of(*start)?, length_of(*end)?]);
+                }
+                Some(out)
+            };
             Geometry::Polyline(PolylineGeometry {
                 points: line.vertices.iter().map(|v| xy(v.point)).collect(),
                 bulges: curved.then(|| line.vertices.iter().map(|v| v.bulge).collect()),
                 closed: line.closed,
+                width,
+                vertex_widths,
             })
         }
         Shape::Text(text) => {
@@ -239,7 +244,7 @@ pub(crate) fn geometry_of<P: Spot>(shape: &Shape<P>) -> Option<Geometry> {
             position: xy(text.point),
             height: text.point.length(text.height.value)?,
             rotation: degrees(text.rotation),
-            attachment: Some(attachment_of(text.horizontal, text.vertical)?),
+            attachment: attachment_of(text.horizontal, text.vertical),
             width: match text.width {
                 Some(width) => Some(text.point.length(width)?),
                 None => None,
@@ -248,9 +253,15 @@ pub(crate) fn geometry_of<P: Spot>(shape: &Shape<P>) -> Option<Geometry> {
             style_id: None,
         }),
         Shape::Symbol(symbol) => {
-            let grid = symbol_grid(symbol)?;
+            let grid = symbol_grid_of(symbol)?;
+            let namespace = (!matches!(
+                symbol.key.namespace.as_ref(),
+                BLOCK | "jww.block" | "sxf.sfig"
+            ))
+            .then(|| symbol.key.namespace.to_string());
             Geometry::Symbol(SymbolGeometry {
                 name: symbol.key.name.clone(),
+                namespace,
                 position: xy(symbol.position),
                 scale: symbol.scale.to_vec(),
                 rotation: symbol.rotation,
@@ -283,6 +294,7 @@ pub(crate) fn geometry_of<P: Spot>(shape: &Shape<P>) -> Option<Geometry> {
         }),
         Shape::Callout(callout) => Geometry::Callout(callout_geometry(callout)?),
         Shape::Table(table) => Geometry::Table(table_geometry(table)?),
+        Shape::Underlay(underlay) => Geometry::Underlay(underlay_geometry(underlay)?),
         Shape::Point(dot) => Geometry::Point(PointGeometry {
             position: xy(dot.position),
             rotation: dot.rotation,
@@ -296,18 +308,207 @@ pub(crate) fn geometry_of<P: Spot>(shape: &Shape<P>) -> Option<Geometry> {
             },
             construction: dot.construction.then_some(true),
         }),
-        _ => return None,
     })
 }
 
-/// 記号の名前空間と格子間隔の座標の系を確かめ、形の値の格子にする。固定のフィールドだけを調べる
-pub(crate) fn symbol_grid<P: Spot>(symbol: &Symbol<P>) -> Option<Option<SymbolGrid>> {
-    if !matches!(
-        symbol.key.namespace.as_ref(),
-        BLOCK | "jww.block" | "sxf.sfig"
-    ) {
+/// 基準点がない要素で、点の座標の系（実寸か用紙か）に合う長さを取り出す
+fn spot_length<P: Spot>(length: Length) -> Option<f64> {
+    match (P::PAPER, length) {
+        (true, Length::Paper(paper)) => Some(paper.0),
+        (false, Length::Model(model)) => Some(model.value),
+        _ => None,
+    }
+}
+
+fn spline_geometry<P: Spot>(spline: &Spline<P>) -> Option<SplineGeometry> {
+    if spline.degree < 1
+        || spline.degree > 32767
+        || (spline.control.is_empty() && spline.fit.is_empty())
+    {
         return None;
     }
+    let xy = |point: P| Point::xy(point).to_vec();
+    Some(SplineGeometry {
+        degree: spline.degree.into(),
+        knots: spline.knots.clone(),
+        control: spline.control.iter().map(|point| xy(*point)).collect(),
+        weights: (!spline.weights.is_empty()).then(|| spline.weights.clone()),
+        fit: (!spline.fit.is_empty()).then(|| spline.fit.iter().map(|point| xy(*point)).collect()),
+        start_tangent: spline.start_tangent.map(Vec::from),
+        end_tangent: spline.end_tangent.map(Vec::from),
+        closed: spline.closed,
+        periodic: spline.periodic,
+    })
+}
+
+fn clothoid_geometry<P: Spot>(
+    origin: P,
+    parameter: Length,
+    angle: f64,
+    counterclockwise: bool,
+    start: Length,
+    end: Length,
+) -> Option<ClothoidGeometry> {
+    let [ox, oy] = Point::xy(origin);
+    let parameter = origin.length(parameter)?;
+    let start = origin.length(start)?;
+    let end = origin.length(end)?;
+    if !(ox.is_finite()
+        && oy.is_finite()
+        && parameter.is_finite()
+        && parameter > 0.0
+        && angle.is_finite()
+        && start.is_finite()
+        && end.is_finite())
+    {
+        return None;
+    }
+    Some(ClothoidGeometry {
+        origin: vec![ox, oy],
+        parameter,
+        angle,
+        counterclockwise,
+        start,
+        end,
+    })
+}
+
+fn clip_geometry(clip: &Clip) -> Option<GeometryClip> {
+    if !clip
+        .vertices
+        .iter()
+        .all(|[x, y]| x.is_finite() && y.is_finite())
+    {
+        return None;
+    }
+    Some(GeometryClip {
+        vertices: clip.vertices.iter().map(|xy| xy.to_vec()).collect(),
+        inverted: clip.inverted,
+    })
+}
+
+pub(super) fn hatch_edge_of<P: Spot>(edge: &Edge<P>) -> Option<HatchEdge> {
+    let xy = |point: P| Point::xy(point).to_vec();
+    Some(match edge {
+        Edge::Line { start, end } => HatchEdge::Line(LineGeometry {
+            start: xy(*start),
+            end: xy(*end),
+        }),
+        Edge::Arc {
+            center,
+            radius,
+            start,
+            end,
+            counterclockwise,
+        } => HatchEdge::Arc(ArcGeometry {
+            center: xy(*center),
+            radius: center.length(*radius)?,
+            start_angle: *start,
+            end_angle: *end,
+            counterclockwise: (!*counterclockwise).then_some(false),
+        }),
+        Edge::Elliptic {
+            center,
+            major,
+            ratio,
+            start,
+            end,
+            counterclockwise,
+        } => HatchEdge::Ellipse(EllipseGeometry {
+            center: xy(*center),
+            major: xy(*major),
+            ratio: *ratio,
+            start_angle: *start,
+            end_angle: *end,
+            counterclockwise: (!*counterclockwise).then_some(false),
+        }),
+        Edge::Spline(spline) => HatchEdge::Spline(spline_geometry(spline)?),
+        Edge::Clothoid {
+            origin,
+            parameter,
+            angle,
+            counterclockwise,
+            start,
+            end,
+        } => HatchEdge::Clothoid(clothoid_geometry(
+            *origin,
+            *parameter,
+            *angle,
+            *counterclockwise,
+            *start,
+            *end,
+        )?),
+    })
+}
+
+fn underlay_geometry<P: Spot>(underlay: &Underlay<P>) -> Option<UnderlayGeometry> {
+    let xy = |point: P| {
+        let [x, y] = Point::xy(point);
+        (x.is_finite() && y.is_finite()).then(|| vec![x, y])
+    };
+    let kind = match underlay.kind {
+        DrawingUnderlayKind::Image => UnderlayKind::Image,
+        DrawingUnderlayKind::Pdf => UnderlayKind::Pdf,
+        DrawingUnderlayKind::Dwf => UnderlayKind::Dwf,
+        DrawingUnderlayKind::Dgn => UnderlayKind::Dgn,
+    };
+    let frame = match &underlay.frame {
+        DrawingUnderlayFrame::Pixels {
+            size,
+            origin,
+            right,
+            top,
+        } => {
+            if !size.iter().all(|v| v.is_finite()) {
+                return None;
+            }
+            UnderlayFrame::Pixels(UnderlayPixelsFrame {
+                size: size.to_vec(),
+                origin: xy(*origin)?,
+                right: xy(*right)?,
+                top: xy(*top)?,
+            })
+        }
+        DrawingUnderlayFrame::Corners { origin, right, top } => {
+            UnderlayFrame::Corners(UnderlayCornersFrame {
+                origin: xy(*origin)?,
+                right: xy(*right)?,
+                top: xy(*top)?,
+            })
+        }
+        DrawingUnderlayFrame::Scaled {
+            origin,
+            scale,
+            rotation,
+        } => {
+            let sx = origin.length(scale[0])?;
+            let sy = origin.length(scale[1])?;
+            if !(sx.is_finite() && sy.is_finite() && rotation.is_finite()) {
+                return None;
+            }
+            UnderlayFrame::Scaled(UnderlayScaledFrame {
+                origin: xy(*origin)?,
+                scale: vec![sx, sy],
+                rotation: *rotation,
+            })
+        }
+    };
+    let clip = match underlay.clip.as_ref() {
+        Some(clip) => Some(clip_geometry(clip)?),
+        None => None,
+    };
+    Some(UnderlayGeometry {
+        kind,
+        path: underlay.resource.path.clone(),
+        page: underlay.page.clone(),
+        frame,
+        clip,
+        visible: underlay.visible,
+    })
+}
+
+/// 記号の格子間隔の座標の系を確かめ、形の値の格子にする
+fn symbol_grid_of<P: Spot>(symbol: &Symbol<P>) -> Option<Option<SymbolGrid>> {
     Some(match &symbol.grid {
         Some(grid) => Some(SymbolGrid {
             columns: grid.columns.into(),
@@ -319,17 +520,41 @@ pub(crate) fn symbol_grid<P: Spot>(symbol: &Symbol<P>) -> Option<Option<SymbolGr
     })
 }
 
-/// 寸法の形の値。定義点と違う座標の系の長さを持つものは `None`
-/// 引出線つきの注記の形の値。長さは、枝の初めの点の空間か用紙のもの
+/// 記号の名前空間と格子間隔の座標の系を確かめ、形の値の格子にする。固定のフィールドだけを調べる
+pub(crate) fn symbol_grid<P: Spot>(symbol: &Symbol<P>) -> Option<Option<SymbolGrid>> {
+    if !matches!(
+        symbol.key.namespace.as_ref(),
+        BLOCK | "jww.block" | "sxf.sfig"
+    ) {
+        return None;
+    }
+    symbol_grid_of(symbol)
+}
+
+/// 引出線つきの注記の形の値。長さは、枝または注記の点の空間か用紙のもの
 fn callout_geometry<P: Spot>(callout: &Callout<P>) -> Option<CalloutGeometry> {
-    let origin = callout.branches.iter().find_map(|branch| {
-        branch
-            .lines
-            .iter()
-            .find_map(|line| line.first())
-            .or(branch.end.as_ref())
-            .copied()
-    })?;
+    let origin = callout
+        .branches
+        .iter()
+        .find_map(|branch| {
+            branch
+                .lines
+                .iter()
+                .find_map(|line| line.first())
+                .or(branch.end.as_ref())
+                .copied()
+        })
+        .or(match &callout.content {
+            CalloutContent::None => None,
+            CalloutContent::Text(text) => Some(text.point),
+            CalloutContent::Symbol { symbol, .. } => Some(symbol.position),
+        });
+    let length_of = |value: Length| -> Option<f64> {
+        match origin {
+            Some(point) => point.length(value),
+            None => spot_length::<P>(value),
+        }
+    };
     let xy = |point: &P| Point::xy(*point).to_vec();
     let (content, text, symbol) = match &callout.content {
         CalloutContent::None => (crate::messages::CalloutContent::None, None, None),
@@ -359,7 +584,7 @@ fn callout_geometry<P: Spot>(callout: &Callout<P>) -> Option<CalloutGeometry> {
                     dogleg: match &branch.dogleg {
                         Some(dogleg) => Some(CalloutDogleg {
                             direction: dogleg.direction.to_vec(),
-                            length: origin.length(dogleg.length)?,
+                            length: length_of(dogleg.length)?,
                         }),
                         None => None,
                     },
@@ -372,7 +597,7 @@ fn callout_geometry<P: Spot>(callout: &Callout<P>) -> Option<CalloutGeometry> {
             PathKind::Hidden => CalloutPath::Hidden,
         },
         landing: callout.landing,
-        arrow_size: origin.length(callout.arrow_size)?,
+        arrow_size: length_of(callout.arrow_size)?,
         scale: callout.scale,
         content,
         text,
@@ -380,11 +605,8 @@ fn callout_geometry<P: Spot>(callout: &Callout<P>) -> Option<CalloutGeometry> {
     })
 }
 
-/// 表の形の値。挿入点と違う座標の系の長さを持つもの、空の行・列、ブロック以外の記号を持つセルは `None`
+/// 表の形の値。挿入点と違う座標の系の長さを持つものや行数・列数とセル数が合わないものは `None`
 fn table_geometry<P: Spot>(table: &Table<P>) -> Option<TableGeometry> {
-    if table.row_heights.is_empty() || table.column_widths.is_empty() {
-        return None;
-    }
     let [dx, dy] = table.direction;
     if !(dx.is_finite() && dy.is_finite() && (dx != 0.0 || dy != 0.0)) {
         return None;
@@ -417,21 +639,24 @@ fn table_geometry<P: Spot>(table: &Table<P>) -> Option<TableGeometry> {
             if !cell.rotation.is_finite() || cell.span[0] == 0 || cell.span[1] == 0 {
                 return None;
             }
-            let (content, text, symbol) = match &cell.content {
-                CellContent::Empty => (TableCellContent::Empty, None, None),
+            let (content, text, symbol, symbol_namespace) = match &cell.content {
+                CellContent::Empty => (TableCellContent::Empty, None, None, None),
                 CellContent::Text { content, .. } if !content.is_empty() => {
-                    (TableCellContent::Text, Some(content.clone()), None)
+                    (TableCellContent::Text, Some(content.clone()), None, None)
                 }
-                CellContent::Text { .. } => (TableCellContent::Empty, None, None),
-                CellContent::Symbol(key) if key.namespace == BLOCK => {
-                    (TableCellContent::Symbol, None, Some(key.name.clone()))
-                }
-                CellContent::Symbol(_) => return None,
+                CellContent::Text { .. } => (TableCellContent::Empty, None, None, None),
+                CellContent::Symbol(key) => (
+                    TableCellContent::Symbol,
+                    None,
+                    Some(key.name.clone()),
+                    (key.namespace != BLOCK).then(|| key.namespace.to_string()),
+                ),
             };
             Some(TableCell {
                 content,
                 text,
                 symbol,
+                symbol_namespace,
                 span: (cell.span != [1, 1])
                     .then(|| vec![u64::from(cell.span[0]), u64::from(cell.span[1])]),
                 covered: cell.covered.then_some(true),
@@ -497,6 +722,9 @@ fn table_of<P: Spot>(
     }
     let mut cells = Vec::with_capacity(table.cells.len());
     for (index, item) in table.cells.iter().enumerate() {
+        if item.symbol_namespace.is_some() {
+            return Err(format!("geometry/cells/{index}/symbol_namespace"));
+        }
         let old_cell = was.and_then(|old| old.cells.get(index));
         let span = match item.span.as_deref() {
             None => [1, 1],
@@ -1008,6 +1236,9 @@ pub(crate) fn shape_of<P: Spot>(
             radius: positive(circle.radius, "radius")?,
         },
         (Geometry::Arc(arc), None | Some(Shape::Curve(Edge::Arc { .. }))) => {
+            if arc.counterclockwise == Some(false) {
+                return Err("geometry/counterclockwise".to_string());
+            }
             Shape::Curve(Edge::Arc {
                 center: point(&arc.center, "center")?,
                 radius: positive(arc.radius, "radius")?,
@@ -1017,6 +1248,9 @@ pub(crate) fn shape_of<P: Spot>(
             })
         }
         (Geometry::Ellipse(ellipse), None | Some(Shape::Curve(Edge::Elliptic { .. }))) => {
+            if ellipse.counterclockwise == Some(false) {
+                return Err("geometry/counterclockwise".to_string());
+            }
             let center = point(&ellipse.center, "center")?;
             let major = point(&ellipse.major, "major")?;
             if Point::xy(major) == Point::xy(center) {
@@ -1158,10 +1392,24 @@ pub(crate) fn shape_of<P: Spot>(
             }))
         }
         (Geometry::Polyline(line), was) => {
+            if line.vertex_widths.is_some() {
+                return Err("geometry/vertex_widths".to_string());
+            }
             // 幅と線種の生成は置き換える前の値のまま。頂点ごとの幅は頂点の数で決まるので、持つものは置き換えない
             let (width, line_type_generation) = match was {
-                None => (None, false),
+                None => {
+                    if line.width.is_some() {
+                        return Err("geometry/width".to_string());
+                    }
+                    (None, false)
+                }
                 Some(Shape::Polyline(old)) if old.vertex_widths.is_empty() => {
+                    if let Some(given_width) = line.width {
+                        let expected = old.width.and_then(|w| origin.length(w));
+                        if expected != Some(given_width) {
+                            return Err("geometry/width".to_string());
+                        }
+                    }
                     (old.width, old.line_type_generation)
                 }
                 Some(_) => return mismatch(),
@@ -1402,6 +1650,9 @@ pub(crate) fn shape_of<P: Spot>(
             })
         }
         (Geometry::Symbol(symbol), was) => {
+            if symbol.namespace.is_some() {
+                return Err("geometry/namespace".to_string());
+            }
             let was = match was {
                 None => None,
                 Some(Shape::Symbol(old)) => Some(old),
