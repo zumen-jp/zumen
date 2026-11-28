@@ -969,3 +969,142 @@ fn tsv_and_ipc_encoders_respect_budget_directly() {
     let mut cx = Cx::new(&mut budget, &mut diag, &cancel);
     assert!(tsv::encode(&table, &mut cx).is_err());
 }
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+#[allow(unsafe_code)]
+fn c_stream_reads_all_column_buffers_and_handles_nulls_and_empty() {
+    use core::ffi::CStr;
+    use core::ptr;
+
+    use super::c_stream::{ArrowArray, ArrowSchema, export_stream};
+
+    // 1. 全型（Utf8 / Bool / UInt64 / UInt16 / UInt8 / Float64 / 全 null）の生バッファーをすべて実読取りする
+    let table = build_mixed_table(10);
+    let mut stream = export_stream(table);
+    let get_schema = stream.get_schema.expect("get_schema");
+    let get_next = stream.get_next.expect("get_next");
+    let get_last_error = stream.get_last_error.expect("get_last_error");
+    let release_stream = stream.release.expect("release");
+
+    // NULL 引数の拒否
+    let mut schema: ArrowSchema = unsafe { core::mem::zeroed() };
+    let mut batch: ArrowArray = unsafe { core::mem::zeroed() };
+    assert_ne!(unsafe { get_schema(ptr::null_mut(), &mut schema) }, 0);
+    assert_ne!(unsafe { get_schema(&mut stream, ptr::null_mut()) }, 0);
+    assert_ne!(unsafe { get_next(ptr::null_mut(), &mut batch) }, 0);
+    assert_ne!(unsafe { get_next(&mut stream, ptr::null_mut()) }, 0);
+    assert!(unsafe { get_last_error(ptr::null_mut()) }.is_null());
+    unsafe { release_stream(ptr::null_mut()) };
+
+    assert_eq!(unsafe { get_schema(&mut stream, &mut schema) }, 0);
+    assert_eq!(schema.n_children, 7);
+    for i in 0..7usize {
+        let child = unsafe { &*(*schema.children.add(i)) };
+        assert!(
+            !unsafe { CStr::from_ptr(child.name) }
+                .to_str()
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            !unsafe { CStr::from_ptr(child.format) }
+                .to_str()
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    assert_eq!(unsafe { get_next(&mut stream, &mut batch) }, 0);
+    assert_eq!(batch.length, 10);
+    assert_eq!(batch.n_buffers, 1);
+    assert!(unsafe { *batch.buffers }.is_null());
+    assert_eq!(batch.n_children, 7);
+
+    // col 0: Utf8（validity + i32 offsets + u8 data）
+    let c0 = unsafe { &*(*batch.children.add(0)) };
+    assert_eq!(c0.n_buffers, 3);
+    let validity0 = unsafe { core::slice::from_raw_parts((*c0.buffers.add(0)).cast::<u8>(), 2) };
+    assert!(!bit_is_set(validity0, 0));
+    assert!(bit_is_set(validity0, 1));
+    let offsets = unsafe { core::slice::from_raw_parts((*c0.buffers.add(1)).cast::<i32>(), 11) };
+    assert_eq!(offsets[0], 0);
+    let total_bytes = offsets[10] as usize;
+    let utf8_data =
+        unsafe { core::slice::from_raw_parts((*c0.buffers.add(2)).cast::<u8>(), total_bytes) };
+    let row1 = &utf8_data[offsets[1] as usize..offsets[2] as usize];
+    assert!(core::str::from_utf8(row1).unwrap().contains("通り芯"));
+
+    // col 1: Bool（validity + packed values）
+    let c1 = unsafe { &*(*batch.children.add(1)) };
+    assert_eq!(c1.n_buffers, 2);
+    let vals1 = unsafe { core::slice::from_raw_parts((*c1.buffers.add(1)).cast::<u8>(), 2) };
+    assert!(bit_is_set(vals1, 1));
+
+    // col 2: UInt64（non-null）
+    let c2 = unsafe { &*(*batch.children.add(2)) };
+    assert!(unsafe { *c2.buffers.add(0) }.is_null());
+    let vals2 = unsafe { core::slice::from_raw_parts((*c2.buffers.add(1)).cast::<u64>(), 10) };
+    assert_eq!(vals2[0], 1);
+    assert_eq!(vals2[9], 91);
+
+    // col 3: UInt16（non-null）
+    let c3 = unsafe { &*(*batch.children.add(3)) };
+    assert!(unsafe { *c3.buffers.add(0) }.is_null());
+    let vals3 = unsafe { core::slice::from_raw_parts((*c3.buffers.add(1)).cast::<u16>(), 10) };
+    assert_eq!(vals3[2], 2000);
+
+    // col 4: UInt8（non-null）
+    let c4 = unsafe { &*(*batch.children.add(4)) };
+    assert!(unsafe { *c4.buffers.add(0) }.is_null());
+    let vals4 = unsafe { core::slice::from_raw_parts((*c4.buffers.add(1)).cast::<u8>(), 10) };
+    assert_eq!(vals4[5], 5);
+
+    // col 5: Float64（nullable）
+    let c5 = unsafe { &*(*batch.children.add(5)) };
+    assert!(!unsafe { *c5.buffers.add(0) }.is_null());
+    let vals5 = unsafe { core::slice::from_raw_parts((*c5.buffers.add(1)).cast::<f64>(), 10) };
+    assert_eq!(vals5[2], -1.0);
+
+    // col 6: all_null UInt64
+    let c6 = unsafe { &*(*batch.children.add(6)) };
+    assert_eq!(c6.null_count, 10);
+    let validity6 = unsafe { core::slice::from_raw_parts((*c6.buffers.add(0)).cast::<u8>(), 2) };
+    assert_eq!(validity6, &[0, 0]);
+
+    let rel_schema = schema.release.unwrap();
+    let rel_batch = batch.release.unwrap();
+    unsafe {
+        rel_schema(&mut schema);
+        rel_schema(&mut schema);
+        rel_batch(&mut batch);
+        rel_batch(&mut batch);
+        release_stream(&mut stream);
+        release_stream(&mut stream);
+    }
+    // 解放済みストリームへの呼び出しはエラーを返し、UB にならない
+    assert_ne!(unsafe { get_schema(&mut stream, &mut schema) }, 0);
+    assert_ne!(unsafe { get_next(&mut stream, &mut batch) }, 0);
+    assert!(unsafe { get_last_error(&mut stream) }.is_null());
+
+    // 2. 空データバッファー（空文字列だけの Utf8 列）が 64 バイト整列の番兵ポインターを返すこと
+    let empty_text = default_cx(|cx| {
+        let mut s = Utf8Builder::new("empty_col", false);
+        s.push("", cx).unwrap();
+        Table {
+            rows: 1,
+            columns: vec![s.finish()],
+        }
+    });
+    let mut s2 = export_stream(empty_text);
+    let mut b2: ArrowArray = unsafe { core::mem::zeroed() };
+    assert_eq!(unsafe { (s2.get_next.unwrap())(&mut s2, &mut b2) }, 0);
+    let col0 = unsafe { &*(*b2.children.add(0)) };
+    let data_ptr = unsafe { *col0.buffers.add(2) };
+    assert!(!data_ptr.is_null());
+    assert_eq!(data_ptr.addr() % 64, 0);
+    unsafe {
+        (b2.release.unwrap())(&mut b2);
+        (s2.release.unwrap())(&mut s2);
+    }
+}

@@ -54,12 +54,16 @@ jobs:
         run: |
           rustup toolchain install "$NIGHTLY" --profile minimal --component rust-src,miri
           rustup target add i686-unknown-linux-gnu --toolchain "$NIGHTLY"
-      - name: FFI 境界と並列中断を Tree Borrows と Isolation で確かめる
+      - name: FFI 境界・Arrow C Stream・並列中断を Tree Borrows と Stacked Borrows で確かめる
         run: |
           MIRIFLAGS="-Zmiri-tree-borrows -Zmiri-strict-provenance -Zmiri-symbolic-alignment-check" \
-            cargo "+$NIGHTLY" miri test -p zumen-abi --lib ffi::tests --locked
+            cargo "+$NIGHTLY" miri test -p zumen-abi --lib --locked -- ffi::tests tabular::tests::c_stream_ tabular::tests::ffi_take_arrow tabular::tests::ipc_ tabular::tests::tsv_and_ipc_
+          MIRIFLAGS="-Zmiri-strict-provenance -Zmiri-symbolic-alignment-check" \
+            cargo "+$NIGHTLY" miri test -p zumen-abi --lib --locked -- ffi::tests tabular::tests::c_stream_ tabular::tests::ffi_take_arrow
           MIRIFLAGS="-Zmiri-tree-borrows -Zmiri-strict-provenance -Zmiri-many-seeds=0..8 -Zmiri-preemption-rate=0.1" \
             cargo "+$NIGHTLY" miri test -p zumen-abi --lib ffi::tests::concurrent_cancel_and_busy_close_keep_session_sound --locked
+          MIRIFLAGS="-Zmiri-tree-borrows -Zmiri-strict-provenance -Zmiri-symbolic-alignment-check" \
+            cargo "+$NIGHTLY" miri test --target i686-unknown-linux-gnu -p zumen-abi --lib --locked -- tabular::tests::c_stream_
       - name: 純 Rust コアを 64 bit と 32 bit の両方で確かめる
         run: |
           export MIRIFLAGS="-Zmiri-tree-borrows -Zmiri-strict-provenance -Zmiri-symbolic-alignment-check"

@@ -111,7 +111,7 @@ impl ArrowArrayStream {
 
 /// スキーマの所有データ
 struct SchemaPrivate {
-    _name: CString,
+    name: CString,
     /// 子ポインター配列（構造体スキーマのみ使用）
     children_ptrs: Box<[*mut ArrowSchema]>,
     /// 子の `ArrowSchema` 本体。`release` で子の `release` を呼んでから解放する
@@ -141,8 +141,8 @@ impl OwnedBuffer {
 
 /// 配列の所有データ
 struct ArrayPrivate {
-    _buffers_ptrs: Box<[*const c_void]>,
-    _owned_buffers: Vec<OwnedBuffer>,
+    buffers_ptrs: Box<[*const c_void]>,
+    owned_buffers: Vec<Option<OwnedBuffer>>,
     children_ptrs: Box<[*mut ArrowArray]>,
     children_boxes: Vec<*mut ArrowArray>,
 }
@@ -178,13 +178,15 @@ fn to_cstring(text: &str) -> CString {
 }
 
 fn build_child_schema(name: &str, nullable: bool, ty: DataType) -> *mut ArrowSchema {
-    let c_name = to_cstring(name);
-    let name_ptr = c_name.as_ptr();
-    let private = Box::new(SchemaPrivate {
-        _name: c_name,
+    // 移動による Box の Unique 再タグで生ポインターが無効化されないよう、
+    // まず private をヒープへ固定してからポインターを取り出す。
+    let private_ptr = Box::into_raw(Box::new(SchemaPrivate {
+        name: to_cstring(name),
         children_ptrs: Box::new([]),
         children_boxes: Vec::new(),
-    });
+    }));
+    // SAFETY: private_ptr は直前に Box::into_raw で確保した一意の有効ポインター
+    let name_ptr = unsafe { (*private_ptr).name.as_ptr() };
     Box::into_raw(Box::new(ArrowSchema {
         format: format_str(ty),
         name: name_ptr,
@@ -194,7 +196,7 @@ fn build_child_schema(name: &str, nullable: bool, ty: DataType) -> *mut ArrowSch
         children: ptr::null_mut(),
         dictionary: ptr::null_mut(),
         release: Some(release_schema),
-        private_data: Box::into_raw(private).cast(),
+        private_data: private_ptr.cast(),
     }))
 }
 
@@ -206,20 +208,23 @@ fn build_struct_schema(fields: &[(String, bool, DataType)]) -> ArrowSchema {
         children_boxes.push(child);
         children_ptrs_vec.push(child);
     }
-    let mut children_ptrs = children_ptrs_vec.into_boxed_slice();
-    let children = if children_ptrs.is_empty() {
-        ptr::null_mut()
-    } else {
-        children_ptrs.as_mut_ptr()
-    };
+    let children_ptrs = children_ptrs_vec.into_boxed_slice();
     let n_children = children_ptrs.len() as i64;
-    let c_name = CString::default();
-    let name_ptr = c_name.as_ptr();
-    let private = Box::new(SchemaPrivate {
-        _name: c_name,
+    let private_ptr = Box::into_raw(Box::new(SchemaPrivate {
+        name: CString::default(),
         children_ptrs,
         children_boxes,
-    });
+    }));
+    // SAFETY: private_ptr は直前に Box::into_raw で確保した一意の有効ポインター
+    let (name_ptr, children) = unsafe {
+        let private = &mut *private_ptr;
+        let children = if private.children_ptrs.is_empty() {
+            ptr::null_mut()
+        } else {
+            private.children_ptrs.as_mut_ptr()
+        };
+        (private.name.as_ptr(), children)
+    };
     ArrowSchema {
         format: c"+s".as_ptr(),
         name: name_ptr,
@@ -229,7 +234,7 @@ fn build_struct_schema(fields: &[(String, bool, DataType)]) -> ArrowSchema {
         children,
         dictionary: ptr::null_mut(),
         release: Some(release_schema),
-        private_data: Box::into_raw(private).cast(),
+        private_data: private_ptr.cast(),
     }
 }
 
@@ -273,25 +278,10 @@ fn typed_ptr<T>(slice: &[T]) -> *const c_void {
 
 fn build_child_array(rows: usize, column: Column) -> *mut ArrowArray {
     let null_count = column.data.null_count() as i64;
-    let mut owned_buffers: Vec<OwnedBuffer> = Vec::with_capacity(3);
-    let mut ptrs: Vec<*const c_void> = Vec::with_capacity(3);
-
-    let push_validity =
-        |validity: Option<Vec<u8>>, owned: &mut Vec<OwnedBuffer>, ptrs: &mut Vec<*const c_void>| {
-            if let Some(bitmap) = validity {
-                let buf = OwnedBuffer::U8(bitmap.into_boxed_slice());
-                ptrs.push(buf.as_ptr());
-                owned.push(buf);
-            } else {
-                ptrs.push(ptr::null());
-            }
-        };
-
-    let push_owned =
-        |buf: OwnedBuffer, owned: &mut Vec<OwnedBuffer>, ptrs: &mut Vec<*const c_void>| {
-            ptrs.push(buf.as_ptr());
-            owned.push(buf);
-        };
+    let mut owned_buffers: Vec<Option<OwnedBuffer>> = Vec::with_capacity(3);
+    let push_validity = |validity: Option<Vec<u8>>, owned: &mut Vec<Option<OwnedBuffer>>| {
+        owned.push(validity.map(|bitmap| OwnedBuffer::U8(bitmap.into_boxed_slice())));
+    };
 
     match column.data {
         ColumnData::Utf8 {
@@ -300,17 +290,9 @@ fn build_child_array(rows: usize, column: Column) -> *mut ArrowArray {
             data,
             ..
         } => {
-            push_validity(validity, &mut owned_buffers, &mut ptrs);
-            push_owned(
-                OwnedBuffer::I32(offsets.into_boxed_slice()),
-                &mut owned_buffers,
-                &mut ptrs,
-            );
-            push_owned(
-                OwnedBuffer::U8(data.into_boxed_slice()),
-                &mut owned_buffers,
-                &mut ptrs,
-            );
+            push_validity(validity, &mut owned_buffers);
+            owned_buffers.push(Some(OwnedBuffer::I32(offsets.into_boxed_slice())));
+            owned_buffers.push(Some(OwnedBuffer::U8(data.into_boxed_slice())));
         }
         ColumnData::Bool {
             validity, values, ..
@@ -318,54 +300,46 @@ fn build_child_array(rows: usize, column: Column) -> *mut ArrowArray {
         | ColumnData::UInt8 {
             validity, values, ..
         } => {
-            push_validity(validity, &mut owned_buffers, &mut ptrs);
-            push_owned(
-                OwnedBuffer::U8(values.into_boxed_slice()),
-                &mut owned_buffers,
-                &mut ptrs,
-            );
+            push_validity(validity, &mut owned_buffers);
+            owned_buffers.push(Some(OwnedBuffer::U8(values.into_boxed_slice())));
         }
         ColumnData::UInt16 {
             validity, values, ..
         } => {
-            push_validity(validity, &mut owned_buffers, &mut ptrs);
-            push_owned(
-                OwnedBuffer::U16(values.into_boxed_slice()),
-                &mut owned_buffers,
-                &mut ptrs,
-            );
+            push_validity(validity, &mut owned_buffers);
+            owned_buffers.push(Some(OwnedBuffer::U16(values.into_boxed_slice())));
         }
         ColumnData::UInt64 {
             validity, values, ..
         } => {
-            push_validity(validity, &mut owned_buffers, &mut ptrs);
-            push_owned(
-                OwnedBuffer::U64(values.into_boxed_slice()),
-                &mut owned_buffers,
-                &mut ptrs,
-            );
+            push_validity(validity, &mut owned_buffers);
+            owned_buffers.push(Some(OwnedBuffer::U64(values.into_boxed_slice())));
         }
         ColumnData::Float64 {
             validity, values, ..
         } => {
-            push_validity(validity, &mut owned_buffers, &mut ptrs);
-            push_owned(
-                OwnedBuffer::F64(values.into_boxed_slice()),
-                &mut owned_buffers,
-                &mut ptrs,
-            );
+            push_validity(validity, &mut owned_buffers);
+            owned_buffers.push(Some(OwnedBuffer::F64(values.into_boxed_slice())));
         }
     }
 
-    let n_buffers = ptrs.len() as i64;
-    let mut buffers_ptrs = ptrs.into_boxed_slice();
-    let buffers = buffers_ptrs.as_mut_ptr();
-    let private = Box::new(ArrayPrivate {
-        _buffers_ptrs: buffers_ptrs,
-        _owned_buffers: owned_buffers,
+    let n_buffers = owned_buffers.len() as i64;
+    let buffers_ptrs = vec![ptr::null(); owned_buffers.len()].into_boxed_slice();
+    // バッファー所有データをヒープの ArrayPrivate へ固定してから各データポインターを書き込む。
+    let private_ptr = Box::into_raw(Box::new(ArrayPrivate {
+        buffers_ptrs,
+        owned_buffers,
         children_ptrs: Box::new([]),
         children_boxes: Vec::new(),
-    });
+    }));
+    // SAFETY: private_ptr は直前に Box::into_raw で確保した一意の有効ポインター
+    let buffers = unsafe {
+        let private = &mut *private_ptr;
+        for (slot, buf) in private.buffers_ptrs.iter_mut().zip(&private.owned_buffers) {
+            *slot = buf.as_ref().map_or(ptr::null(), OwnedBuffer::as_ptr);
+        }
+        private.buffers_ptrs.as_mut_ptr()
+    };
     Box::into_raw(Box::new(ArrowArray {
         length: rows as i64,
         null_count,
@@ -376,7 +350,7 @@ fn build_child_array(rows: usize, column: Column) -> *mut ArrowArray {
         children: ptr::null_mut(),
         dictionary: ptr::null_mut(),
         release: Some(release_array),
-        private_data: Box::into_raw(private).cast(),
+        private_data: private_ptr.cast(),
     }))
 }
 
@@ -389,22 +363,26 @@ fn build_struct_array(table: Table) -> ArrowArray {
         children_boxes.push(child);
         children_ptrs_vec.push(child);
     }
-    let mut children_ptrs = children_ptrs_vec.into_boxed_slice();
-    let children = if children_ptrs.is_empty() {
-        ptr::null_mut()
-    } else {
-        children_ptrs.as_mut_ptr()
-    };
+    let children_ptrs = children_ptrs_vec.into_boxed_slice();
     let n_children = children_ptrs.len() as i64;
     // Struct 配列のバッファーは 1 個（有効ビット列。欠損なしなので NULL）
-    let mut buffers_ptrs: Box<[*const c_void]> = Box::new([ptr::null()]);
-    let buffers = buffers_ptrs.as_mut_ptr();
-    let private = Box::new(ArrayPrivate {
-        _buffers_ptrs: buffers_ptrs,
-        _owned_buffers: Vec::new(),
+    let buffers_ptrs: Box<[*const c_void]> = Box::new([ptr::null()]);
+    let private_ptr = Box::into_raw(Box::new(ArrayPrivate {
+        buffers_ptrs,
+        owned_buffers: Vec::new(),
         children_ptrs,
         children_boxes,
-    });
+    }));
+    // SAFETY: private_ptr は直前に Box::into_raw で確保した一意の有効ポインター
+    let (buffers, children) = unsafe {
+        let private = &mut *private_ptr;
+        let children = if private.children_ptrs.is_empty() {
+            ptr::null_mut()
+        } else {
+            private.children_ptrs.as_mut_ptr()
+        };
+        (private.buffers_ptrs.as_mut_ptr(), children)
+    };
     ArrowArray {
         length: rows as i64,
         null_count: 0,
@@ -415,7 +393,7 @@ fn build_struct_array(table: Table) -> ArrowArray {
         children,
         dictionary: ptr::null_mut(),
         release: Some(release_array),
-        private_data: Box::into_raw(private).cast(),
+        private_data: private_ptr.cast(),
     }
 }
 

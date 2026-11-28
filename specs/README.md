@@ -6,7 +6,7 @@
 
 | 層 | ツール | 対象 | 確かめる性質 |
 | --- | --- | --- | --- |
-| 動的 UB 検査 | Miri（Tree Borrows・Strict Provenance・Isolation） | `zumen-abi` の FFI 境界、`zumen-base`・`zumen-json`・`zumen-geom2d`・`zumen-live` の純 Rust 部品（64 bit および 32 bit `i686`） | 生ポインターの借用規則・アライメント・ポインター出所・並列中断と閉じる操作のデータ競合なし |
+| 動的 UB 検査 | Miri（Tree Borrows・Stacked Borrows・Strict Provenance・Isolation） | `zumen-abi` の FFI 境界と Arrow C Stream Interface、`zumen-base`・`zumen-json`・`zumen-geom2d`・`zumen-live` の純 Rust 部品（64 bit および 32 bit `i686`） | 生ポインターの借用規則・アライメント・ポインター出所・解放の冪等性・並列中断と閉じる操作のデータ競合なし |
 | 静的境界モデル検査 | Kani（CBMC・Kissat・関数契約） | `zumen-base`・`zumen-geom2d`・`zumen-live`・`zumen-building`（`measure`）・`zumen-zip`・`zumen-las`・`zumen-acad` | 全入力域での桁あふれなし・パニックなし・境界検査・決定性・予算超過時の無変更・データ構造の参照モデル同値 |
 | 形式仕様・MBT | Quint・Apalache・`quint-connect` | `specs/*.qnt` と `specs/mbt/`（実 `zumen live --stdio`・`zumen-live`・`zumen-base::Cx`・`zumen-abi1::Session`） | プロトコル不変条件・記号モデル検査・生成トレースと実装のステップごとの状態一致 |
 
