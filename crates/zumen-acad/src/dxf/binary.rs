@@ -15,8 +15,86 @@ use core::ops::Range;
 use zumen_base::{Cx, Diagnostic, Kind, Ref, codes};
 use zumen_sdk::Error;
 
-use super::{BINARY_SENTINEL, Record, Tag, format_real, parse_real, stopped_at};
-use crate::db::{DataType, caret, uncaret};
+use super::{BINARY_SENTINEL, Record, Tag, format_real, parse_hex, parse_real, stopped_at};
+use crate::db::{Data, DataType, Value, caret, uncaret};
+
+/// 先頭の `0 SECTION` の位置からグループ・コードが 2 バイト幅（R13 以降）かを判定する（推定。docs/formats/dxf.md）
+pub(crate) fn is_wide(src: &[u8]) -> bool {
+    let start = BINARY_SENTINEL.len();
+    src.get(start..start + 3) == Some(b"\0\0S".as_slice())
+}
+
+/// 元のバイナリ DXF の 1 タグの生の値（ASCII 変換前の形）
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum BinaryRawValue<'a> {
+    /// NUL 終端より前の生のバイト列（`caret` 適用前）
+    Bytes(&'a [u8]),
+    /// 有限の実数
+    Real(f64),
+    /// 符号付き整数
+    Int(i64),
+    /// 真偽値の 1 バイト
+    Bool(u8),
+    /// バイナリ列の生のバイト列
+    Binary(&'a [u8]),
+}
+
+impl<'a> BinaryRawValue<'a> {
+    /// ASCII DXF の値の行と同じバイト表現にする
+    pub(crate) fn to_ascii_bytes(self) -> Vec<u8> {
+        match self {
+            // 制御文字は、ASCII の DXF と同じく `^J` のように書く（推定。docs/formats/dxf.md）
+            Self::Bytes(raw) => caret(raw),
+            Self::Real(real) => format_real(real),
+            Self::Int(int) => int.to_string().into_bytes(),
+            Self::Bool(byte) => byte.to_string().into_bytes(),
+            Self::Binary(bytes) => {
+                let hex = |n: u8| if n < 10 { b'0' + n } else { b'A' + (n - 10) };
+                let mut out = Vec::with_capacity(bytes.len().saturating_mul(2));
+                for &byte in bytes {
+                    out.push(hex(byte >> 4));
+                    out.push(hex(byte & 15));
+                }
+                out
+            }
+        }
+    }
+
+    /// `DxfFile::table` と同じ規則で [`Value`] に変換する
+    pub(crate) fn to_db_value(self, kind: &[u8], code: i16) -> Value {
+        let data = match self {
+            Self::Bytes(raw) => {
+                let text = caret(raw);
+                if kind == b"DIMSTYLE" && code == 5 {
+                    Data::Text(text)
+                } else if DataType::of(code) == DataType::Handle {
+                    parse_hex(text.trim_ascii()).map_or(Data::Text(text), Data::Handle)
+                } else {
+                    Data::Text(text)
+                }
+            }
+            Self::Real(real) => Data::Real(real),
+            Self::Int(int) => Data::Int(int),
+            Self::Bool(0) => Data::Bool(false),
+            Self::Bool(1) => Data::Bool(true),
+            Self::Bool(other) => Data::Text(other.to_string().into_bytes()),
+            Self::Binary(bytes) => Data::Binary(bytes.to_vec()),
+        };
+        Value { code, data }
+    }
+}
+
+/// バイナリ DXF の `pos` から 1 タグを `(code, value, next_pos)` として読む
+pub(crate) fn next_binary_raw(
+    src: &[u8],
+    pos: usize,
+    wide: bool,
+) -> Option<(i16, BinaryRawValue<'_>, usize)> {
+    let mut cursor = Cursor { src, pos };
+    let code = cursor.code(wide)?;
+    let value = cursor.raw_value(code)?;
+    Some((code, value, cursor.pos))
+}
 
 /// 元のバイナリのバイト列
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,8 +137,8 @@ struct Cursor<'a> {
     pos: usize,
 }
 
-impl Cursor<'_> {
-    fn take(&mut self, n: usize) -> Option<&[u8]> {
+impl<'a> Cursor<'a> {
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
         let bytes = self.src.get(self.pos..self.pos.checked_add(n)?)?;
         self.pos += n;
         Some(bytes)
@@ -79,7 +157,7 @@ impl Cursor<'_> {
     }
 
     /// NUL で終わるバイト列。NUL は含まない
-    fn string(&mut self) -> Option<&[u8]> {
+    fn string(&mut self) -> Option<&'a [u8]> {
         let rest = self.src.get(self.pos..)?;
         let len = rest.iter().position(|&b| b == 0)?;
         let bytes = rest.get(..len)?;
@@ -87,17 +165,16 @@ impl Cursor<'_> {
         Some(bytes)
     }
 
-    /// `code` の値を、ASCII の DXF の値の行の表現にする
-    fn value(&mut self, code: i16) -> Option<Vec<u8>> {
+    /// `code` の値を、生のバイナリ表現のまま読む
+    fn raw_value(&mut self, code: i16) -> Option<BinaryRawValue<'a>> {
         Some(match DataType::of(code) {
-            // 制御文字は、ASCII の DXF と同じく `^J` のように書く（推定。docs/formats/dxf.md）
-            DataType::Text | DataType::Handle => caret(self.string()?),
+            DataType::Text | DataType::Handle => BinaryRawValue::Bytes(self.string()?),
             DataType::Real => {
                 let real = f64::from_le_bytes(self.array()?);
                 if !real.is_finite() {
                     return None;
                 }
-                format_real(real)
+                BinaryRawValue::Real(real)
             }
             DataType::Int => {
                 let int = match int_width(code) {
@@ -105,26 +182,26 @@ impl Cursor<'_> {
                     8 => i64::from_le_bytes(self.array()?),
                     _ => i64::from(i16::from_le_bytes(self.array()?)),
                 };
-                int.to_string().into_bytes()
+                BinaryRawValue::Int(int)
             }
-            DataType::Bool => self.array::<1>()?[0].to_string().into_bytes(),
+            DataType::Bool => BinaryRawValue::Bool(self.array::<1>()?[0]),
             DataType::Binary => {
                 let len = self.array::<1>()?[0];
-                let mut hex = Vec::with_capacity(usize::from(len) * 2);
-                for byte in self.take(usize::from(len))? {
-                    hex.extend_from_slice(format!("{byte:02X}").as_bytes());
-                }
-                hex
+                BinaryRawValue::Binary(self.take(usize::from(len))?)
             }
         })
+    }
+
+    /// `code` の値を、ASCII の DXF の値の行の表現にする
+    fn value(&mut self, code: i16) -> Option<Vec<u8>> {
+        Some(self.raw_value(code)?.to_ascii_bytes())
     }
 }
 
 /// `src` は先頭のセンチネルで始まる
 pub(super) fn read(src: &[u8], cx: &mut Cx) -> Result<Decoded, Error> {
     let start = BINARY_SENTINEL.len();
-    // 最初のタグは `0 SECTION`。グループ・コードの幅は、その値の位置で決める（推定。docs/formats/dxf.md）
-    let wide = src.get(start..start + 3) == Some(b"\0\0S".as_slice());
+    let wide = is_wide(src);
     let mut cursor = Cursor { src, pos: start };
     let mut text = Vec::new();
     let mut records: Vec<Record> = Vec::new();
@@ -190,6 +267,64 @@ pub(super) fn read(src: &[u8], cx: &mut Cx) -> Result<Decoded, Error> {
     })
 }
 
+/// タグをバイナリ DXF のバイト列へ符号化して `out` に足す。符号化できなければ `None`
+pub(crate) fn encode_tag(wide: bool, code: i16, value: &[u8], out: &mut Vec<u8>) -> Option<()> {
+    match (wide, u8::try_from(code)) {
+        (false, Ok(code)) if code < 255 => out.push(code),
+        (false, _) => {
+            out.push(255);
+            out.extend_from_slice(&code.to_le_bytes());
+        }
+        (true, _) => out.extend_from_slice(&code.to_le_bytes()),
+    }
+    match DataType::of(code) {
+        DataType::Text | DataType::Handle => {
+            let text = uncaret(value)?;
+            if text.contains(&0) {
+                return None;
+            }
+            out.extend_from_slice(&text);
+            out.push(0);
+        }
+        DataType::Real => out.extend_from_slice(&parse_real(value)?.to_le_bytes()),
+        DataType::Int => {
+            let int: i64 = core::str::from_utf8(value.trim_ascii())
+                .ok()?
+                .parse()
+                .ok()?;
+            match int_width(code) {
+                4 => out.extend_from_slice(&i32::try_from(int).ok()?.to_le_bytes()),
+                8 => out.extend_from_slice(&int.to_le_bytes()),
+                _ => out.extend_from_slice(&i16::try_from(int).ok()?.to_le_bytes()),
+            }
+        }
+        DataType::Bool => {
+            let byte: u8 = core::str::from_utf8(value.trim_ascii())
+                .ok()?
+                .parse()
+                .ok()?;
+            out.push(byte);
+        }
+        DataType::Binary => {
+            let hex = value.trim_ascii();
+            if !hex.len().is_multiple_of(2) {
+                return None;
+            }
+            out.push(u8::try_from(hex.len() / 2).ok()?);
+            for pair in hex.chunks(2) {
+                let pair = core::str::from_utf8(pair).ok()?;
+                out.push(u8::from_str_radix(pair, 16).ok()?);
+            }
+        }
+    }
+    Some(())
+}
+
+/// 値を `code` の型のバイナリ DXF バイト列にできるか
+pub(crate) fn encodable_tag(wide: bool, code: i16, value: &[u8]) -> bool {
+    encode_tag(wide, code, value, &mut Vec::new()).is_some()
+}
+
 impl Binary {
     /// 先頭のセンチネル
     pub(super) fn sentinel(&self) -> &[u8] {
@@ -198,59 +333,11 @@ impl Binary {
 
     /// タグを符号化して `out` に足す。値を `code` の型のバイト列にできなければ `None`
     pub(super) fn encode(&self, code: i16, value: &[u8], out: &mut Vec<u8>) -> Option<()> {
-        match (self.wide, u8::try_from(code)) {
-            (false, Ok(code)) if code < 255 => out.push(code),
-            (false, _) => {
-                out.push(255);
-                out.extend_from_slice(&code.to_le_bytes());
-            }
-            (true, _) => out.extend_from_slice(&code.to_le_bytes()),
-        }
-        match DataType::of(code) {
-            DataType::Text | DataType::Handle => {
-                let text = uncaret(value)?;
-                if text.contains(&0) {
-                    return None;
-                }
-                out.extend_from_slice(&text);
-                out.push(0);
-            }
-            DataType::Real => out.extend_from_slice(&parse_real(value)?.to_le_bytes()),
-            DataType::Int => {
-                let int: i64 = core::str::from_utf8(value.trim_ascii())
-                    .ok()?
-                    .parse()
-                    .ok()?;
-                match int_width(code) {
-                    4 => out.extend_from_slice(&i32::try_from(int).ok()?.to_le_bytes()),
-                    8 => out.extend_from_slice(&int.to_le_bytes()),
-                    _ => out.extend_from_slice(&i16::try_from(int).ok()?.to_le_bytes()),
-                }
-            }
-            DataType::Bool => {
-                let byte: u8 = core::str::from_utf8(value.trim_ascii())
-                    .ok()?
-                    .parse()
-                    .ok()?;
-                out.push(byte);
-            }
-            DataType::Binary => {
-                let hex = value.trim_ascii();
-                if !hex.len().is_multiple_of(2) {
-                    return None;
-                }
-                out.push(u8::try_from(hex.len() / 2).ok()?);
-                for pair in hex.chunks(2) {
-                    let pair = core::str::from_utf8(pair).ok()?;
-                    out.push(u8::from_str_radix(pair, 16).ok()?);
-                }
-            }
-        }
-        Some(())
+        encode_tag(self.wide, code, value, out)
     }
 
     /// 値を `code` の型のバイト列にできるか
     pub(super) fn encodable(&self, code: i16, value: &[u8]) -> bool {
-        self.encode(code, value, &mut Vec::new()).is_some()
+        encodable_tag(self.wide, code, value)
     }
 }

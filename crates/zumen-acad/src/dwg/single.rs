@@ -20,9 +20,115 @@ use super::objects::{
     read as read_fields, unmetered_copy,
 };
 use super::objects::{entity_data_entmode, skip_extended_data};
-use super::write_back::{can_unlink_single, encode_born_entities, encode_single_entity};
+pub use super::write_back::{DwgControlOp, EncodedBornEx};
+use super::write_back::{
+    can_unlink_single, can_unlink_table_record, encode_born_entities, encode_single_entity,
+    patch_control_encoded,
+};
 use super::{COMMON_OBJECT, Dwg, DwgFile, Entry, Release, stopped, stopped_at};
-use crate::db::{Data, Object, Origin, Section, Value};
+use crate::db::{AcadDb, Data, Object, Origin, Section, Value};
+
+/// 表レコードの名前索引（`DwgSingle::names`・`by_table_name`）に対する 1 件の可逆操作。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DwgTableNameOp {
+    /// 表レコードの DWG 型番号（`LAYER`・`LTYPE`・`STYLE`・`DIMSTYLE`・`BLOCK_RECORD`）
+    pub type_code: u16,
+    /// 対象レコードのハンドル
+    pub handle: u64,
+    /// 変更前の名前（追加時は `None`）
+    pub before: Option<Vec<u8>>,
+    /// 変更後の名前（削除時は `None`）
+    pub after: Option<Vec<u8>>,
+}
+
+/// DWG の表名索引のスナップショット（複数ステップ再現時の名前解決に使う）。
+#[derive(Clone, Debug, Default)]
+pub struct DwgTableNames {
+    names: BTreeMap<u64, (u16, Vec<u8>)>,
+    by_table_name: BTreeMap<u16, BTreeMap<Vec<u8>, u64>>,
+}
+
+impl DwgTableNames {
+    /// 表名と要素名（ASCII 大文字・小文字無視）からハンドルを引く
+    pub fn lookup(&self, table: &[u8], name: &[u8]) -> Option<u64> {
+        let code = table_code_of(table)?;
+        let map = self.by_table_name.get(&code)?;
+        if !name.iter().any(u8::is_ascii_uppercase) {
+            return map.get(name).copied();
+        }
+        map.get(&name.to_ascii_lowercase()).copied()
+    }
+
+    /// 1 件の表名変更を適用する
+    pub fn apply_op(&mut self, op: &DwgTableNameOp) {
+        apply_table_name_change(
+            &mut self.names,
+            &mut self.by_table_name,
+            op.type_code,
+            op.handle,
+            op.before.as_deref(),
+            op.after.as_deref(),
+        );
+    }
+
+    /// 1 件の表名変更を逆向きに巻き戻す
+    pub fn revert_op(&mut self, op: &DwgTableNameOp) {
+        apply_table_name_change(
+            &mut self.names,
+            &mut self.by_table_name,
+            op.type_code,
+            op.handle,
+            op.after.as_deref(),
+            op.before.as_deref(),
+        );
+    }
+}
+
+fn apply_table_name_change(
+    names: &mut BTreeMap<u64, (u16, Vec<u8>)>,
+    by_table_name: &mut BTreeMap<u16, BTreeMap<Vec<u8>, u64>>,
+    type_code: u16,
+    handle: u64,
+    from: Option<&[u8]>,
+    to: Option<&[u8]>,
+) {
+    if let Some(old_name) = from {
+        let old_lower = old_name.to_ascii_lowercase();
+        if let Some(map) = by_table_name.get_mut(&type_code)
+            && map.get(&old_lower) == Some(&handle)
+        {
+            map.remove(&old_lower);
+        }
+    }
+    match to {
+        Some(new_name) => {
+            names.insert(handle, (type_code, new_name.to_vec()));
+            by_table_name
+                .entry(type_code)
+                .or_default()
+                .insert(new_name.to_ascii_lowercase(), handle);
+        }
+        None => {
+            names.remove(&handle);
+        }
+    }
+    if let Some(old_name) = from {
+        let old_lower = old_name.to_ascii_lowercase();
+        let still_missing = by_table_name
+            .get(&type_code)
+            .is_none_or(|map| !map.contains_key(&old_lower));
+        if still_missing
+            && let Some((&other_h, _)) = names
+                .iter()
+                .find(|(_, (tc, n))| *tc == type_code && n.eq_ignore_ascii_case(old_name))
+        {
+            by_table_name
+                .entry(type_code)
+                .or_default()
+                .insert(old_lower, other_h);
+        }
+    }
+}
 
 /// 符号化した追加レコードの列と次の `HANDSEED`
 pub type EncodedBorn = (Vec<(u64, Vec<u8>)>, u64);
@@ -75,8 +181,10 @@ pub(crate) type DwgSourceSpans = BTreeMap<u64, Range<usize>>;
 pub(crate) struct DwgFastStep<'a> {
     pub updated: &'a [UpdatedDwgRecord],
     pub removed: &'a BTreeSet<u64>,
-    pub removed_model: &'a BTreeSet<u64>,
-    pub added: &'a [(u64, Vec<u8>, bool)],
+    pub removed_by_block: &'a BTreeMap<u64, BTreeSet<u64>>,
+    pub added: &'a [(u64, Vec<u8>, Option<u64>)],
+    pub control_ops: &'a [DwgControlOp],
+    pub table_name_ops: &'a [DwgTableNameOp],
     pub seed: Option<u64>,
     pub point_mode: Option<i16>,
     pub point_size: Option<f64>,
@@ -85,7 +193,7 @@ pub(crate) struct DwgFastStep<'a> {
 struct DwgMutation {
     changes: BTreeMap<usize, Vec<u8>>,
     removed: BTreeSet<usize>,
-    added: Vec<(u64, Vec<u8>, bool)>,
+    added: Vec<(u64, Vec<u8>, Option<u64>)>,
     seed: Option<u64>,
     values: header::Values,
 }
@@ -105,7 +213,7 @@ trait FastStepTarget {
         records: &BTreeMap<u64, usize>,
         changes: &mut BTreeMap<usize, Vec<u8>>,
         removed: &BTreeSet<u64>,
-        added: &mut [(u64, Vec<u8>, bool)],
+        added: &mut [(u64, Vec<u8>, Option<u64>)],
         cx: &mut Cx<'_>,
     ) -> Result<(), Error>;
     fn commit_step(&mut self, mutation: DwgMutation, cx: &mut Cx<'_>) -> Result<(), Error>;
@@ -135,10 +243,10 @@ impl FastStepTarget for DwgFile {
         records: &BTreeMap<u64, usize>,
         changes: &mut BTreeMap<usize, Vec<u8>>,
         removed: &BTreeSet<u64>,
-        added: &mut [(u64, Vec<u8>, bool)],
+        added: &mut [(u64, Vec<u8>, Option<u64>)],
         _: &mut Cx<'_>,
     ) -> Result<(), Error> {
-        self.patch_model_block_and_added(
+        self.patch_block_and_added(
             record,
             handle,
             |h| records.get(&h).copied(),
@@ -285,6 +393,18 @@ impl FastStepTarget for DwgSourceLayout<'_> {
                 (data.len() as u64).saturating_add(64).saturating_mul(8),
             )?;
         }
+        if !step.control_ops.is_empty() {
+            layout_check(
+                cx,
+                step.control_ops.len() as u64,
+                (step.control_ops.len() as u64).saturating_mul(64),
+            )?;
+        }
+        for op in step.table_name_ops {
+            let bytes =
+                op.before.as_ref().map_or(0, Vec::len) + op.after.as_ref().map_or(0, Vec::len);
+            layout_check(cx, 1, (bytes as u64).saturating_add(64))?;
+        }
         Ok(())
     }
 
@@ -328,7 +448,7 @@ impl FastStepTarget for DwgSourceLayout<'_> {
         records: &BTreeMap<u64, usize>,
         changes: &mut BTreeMap<usize, Vec<u8>>,
         removed: &BTreeSet<u64>,
-        added: &mut [(u64, Vec<u8>, bool)],
+        added: &mut [(u64, Vec<u8>, Option<u64>)],
         cx: &mut Cx<'_>,
     ) -> Result<(), Error> {
         // 既存のリンク更新器へ渡す一時の見え方。R2004 以降はブロックのデータだけ、
@@ -361,7 +481,7 @@ impl FastStepTarget for DwgSourceLayout<'_> {
             classes: Vec::new(),
             entries,
         };
-        view.patch_model_block_and_added(
+        view.patch_block_and_added(
             record,
             handle,
             |h| records.get(&h).copied(),
@@ -1417,6 +1537,7 @@ impl DwgSingle {
         let mut diag = zumen_base::Diagnostics::new();
         let cancel = zumen_base::CancelToken::new();
         match self.decode_encoded_in(
+            &self.names,
             handle,
             encoded,
             &mut Cx::new(&mut budget, &mut diag, &cancel),
@@ -1435,10 +1556,23 @@ impl DwgSingle {
         encoded: &[u8],
         cx: &mut Cx<'_>,
     ) -> Result<Option<DecodedRecord>, Error> {
+        self.decode_encoded_with_tables(None, handle, encoded, cx)
+    }
+
+    /// 編集後のレコードを、指定した表名索引の上で復号する。
+    #[cfg(any(feature = "drawing", test))]
+    pub(crate) fn decode_encoded_with_tables(
+        &self,
+        tables: Option<&DwgTableNames>,
+        handle: u64,
+        encoded: &[u8],
+        cx: &mut Cx<'_>,
+    ) -> Result<Option<DecodedRecord>, Error> {
         check_decode_input(encoded.len(), cx)?;
         let mut quiet = zumen_base::Diagnostics::new();
         let result = self
             .decode_encoded_in(
+                tables.map_or(&self.names, |t| &t.names),
                 handle,
                 encoded,
                 &mut Cx::new(cx.budget, &mut quiet, cx.cancel),
@@ -1454,6 +1588,7 @@ impl DwgSingle {
 
     fn decode_encoded_in<E>(
         &self,
+        names: &BTreeMap<u64, (u16, Vec<u8>)>,
         handle: u64,
         encoded: &[u8],
         cx: &mut Cx<'_>,
@@ -1496,8 +1631,7 @@ impl DwgSingle {
             fields.values.retain(|v| v.code != 67);
         }
         let at = Ref::default();
-        let (own, xdata) =
-            fields.place_in(&self.names, &self.books, &entry, cx, &at, before_copy)?;
+        let (own, xdata) = fields.place_in(names, &self.books, &entry, cx, &at, before_copy)?;
         let handle_code = if type_code == DIMSTYLE { 105 } else { 5 };
         let mut values = vec![Value {
             code: handle_code,
@@ -1526,9 +1660,53 @@ impl DwgSingle {
         )
     }
 
-    /// 1 レコード（図形またはオブジェクト）の変更を符号化し直す
-    pub fn encode_record_edit(
+    /// 現在の表名索引のスナップショットを返す
+    pub fn table_names_snapshot(&self) -> DwgTableNames {
+        DwgTableNames {
+            names: self.names.clone(),
+            by_table_name: self.by_table_name.clone(),
+        }
+    }
+
+    /// 表レコード名の追加・改名・削除を索引に反映する
+    pub fn apply_table_name_op(&mut self, op: &DwgTableNameOp) {
+        apply_table_name_change(
+            &mut self.names,
+            &mut self.by_table_name,
+            op.type_code,
+            op.handle,
+            op.before.as_deref(),
+            op.after.as_deref(),
+        );
+    }
+
+    /// 表レコード名の追加・改名・削除を索引から取り消す
+    pub fn revert_table_name_op(&mut self, op: &DwgTableNameOp) {
+        apply_table_name_change(
+            &mut self.names,
+            &mut self.by_table_name,
+            op.type_code,
+            op.handle,
+            op.after.as_deref(),
+            op.before.as_deref(),
+        );
+    }
+
+    /// 元のファイル上のハンドル `handle` の DWG 型番号を返す
+    pub fn base_type_code(&self, file: &DwgFile, handle: u64) -> Option<u16> {
+        let rec = self.record_of_handle(handle)?;
+        file.entries.get(rec).map(|e| e.type_code)
+    }
+
+    /// 表の種類名から DWG 型番号を引く
+    pub fn table_type_code(kind: &[u8]) -> Option<u16> {
+        table_code_of(kind)
+    }
+
+    /// 1 レコード（図形・表・オブジェクト）の変更を、指定した表名索引の上で符号化し直す
+    pub fn encode_record_edit_with_tables(
         &self,
+        tables: Option<&DwgTableNames>,
         current_encoded: &[u8],
         section: Section,
         kind: &[u8],
@@ -1542,8 +1720,60 @@ impl DwgSingle {
             kind,
             old_values,
             new_values,
-            &|table, name| self.lookup_table_handle(table, name),
+            &|table, name| match tables {
+                Some(t) => t.lookup(table, name),
+                None => self.lookup_table_handle(table, name),
+            },
         )
+    }
+
+    /// 1 レコード（図形またはオブジェクト・表）の変更を符号化し直す
+    pub fn encode_record_edit(
+        &self,
+        current_encoded: &[u8],
+        section: Section,
+        kind: &[u8],
+        old_values: &[Value],
+        new_values: &[Value],
+    ) -> Option<Vec<u8>> {
+        self.encode_record_edit_with_tables(
+            None,
+            current_encoded,
+            section,
+            kind,
+            old_values,
+            new_values,
+        )
+    }
+
+    /// 常駐殻 DB と 1 段階分の差分を使って、表・用紙・ブロック定義・寸法・表を含む追加レコード列を符号化する
+    #[allow(clippy::too_many_arguments)]
+    pub fn encode_born_objects(
+        &self,
+        file: &DwgFile,
+        shell_db: &AcadDb,
+        replaced_shell: &BTreeMap<usize, Object>,
+        removed_shell: &BTreeSet<usize>,
+        objects: &[Object],
+        seed: u64,
+        has_mtext: impl Fn(u64) -> bool,
+        lookup_existing_type: impl Fn(u64) -> Option<u16>,
+        is_alive_handle: impl Fn(u64) -> bool,
+    ) -> Option<EncodedBornEx> {
+        self.handle_seed?;
+        let batch = file.encode_born_for_live(
+            shell_db,
+            replaced_shell,
+            removed_shell,
+            objects,
+            seed,
+            &|h| self.mtext_handles.contains(&h) || has_mtext(h),
+            &lookup_existing_type,
+        )?;
+        if batch.records.iter().any(|&(h, _, _)| is_alive_handle(h)) {
+            return None;
+        }
+        Some(batch)
     }
 
     /// モデル空間に足す 1 図形（と続く ATTRIB・SEQEND）を符号化する
@@ -1599,6 +1829,88 @@ impl DwgSingle {
         }
     }
 
+    fn base_block_owns_once(&self, file: &DwgFile, block_handle: u64, entity_handle: u64) -> bool {
+        let Some(block_rec) = self.record_of_handle(block_handle) else {
+            return false;
+        };
+        let Some(entry) = file.entries.get(block_rec) else {
+            return false;
+        };
+        if entry.type_code != BLOCK_RECORD {
+            return false;
+        }
+        let Some(owned) =
+            file.model_block_owned_handles(block_rec, block_handle, |h| self.record_of_handle(h))
+        else {
+            return false;
+        };
+        owned.iter().filter(|&&h| h == entity_handle).count() == 1
+    }
+
+    /// 既存の図形 `record`（モデル空間・ペーパー空間・ブロック定義のいずれか）および一緒に除く所有オブジェクト
+    /// `group_records` を削除できるか。削除できれば所有者の `BLOCK_RECORD` ハンドルを返す
+    #[allow(clippy::too_many_arguments)]
+    pub fn can_unlink_entity_in_block(
+        &self,
+        file: &DwgFile,
+        record: usize,
+        current_encoded: &[u8],
+        kind: &[u8],
+        values: &[Value],
+        group_records: &[(usize, u64, Option<u64>)],
+        owner_count_deltas: &BTreeMap<u64, i32>,
+    ) -> Option<u64> {
+        let entry = file.entries.get(record)?;
+        let ent_owner = crate::db::owner_of_values(values)?;
+        let owned_once = if self.model_block.is_some_and(|(_, mh)| mh == ent_owner) {
+            bit_get(&self.model_owned_bits, record)
+        } else {
+            self.base_block_owns_once(file, ent_owner, entry.handle)
+        };
+        if !owned_once {
+            return None;
+        }
+        let mut group_handles = BTreeSet::new();
+        for &(_, h, _) in group_records {
+            group_handles.insert(h);
+        }
+        for &(rec, h, parent_opt) in group_records {
+            if rec != record {
+                let p = parent_opt?;
+                if !group_handles.contains(&p) {
+                    return None;
+                }
+            }
+            let base_children = if rec < file.entries.len() {
+                self.total_children_of(rec, h)
+            } else {
+                0
+            };
+            let delta = owner_count_deltas.get(&h).copied().unwrap_or(0);
+            let total_children = i64::from(base_children) + i64::from(delta);
+            if total_children > 0 {
+                let removed_children = group_records
+                    .iter()
+                    .filter(|&&(other_rec, _, other_parent)| {
+                        other_rec != rec && other_parent == Some(h)
+                    })
+                    .count() as i64;
+                if total_children > removed_children {
+                    return None;
+                }
+            }
+        }
+        can_unlink_single(
+            self.release,
+            current_encoded,
+            entry.handle,
+            kind,
+            values,
+            |h| group_handles.contains(&h),
+        )
+        .then_some(ent_owner)
+    }
+
     /// 既存のモデル空間図形 `record`（および一緒に除く所有オブジェクト `group_records`）を削除できるか
     pub fn can_unlink_model_entity(
         &self,
@@ -1612,51 +1924,32 @@ impl DwgSingle {
         let Some((_, model_owner)) = self.model_block else {
             return false;
         };
-        if !bit_get(&self.model_owned_bits, record) {
-            return false;
-        }
-        let Some(entry) = file.entries.get(record) else {
-            return false;
-        };
-        let ent_owner = crate::db::owner_of_values(values);
-        if ent_owner != Some(model_owner) {
-            return false;
-        }
-        let mut group_handles = BTreeSet::new();
-        for &(_, h, _) in group_records {
-            group_handles.insert(h);
-        }
-        // `group_records` 内の各ハンドルについて、残る子オブジェクトが 1 件もないことを確かめる
-        for &(rec, h, parent_opt) in group_records {
-            if rec != record {
-                let Some(p) = parent_opt else {
-                    return false;
-                };
-                if !group_handles.contains(&p) {
-                    return false;
-                }
-            }
-            let total_children = self.total_children_of(rec, h);
-            if total_children > 0 {
-                let removed_children = group_records
-                    .iter()
-                    .filter(|&&(other_rec, _, other_parent)| {
-                        other_rec != rec && other_parent == Some(h)
-                    })
-                    .count() as u32;
-                if total_children > removed_children {
-                    return false;
-                }
-            }
-        }
-        can_unlink_single(
-            self.release,
+        self.can_unlink_entity_in_block(
+            file,
+            record,
             current_encoded,
-            entry.handle,
             kind,
             values,
-            |h| group_handles.contains(&h),
-        )
+            group_records,
+            &BTreeMap::new(),
+        ) == Some(model_owner)
+    }
+
+    /// 追加した図形が、保存後にも所有者のブロックから削除できる種類と参照を持つか。
+    #[cfg(feature = "drawing")]
+    pub(crate) fn can_unlink_added_entity_in_block(
+        &self,
+        handle: u64,
+        current_encoded: &[u8],
+        kind: &[u8],
+        values: &[Value],
+        expected_owner: u64,
+    ) -> bool {
+        let current_owner = crate::db::owner_of_values(values);
+        current_owner == Some(expected_owner)
+            && can_unlink_single(self.release, current_encoded, handle, kind, values, |_| {
+                false
+            })
     }
 
     /// 追加したモデル空間の図形が、保存後にも単独で削除できる種類と参照を持つか。
@@ -1671,14 +1964,65 @@ impl DwgSingle {
         let Some((_, owner)) = self.model_block else {
             return false;
         };
-        let current_owner = crate::db::owner_of_values(values);
-        current_owner == Some(owner)
-            && can_unlink_single(self.release, current_encoded, handle, kind, values, |_| {
-                false
-            })
+        self.can_unlink_added_entity_in_block(handle, current_encoded, kind, values, owner)
     }
 
-    /// 差分の変更を `DwgFile` の複製に反映して書き出したバイト列を返す
+    /// 表レコード `record`（および一緒に除く拡張辞書木 `group_records`）を DWG から削除できるか。
+    /// 削除できれば対応する `DwgControlOp`（`add: false`）を返す。
+    #[allow(clippy::too_many_arguments)]
+    pub fn can_unlink_table_record(
+        &self,
+        file: &DwgFile,
+        record: usize,
+        handle: u64,
+        kind: &[u8],
+        values: &[Value],
+        group_records: &[(usize, u64, Option<u64>)],
+        owner_count_deltas: &BTreeMap<u64, i32>,
+    ) -> Option<DwgControlOp> {
+        let mut group_handles = BTreeSet::new();
+        for &(_, h, _) in group_records {
+            group_handles.insert(h);
+        }
+        let (type_code, control_type, control_handle) =
+            can_unlink_table_record(self.release, kind, values, |h| group_handles.contains(&h))?;
+        let control_rec = self.record_of_handle(control_handle)?;
+        (file.entries.get(control_rec)?.type_code == control_type).then_some(())?;
+        for &(rec, h, parent_opt) in group_records {
+            if rec != record {
+                let p = parent_opt?;
+                if !group_handles.contains(&p) {
+                    return None;
+                }
+            }
+            let base_children = if rec < file.entries.len() {
+                self.total_children_of(rec, h)
+            } else {
+                0
+            };
+            let delta = owner_count_deltas.get(&h).copied().unwrap_or(0);
+            let total_children = i64::from(base_children) + i64::from(delta);
+            if total_children > 0 {
+                let removed_children = group_records
+                    .iter()
+                    .filter(|&&(other_rec, _, other_parent)| {
+                        other_rec != rec && other_parent == Some(h)
+                    })
+                    .count() as i64;
+                if total_children > removed_children {
+                    return None;
+                }
+            }
+        }
+        Some(DwgControlOp {
+            control_handle,
+            type_code,
+            add: false,
+            entry_handle: handle,
+        })
+    }
+
+    /// 差分（上書き・削除・追加・`HANDSEED`）を 1 つの `DwgTxn` で反映して書き出す
     #[allow(clippy::too_many_arguments)]
     pub fn save_file(
         &self,
@@ -1690,12 +2034,27 @@ impl DwgSingle {
         new_seed: Option<u64>,
         cx: &mut Cx<'_>,
     ) -> Result<Vec<u8>, Error> {
+        let mut removed_by_block = BTreeMap::new();
+        if !removed_model_handles.is_empty() {
+            let (_, block_handle) = self.model_block.ok_or(Error::Rejected)?;
+            removed_by_block.insert(block_handle, removed_model_handles.clone());
+        }
+        let mut added_with_block = Vec::with_capacity(added.len());
+        for (handle, bytes, is_top_model) in added {
+            let block_handle = if *is_top_model {
+                Some(self.model_block.ok_or(Error::Rejected)?.1)
+            } else {
+                None
+            };
+            added_with_block.push((*handle, bytes.clone(), block_handle));
+        }
         self.save_file_with_headers(
             file,
             staged,
             removed_records,
-            removed_model_handles,
-            added,
+            &removed_by_block,
+            &added_with_block,
+            &[],
             new_seed,
             None,
             None,
@@ -1703,15 +2062,16 @@ impl DwgSingle {
         )
     }
 
-    /// ヘッダー変数（`PDMODE`・`PDSIZE`）の変更も含め、差分を 1 つの `DwgTxn` で反映して書き出す
+    /// ヘッダー変数・複数ブロック・表コントロールの変更も含め、差分を 1 つの `DwgTxn` で反映して書き出す
     #[allow(clippy::too_many_arguments)]
     pub fn save_file_with_headers(
         &self,
         file: &DwgFile,
         staged: &BTreeMap<usize, Vec<u8>>,
         removed_records: &BTreeSet<usize>,
-        removed_model_handles: &BTreeSet<u64>,
-        added: &[(u64, Vec<u8>, bool)],
+        removed_by_block: &BTreeMap<u64, BTreeSet<u64>>,
+        added: &[(u64, Vec<u8>, Option<u64>)],
+        control_ops: &[DwgControlOp],
         new_seed: Option<u64>,
         point_mode: Option<i16>,
         point_size: Option<f64>,
@@ -1720,6 +2080,7 @@ impl DwgSingle {
         if staged.is_empty()
             && removed_records.is_empty()
             && added.is_empty()
+            && control_ops.is_empty()
             && new_seed.is_none()
             && point_mode.is_none()
             && point_size.is_none()
@@ -1729,21 +2090,41 @@ impl DwgSingle {
             return Ok(out);
         }
         let mut changes = staged.clone();
-        let mut added_copy: Vec<(u64, Vec<u8>, bool)> = added.to_vec();
+        let mut added_copy: Vec<(u64, Vec<u8>, Option<u64>)> = added.to_vec();
         let reuses_removed_handle = added_copy.iter().any(|(h, _, _)| {
             self.record_of_handle(*h)
                 .is_some_and(|r| removed_records.contains(&r))
         });
+        let patch_control_on = |target: &DwgFile,
+                                lookup: &dyn Fn(u64) -> Option<usize>,
+                                changes: &mut BTreeMap<usize, Vec<u8>>,
+                                op: DwgControlOp|
+         -> Result<(), Error> {
+            let rec = lookup(op.control_handle).ok_or(Error::Rejected)?;
+            let cur = match changes.get(&rec) {
+                Some(b) => b.clone(),
+                None => self.base_encoded(target, rec).ok_or(Error::Rejected)?,
+            };
+            let next = patch_control_encoded(self.release, &cur, op).ok_or(Error::Rejected)?;
+            changes.insert(rec, next);
+            Ok(())
+        };
         if reuses_removed_handle {
-            if !removed_model_handles.is_empty() {
-                let (block_record, block_handle) = self.model_block.ok_or(Error::Rejected)?;
+            for &op in control_ops.iter().filter(|op| !op.add) {
+                patch_control_on(file, &|h| self.record_of_handle(h), &mut changes, op)?;
+            }
+            for (&block_handle, rem_handles) in removed_by_block {
+                if rem_handles.is_empty() {
+                    continue;
+                }
+                let block_record = self.record_of_handle(block_handle).ok_or(Error::Rejected)?;
                 let mut no_added = Vec::new();
-                file.patch_model_block_and_added(
+                file.patch_block_and_added(
                     block_record,
                     block_handle,
                     |h| self.record_of_handle(h),
                     &mut changes,
-                    removed_model_handles,
+                    rem_handles,
                     &mut no_added,
                 )
                 .ok_or(Error::Rejected)?;
@@ -1762,18 +2143,18 @@ impl DwgSingle {
                 txn.commit(cx)?;
             }
             let mut add_changes = BTreeMap::new();
-            if !added_copy.is_empty() {
-                let (block_record, block_handle) = self.model_block.ok_or(Error::Rejected)?;
-                let shifted_block = block_record - removed_records.range(..block_record).count();
-                let handle_map: BTreeMap<u64, usize> = updated
-                    .entries
-                    .iter()
-                    .enumerate()
-                    .map(|(i, e)| (e.handle, i))
-                    .collect();
+            let handle_map: BTreeMap<u64, usize> = updated
+                .entries
+                .iter()
+                .enumerate()
+                .map(|(i, e)| (e.handle, i))
+                .collect();
+            let add_blocks: BTreeSet<u64> = added_copy.iter().filter_map(|(_, _, b)| *b).collect();
+            for block_handle in add_blocks {
+                let block_record = *handle_map.get(&block_handle).ok_or(Error::Rejected)?;
                 updated
-                    .patch_model_block_and_added(
-                        shifted_block,
+                    .patch_block_and_added(
+                        block_record,
                         block_handle,
                         |h| handle_map.get(&h).copied(),
                         &mut add_changes,
@@ -1781,6 +2162,14 @@ impl DwgSingle {
                         &mut added_copy,
                     )
                     .ok_or(Error::Rejected)?;
+            }
+            for &op in control_ops.iter().filter(|op| op.add) {
+                patch_control_on(
+                    &updated,
+                    &|h| handle_map.get(&h).copied(),
+                    &mut add_changes,
+                    op,
+                )?;
             }
             {
                 let mut txn = updated.transaction();
@@ -1805,17 +2194,31 @@ impl DwgSingle {
             Dwg::write(&updated, &mut out, cx)?;
             return Ok(out);
         }
-        if !removed_model_handles.is_empty() || !added_copy.is_empty() {
-            let (block_record, block_handle) = self.model_block.ok_or(Error::Rejected)?;
-            file.patch_model_block_and_added(
+        for &op in control_ops.iter().filter(|op| !op.add) {
+            patch_control_on(file, &|h| self.record_of_handle(h), &mut changes, op)?;
+        }
+        let mut touched_blocks: BTreeSet<u64> = removed_by_block
+            .iter()
+            .filter(|(_, s)| !s.is_empty())
+            .map(|(&h, _)| h)
+            .collect();
+        touched_blocks.extend(added_copy.iter().filter_map(|(_, _, b)| *b));
+        let empty = BTreeSet::new();
+        for block_handle in touched_blocks {
+            let block_record = self.record_of_handle(block_handle).ok_or(Error::Rejected)?;
+            let rem_handles = removed_by_block.get(&block_handle).unwrap_or(&empty);
+            file.patch_block_and_added(
                 block_record,
                 block_handle,
                 |h| self.record_of_handle(h),
                 &mut changes,
-                removed_model_handles,
+                rem_handles,
                 &mut added_copy,
             )
             .ok_or(Error::Rejected)?;
+        }
+        for &op in control_ops.iter().filter(|op| op.add) {
+            patch_control_on(file, &|h| self.record_of_handle(h), &mut changes, op)?;
         }
         let mut updated = file.snapshot(cx)?;
         let mut txn = updated.transaction();
@@ -1847,31 +2250,14 @@ impl DwgSingle {
 
     /// 1 回の `apply` に相当する差分を `file` に確定させる（全体を書く保存で変更列を順に再現するのに使う）
     #[allow(clippy::too_many_arguments)]
-    pub fn apply_fast_step(
+    pub(crate) fn apply_fast_step(
         &self,
         file: &mut DwgFile,
-        updated_records: &[UpdatedDwgRecord],
-        removed_handles: &BTreeSet<u64>,
-        removed_model_handles: &BTreeSet<u64>,
-        added: &[(u64, Vec<u8>, bool)],
-        new_seed: Option<u64>,
-        point_mode: Option<i16>,
-        point_size: Option<f64>,
+        step: DwgFastStep<'_>,
+        tables: Option<&mut DwgTableNames>,
         cx: &mut Cx<'_>,
     ) -> Result<(), Error> {
-        self.apply_step_to(
-            file,
-            DwgFastStep {
-                updated: updated_records,
-                removed: removed_handles,
-                removed_model: removed_model_handles,
-                added,
-                seed: new_seed,
-                point_mode,
-                point_size,
-            },
-            cx,
-        )
+        self.apply_step_to(file, step, tables, cx)
     }
 
     /// 全体のバイト列を作らず、保存時のオブジェクトの位置へ変更を当てる。
@@ -1880,30 +2266,40 @@ impl DwgSingle {
         &self,
         layout: &mut DwgSourceLayout<'_>,
         step: DwgFastStep<'_>,
+        tables: Option<&mut DwgTableNames>,
         cx: &mut Cx<'_>,
     ) -> Result<(), Error> {
-        self.apply_step_to(layout, step, cx)
+        self.apply_step_to(layout, step, tables, cx)
     }
 
     fn apply_step_to(
         &self,
         file: &mut impl FastStepTarget,
         step: DwgFastStep<'_>,
+        mut tables: Option<&mut DwgTableNames>,
         cx: &mut Cx<'_>,
     ) -> Result<(), Error> {
         file.prepare_step(&step, cx)?;
         let DwgFastStep {
             updated,
             removed,
-            removed_model,
+            removed_by_block,
             added,
+            control_ops,
+            table_name_ops,
             seed,
             point_mode,
             point_size,
         } = step;
+        if let Some(t) = tables.as_deref_mut() {
+            for op in table_name_ops {
+                t.apply_op(op);
+            }
+        }
         if updated.is_empty()
             && removed.is_empty()
             && added.is_empty()
+            && control_ops.is_empty()
             && seed.is_none()
             && point_mode.is_none()
             && point_size.is_none()
@@ -1919,7 +2315,14 @@ impl DwgSingle {
             let rec = *handle_map.get(handle).ok_or(Error::Rejected)?;
             let encoded = file.encoded(self, rec, cx)?;
             let bytes = self
-                .encode_record_edit(&encoded, section.clone(), kind, old_values, new_values)
+                .encode_record_edit_with_tables(
+                    tables.as_deref(),
+                    &encoded,
+                    section.clone(),
+                    kind,
+                    old_values,
+                    new_values,
+                )
                 .ok_or(Error::Rejected)?;
             changes.insert(rec, bytes);
         }
@@ -1930,15 +2333,26 @@ impl DwgSingle {
         let mut added = added.to_vec();
         let reused = added.iter().any(|(handle, _, _)| removed.contains(handle));
         if reused {
-            if !removed_model.is_empty() {
-                let (_, block) = self.model_block.ok_or(Error::Rejected)?;
+            for &op in control_ops.iter().filter(|op| !op.add) {
+                let rec = *handle_map.get(&op.control_handle).ok_or(Error::Rejected)?;
+                let cur = match changes.get(&rec) {
+                    Some(b) => b.clone(),
+                    None => file.encoded(self, rec, cx)?,
+                };
+                let next = patch_control_encoded(self.release, &cur, op).ok_or(Error::Rejected)?;
+                changes.insert(rec, next);
+            }
+            for (&block, rem_handles) in removed_by_block {
+                if rem_handles.is_empty() {
+                    continue;
+                }
                 let record = *handle_map.get(&block).ok_or(Error::Rejected)?;
                 file.patch_block(
                     record,
                     block,
                     &handle_map,
                     &mut changes,
-                    removed_model,
+                    rem_handles,
                     &mut [],
                     cx,
                 )?;
@@ -1955,8 +2369,8 @@ impl DwgSingle {
             )?;
             let post_map = file.handle_map();
             let mut changes = BTreeMap::new();
-            if !added.is_empty() {
-                let (_, block) = self.model_block.ok_or(Error::Rejected)?;
+            let add_blocks: BTreeSet<u64> = added.iter().filter_map(|(_, _, b)| *b).collect();
+            for block in add_blocks {
                 let record = *post_map.get(&block).ok_or(Error::Rejected)?;
                 file.patch_block(
                     record,
@@ -1967,6 +2381,15 @@ impl DwgSingle {
                     &mut added,
                     cx,
                 )?;
+            }
+            for &op in control_ops.iter().filter(|op| op.add) {
+                let rec = *post_map.get(&op.control_handle).ok_or(Error::Rejected)?;
+                let cur = match changes.get(&rec) {
+                    Some(b) => b.clone(),
+                    None => file.encoded(self, rec, cx)?,
+                };
+                let next = patch_control_encoded(self.release, &cur, op).ok_or(Error::Rejected)?;
+                changes.insert(rec, next);
             }
             return file.commit_step(
                 DwgMutation {
@@ -1983,18 +2406,43 @@ impl DwgSingle {
                 cx,
             );
         }
-        if !removed_model.is_empty() || !added.is_empty() {
-            let (_, block) = self.model_block.ok_or(Error::Rejected)?;
+        for &op in control_ops.iter().filter(|op| !op.add) {
+            let rec = *handle_map.get(&op.control_handle).ok_or(Error::Rejected)?;
+            let cur = match changes.get(&rec) {
+                Some(b) => b.clone(),
+                None => file.encoded(self, rec, cx)?,
+            };
+            let next = patch_control_encoded(self.release, &cur, op).ok_or(Error::Rejected)?;
+            changes.insert(rec, next);
+        }
+        let mut touched_blocks: BTreeSet<u64> = removed_by_block
+            .iter()
+            .filter(|(_, s)| !s.is_empty())
+            .map(|(&h, _)| h)
+            .collect();
+        touched_blocks.extend(added.iter().filter_map(|(_, _, b)| *b));
+        let empty = BTreeSet::new();
+        for block in touched_blocks {
             let record = *handle_map.get(&block).ok_or(Error::Rejected)?;
+            let rem_handles = removed_by_block.get(&block).unwrap_or(&empty);
             file.patch_block(
                 record,
                 block,
                 &handle_map,
                 &mut changes,
-                removed_model,
+                rem_handles,
                 &mut added,
                 cx,
             )?;
+        }
+        for &op in control_ops.iter().filter(|op| op.add) {
+            let rec = *handle_map.get(&op.control_handle).ok_or(Error::Rejected)?;
+            let cur = match changes.get(&rec) {
+                Some(b) => b.clone(),
+                None => file.encoded(self, rec, cx)?,
+            };
+            let next = patch_control_encoded(self.release, &cur, op).ok_or(Error::Rejected)?;
+            changes.insert(rec, next);
         }
         file.commit_step(
             DwgMutation {
@@ -2015,7 +2463,7 @@ impl DwgSingle {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
     use zumen_base::{Budget, CancelToken, Cx, Diagnostics, Kind, Limit, Limits, Stop};
     use zumen_sdk::{Codec, Error, FileModel};
 
@@ -2276,68 +2724,52 @@ mod tests {
                     object.values,
                 )];
                 let empty = BTreeSet::new();
+                let empty_blocks = BTreeMap::new();
+                let noop_step = || DwgFastStep {
+                    updated: &unchanged,
+                    removed: &empty,
+                    removed_by_block: &empty_blocks,
+                    added: &[],
+                    control_ops: &[],
+                    table_name_ops: &[],
+                    seed: None,
+                    point_mode: None,
+                    point_size: None,
+                };
                 single
-                    .apply_layout_step(
-                        &mut layout,
-                        DwgFastStep {
-                            updated: &unchanged,
-                            removed: &empty,
-                            removed_model: &empty,
-                            added: &[],
-                            seed: None,
-                            point_mode: None,
-                            point_size: None,
-                        },
-                        &mut cx,
-                    )
+                    .apply_layout_step(&mut layout, noop_step(), None, &mut cx)
                     .unwrap();
                 single
-                    .apply_fast_step(
-                        &mut reference,
-                        &unchanged,
-                        &empty,
-                        &empty,
-                        &[],
-                        None,
-                        None,
-                        None,
-                        &mut cx,
-                    )
+                    .apply_fast_step(&mut reference, noop_step(), None, &mut cx)
                     .unwrap();
                 assert_eq!(
                     layout.cursor,
                     reference.body().len(),
                     "no-op changed the append position"
                 );
+                let model_owner = single.model_owner().unwrap();
                 let added = vec![(
                     handle,
                     single.base_encoded(&reference, current).unwrap(),
-                    true,
+                    Some(model_owner),
                 )];
-                let step = DwgFastStep {
+                let removed_by_block = BTreeMap::from([(model_owner, removed.clone())]);
+                let step = || DwgFastStep {
                     updated: &[],
                     removed: &removed,
-                    removed_model: &removed,
+                    removed_by_block: &removed_by_block,
                     added: &added,
+                    control_ops: &[],
+                    table_name_ops: &[],
                     seed: Some(seed),
                     point_mode: Some(mode),
                     point_size: Some(size),
                 };
                 single
-                    .apply_layout_step(&mut layout, step, &mut cx)
+                    .apply_layout_step(&mut layout, step(), None, &mut cx)
                     .unwrap();
                 single
-                    .apply_fast_step(
-                        &mut reference,
-                        &[],
-                        &removed,
-                        &removed,
-                        &added,
-                        Some(seed),
-                        Some(mode),
-                        Some(size),
-                        &mut cx,
-                    )
+                    .apply_fast_step(&mut reference, step(), None, &mut cx)
                     .unwrap();
                 let mut saved = Vec::new();
                 Dwg::write(&reference, &mut saved, &mut cx).unwrap();

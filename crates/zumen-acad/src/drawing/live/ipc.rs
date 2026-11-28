@@ -379,7 +379,7 @@ impl AcadLive {
             .take(elem_idx + 1)
             .any(|item| item.source.key().is_none());
         let dxf_mapper = match &self.state.backing {
-            super::backing::LiveBacking::AsciiDxf(dxf) if any_keyless => {
+            super::backing::LiveBacking::Dxf(dxf) if any_keyless => {
                 dxf.record_mapper_with_cx(cx)?
             }
             _ => None,

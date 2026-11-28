@@ -910,7 +910,7 @@ fn write_enc(writer: &mut BitWriter, object: &Object, release: Release) -> Optio
 
 /// 拡張データ（1001 から）を、登録アプリケーションのハンドルと EED のバイト列に符号化する（ODS 5.4.1 の 28）
 pub(super) fn encode_xdata(
-    db: &AcadDb,
+    db: &impl WriteDb,
     xdata: &[Value],
     release: Release,
     code_page: u16,
@@ -933,7 +933,7 @@ pub(super) fn encode_xdata(
         else {
             return None;
         };
-        let app = record_handle(db, b"APPID", app_name)?;
+        let app = db.table_handle(b"APPID", app_name)?;
         let mut bytes = Vec::new();
         let mut at = 0;
         while let Some(item) = items.get(at) {
@@ -963,7 +963,7 @@ pub(super) fn encode_xdata(
                     _ => return None,
                 },
                 (1003, Data::Text(layer_name)) => {
-                    let handle = record_handle(db, b"LAYER", layer_name)?;
+                    let handle = db.table_handle(b"LAYER", layer_name)?;
                     bytes.push(3);
                     bytes.extend(handle.to_be_bytes());
                 }

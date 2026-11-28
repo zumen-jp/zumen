@@ -83,8 +83,10 @@ pub struct ImplicitRefs {
 pub struct OpenNotes {
     /// 暗黙スロットごとに、最初に名前を足した位置
     pub first: Vec<RefKey>,
-    /// 暗黙スロットごとに、行の外から参照しているかもしれない最初のレコード
-    pub maybe: BTreeMap<u32, u32>,
+    /// 暗黙スロットごとに、行の外（用紙・ブロック定義）からの確かな最初の位置
+    pub fixed: BTreeMap<u32, RefKey>,
+    /// 暗黙スロットごとに、行の外から参照しているかもしれない最初の位置
+    pub maybe: BTreeMap<u32, RefKey>,
     /// モデル空間の行が、行に残らない名前を参照した（属性を落としたなど）
     pub opaque: bool,
 }
@@ -103,17 +105,34 @@ impl OpenNotes {
     pub fn note_after_entities(&mut self, table: u32, before: usize, after: usize) {
         for (order, slot) in (before..after).enumerate() {
             if slot >= table as usize && self.first.len() == slot - table as usize {
-                self.first.push((1, order as u32, 0));
+                let key = match (
+                    self.fixed.get(&(slot as u32)),
+                    self.maybe.get(&(slot as u32)),
+                ) {
+                    (Some(&a), Some(&b)) => a.min(b),
+                    (Some(&a), None) => a,
+                    (None, Some(&b)) => b,
+                    (None, None) => (1, u32::MAX / 2 + order as u32, order as u32),
+                };
+                self.first.push(key);
             }
         }
     }
 
+    /// 行の外（用紙・ブロック定義）の確かな参照位置を記録する
+    pub fn note_fixed(&mut self, slot: u32, key: RefKey) {
+        self.fixed
+            .entry(slot)
+            .and_modify(|at| *at = (*at).min(key))
+            .or_insert(key);
+    }
+
     /// 行の外の図形がスロット `slot` を参照しているかもしれないことを記録する
-    pub fn note_maybe(&mut self, slot: u32, record: u32) {
+    pub fn note_maybe(&mut self, slot: u32, key: RefKey) {
         self.maybe
             .entry(slot)
-            .and_modify(|at| *at = (*at).min(record))
-            .or_insert(record);
+            .and_modify(|at| *at = (*at).min(key))
+            .or_insert(key);
     }
 }
 
@@ -123,13 +142,11 @@ impl KindRefs {
             .and_then(|idx| self.slots.get(idx as usize))
     }
 
-    /// 開いたときの材料から参照表を組む。`pinned` はスロットが用紙・ブロック定義の要素から参照されて
-    /// いるか、`in_blocks` は BLOCKS のレコード（持ち上げに失敗したものを含む）が名前で指しているか
+    /// 開いたときの材料から参照表を組む。`pinned` はスロットが用紙・ブロック定義の要素から参照されているか
     pub fn build(
         table: u32,
         slot_count: usize,
         pinned: impl Fn(u32) -> bool,
-        in_blocks: impl Fn(u32) -> bool,
         model: Vec<BTreeMap<ModelKey, u32>>,
         notes: &OpenNotes,
         current: &[u32],
@@ -146,20 +163,25 @@ impl KindRefs {
                 .first_key_value()
                 .map(|(&(record, order), _)| (0, record, order));
             let first_from_model = model_first.is_some_and(|key| key.1 == first.1 && first.0 == 0);
-            let maybe = notes.maybe.get(&slot).map(|&record| (0, record, 0));
+            let maybe = notes.maybe.get(&slot).copied();
+            let exact_fixed = notes.fixed.get(&slot).copied();
             let anchor = if !first_from_model {
                 // 最初に名前を足したのは行の外の図形で、その参照は変更で動かない
                 Anchor::Fixed(first)
+            } else if let (Some(f), Some(m)) = (exact_fixed, maybe) {
+                if f <= m {
+                    Anchor::Fixed(f)
+                } else {
+                    Anchor::Unknown(m)
+                }
+            } else if let Some(m) = maybe {
+                Anchor::Unknown(m)
+            } else if let Some(f) = exact_fixed {
+                Anchor::Fixed(f)
             } else if pinned(slot) {
                 // 行の外の参照は、最初の行より後のどこか
                 let bound = (0, first.1.saturating_add(1), 0);
-                Anchor::Unknown(maybe.map_or(bound, |at| at.min(bound)))
-            } else if let Some(at) = maybe {
-                Anchor::Unknown(at)
-            } else if in_blocks(slot) {
-                // ブロック定義の名前は ENTITIES のすべての参照の後で足すので、モデル空間の参照が残る
-                // 間だけ先頭が分かる
-                Anchor::Unknown((1, 0, 0))
+                Anchor::Unknown(bound)
             } else {
                 Anchor::None
             };

@@ -12,9 +12,10 @@ use std::thread;
 use zumen_base::{Budget, CancelToken, Cx, Diagnostics, Kind, Limit, Limits, Stop};
 use zumen_live::{RecordSlice, SourceBytes};
 
+use super::binary::{BinaryRawValue, encode_tag, next_binary_raw};
 pub use super::parse_code;
 use super::{TagEdit, parse_value};
-use crate::db::Value;
+use crate::db::{Value, caret};
 
 /// タグの場所。位置はすべて入力の先頭（またはレコードスライスの先頭）からのバイト数
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -237,6 +238,37 @@ pub fn decode_record(src: &SourceBytes, range: Range<usize>) -> Option<(Vec<u8>,
     src.with_range(range, |rs| decode_record_slice(&rs))
 }
 
+/// バイナリ DXF の 1 レコード区間 `bytes` を `(種類名, 値列)` に復号する
+pub(crate) fn decode_binary_record_bytes(
+    bytes: &[u8],
+    wide: bool,
+) -> Option<(Vec<u8>, Vec<Value>)> {
+    let (first_code, first_val, mut pos) = next_binary_raw(bytes, 0, wide)?;
+    if first_code != 0 {
+        return None;
+    }
+    let BinaryRawValue::Bytes(kind_raw) = first_val else {
+        return None;
+    };
+    let kind = caret(kind_raw).trim_ascii().to_vec();
+    let mut values = Vec::new();
+    while pos < bytes.len() {
+        let (code, val, next) = next_binary_raw(bytes, pos, wide)?;
+        pos = next;
+        values.push(val.to_db_value(&kind, code));
+    }
+    Some((kind, values))
+}
+
+/// [`SourceBytes`] の `range` にあるバイナリ DXF の 1 レコードを `(種類名, 値列)` に復号する
+pub(crate) fn decode_binary_record(
+    src: &SourceBytes,
+    range: Range<usize>,
+    wide: bool,
+) -> Option<(Vec<u8>, Vec<Value>)> {
+    src.with_range(range, |rs| decode_binary_record_bytes(rs.bytes, wide))
+}
+
 /// 変更・追加されたレコードの 1 つのタグ
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OTag {
@@ -374,6 +406,23 @@ impl OverlayRecord {
             tags,
             insert_before: None,
         }
+    }
+
+    /// バイナリ DXF の元のレコード区間から全タグを ASCII 表現として展開した差分レコードを組む
+    pub(crate) fn from_binary_slice(rs: RecordSlice<'_>, wide: bool) -> Option<Self> {
+        let mut tags = Vec::new();
+        let mut pos = 0usize;
+        while pos < rs.bytes.len() {
+            let (code, val, next) = next_binary_raw(rs.bytes, pos, wide)?;
+            pos = next;
+            tags.push(OTag::added(code, val.to_ascii_bytes()));
+        }
+        Some(Self {
+            base: 0,
+            raw: Box::new([]),
+            tags,
+            insert_before: None,
+        })
     }
 
     /// 保持しているヒープバイト数
@@ -543,13 +592,94 @@ fn estimate_tag_bytes(tag: &OTag) -> u64 {
     }
 }
 
-/// 予算と中断を確かめながら、[`SourceBytes`] とレコード差分から DXF 全体のバイト列を書き出す。
-///
-/// - `0..source_records` のうち `gone` にない未変更レコードは `src` からそのまま写す。
-/// - `overlay` の `..source_records` にある変更レコードは、元の空白・改行を保ってタグごとに書き出す。
-/// - `overlay` の `source_records..` にあり `gone` に含まれない追加レコードは、それぞれの
-///   `insert_before.or(default_insert_before)` が指す元のレコードの直前へ作成順に差し込む。
-pub fn save_dxf_overlay_with_cx(
+fn estimate_binary_tag_bytes(tag: &OTag) -> u64 {
+    let val_len = tag.edited.as_ref().map_or(0, Vec::len) as u64;
+    val_len.max(8).saturating_add(4)
+}
+
+/// 差分保存の失敗理由（予算超過・中断か、バイナリへ符号化できないタグ値）
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SaveOverlayError {
+    Stopped(Stop),
+    Invalid,
+}
+
+impl From<Stop> for SaveOverlayError {
+    fn from(stop: Stop) -> Self {
+        Self::Stopped(stop)
+    }
+}
+
+fn emit_overlay_record(
+    out: &mut Vec<u8>,
+    ov: &OverlayRecord,
+    slice: &RecordSlice<'_>,
+    newline: &[u8],
+    binary_wide: Option<bool>,
+) -> Result<(), SaveOverlayError> {
+    if let Some(wide) = binary_wide {
+        for tag in &ov.tags {
+            let value = tag.raw_in(slice);
+            encode_tag(wide, tag.code, value, out).ok_or(SaveOverlayError::Invalid)?;
+        }
+    } else {
+        for tag in &ov.tags {
+            write_tag(out, slice, tag, newline);
+        }
+    }
+    Ok(())
+}
+
+/// `target` の直前に差し込む追加レコード列を（追加レコード同士の `insert_before` も辿りつつ）書き出す
+#[allow(clippy::too_many_arguments)]
+fn emit_insertions_before(
+    cx: &mut Cx<'_>,
+    out: &mut Vec<u8>,
+    accounted_bytes: &mut u64,
+    insertions: &BTreeMap<u32, Vec<(u32, &OverlayRecord)>>,
+    target: u32,
+    empty_slice: &RecordSlice<'_>,
+    newline: &[u8],
+    binary_wide: Option<bool>,
+    visited: &mut BTreeSet<u32>,
+) -> Result<(), SaveOverlayError> {
+    let Some(added_list) = insertions.get(&target) else {
+        return Ok(());
+    };
+    for &(rec_id, ov) in added_list {
+        if !visited.insert(rec_id) {
+            continue;
+        }
+        emit_insertions_before(
+            cx,
+            out,
+            accounted_bytes,
+            insertions,
+            rec_id,
+            empty_slice,
+            newline,
+            binary_wide,
+            visited,
+        )?;
+        cx.check(Kind::Work, (ov.tags.len() as u64).saturating_add(1))?;
+        let est: u64 = if binary_wide.is_some() {
+            ov.tags.iter().map(estimate_binary_tag_bytes).sum()
+        } else {
+            ov.tags.iter().map(estimate_tag_bytes).sum()
+        };
+        let needed_total = (out.len() as u64).saturating_add(est);
+        if needed_total > *accounted_bytes {
+            cx.check(Kind::DecodedBytes, needed_total - *accounted_bytes)?;
+            *accounted_bytes = needed_total;
+        }
+        emit_overlay_record(out, ov, empty_slice, newline, binary_wide)?;
+    }
+    Ok(())
+}
+
+/// 予算と中断を確かめながら、[`SourceBytes`] とレコード差分から DXF（ASCII またはバイナリ）全体のバイト列を書き出す。
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn save_dxf_overlay_mode_with_cx(
     cx: &mut Cx<'_>,
     src: &SourceBytes,
     source_records: u32,
@@ -557,31 +687,24 @@ pub fn save_dxf_overlay_with_cx(
     overlay: &BTreeMap<u32, OverlayRecord>,
     gone: &BTreeSet<u32>,
     default_insert_before: Option<u32>,
-) -> Result<Vec<u8>, Stop> {
-    let mut insertions: BTreeMap<u32, Vec<&OverlayRecord>> = BTreeMap::new();
+    binary_wide: Option<bool>,
+) -> Result<Vec<u8>, SaveOverlayError> {
+    let mut insertions: BTreeMap<u32, Vec<(u32, &OverlayRecord)>> = BTreeMap::new();
     for (&rec_id, ov) in overlay.range(source_records..) {
         if gone.contains(&rec_id) {
             continue;
         }
         if let Some(target) = ov.insert_before.or(default_insert_before) {
-            insertions.entry(target).or_default().push(ov);
+            insertions.entry(target).or_default().push((rec_id, ov));
         }
     }
 
     let approx_cap = src.len().saturating_add(overlay.len().saturating_mul(64));
     cx.check(Kind::Work, 1)?;
-    // 先に最小限の出力容量は実際の区間ごとに検査しつつ伸ばす（削除で短くなることもあるため初期確保は控えめにする）
     let init_cap = approx_cap.min(src.len().saturating_add(4096));
     cx.check(Kind::DecodedBytes, init_cap as u64)?;
     let mut out = Vec::with_capacity(init_cap);
     let mut accounted_bytes = init_cap as u64;
-    let mut charge_out = |cx: &mut Cx<'_>, needed_total: u64| -> Result<(), Stop> {
-        if needed_total > accounted_bytes {
-            cx.check(Kind::DecodedBytes, needed_total - accounted_bytes)?;
-            accounted_bytes = needed_total;
-        }
-        Ok(())
-    };
 
     let mut reader = src.page_reader();
     let newline = src.newline();
@@ -592,7 +715,8 @@ pub fn save_dxf_overlay_with_cx(
     let mut written = 0usize;
     let mut changed = overlay.range(..source_records).peekable();
     let mut removed = gone.range(..source_records).copied().peekable();
-    let mut inserted = insertions.iter().peekable();
+    let mut inserted = insertions.range(..source_records).peekable();
+    let mut visited_born = BTreeSet::new();
 
     loop {
         let stops = [
@@ -614,20 +738,26 @@ pub fn save_dxf_overlay_with_cx(
             let copy_len = start - written;
             cx.check(Kind::Work, ((copy_len / 16384) + 1) as u64)?;
             let next_total = (out.len() as u64).saturating_add(copy_len as u64);
-            charge_out(cx, next_total)?;
+            if next_total > accounted_bytes {
+                cx.check(Kind::DecodedBytes, next_total - accounted_bytes)?;
+                accounted_bytes = next_total;
+            }
             reader.append_range(&mut out, written..start);
             written = start;
         }
 
-        if let Some((_, added_list)) = inserted.next_if(|(at, _)| **at == record) {
-            for ov in added_list {
-                cx.check(Kind::Work, (ov.tags.len() as u64).saturating_add(1))?;
-                let est: u64 = ov.tags.iter().map(estimate_tag_bytes).sum();
-                charge_out(cx, (out.len() as u64).saturating_add(est))?;
-                for tag in &ov.tags {
-                    write_tag(&mut out, &empty_slice, tag, newline);
-                }
-            }
+        if inserted.next_if(|(at, _)| **at == record).is_some() {
+            emit_insertions_before(
+                cx,
+                &mut out,
+                &mut accounted_bytes,
+                &insertions,
+                record,
+                &empty_slice,
+                newline,
+                binary_wide,
+                &mut visited_born,
+            )?;
         }
 
         let changed_ov = changed.next_if(|(at, _)| **at == record).map(|(_, ov)| ov);
@@ -636,22 +766,30 @@ pub fn save_dxf_overlay_with_cx(
             written = end;
         } else if let Some(ov) = changed_ov {
             cx.check(Kind::Work, (ov.tags.len() as u64).saturating_add(1))?;
-            let est: u64 = ov.tags.iter().map(estimate_tag_bytes).sum();
-            charge_out(cx, (out.len() as u64).saturating_add(est))?;
-            if !ov.raw.is_empty() {
+            let est: u64 = if binary_wide.is_some() {
+                ov.tags.iter().map(estimate_binary_tag_bytes).sum()
+            } else {
+                ov.tags.iter().map(estimate_tag_bytes).sum()
+            };
+            let next_total = (out.len() as u64).saturating_add(est);
+            if next_total > accounted_bytes {
+                cx.check(Kind::DecodedBytes, next_total - accounted_bytes)?;
+                accounted_bytes = next_total;
+            }
+            if binary_wide.is_some() {
+                emit_overlay_record(&mut out, ov, &empty_slice, newline, binary_wide)?;
+            } else if !ov.raw.is_empty() {
                 let slice = RecordSlice {
                     base: ov.base as usize,
                     bytes: &ov.raw,
                 };
-                for tag in &ov.tags {
-                    write_tag(&mut out, &slice, tag, newline);
-                }
+                emit_overlay_record(&mut out, ov, &slice, newline, None)?;
             } else {
+                let mut res = Ok(());
                 reader.with_range(start..end, |slice| {
-                    for tag in &ov.tags {
-                        write_tag(&mut out, &slice, tag, newline);
-                    }
+                    res = emit_overlay_record(&mut out, ov, &slice, newline, None);
                 });
+                res?;
             }
             written = end;
         }
@@ -661,10 +799,43 @@ pub fn save_dxf_overlay_with_cx(
         let tail_len = src.len() - written;
         cx.check(Kind::Work, ((tail_len / 16384) + 1) as u64)?;
         let next_total = (out.len() as u64).saturating_add(tail_len as u64);
-        charge_out(cx, next_total)?;
+        if next_total > accounted_bytes {
+            cx.check(Kind::DecodedBytes, next_total - accounted_bytes)?;
+        }
         reader.append_range(&mut out, written..src.len());
     }
     Ok(out)
+}
+
+/// 予算と中断を確かめながら、[`SourceBytes`] とレコード差分から DXF 全体のバイト列を書き出す。
+///
+/// - `0..source_records` のうち `gone` にない未変更レコードは `src` からそのまま写す。
+/// - `overlay` の `..source_records` にある変更レコードは、元の空白・改行を保ってタグごとに書き出す。
+/// - `overlay` の `source_records..` にあり `gone` に含まれない追加レコードは、それぞれの
+///   `insert_before.or(default_insert_before)` が指す元のレコードの直前へ作成順に差し込む。
+pub fn save_dxf_overlay_with_cx(
+    cx: &mut Cx<'_>,
+    src: &SourceBytes,
+    source_records: u32,
+    record_range: impl Fn(u32) -> Range<usize>,
+    overlay: &BTreeMap<u32, OverlayRecord>,
+    gone: &BTreeSet<u32>,
+    default_insert_before: Option<u32>,
+) -> Result<Vec<u8>, Stop> {
+    match save_dxf_overlay_mode_with_cx(
+        cx,
+        src,
+        source_records,
+        record_range,
+        overlay,
+        gone,
+        default_insert_before,
+        None,
+    ) {
+        Ok(bytes) => Ok(bytes),
+        Err(SaveOverlayError::Stopped(stop)) => Err(stop),
+        Err(SaveOverlayError::Invalid) => Ok(Vec::new()),
+    }
 }
 
 /// 上限なしの簡易版として、[`SourceBytes`] とレコード差分から DXF 全体のバイト列を書き出す

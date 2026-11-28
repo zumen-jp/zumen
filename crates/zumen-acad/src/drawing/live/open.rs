@@ -36,6 +36,7 @@ use super::backing::{
     DwgLiveBacking, DxfHeaderValues, DxfLiveBacking, DxfRecordMapper, LiveBacking,
 };
 use super::implicit::{ImplicitRefs, KindRefs, OpenNotes};
+use super::refs::{ModelRefIndex, ShellOp};
 use super::shape::{
     GeneralRow, LiveKind, LiveRow, LiveShapes, NO_DEFINITION, PlainAttrib, PlainLifted,
     ROW_UNIQUE_HANDLE, SlotCatalog, display_style, general_from_element, try_lift_plain_attrib,
@@ -45,8 +46,10 @@ use crate::charset::Charset;
 use crate::db::{AcadDb, Data, Object, Origin, Section, Value, forget_values};
 use crate::dwg::single::{DwgSingle, EntitySpace};
 use crate::dwg::{Dwg, DwgFile};
+use crate::dxf::binary::{BinaryRawValue, is_wide, next_binary_raw};
 use crate::dxf::live_io::{
-    Next, Span, decode_record_slice, next_tag, read_record_spans_slice, split_points,
+    Next, Span, decode_binary_record_bytes, decode_record_slice, next_tag, read_record_spans_slice,
+    split_points,
 };
 use crate::dxf::{BINARY_SENTINEL, Dxf, DxfFile, parse_value};
 
@@ -90,7 +93,7 @@ pub struct LiveState {
     /// 寸法スタイル一覧
     pub dimension_styles: Vec<DimensionStyle>,
     /// 寸法スタイルにある補助線と文字の設定。要素の上書きは投影時の ID に結び直す。
-    dimension_display: Vec<zumen_drawing::DimensionDisplayRecord>,
+    pub dimension_display: Vec<zumen_drawing::DimensionDisplayRecord>,
     /// `TABLES` に定義された文字スタイル一覧
     pub defined_text_styles: Vec<TextStyle>,
     /// ブロック定義一覧
@@ -101,6 +104,10 @@ pub struct LiveState {
     pub block_defs_by_lower: BTreeMap<String, u32>,
     /// ペーパー空間の用紙一覧
     pub sheets: Vec<Sheet>,
+    /// 各用紙の配置先 ID（`sheets` と同じ添字。`id::SheetNamer` と一致）
+    pub sheet_places: Vec<String>,
+    /// 各用紙の `SORTENTSTABLE`
+    pub sheet_sort_keys: BTreeMap<SheetId, (Ref, BTreeMap<u64, u64>)>,
     /// 点の表示スタイル
     pub point_style: Option<PointStyle>,
     /// モデル空間から地図への相似の変換
@@ -109,6 +116,16 @@ pub struct LiveState {
     pub model_sort_keys: Option<(Ref, BTreeMap<u64, u64>)>,
     /// モデル要素以外の拡張情報ひな形（画層・線種・ブロック定義・用紙要素）
     pub non_model_drafts: Vec<Draft>,
+    /// 非エンティティの常駐殻 DB（`HEADER`・`CLASSES`・`TABLES`・`BLOCKS`・`OBJECTS`・参照スタブ）
+    pub shell_db: AcadDb,
+    /// `shell_db.objects()` の各位置に対応するバックエンドのレコード番号（墓石・参照スタブは `None`）
+    pub shell_record_ids: Vec<Option<u32>>,
+    /// バックエンドのレコード番号から `shell_db.objects()` の位置への対応
+    pub shell_pos_by_record: BTreeMap<u32, usize>,
+    /// `ENTITIES` セクションの表名・ハンドル・匿名ブロック参照索引
+    pub model_refs: ModelRefIndex,
+    /// 図面が `ARC_DIMENSION`・`ACAD_TABLE` のクラス定義を持つか（DXF は常に `(true, true)`）
+    pub entity_classes: (bool, bool),
     /// ファイル全体で 0 以外のハンドル重複があるか
     pub duplicate_handles_global: bool,
     /// 複数要素が共有する出所 `Ref`
@@ -119,11 +136,10 @@ pub struct LiveState {
     pub block_element_targets: BTreeMap<String, (u32, u32)>,
     /// 用紙の要素 ID から `(用紙添字, 要素添字)` への対応
     pub sheet_element_targets: BTreeMap<String, (u32, u32)>,
+    /// `ENTITIES` ペーパー空間の属性つき `INSERT` のレコード番号から、続く `ATTRIB` レコード番号列への対応
+    pub sheet_insert_followers: BTreeMap<u32, Vec<u32>>,
     /// 用紙ごとの、用紙の座標と元の図形の座標の対応（一括の `apply` が同じ文書から作るものと同じ）
     pub sheet_frames: BTreeMap<SheetId, PaperFrame>,
-    /// ATTRIB などが所有者（330）か続くフラグで付く INSERT のハンドル（ENTITIES・BLOCKS セクション、昇順整列）。
-    /// 一括の `apply` が数える属性の数と読み込んだ数が違いうるので、用紙・ブロック定義の要素の差分の経路では扱わない
-    pub attached_inserts: Arc<[u64]>,
     /// ハンドル一意索引に乗らないモデル要素の `ID -> RowId`
     pub non_unique_model_ids: BTreeMap<String, RowId>,
     /// ハンドル一意索引に乗らないモデル要素の `RowId -> ID`（定数／対数時間の逆引き用）
@@ -147,6 +163,95 @@ pub struct LiveState {
 }
 
 impl LiveState {
+    /// 常駐殻 DB（`shell_db`）への可逆操作列を適用または巻き戻す
+    pub fn apply_shell_ops(&mut self, ops: &[ShellOp], forward: bool) {
+        let iter: Box<dyn Iterator<Item = &ShellOp> + '_> = if forward {
+            Box::new(ops.iter())
+        } else {
+            Box::new(ops.iter().rev())
+        };
+        for op in iter {
+            match op {
+                ShellOp::Replace { pos, before, after } => {
+                    let target = if forward { after } else { before };
+                    self.shell_db.swap_object(*pos, target.clone());
+                }
+                ShellOp::Tombstone {
+                    pos,
+                    record,
+                    object,
+                } => {
+                    if forward {
+                        self.shell_db.tombstone_at(*pos);
+                        if let Some(slot) = self.shell_record_ids.get_mut(*pos) {
+                            *slot = None;
+                        }
+                        if let Some(rec) = record {
+                            self.shell_pos_by_record.remove(rec);
+                        }
+                    } else {
+                        self.shell_db.swap_object(*pos, object.clone());
+                        if let Some(slot) = self.shell_record_ids.get_mut(*pos) {
+                            *slot = *record;
+                        }
+                        if let Some(rec) = record {
+                            self.shell_pos_by_record.insert(*rec, *pos);
+                        }
+                    }
+                }
+                ShellOp::Push {
+                    pos,
+                    record,
+                    object,
+                } => {
+                    if forward {
+                        if *pos == self.shell_db.objects().len() {
+                            let pushed = self.shell_db.push_returning_pos(object.clone());
+                            self.shell_record_ids.push(*record);
+                            if let Some(rec) = record {
+                                self.shell_pos_by_record.insert(*rec, pushed);
+                            }
+                        } else {
+                            self.shell_db.swap_object(*pos, object.clone());
+                            if let Some(slot) = self.shell_record_ids.get_mut(*pos) {
+                                *slot = *record;
+                            }
+                            if let Some(rec) = record {
+                                self.shell_pos_by_record.insert(*rec, *pos);
+                            }
+                        }
+                    } else {
+                        if let Some(rec) = record {
+                            self.shell_pos_by_record.remove(rec);
+                        }
+                        if *pos + 1 == self.shell_db.objects().len() {
+                            self.shell_db.pop_last();
+                            self.shell_record_ids.pop();
+                        } else {
+                            self.shell_db.tombstone_at(*pos);
+                            if let Some(slot) = self.shell_record_ids.get_mut(*pos) {
+                                *slot = None;
+                            }
+                        }
+                    }
+                }
+                ShellOp::SetVar {
+                    name,
+                    before,
+                    after,
+                } => {
+                    let target = if forward { after } else { before };
+                    match target {
+                        Some(vals) => self.shell_db.set_variable(name, vals.clone()),
+                        None => {
+                            self.shell_db.remove_variable(name);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// 開いたときに変換の診断が出た図形か。出所のレコード・ハンドル・開始バイト位置が、診断の場所に含まれるかで見る。
     /// その図形を差分の経路で変えると保持した診断が古くなるので、変更は構造経路に任せる
     pub(crate) fn noted(&self, source: &Ref) -> bool {
@@ -196,7 +301,7 @@ impl LiveState {
     pub(super) fn element_of_row(&self, row_id: RowId) -> Option<Element<ModelPoint>> {
         let row = self.table.row(row_id)?;
         let mapper = match &self.backing {
-            LiveBacking::AsciiDxf(dxf) => dxf.record_mapper(),
+            LiveBacking::Dxf(dxf) => dxf.record_mapper(),
             _ => None,
         };
         self.element_from_row(row, mapper.as_ref())
@@ -219,7 +324,7 @@ impl LiveState {
             Error::Stopped(stop)
         })?;
         let dxf_mapper = match &self.backing {
-            LiveBacking::AsciiDxf(dxf) => dxf.record_mapper_with_cx(cx)?,
+            LiveBacking::Dxf(dxf) => dxf.record_mapper_with_cx(cx)?,
             _ => None,
         };
         let Some(mut element) = self.element_from_row(row, dxf_mapper.as_ref()) else {
@@ -312,26 +417,27 @@ impl LiveState {
 
         let mut model_elements = Vec::with_capacity(self.table.live_count() as usize);
         let mut model_handles = Vec::with_capacity(self.table.live_count() as usize);
-        let mut extensions = Vec::new();
-        for (slot, &layer_slot) in self.catalog.active_layer_slots.iter().enumerate() {
-            if let Some(entry) = self.catalog.layers.get(layer_slot as usize) {
-                for mut draft in entry.drafts.clone() {
-                    draft.at = Position::Layer(LayerId(slot as u32));
-                    extensions.push(draft);
-                }
-            }
-        }
+        // `drawing.rs::framed` と同じく線種（LTYPE）の拡張辞書を画層（LAYER）より先に並べる
+        let mut table_drafts = Vec::new();
         for (slot, &lt_slot) in self.catalog.active_line_type_slots.iter().enumerate() {
             if let Some(entry) = self.catalog.line_types.get(lt_slot as usize) {
                 for mut draft in entry.drafts.clone() {
                     draft.at = Position::LineType(LineTypeId(slot as u32));
-                    extensions.push(draft);
+                    table_drafts.push(draft);
+                }
+            }
+        }
+        for (slot, &layer_slot) in self.catalog.active_layer_slots.iter().enumerate() {
+            if let Some(entry) = self.catalog.layers.get(layer_slot as usize) {
+                for mut draft in entry.drafts.clone() {
+                    draft.at = Position::Layer(LayerId(slot as u32));
+                    table_drafts.push(draft);
                 }
             }
         }
 
         let dxf_mapper = match &self.backing {
-            LiveBacking::AsciiDxf(dxf) => dxf.record_mapper(),
+            LiveBacking::Dxf(dxf) => dxf.record_mapper(),
             _ => None,
         };
         let dwg_mapper = match &self.backing {
@@ -348,6 +454,7 @@ impl LiveState {
                 }
             }));
         }
+        let mut entity_drafts = Vec::new();
         for row_idx in 0..self.table.len() {
             let Some(row_id) = RowId::from_index(row_idx) else {
                 break;
@@ -383,13 +490,29 @@ impl LiveState {
                         space: MODEL,
                         index: model_index,
                     };
-                    extensions.push(draft);
+                    entity_drafts.push(draft);
                 }
             }
             model_handles.push((model_index, row.raw_handle()));
             model_elements.push(el);
         }
-        extensions.extend(self.non_model_drafts.iter().cloned());
+        let sheet0_in_entities = self
+            .sheet_frames
+            .get(&SHEET)
+            .is_some_and(|frame| !frame.home.blocks);
+        let has_model_drafts = !entity_drafts.is_empty();
+        let mut has_sheet0_entity_drafts = false;
+        let mut block_drafts = Vec::new();
+        for draft in &self.non_model_drafts {
+            if sheet0_in_entities
+                && matches!(draft.at, Position::Paper { sheet, .. } if sheet == SHEET)
+            {
+                has_sheet0_entity_drafts = true;
+                entity_drafts.push(draft.clone());
+            } else {
+                block_drafts.push(draft.clone());
+            }
+        }
 
         let order = compute_model_order(self.model_sort_keys.as_ref(), model_handles);
         let mut drawing = Drawing2D {
@@ -411,16 +534,39 @@ impl LiveState {
         };
         if let Some(mapper) = &dxf_mapper {
             mapper.remap_non_model_sources(&mut drawing);
-            for extension in &mut extensions {
-                mapper.remap_ref(&mut extension.source);
+            for draft in table_drafts
+                .iter_mut()
+                .chain(entity_drafts.iter_mut())
+                .chain(block_drafts.iter_mut())
+            {
+                mapper.remap_ref(&mut draft.source);
             }
         }
         if let Some(mapper) = &dwg_mapper {
             mapper.remap_non_model_sources(&mut drawing);
-            for extension in &mut extensions {
-                mapper.remap_ref(&mut extension.source);
+            for draft in table_drafts
+                .iter_mut()
+                .chain(entity_drafts.iter_mut())
+                .chain(block_drafts.iter_mut())
+            {
+                mapper.remap_ref(&mut draft.source);
             }
         }
+        // モデル空間と `ENTITIES` ペーパー空間の拡張情報が混在するときは、`ENTITIES` の記録順へ整列して一致させる
+        if has_model_drafts && has_sheet0_entity_drafts {
+            entity_drafts.sort_by_key(|draft| {
+                draft
+                    .source
+                    .record()
+                    .or_else(|| draft.source.bytes().map(|r| r.start))
+                    .unwrap_or(u64::MAX)
+            });
+        }
+        let mut extensions =
+            Vec::with_capacity(table_drafts.len() + entity_drafts.len() + block_drafts.len());
+        extensions.extend(table_drafts);
+        extensions.extend(entity_drafts);
+        extensions.extend(block_drafts);
         drawing.spaces.push(ModelSpace {
             id: MODEL,
             unit: self.unit,
@@ -744,9 +890,220 @@ fn scan_dxf_chunk<'a>(
     }
 }
 
+/// バイナリ DXF を走査してレコード境界と軽い索引を集める（予算・診断は `dxf::binary::read` と一致させる）
+enum BinaryScan<'a> {
+    Ready {
+        records: Vec<ScannedRecord<'a>>,
+        followed: Vec<(u32, Followed)>,
+        trailer_start: u32,
+    },
+    Fallback,
+}
+
+fn scan_binary_dxf<'a>(
+    src: &'a [u8],
+    wide: bool,
+    cx: &mut Cx<'_>,
+) -> Result<BinaryScan<'a>, Error> {
+    let mut pos = BINARY_SENTINEL.len();
+    let mut records: Vec<ScannedRecord<'a>> = Vec::new();
+    let mut followed_vec: Vec<(u32, Followed)> = Vec::new();
+    let mut cur_start = 0u32;
+    let mut cur_end = 0u32;
+    let mut cur_tags = 0u32;
+    let mut cur_kind: &'a [u8] = b"";
+    let mut cur_has_record = false;
+    let mut cur_handle: Option<u64> = None;
+    let mut cur_has_code_100 = false;
+    let mut cur_has_ext_or_paper = false;
+    let mut cur_work_extra = 0u32;
+    let mut trailer_start = src.len() as u32;
+
+    let mut flush = |records: &mut Vec<ScannedRecord<'a>>,
+                     start: u32,
+                     end: u32,
+                     tag_count: u32,
+                     kind: &'a [u8],
+                     handle: Option<u64>,
+                     has_100: bool,
+                     has_ext: bool,
+                     work_extra: u32| {
+        if matches!(
+            kind,
+            b"INSERT" | b"POLYLINE" | b"ATTRIB" | b"VERTEX" | b"SEQEND"
+        ) && let Some(slice) = src.get(start as usize..end as usize)
+            && let Some((k, vals)) = decode_binary_record_bytes(slice, wide)
+        {
+            let obj = Object {
+                kind: k,
+                section: Section::Entities,
+                values: vals,
+                origin: Origin::New,
+            };
+            if let Some(f) = followed_object(&obj) {
+                followed_vec.push((records.len() as u32, f));
+            }
+        }
+        let mut flags = 0u8;
+        if has_100 {
+            flags |= REC_HAS_CODE_100;
+        }
+        if has_ext {
+            flags |= REC_HAS_EXT_OR_PAPER;
+        }
+        let handle_raw = match handle {
+            Some(h) => {
+                flags |= REC_HAS_HANDLE;
+                h
+            }
+            None => 0,
+        };
+        records.push(ScannedRecord {
+            start,
+            end,
+            tag_count,
+            work_extra,
+            handle_raw,
+            kind,
+            flags,
+        });
+    };
+
+    while pos < src.len() {
+        let at = pos;
+        let Some((code, raw_val, end)) = next_binary_raw(src, pos, wide) else {
+            cx.report(
+                Diagnostic::new(codes::DXF_BINARY_INVALID)
+                    .with("offset", at as u64)
+                    .at(Ref::at_bytes(at as u64, src.len() as u64)),
+            );
+            return Err(Error::Invalid);
+        };
+        pos = end;
+        let place = Ref::at_bytes(at as u64, end as u64);
+        cx.check(Kind::Work, 1).map_err(|stop| {
+            cx.report(stop.to_diagnostic().at(place.clone()));
+            Error::Stopped(stop)
+        })?;
+        if code == 0 || !cur_has_record {
+            if code != 0 {
+                // 先頭タグが 0 でないバイナリ DXF は既存のフォールバック経路へ渡す
+                return Ok(BinaryScan::Fallback);
+            }
+            let BinaryRawValue::Bytes(kind_raw) = raw_val else {
+                return Ok(BinaryScan::Fallback);
+            };
+            if kind_raw.iter().any(|&b| b < 0x20 || b == 0x7F || b == b'^') {
+                return Ok(BinaryScan::Fallback);
+            }
+            if cur_has_record {
+                flush(
+                    &mut records,
+                    cur_start,
+                    cur_end,
+                    cur_tags,
+                    cur_kind,
+                    cur_handle,
+                    cur_has_code_100,
+                    cur_has_ext_or_paper,
+                    cur_work_extra,
+                );
+            }
+            cx.check(Kind::Records, 1).map_err(|stop| {
+                cx.report(stop.to_diagnostic().at(place));
+                Error::Stopped(stop)
+            })?;
+            cur_has_record = true;
+            cur_start = at as u32;
+            cur_end = end as u32;
+            cur_tags = 1;
+            cur_kind = kind_raw.trim_ascii();
+            cur_handle = None;
+            cur_has_code_100 = false;
+            cur_has_ext_or_paper = false;
+            cur_work_extra = 0;
+            if cur_kind == b"EOF" {
+                flush(
+                    &mut records,
+                    cur_start,
+                    cur_end,
+                    cur_tags,
+                    cur_kind,
+                    None,
+                    false,
+                    false,
+                    0,
+                );
+                cur_has_record = false;
+                trailer_start = end as u32;
+                break;
+            }
+        } else {
+            cur_end = end as u32;
+            cur_tags = cur_tags.saturating_add(1);
+            let expected_h = if cur_kind == b"DIMSTYLE" { 105 } else { 5 };
+            if code == expected_h
+                && cur_handle.is_none()
+                && let Data::Handle(h) = raw_val.to_db_value(cur_kind, code).data
+            {
+                cur_handle = Some(h);
+            }
+            if code == 100 {
+                cur_has_code_100 = true;
+            }
+            if code >= 1000 {
+                cur_has_ext_or_paper = true;
+                cur_work_extra = cur_work_extra.saturating_add(1);
+            } else if matches!(code, 102 | 360 | 101) {
+                cur_has_ext_or_paper = true;
+            } else if code == 39 {
+                if !matches!(raw_val, BinaryRawValue::Real(v) if v == 0.0) {
+                    cur_has_ext_or_paper = true;
+                }
+            } else if code == 67 && matches!(raw_val, BinaryRawValue::Int(1)) {
+                cur_has_ext_or_paper = true;
+            }
+            match cur_kind {
+                b"MTEXT" | b"ATTRIB" | b"ATTDEF" if code == 3 => {
+                    cur_work_extra = cur_work_extra.saturating_add(1);
+                }
+                b"LWPOLYLINE" | b"SPLINE" if matches!(code, 10 | 11 | 40) => {
+                    cur_work_extra = cur_work_extra.saturating_add(1);
+                }
+                b"ACAD_TABLE" if matches!(code, 141 | 142 | 171) => {
+                    cur_work_extra = cur_work_extra.saturating_add(1);
+                }
+                b"LTYPE" if code == 49 => {
+                    cur_work_extra = cur_work_extra.saturating_add(1);
+                }
+                _ => {}
+            }
+        }
+    }
+    if cur_has_record {
+        flush(
+            &mut records,
+            cur_start,
+            cur_end,
+            cur_tags,
+            cur_kind,
+            cur_handle,
+            cur_has_code_100,
+            cur_has_ext_or_paper,
+            cur_work_extra,
+        );
+        trailer_start = pos as u32;
+    }
+    Ok(BinaryScan::Ready {
+        records,
+        followed: followed_vec,
+        trailer_start,
+    })
+}
+
 /// DXF（ASCII またはバイナリ）バイト列から常駐状態を開く
 pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState, Error> {
-    if src.starts_with(BINARY_SENTINEL) || u32::try_from(src.len()).is_err() {
+    if u32::try_from(src.len()).is_err() {
         let file = Dxf::read(src, cx)?;
         return open_from_dxf_file(file, cx);
     }
@@ -761,82 +1118,106 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
     } else {
         threads.max(1)
     };
-    let cuts = split_points(src, parts);
-    let chunk_count = cuts.len().saturating_sub(1);
-    let scans: Vec<ChunkScan<'_>> = if !cfg!(target_arch = "wasm32") && chunk_count > 1 {
-        std::thread::scope(|scope| {
-            let mut handles = Vec::with_capacity(chunk_count);
-            for i in 0..chunk_count {
-                let c0 = cuts.get(i).copied().unwrap_or(0);
-                let c1 = cuts.get(i + 1).copied().unwrap_or(src.len());
-                handles.push(scope.spawn(move || scan_dxf_chunk(src, c0, c1, i == 0)));
+    let binary_wide = src.starts_with(BINARY_SENTINEL).then(|| is_wide(src));
+
+    let (records, followed_records, trailer_start) = if let Some(wide) = binary_wide {
+        match scan_binary_dxf(src, wide, cx)? {
+            BinaryScan::Ready {
+                records,
+                followed,
+                trailer_start,
+            } => (records, followed, trailer_start),
+            BinaryScan::Fallback => {
+                return open_ascii_via_dxf_file_after_input_check(src, cx);
             }
-            handles
-                .into_iter()
-                .map(|h| {
-                    h.join().unwrap_or(ChunkScan {
-                        invalid: true,
-                        leading_tags: 0,
-                        records: Vec::new(),
-                        followed: Vec::new(),
-                    })
-                })
-                .collect()
-        })
+        }
     } else {
-        vec![scan_dxf_chunk(src, 0, src.len(), true)]
-    };
-
-    let total_est: usize = scans.iter().map(|s| s.records.len()).sum();
-    let mut records: Vec<ScannedRecord<'_>> = Vec::with_capacity(total_est);
-    let mut followed_records: Vec<(u32, Followed)> = Vec::new();
-    let mut trailer_start = src.len() as u32;
-    'merge: for scan in scans {
-        if scan.invalid || scan.leading_tags > 0 {
-            return open_ascii_via_dxf_file_after_input_check(src, cx);
-        }
-        let base_rec = records.len() as u32;
-        let mut chunk_limit = scan.records.len() as u32;
-        let mut hit_eof = false;
-        for (local_idx, rec) in scan.records.into_iter().enumerate() {
-            let is_eof = rec.kind == b"EOF"
-                && src
-                    .get(rec.start as usize..rec.end as usize)
-                    .is_some_and(|b| matches!(next_tag(b, 0), Next::Tag(t) if t.code == 0));
-            records.push(rec);
-            if is_eof {
-                chunk_limit = (local_idx + 1) as u32;
-                if let Some(last) = records.last() {
-                    trailer_start = last.end;
+        let cuts = split_points(src, parts);
+        let chunk_count = cuts.len().saturating_sub(1);
+        let scans: Vec<ChunkScan<'_>> = if !cfg!(target_arch = "wasm32") && chunk_count > 1 {
+            std::thread::scope(|scope| {
+                let mut handles = Vec::with_capacity(chunk_count);
+                for i in 0..chunk_count {
+                    let c0 = cuts.get(i).copied().unwrap_or(0);
+                    let c1 = cuts.get(i + 1).copied().unwrap_or(src.len());
+                    handles.push(scope.spawn(move || scan_dxf_chunk(src, c0, c1, i == 0)));
                 }
-                hit_eof = true;
-                break;
-            }
-        }
-        for (local_idx, f) in scan.followed {
-            if local_idx < chunk_limit {
-                followed_records.push((base_rec + local_idx, f));
-            }
-        }
-        if hit_eof {
-            break 'merge;
-        }
-    }
+                handles
+                    .into_iter()
+                    .map(|h| {
+                        h.join().unwrap_or(ChunkScan {
+                            invalid: true,
+                            leading_tags: 0,
+                            records: Vec::new(),
+                            followed: Vec::new(),
+                        })
+                    })
+                    .collect()
+            })
+        } else {
+            vec![scan_dxf_chunk(src, 0, src.len(), true)]
+        };
 
-    // `Dxf::read` と同じ順序で `Records` と `Work` を検査する
-    for rec in &records {
-        if cx.check(Kind::Records, 1).is_err()
-            || cx.check(Kind::Work, u64::from(rec.tag_count)).is_err()
-        {
-            // タグ単位の正確な停止位置を再現するため、このレコード内を先頭から走査する
-            return fail_exact_dxf_read_budget(src, rec.start as usize, rec.end as usize, cx);
+        let total_est: usize = scans.iter().map(|s| s.records.len()).sum();
+        let mut records: Vec<ScannedRecord<'_>> = Vec::with_capacity(total_est);
+        let mut followed_records: Vec<(u32, Followed)> = Vec::new();
+        let mut trailer_start = src.len() as u32;
+        'merge: for scan in scans {
+            if scan.invalid || scan.leading_tags > 0 {
+                return open_ascii_via_dxf_file_after_input_check(src, cx);
+            }
+            let base_rec = records.len() as u32;
+            let mut chunk_limit = scan.records.len() as u32;
+            let mut hit_eof = false;
+            for (local_idx, rec) in scan.records.into_iter().enumerate() {
+                let is_eof = rec.kind == b"EOF"
+                    && src
+                        .get(rec.start as usize..rec.end as usize)
+                        .is_some_and(|b| matches!(next_tag(b, 0), Next::Tag(t) if t.code == 0));
+                records.push(rec);
+                if is_eof {
+                    chunk_limit = (local_idx + 1) as u32;
+                    if let Some(last) = records.last() {
+                        trailer_start = last.end;
+                    }
+                    hit_eof = true;
+                    break;
+                }
+            }
+            for (local_idx, f) in scan.followed {
+                if local_idx < chunk_limit {
+                    followed_records.push((base_rec + local_idx, f));
+                }
+            }
+            if hit_eof {
+                break 'merge;
+            }
         }
-    }
+
+        // `Dxf::read` と同じ順序で `Records` と `Work` を検査する
+        for rec in &records {
+            if cx.check(Kind::Records, 1).is_err()
+                || cx.check(Kind::Work, u64::from(rec.tag_count)).is_err()
+            {
+                // タグ単位の正確な停止位置を再現するため、このレコード内を先頭から走査する
+                return fail_exact_dxf_read_budget(src, rec.start as usize, rec.end as usize, cx);
+            }
+        }
+        (records, followed_records, trailer_start)
+    };
 
     // `DxfFile::table(cx, false)` 相当のレコード走査予算とセクション分類
     let mut shell_db = AcadDb::default();
+    let mut shell_record_ids: Vec<Option<u32>> = Vec::new();
+    let mut shell_pos_by_record: BTreeMap<u32, usize> = BTreeMap::new();
     let mut section: Option<Section> = None;
     let mut entities_end_record: Option<u32> = None;
+    let mut blocks_end_record: Option<u32> = None;
+    let mut classes_end_record: Option<u32> = None;
+    let mut objects_end_record: Option<u32> = None;
+    let mut table_end_records: BTreeMap<Vec<u8>, u32> = BTreeMap::new();
+    let mut current_table_name: Option<Vec<u8>> = None;
+    let mut block_endblk_candidates: BTreeMap<u64, Option<u32>> = BTreeMap::new();
     let mut seen_entities_end = false;
     let mut header_record: Option<u32> = None;
     let mut header_spans: Box<[Span]> = Box::new([]);
@@ -855,11 +1236,16 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
         })?;
         match rec.kind {
             b"SECTION" => {
-                let sec = decode_section_name(src, rec.start as usize..rec.end as usize);
+                let sec = decode_section_name_mode(
+                    src,
+                    rec.start as usize..rec.end as usize,
+                    binary_wide,
+                );
                 if sec == Section::Other(b"HEADER".to_vec()) {
-                    parse_dxf_header_record(
+                    parse_dxf_header_record_mode(
                         src,
                         rec.start as usize..rec.end as usize,
+                        binary_wide,
                         header_record.is_none(),
                         &mut shell_db,
                         &mut header_spans,
@@ -869,13 +1255,21 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
                         header_record = Some(rec_u32);
                     }
                 }
+                current_table_name = None;
                 section = Some(sec);
             }
             b"ENDSEC" => {
                 if section == Some(Section::Entities) && !seen_entities_end {
                     entities_end_record = Some(rec_u32);
                     seen_entities_end = true;
+                } else if section == Some(Section::Blocks) && blocks_end_record.is_none() {
+                    blocks_end_record = Some(rec_u32);
+                } else if section == Some(Section::Classes) && classes_end_record.is_none() {
+                    classes_end_record = Some(rec_u32);
+                } else if section == Some(Section::Objects) && objects_end_record.is_none() {
+                    objects_end_record = Some(rec_u32);
                 }
+                current_table_name = None;
                 section = None;
             }
             b"EOF" => {
@@ -892,26 +1286,58 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
                 if *sec == Section::Entities {
                     any_entity_code_100 |= rec.has_code_100();
                     if matches!(rec.kind, b"HATCH" | b"LEADER")
-                        && let Some((kind, values)) =
-                            decode_dxf_slice(src, rec.start as usize..rec.end as usize)
+                        && let Some((kind, values)) = decode_dxf_slice_mode(
+                            src,
+                            rec.start as usize..rec.end as usize,
+                            binary_wide,
+                        )
                     {
                         collect_entity_ref_handles(&kind, &values, &mut ref_entity_handles);
                     }
                     entity_indices.push(rec_u32);
                 } else if let Some((kind, values)) =
-                    decode_dxf_slice(src, rec.start as usize..rec.end as usize)
+                    decode_dxf_slice_mode(src, rec.start as usize..rec.end as usize, binary_wide)
                 {
+                    if *sec == Section::Tables {
+                        if kind == b"TABLE" {
+                            if let Some(Data::Text(name)) =
+                                values.iter().find(|v| v.code == 2).map(|v| &v.data)
+                            {
+                                current_table_name = Some(name.to_ascii_uppercase());
+                            } else {
+                                current_table_name = None;
+                            }
+                        } else if kind == b"ENDTAB"
+                            && let Some(tname) = current_table_name.take()
+                        {
+                            table_end_records.entry(tname).or_insert(rec_u32);
+                        }
+                    } else if *sec == Section::Blocks
+                        && kind == b"ENDBLK"
+                        && let Some(owner) = crate::db::owner_of_values(&values)
+                    {
+                        block_endblk_candidates
+                            .entry(owner)
+                            .and_modify(|slot| *slot = None)
+                            .or_insert(Some(rec_u32));
+                    }
                     collect_entity_ref_handles(&kind, &values, &mut ref_entity_handles);
-                    shell_db.push(Object {
+                    let pos = shell_db.push_returning_pos(Object {
                         kind,
                         section: sec.clone(),
                         values,
                         origin: Origin::Dxf { record: idx },
                     });
+                    shell_record_ids.push(Some(rec_u32));
+                    shell_pos_by_record.insert(rec_u32, pos);
                 }
             }
         }
     }
+    let block_endblk_records: BTreeMap<u64, u32> = block_endblk_candidates
+        .into_iter()
+        .filter_map(|(owner, rec)| Some((owner, rec?)))
+        .collect();
 
     let duplicate_handles_global = if dup_checker.duplicate {
         true
@@ -958,16 +1384,27 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
                         record: rec_u32 as usize,
                     },
                 });
+                shell_record_ids.push(None);
             }
         }
     }
 
+    let mut extra_header = BTreeMap::new();
+    for (name, vals) in shell_db.variables() {
+        if name.eq_ignore_ascii_case(b"$CLAYER")
+            || name.eq_ignore_ascii_case(b"$DIMSTYLE")
+            || vals.iter().any(|v| matches!(v.code, 6 | 7))
+        {
+            extra_header.insert(name.to_vec(), vals.to_vec());
+        }
+    }
     let base_header = DxfHeaderValues {
         extmin: shell_db.variable(b"$EXTMIN").map(<[Value]>::to_vec),
         extmax: shell_db.variable(b"$EXTMAX").map(<[Value]>::to_vec),
         handseed: shell_db.variable(b"$HANDSEED").map(<[Value]>::to_vec),
         pdmode: shell_db.variable(b"$PDMODE").map(<[Value]>::to_vec),
         pdsize: shell_db.variable(b"$PDSIZE").map(<[Value]>::to_vec),
+        extra: extra_header,
     };
 
     // `ENTITIES` の親子（`ATTRIB`・`VERTEX`・`SEQEND`）を軽量情報だけで対応づける
@@ -980,7 +1417,8 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
         if !rec.has_ext_or_paper() {
             return None;
         }
-        let (_, vals) = decode_dxf_slice(src, rec.start as usize..rec.end as usize)?;
+        let (_, vals) =
+            decode_dxf_slice_mode(src, rec.start as usize..rec.end as usize, binary_wide)?;
         let is_paper = vals
             .iter()
             .find(|v| v.code == 67)
@@ -1053,9 +1491,10 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
                     let Some(c_rec) = records.get(c_rec_u32 as usize) else {
                         return (ent_pos, None);
                     };
-                    let Some(pa) = lift_plain_attrib_from_dxf(
+                    let Some(pa) = lift_plain_attrib_from_dxf_mode(
                         src,
                         c_rec.start as usize..c_rec.end as usize,
+                        binary_wide,
                         cs,
                         c_rec_u32,
                         tags,
@@ -1065,9 +1504,10 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
                     attribs.push(pa);
                 }
             }
-            let plain = lift_plain_entity_from_dxf(
+            let plain = lift_plain_entity_from_dxf_mode(
                 src,
                 rec.start as usize..rec.end as usize,
+                binary_wide,
                 rec.kind,
                 cs,
                 rec_u32,
@@ -1160,9 +1600,15 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
 
     let mut dxf_backing = DxfLiveBacking {
         src: source_bytes,
+        binary_wide,
         record_starts,
         trailer_start,
         entities_end_record,
+        blocks_end_record,
+        classes_end_record,
+        objects_end_record,
+        table_end_records,
+        block_endblk_records,
         header_record,
         header_spans,
         header_known_starts,
@@ -1171,6 +1617,7 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
         overlay: BTreeMap::new(),
         gone: BTreeSet::new(),
         edited_values: BTreeMap::new(),
+        born_by_handle: BTreeMap::new(),
         next_born_record: source_record_count,
         non_model_max_handle: None,
         current_max_handle: None,
@@ -1236,7 +1683,10 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
             lifted_plains.take_ordered(ent_pos)
         };
         let result = finish_live_open(
-            &shell_db,
+            shell_db,
+            shell_record_ids,
+            shell_pos_by_record,
+            (true, true),
             finish_inputs,
             &mut take_plain,
             |ent_pos| {
@@ -1259,7 +1709,8 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
             |ent_pos, _cx| {
                 let rec_u32 = *entity_indices.get(ent_pos)?;
                 let rec = records.get(rec_u32 as usize)?;
-                let (kind, values) = decode_dxf_slice(src, rec.start as usize..rec.end as usize)?;
+                let (kind, values) =
+                    decode_dxf_slice_mode(src, rec.start as usize..rec.end as usize, binary_wide)?;
                 Some((
                     rec_u32,
                     Object {
@@ -1272,11 +1723,17 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
                     },
                 ))
             },
-            LiveBacking::AsciiDxf(DxfLiveBacking {
+            LiveBacking::Dxf(DxfLiveBacking {
                 src: SourceBytes::default(),
+                binary_wide,
                 record_starts: Vec::new(),
                 trailer_start: 0,
                 entities_end_record: None,
+                blocks_end_record: None,
+                classes_end_record: None,
+                objects_end_record: None,
+                table_end_records: BTreeMap::new(),
+                block_endblk_records: BTreeMap::new(),
                 header_record: None,
                 header_spans: Box::new([]),
                 header_known_starts: BTreeMap::new(),
@@ -1285,6 +1742,7 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
                 overlay: BTreeMap::new(),
                 gone: BTreeSet::new(),
                 edited_values: BTreeMap::new(),
+                born_by_handle: BTreeMap::new(),
                 next_born_record: 0,
                 non_model_max_handle: None,
                 current_max_handle: None,
@@ -1300,7 +1758,7 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
     })?;
     dxf_backing.non_model_max_handle = state.non_table_max_handle;
     dxf_backing.current_max_handle = state.current_max_handle();
-    state.backing = LiveBacking::AsciiDxf(dxf_backing);
+    state.backing = LiveBacking::Dxf(dxf_backing);
     Ok(state)
 }
 
@@ -1332,6 +1790,8 @@ pub fn open_from_dwg_file(
     }
 
     let mut shell_db = AcadDb::default();
+    let mut shell_record_ids: Vec<Option<u32>> = Vec::new();
+    let mut shell_pos_by_record: BTreeMap<u32, usize> = BTreeMap::new();
     single.populate_header_variables(&mut shell_db);
 
     let version_bytes = single.version().to_vec();
@@ -1366,6 +1826,7 @@ pub fn open_from_dwg_file(
             obj: Object,
         },
         ShellObj {
+            record: u32,
             obj: Object,
         },
         Empty,
@@ -1386,7 +1847,10 @@ pub fn open_from_dwg_file(
             return DwgEntryPayload::Empty;
         };
         if obj.section != Section::Entities {
-            return DwgEntryPayload::ShellObj { obj };
+            return DwgEntryPayload::ShellObj {
+                record: idx as u32,
+                obj,
+            };
         }
         let rec_u32 = idx as u32;
         let is_plain_candidate = matches!(
@@ -1539,12 +2003,14 @@ pub fn open_from_dwg_file(
                 obj: Some(Box::new(obj)),
             });
         }
-        DwgEntryPayload::ShellObj { obj } => {
+        DwgEntryPayload::ShellObj { record, obj } => {
             collect_entity_ref_handles(&obj.kind, &obj.values, &mut ref_entity_handles);
             if let Some(hv) = obj.handle() {
                 dup_checker.record(hv, true);
             }
-            shell_db.push(obj);
+            let pos = shell_db.push_returning_pos(obj);
+            shell_record_ids.push(Some(record));
+            shell_pos_by_record.insert(record, pos);
         }
         DwgEntryPayload::Empty => {}
     };
@@ -1869,6 +2335,7 @@ pub fn open_from_dwg_file(
                     }],
                     origin,
                 });
+                shell_record_ids.push(None);
             }
         }
     }
@@ -1942,14 +2409,23 @@ pub fn open_from_dwg_file(
     });
 
     let handseed = single.handle_seed();
+    let entity_classes = (
+        file.has_entity_class(b"ARC_DIMENSION"),
+        file.has_entity_class(b"ACAD_TABLE"),
+    );
     let source_records = file.entry_count() as u32;
+    let base_table_names = single.table_names_snapshot();
     let dwg_backing = DwgLiveBacking {
         base_file: file,
         single,
+        base_table_names,
         patched: BTreeMap::new(),
         born: BTreeMap::new(),
+        born_by_handle: BTreeMap::new(),
         gone: BTreeSet::new(),
-        removed_base_model_handles: BTreeSet::new(),
+        removed_base_by_block: BTreeMap::new(),
+        removed_base_controls: BTreeMap::new(),
+        owner_count_deltas: BTreeMap::new(),
         handseed,
         point_mode_override: None,
         point_size_override: None,
@@ -1970,7 +2446,10 @@ pub fn open_from_dwg_file(
     };
     let _ = EntitySpace::Model;
     let mut state = finish_live_open_with_pre_diags(
-        &shell_db,
+        shell_db,
+        shell_record_ids,
+        shell_pos_by_record,
+        entity_classes,
         finish_inputs,
         |ent_pos| {
             let plain_idx = ent_slots.get(ent_pos)?.plain_idx;
@@ -2005,10 +2484,10 @@ pub fn open_from_dwg_file(
     Ok(state)
 }
 
-/// 読み込み済みの [`DxfFile`]（バイナリ DXF またはフォールバック）から常駐状態を組む
+/// 読み込み済みの [`DxfFile`]（フォールバックまたは直接呼び出し）から常駐状態を組む
 pub fn open_from_dxf_file(file: DxfFile, cx: &mut Cx<'_>) -> Result<LiveState, Error> {
     let db = file.table(cx, false)?;
-    open_from_db_and_backing(&db, LiveBacking::BinaryDxf(file), None, cx)
+    open_from_db_and_backing(&db, LiveBacking::FallbackDxf(file), None, cx)
 }
 
 fn open_ascii_via_dxf_file_after_input_check(
@@ -2053,6 +2532,8 @@ fn open_from_db_and_backing(
     cx: &mut Cx<'_>,
 ) -> Result<LiveState, Error> {
     let mut shell_db = AcadDb::default();
+    let mut shell_record_ids: Vec<Option<u32>> = Vec::new();
+    let mut shell_pos_by_record: BTreeMap<u32, usize> = BTreeMap::new();
     for (name, vals) in db.variables() {
         shell_db.set_variable(name, vals.to_vec());
     }
@@ -2070,15 +2551,17 @@ fn open_from_db_and_backing(
             duplicate_handles_global = true;
         }
         collect_entity_ref_handles(&obj.kind, &obj.values, &mut ref_entity_handles);
+        let rec_u32 = match obj.origin {
+            Origin::Dxf { record } => record as u32,
+            Origin::Dwg { .. } | Origin::New => idx as u32,
+        };
         if obj.section == Section::Entities {
             any_entity_code_100 |= obj.values.iter().any(|v| v.code == 100);
-            let rec_u32 = match obj.origin {
-                Origin::Dxf { record } => record as u32,
-                Origin::Dwg { .. } | Origin::New => idx as u32,
-            };
             entities.push((rec_u32, obj.clone()));
         } else {
-            shell_db.push(obj.clone());
+            let pos = shell_db.push_returning_pos(obj.clone());
+            shell_record_ids.push(Some(rec_u32));
+            shell_pos_by_record.insert(rec_u32, pos);
         }
     }
     if !ref_entity_handles.is_empty() {
@@ -2096,6 +2579,7 @@ fn open_from_db_and_backing(
                     }],
                     origin: obj.origin,
                 });
+                shell_record_ids.push(None);
             }
         }
     }
@@ -2116,7 +2600,10 @@ fn open_from_db_and_backing(
         dwg_seed,
     };
     finish_live_open(
-        &shell_db,
+        shell_db,
+        shell_record_ids,
+        shell_pos_by_record,
+        (true, true),
         finish_inputs,
         |_| None,
         |pos| {
@@ -2134,48 +2621,6 @@ fn open_from_db_and_backing(
     )
 }
 
-/// 付く図形（ATTRIB・VERTEX）を持つ図形のハンドル。ENTITIES セクションは読み込みの対応から、BLOCKS セクションは
-/// 一括の `apply` の属性の数え方（`attached`）と同じ規則で求める
-fn attached_insert_handles(
-    shell_db: &AcadDb,
-    inputs: &EntityPassInputs<'_>,
-    keep_entities: bool,
-    entity_meta: &impl Fn(usize) -> Option<(u32, u64, Option<u64>)>,
-    cx: &mut Cx<'_>,
-) -> Result<Arc<[u64]>, Error> {
-    let mut handles = Vec::new();
-    let place = Ref::default();
-    for (parent, children) in inputs.attached.iter_parents() {
-        work(cx, 1, &place)?;
-        if keep_entities
-            && !children.is_empty()
-            && let Some((_, _, Some(handle))) = entity_meta(parent)
-        {
-            handles.push(handle);
-        }
-    }
-    let mut blocks = Vec::new();
-    for object in shell_db.objects() {
-        work(cx, 1, &place)?;
-        if object.section == Section::Blocks {
-            blocks.push(object);
-        }
-    }
-    let (attributes, _) = attached(&blocks);
-    for (parent, children) in attributes {
-        if !children.is_empty()
-            && let Some(handle) = blocks.get(parent).and_then(|object| object.handle())
-        {
-            handles.push(handle);
-        }
-    }
-    if !handles.is_sorted_by(|a, b| a < b) {
-        handles.sort_unstable();
-        handles.dedup();
-    }
-    Ok(Arc::from(handles))
-}
-
 struct EntityPassInputs<'a> {
     count: usize,
     threads: usize,
@@ -2191,7 +2636,10 @@ struct EntityPassInputs<'a> {
 /// 1 件ずつ報告したときと同じになり、そのような収集先への報告は予算を使わない
 #[allow(clippy::too_many_arguments)]
 fn finish_live_open(
-    shell_db: &AcadDb,
+    shell_db: AcadDb,
+    shell_record_ids: Vec<Option<u32>>,
+    shell_pos_by_record: BTreeMap<u32, usize>,
+    entity_classes: (bool, bool),
     inputs: EntityPassInputs<'_>,
     take_plain: impl FnMut(usize) -> Option<PlainLifted>,
     entity_meta: impl Fn(usize) -> Option<(u32, u64, Option<u64>)>,
@@ -2202,6 +2650,9 @@ fn finish_live_open(
 ) -> Result<LiveState, Error> {
     finish_live_open_with_pre_diags(
         shell_db,
+        shell_record_ids,
+        shell_pos_by_record,
+        entity_classes,
         inputs,
         take_plain,
         entity_meta,
@@ -2215,7 +2666,10 @@ fn finish_live_open(
 
 #[allow(clippy::too_many_arguments)]
 fn finish_live_open_with_pre_diags(
-    shell_db: &AcadDb,
+    shell_db: AcadDb,
+    shell_record_ids: Vec<Option<u32>>,
+    shell_pos_by_record: BTreeMap<u32, usize>,
+    entity_classes: (bool, bool),
     inputs: EntityPassInputs<'_>,
     take_plain: impl FnMut(usize) -> Option<PlainLifted>,
     entity_meta: impl Fn(usize) -> Option<(u32, u64, Option<u64>)>,
@@ -2228,6 +2682,9 @@ fn finish_live_open_with_pre_diags(
     let mut lifted = Diagnostics::with_max_places(usize::MAX);
     let result = lift_live_state(
         shell_db,
+        shell_record_ids,
+        shell_pos_by_record,
+        entity_classes,
         inputs,
         take_plain,
         entity_meta,
@@ -2267,7 +2724,10 @@ fn finish_live_open_with_pre_diags(
 
 #[allow(clippy::too_many_arguments)]
 fn lift_live_state(
-    shell_db: &AcadDb,
+    shell_db_owned: AcadDb,
+    shell_record_ids: Vec<Option<u32>>,
+    shell_pos_by_record: BTreeMap<u32, usize>,
+    entity_classes: (bool, bool),
     inputs: EntityPassInputs<'_>,
     mut take_plain: impl FnMut(usize) -> Option<PlainLifted>,
     entity_meta: impl Fn(usize) -> Option<(u32, u64, Option<u64>)>,
@@ -2276,6 +2736,7 @@ fn lift_live_state(
     backing: LiveBacking,
     cx: &mut Cx<'_>,
 ) -> Result<LiveState, Error> {
+    let shell_db = &shell_db_owned;
     let doc_unit = unit(shell_db, cx);
     let min = header_limits(shell_db, b"$PLIMMIN", cx);
     let max = header_limits(shell_db, b"$PLIMMAX", cx);
@@ -2396,16 +2857,36 @@ fn lift_live_state(
     let empty_block_defs: BTreeMap<String, u32> = BTreeMap::new();
     let mut forget_referenced_handles: BTreeSet<u64> = BTreeSet::new();
     let mut non_table_max_handle: Option<u64> = None;
+    let mut space_model_owner: Option<u64> = None;
+    let mut space_paper_owner: Option<u64> = None;
 
     for obj in shell_db.objects() {
         if obj.section == Section::Entities {
             continue;
+        }
+        if obj.section == Section::Tables
+            && obj.kind == b"BLOCK_RECORD"
+            && let Some(Data::Text(raw_name)) = obj.first(2)
+        {
+            if raw_name.eq_ignore_ascii_case(b"*Model_Space") && space_model_owner.is_none() {
+                space_model_owner = obj.handle();
+            } else if raw_name.eq_ignore_ascii_case(b"*Paper_Space") && space_paper_owner.is_none()
+            {
+                space_paper_owner = obj.handle();
+            }
         }
         if let Some(h) = obj.handle() {
             non_table_max_handle = Some(non_table_max_handle.map_or(h, |m| m.max(h)));
         }
         collect_forget_handles(&obj.kind, &obj.values, &mut forget_referenced_handles);
     }
+    let mut model_refs = ModelRefIndex::default();
+    model_refs
+        .plain_layer_counts
+        .resize(catalog.layers.len(), 0);
+    model_refs
+        .plain_ltype_counts
+        .resize(catalog.line_types.len(), 0);
 
     // `out` と `catalog` の暗黙画層・線種を相互同期するクロージャ
     let sync_catalog_to_out = |catalog: &SlotCatalog, out: &mut Out| {
@@ -2466,6 +2947,7 @@ fn lift_live_state(
         }
     };
 
+    let mut sheet_insert_followers: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
     for ent_pos in 0..inputs.count {
         if let Some((record, layers_before, line_types_before)) = pending_new.take() {
             layer_notes.note_new(layer_table, layers_before, catalog.layers.len(), record);
@@ -2488,6 +2970,21 @@ fn lift_live_state(
             if let Some(h) = handle_opt {
                 non_table_max_handle = Some(non_table_max_handle.map_or(h, |m| m.max(h)));
             }
+            // `SEQEND` は親の `children_of` に載らず直接飛ばされるため、DXF 改名・表削除用に参照を拾う
+            if let Some((c_rec, c_obj)) = decode_general(ent_pos, cx)
+                && c_obj.kind == b"SEQEND"
+            {
+                model_refs.note_non_plain_object(
+                    c_rec,
+                    &c_obj.kind,
+                    &c_obj.values,
+                    cs,
+                    space_model_owner,
+                    space_paper_owner,
+                    inputs.duplicate_handles_global,
+                );
+                model_refs.unmodelled_entity_records.push(c_rec);
+            }
             continue;
         }
         if let Some(plain) = take_plain(ent_pos) {
@@ -2499,6 +2996,7 @@ fn lift_live_state(
                 }
             }
             let row = shapes.push_plain(plain, &mut catalog, true, false, &empty_block_defs);
+            model_refs.note_plain_row(&row, &shapes, cs);
             rows.push(row);
             continue;
         }
@@ -2510,6 +3008,15 @@ fn lift_live_state(
             continue;
         };
         collect_forget_handles(&obj.kind, &obj.values, &mut forget_referenced_handles);
+        model_refs.note_non_plain_object(
+            rec_u32,
+            &obj.kind,
+            &obj.values,
+            cs,
+            space_model_owner,
+            space_paper_owner,
+            inputs.duplicate_handles_global,
+        );
         extension_work(shell_db, &obj, cx)?;
         let mut child_objs: Vec<(u32, Object)> = Vec::new();
         if let Some(children) = inputs.attached.children_of(ent_pos) {
@@ -2522,6 +3029,15 @@ fn lift_live_state(
                         &c_pair.1.kind,
                         &c_pair.1.values,
                         &mut forget_referenced_handles,
+                    );
+                    model_refs.note_non_plain_object(
+                        c_pair.0,
+                        &c_pair.1.kind,
+                        &c_pair.1.values,
+                        cs,
+                        space_model_owner,
+                        space_paper_owner,
+                        inputs.duplicate_handles_global,
                     );
                     child_objs.push(c_pair);
                 }
@@ -2551,12 +3067,26 @@ fn lift_live_state(
                 &mut layer_notes,
                 &mut line_type_notes,
             );
+            model_refs.unmodelled_entity_records.push(rec_u32);
+            for (c_rec, _) in &child_objs {
+                model_refs.unmodelled_entity_records.push(*c_rec);
+            }
             if let Some(h) = obj.handle() {
                 non_table_max_handle = Some(non_table_max_handle.map_or(h, |m| m.max(h)));
             }
             continue;
         }
         let added_paper = out.paper.len() > before_paper;
+        let added_model = out.model.len() > before_model;
+        if added_paper && obj.kind == b"INSERT" && !child_objs.is_empty() {
+            sheet_insert_followers.insert(rec_u32, child_objs.iter().map(|(r, _)| *r).collect());
+        }
+        if !added_model && !added_paper {
+            model_refs.unmodelled_entity_records.push(rec_u32);
+            for (c_rec, _) in &child_objs {
+                model_refs.unmodelled_entity_records.push(*c_rec);
+            }
+        }
         sync_out_to_catalog(&out, &mut catalog, added_paper);
         raw_slot_names(
             &obj,
@@ -2566,7 +3096,14 @@ fn lift_live_state(
             &mut raw_layers,
             &mut raw_line_types,
         );
-        if out.model.len() <= before_model {
+        if added_paper {
+            for (order, &slot) in raw_layers.iter().enumerate() {
+                layer_notes.note_fixed(slot, (0, rec_u32, order as u32));
+            }
+            for (order, &slot) in raw_line_types.iter().enumerate() {
+                line_type_notes.note_fixed(slot, (0, rec_u32, order as u32));
+            }
+        } else if out.model.len() <= before_model {
             note_maybe_refs(
                 &raw_layers,
                 &raw_line_types,
@@ -2642,20 +3179,27 @@ fn lift_live_state(
     let symbols = lifter.definitions(shell_db, &block_keys, &mut out, cx)?;
     let (layers_before, line_types_before) = (catalog.layers.len(), catalog.line_types.len());
     sync_out_to_catalog(&out, &mut catalog, true);
+    // ブロック定義の図形は、持ち上げに失敗しても名前を足していることがある（線種は画層より先に読む）
+    if catalog.layers.len() > layer_table as usize
+        || catalog.line_types.len() > line_type_table as usize
+    {
+        record_block_slot_notes(
+            shell_db,
+            cs,
+            &symbols,
+            &out.layouts,
+            &mut catalog,
+            &mut layer_notes,
+            &mut line_type_notes,
+            cx,
+        )?;
+    }
     layer_notes.note_after_entities(layer_table, layers_before, catalog.layers.len());
     line_type_notes.note_after_entities(
         line_type_table,
         line_types_before,
         catalog.line_types.len(),
     );
-    // ブロック定義の図形は、持ち上げに失敗しても名前を足していることがある（線種は画層より先に読む）
-    let block_named = if catalog.layers.len() > layer_table as usize
-        || catalog.line_types.len() > line_type_table as usize
-    {
-        block_slot_names(shell_db, cs, &mut catalog, cx)?
-    } else {
-        Default::default()
-    };
     for sym in &symbols {
         for el in &sym.space.elements {
             pin_element_slots(el, &mut catalog);
@@ -2685,7 +3229,6 @@ fn lift_live_state(
         &rows,
         [layer_table, line_type_table],
         [&layer_notes, &line_type_notes],
-        &block_named,
     );
 
     let mut block_defs_by_lower: BTreeMap<String, u32> = BTreeMap::new();
@@ -2805,10 +3348,18 @@ fn lift_live_state(
     }
     sheets.extend(out.layouts.into_iter().map(|(_, _, sheet, _)| sheet));
     let sheet_frames = std::mem::take(&mut out.frames);
-    let keep_ent_attached = !sheets.is_empty() || inputs.duplicate_handles_global;
-    let attached_inserts =
-        attached_insert_handles(shell_db, &inputs, keep_ent_attached, &entity_meta, cx)?;
-
+    let mut sheet_sort_keys: BTreeMap<SheetId, (Ref, BTreeMap<u64, u64>)> = BTreeMap::new();
+    if let Some(pk) = paper_keys {
+        sheet_sort_keys.insert(SHEET, pk);
+    }
+    for (sheet_id, frame) in &sheet_frames {
+        if frame.home.blocks
+            && let Some(owner) = frame.home.owner
+            && let Some(bk) = block_keys.get(&owner)
+        {
+            sheet_sort_keys.insert(*sheet_id, bk.clone());
+        }
+    }
     // ハンドル重複・共有 `Ref`・非モデル要素 ID の検査
     // 100 万行でも速いよう、全ハンドルを整列して 2 回以上現れるものだけを集める。
     let mut source_seen: BTreeSet<Ref> = BTreeSet::new();
@@ -2845,9 +3396,11 @@ fn lift_live_state(
         }
     }
     let mut sheet_element_targets: BTreeMap<String, (u32, u32)> = BTreeMap::new();
+    let mut sheet_places: Vec<String> = Vec::with_capacity(sheets.len());
     let mut sheet_namer = id::SheetNamer::default();
     for (sheet_idx, sheet) in sheets.iter().enumerate() {
         let place = sheet_namer.next(sheet);
+        sheet_places.push(place.clone());
         let mut namer = id::Namer::new(&place);
         for (idx, el) in sheet.elements.iter().enumerate() {
             match el.source.key() {
@@ -3222,17 +3775,24 @@ fn lift_live_state(
         dirty_symbols: BTreeSet::new(),
         block_defs_by_lower,
         sheets,
+        sheet_places,
+        sheet_sort_keys,
         point_style: pt_style,
         georeference: georef,
         model_sort_keys: model_keys,
         non_model_drafts: out.extensions,
+        shell_db: shell_db_owned,
+        shell_record_ids,
+        shell_pos_by_record,
+        model_refs,
+        entity_classes,
         duplicate_handles_global: inputs.duplicate_handles_global,
         shared_sources,
         non_model_element_ids,
         block_element_targets,
         sheet_element_targets,
+        sheet_insert_followers,
         sheet_frames,
-        attached_inserts,
         non_unique_model_ids,
         non_unique_ids_by_row,
         forget_referenced_handles,
@@ -3321,18 +3881,57 @@ fn object_slot_names(
     }
 }
 
-/// BLOCKS の各レコードが名前で指すスロットを集める（用紙のブロックと、持ち上げに失敗した図形を含む）
-fn block_slot_names(
+/// BLOCKS の各レコードが名前で指すスロットの位置を `OpenNotes` に記録する。
+/// 持ち上げに成功した図形は確かな位置（`fixed`）、失敗・未対応の図形は不確かな位置（`maybe`）とする。
+#[allow(clippy::too_many_arguments)]
+fn record_block_slot_notes(
     db: &AcadDb,
     cs: Charset,
+    symbols: &[SymbolDefinition],
+    layouts: &[(i64, Option<usize>, Sheet, Option<PaperFrame>)],
     catalog: &mut SlotCatalog,
+    layer_notes: &mut OpenNotes,
+    line_type_notes: &mut OpenNotes,
     cx: &mut Cx<'_>,
-) -> Result<[BTreeSet<u32>; 2], Error> {
-    let mut named = [BTreeSet::new(), BTreeSet::new()];
+) -> Result<(), Error> {
+    let mut lifted_sources: BTreeSet<Ref> = BTreeSet::new();
+    let mut push_el = |source_ref: &Ref| {
+        if *source_ref != Ref::default() {
+            lifted_sources.insert(source_ref.clone());
+        }
+    };
+    for sym in symbols {
+        for el in &sym.space.elements {
+            push_el(&el.source);
+            if let Shape::Symbol(s) = &el.shape {
+                for a in &s.attributes {
+                    push_el(&a.source);
+                }
+            }
+        }
+        for def in &sym.attributes {
+            push_el(&def.attribute.source);
+        }
+    }
+    for (_, _, sheet, _) in layouts {
+        for el in &sheet.elements {
+            push_el(&el.source);
+            if let Shape::Symbol(s) = &el.shape {
+                for a in &s.attributes {
+                    push_el(&a.source);
+                }
+            }
+        }
+    }
     let mut layers = Vec::new();
     let mut line_types = Vec::new();
-    for object in db.objects() {
-        if object.section != Section::Blocks {
+    for (pos, object) in db.objects().iter().enumerate() {
+        if object.section != Section::Blocks
+            || matches!(
+                object.kind.as_slice(),
+                b"BLOCK" | b"ENDBLK" | b"VERTEX" | b"SEQEND"
+            )
+        {
             continue;
         }
         cx.check(Kind::Work, 1).map_err(|stop| {
@@ -3342,11 +3941,25 @@ fn block_slot_names(
         layers.clear();
         line_types.clear();
         object_slot_names(object, cs, catalog, &mut layers, &mut line_types);
-        let [layer_named, line_type_named] = &mut named;
-        layer_named.extend(layers.iter().copied());
-        line_type_named.extend(line_types.iter().copied());
+        let is_lifted = lifted_sources.contains(&source(object));
+        for (order, &slot) in layers.iter().enumerate() {
+            let key = (1, pos as u32, order as u32);
+            if is_lifted {
+                layer_notes.note_fixed(slot, key);
+            } else {
+                layer_notes.note_maybe(slot, key);
+            }
+        }
+        for (order, &slot) in line_types.iter().enumerate() {
+            let key = (1, pos as u32, order as u32);
+            if is_lifted {
+                line_type_notes.note_fixed(slot, key);
+            } else {
+                line_type_notes.note_maybe(slot, key);
+            }
+        }
     }
-    Ok(named)
+    Ok(())
 }
 
 /// モデル空間の行に残らない参照を「あるかもしれない参照」として記録する
@@ -3358,10 +3971,10 @@ fn note_maybe_refs(
     line_type_notes: &mut OpenNotes,
 ) {
     for &slot in layers {
-        layer_notes.note_maybe(slot, record);
+        layer_notes.note_maybe(slot, (0, record, 0));
     }
     for &slot in line_types {
-        line_type_notes.note_maybe(slot, record);
+        line_type_notes.note_maybe(slot, (0, record, 0));
     }
 }
 
@@ -3385,7 +3998,6 @@ fn build_implicit_refs(
     rows: &[LiveRow],
     [layer_table, line_type_table]: [u32; 2],
     [layer_notes, line_type_notes]: [&OpenNotes; 2],
-    [block_layers, block_line_types]: &[BTreeSet<u32>; 2],
 ) -> ImplicitRefs {
     let implicit_layers = catalog.layers.len().saturating_sub(layer_table as usize);
     let implicit_line_types = catalog
@@ -3426,7 +4038,6 @@ fn build_implicit_refs(
                     .get(slot as usize)
                     .is_some_and(|e| e.pinned_outside_model)
             },
-            |slot| block_layers.contains(&slot),
             layer_model,
             layer_notes,
             &catalog.active_layer_slots,
@@ -3440,7 +4051,6 @@ fn build_implicit_refs(
                     .get(slot as usize)
                     .is_some_and(|e| e.pinned_outside_model)
             },
-            |slot| block_line_types.contains(&slot),
             line_type_model,
             line_type_notes,
             &catalog.active_line_type_slots,
@@ -4081,6 +4691,45 @@ fn attach_roles(roles: &[Option<Followed>]) -> AttachedEntities {
     }
 }
 
+fn decode_section_name_mode(
+    src: &[u8],
+    range: core::ops::Range<usize>,
+    binary_wide: Option<bool>,
+) -> Section {
+    if let Some(wide) = binary_wide {
+        let Some(slice) = src.get(range) else {
+            return Section::Other(Vec::new());
+        };
+        let mut pos = 0usize;
+        let mut first = true;
+        while pos < slice.len() {
+            let Some((code, val, next)) = next_binary_raw(slice, pos, wide) else {
+                break;
+            };
+            pos = next;
+            if first {
+                first = false;
+                continue;
+            }
+            if code == 2
+                && let BinaryRawValue::Bytes(raw) = val
+            {
+                let name = crate::db::caret(raw);
+                return match name.trim_ascii() {
+                    b"CLASSES" => Section::Classes,
+                    b"TABLES" => Section::Tables,
+                    b"BLOCKS" => Section::Blocks,
+                    b"ENTITIES" => Section::Entities,
+                    b"OBJECTS" => Section::Objects,
+                    other => Section::Other(other.to_vec()),
+                };
+            }
+        }
+        return Section::Other(Vec::new());
+    }
+    decode_section_name(src, range)
+}
+
 fn decode_section_name(src: &[u8], range: core::ops::Range<usize>) -> Section {
     let slice = src.get(range).unwrap_or_default();
     let mut pos = 0usize;
@@ -4107,6 +4756,67 @@ fn decode_section_name(src: &[u8], range: core::ops::Range<usize>) -> Section {
         }
     }
     Section::Other(Vec::new())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn parse_dxf_header_record_mode(
+    src: &[u8],
+    range: core::ops::Range<usize>,
+    binary_wide: Option<bool>,
+    is_first_header: bool,
+    db: &mut AcadDb,
+    header_spans: &mut Box<[Span]>,
+    header_known_starts: &mut BTreeMap<Vec<u8>, usize>,
+) {
+    if let Some(wide) = binary_wide {
+        let Some(bytes) = src.get(range) else {
+            return;
+        };
+        let mut pos = 0usize;
+        let mut tag_idx = 0usize;
+        let mut cur_name: Option<Vec<u8>> = None;
+        let mut cur_vals: Vec<Value> = Vec::new();
+        let flush = |db: &mut AcadDb, cur_name: &mut Option<Vec<u8>>, cur_vals: &mut Vec<Value>| {
+            if let Some(name) = cur_name.take() {
+                if db.variable(&name).is_none() {
+                    db.set_variable(&name, core::mem::take(cur_vals));
+                } else {
+                    cur_vals.clear();
+                }
+            }
+        };
+        while pos < bytes.len() {
+            let Some((code, val, next)) = next_binary_raw(bytes, pos, wide) else {
+                break;
+            };
+            pos = next;
+            if code == 9 {
+                flush(db, &mut cur_name, &mut cur_vals);
+                if let BinaryRawValue::Bytes(raw) = val {
+                    let name = crate::db::caret(raw).trim_ascii().to_vec();
+                    if is_first_header {
+                        header_known_starts
+                            .entry(name.clone())
+                            .or_insert(tag_idx + 1);
+                    }
+                    cur_name = Some(name);
+                }
+            } else if cur_name.is_some() {
+                cur_vals.push(val.to_db_value(b"HEADER", code));
+            }
+            tag_idx += 1;
+        }
+        flush(db, &mut cur_name, &mut cur_vals);
+        return;
+    }
+    parse_dxf_header_record(
+        src,
+        range,
+        is_first_header,
+        db,
+        header_spans,
+        header_known_starts,
+    );
 }
 
 fn parse_dxf_header_record(
@@ -4149,11 +4859,91 @@ fn parse_dxf_header_record(
     }
 }
 
+fn decode_dxf_slice_mode(
+    src: &[u8],
+    range: core::ops::Range<usize>,
+    binary_wide: Option<bool>,
+) -> Option<(Vec<u8>, Vec<Value>)> {
+    if let Some(wide) = binary_wide {
+        return decode_binary_record_bytes(src.get(range)?, wide);
+    }
+    decode_dxf_slice(src, range)
+}
+
 fn decode_dxf_slice(src: &[u8], range: core::ops::Range<usize>) -> Option<(Vec<u8>, Vec<Value>)> {
     let base = range.start;
     let bytes = src.get(range)?;
     let rs = zumen_live::RecordSlice { base, bytes };
     decode_record_slice(&rs)
+}
+
+fn lift_plain_attrib_from_dxf_mode<'a>(
+    src: &'a [u8],
+    range: core::ops::Range<usize>,
+    binary_wide: Option<bool>,
+    cs: Charset,
+    record: u32,
+    tags: &mut Vec<RawTag<'a>>,
+) -> Option<PlainAttrib> {
+    if let Some(wide) = binary_wide {
+        let (kind, values) = decode_binary_record_bytes(src.get(range)?, wide)?;
+        let obj = Object {
+            kind,
+            section: Section::Entities,
+            values,
+            origin: Origin::Dxf {
+                record: record as usize,
+            },
+        };
+        return try_lift_plain_attrib(&&obj, cs, record, obj.origin, obj.handle());
+    }
+    lift_plain_attrib_from_dxf(src, range, cs, record, tags)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lift_plain_entity_from_dxf_mode<'a>(
+    src: &'a [u8],
+    range: core::ops::Range<usize>,
+    binary_wide: Option<bool>,
+    kind: &[u8],
+    cs: Charset,
+    record: u32,
+    attribs: Vec<PlainAttrib>,
+    raw_attrib_count: u32,
+    tags: &mut Vec<RawTag<'a>>,
+) -> Option<PlainLifted> {
+    if let Some(wide) = binary_wide {
+        let (decoded_kind, values) = decode_binary_record_bytes(src.get(range)?, wide)?;
+        let obj = Object {
+            kind: decoded_kind,
+            section: Section::Entities,
+            values,
+            origin: Origin::Dxf {
+                record: record as usize,
+            },
+        };
+        return try_lift_plain_entity(
+            kind,
+            &&obj,
+            Some(obj.values.as_slice()),
+            cs,
+            record,
+            obj.origin,
+            obj.handle(),
+            attribs,
+            raw_attrib_count,
+        );
+    }
+    lift_plain_entity_from_dxf(
+        src,
+        range,
+        kind,
+        cs,
+        record,
+        attribs,
+        raw_attrib_count,
+        tags,
+    )
 }
 
 fn lift_plain_attrib_from_dxf<'a>(

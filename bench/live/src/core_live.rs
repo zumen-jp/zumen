@@ -16,6 +16,9 @@ use zumen_jww::{Jww, JwwFile, JwwLive};
 use zumen_sdk::{Apply, Codec, Error, Lift};
 use zumen_sxf::{Sxf, SxfFile, SxfLive};
 
+#[path = "pure_diff.rs"]
+mod pure_diff;
+
 struct Probe<T> {
     result: Result<T, Error>,
     diagnostics: Vec<Diagnostic>,
@@ -613,24 +616,41 @@ fn measure(
 
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.len() >= 2 && args[0] == "generate-pure-diff" {
+        let out_dir = Path::new(&args[1]);
+        let counts: Vec<usize> = if args.len() == 2 {
+            vec![10_000, 100_000, 1_000_000]
+        } else {
+            args[2..]
+                .iter()
+                .map(|s| s.parse::<usize>().map_err(|_| "件数は正の整数".to_owned()))
+                .collect::<Result<_, _>>()?
+        };
+        return pure_diff::generate(out_dir, &counts);
+    }
     if args.len() < 2 || !args.len().is_multiple_of(2) {
-        return Err("使い方: core-live compare|measure|open <公開または合成の図面> [--threads 数] [--runs 数] [--decoded-mib 数] [--evidence-dir フォルダー]".to_owned());
+        return Err("使い方: core-live compare|measure|open <公開または合成の図面> [--threads 数] [--runs 数] [--decoded-mib 数] [--evidence-dir フォルダー] [--scenario default|pure-diff]".to_owned());
     }
     let mut threads = 1;
     let mut runs = 7;
     let mut decoded = 16 * 1024;
     let mut evidence = None;
+    let mut scenario = "default";
     for option in args[2..].as_chunks::<2>().0 {
         match option[0].as_str() {
             "--threads" => threads = option[1].parse().map_err(|_| "threads は正の整数")?,
             "--runs" => runs = option[1].parse().map_err(|_| "runs は正の整数")?,
             "--decoded-mib" => decoded = option[1].parse().map_err(|_| "decoded-mib は正の整数")?,
             "--evidence-dir" => evidence = Some(std::path::PathBuf::from(&option[1])),
+            "--scenario" => scenario = option[1].as_str(),
             _ => return Err(format!("知らない引数: {}", option[0])),
         }
     }
     if threads == 0 || runs == 0 || decoded == 0 {
         return Err("設定値は正の整数にする".to_owned());
+    }
+    if !matches!(scenario, "default" | "pure-diff") {
+        return Err("scenario は default / pure-diff".to_owned());
     }
     let path = Path::new(&args[1]);
     let extension = path
@@ -643,17 +663,22 @@ fn run() -> Result<(), String> {
     }
     let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
     println!(
-        "input\t{}\tbytes={}\tthreads={threads}\tdecoded_mib={decoded}",
+        "input\t{}\tbytes={}\tthreads={threads}\tdecoded_mib={decoded}\tscenario={scenario}",
         path.display(),
         bytes.len()
     );
-    match args[0].as_str() {
-        "compare" => {
+    match (args[0].as_str(), scenario) {
+        ("compare", "pure-diff") => {
+            let evidence = evidence.map(|dir| dir.join(path.file_stem().unwrap_or_default()));
+            pure_diff::compare(&extension, &bytes, threads, decoded, evidence.as_deref())
+        }
+        ("compare", _) => {
             let evidence = evidence.map(|dir| dir.join(path.file_stem().unwrap_or_default()));
             compare(&extension, &bytes, threads, decoded, evidence.as_deref())
         }
-        "measure" => measure(&extension, &bytes, threads, runs, decoded),
-        "open" => {
+        ("measure", "pure-diff") => pure_diff::measure(&extension, &bytes, threads, runs, decoded),
+        ("measure", _) => measure(&extension, &bytes, threads, runs, decoded),
+        ("open", _) => {
             let live = required(
                 probe(decoded, |cx| Live::open(&extension, &bytes, threads, cx)),
                 "live.open",

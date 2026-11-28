@@ -115,9 +115,70 @@ impl AcadDb {
         self.handles.get(&handle).copied()
     }
 
+    /// 末尾にオブジェクトを追加し、追加位置を返す（`AcadLive` の軽量 `shell_db` 更新用）
+    #[cfg(feature = "drawing")]
+    pub(crate) fn push_returning_pos(&mut self, object: Object) -> usize {
+        let pos = self.objects.len();
+        self.push(object);
+        pos
+    }
+
+    /// 末尾のオブジェクトを取り除いて返す（ハンドル索引も同期する）
+    #[cfg(feature = "drawing")]
+    pub(crate) fn pop_last(&mut self) -> Option<Object> {
+        let pos = self.objects.len().checked_sub(1)?;
+        let removed = self.objects.pop()?;
+        if let Some(handle) = removed.handle()
+            && self.handles.get(&handle) == Some(&pos)
+        {
+            self.handles.remove(&handle);
+        }
+        Some(removed)
+    }
+
+    /// `pos` 番目のオブジェクトを `object` に入れ替え、元のオブジェクトを返す（ハンドル索引を O(log M) で同期する）
+    #[cfg(feature = "drawing")]
+    pub(crate) fn swap_object(&mut self, pos: usize, object: Object) -> Option<Object> {
+        let slot = self.objects.get_mut(pos)?;
+        let old = core::mem::replace(slot, object);
+        let old_handle = old.handle();
+        let new_handle = self.objects.get(pos).and_then(Object::handle);
+        if old_handle != new_handle {
+            if let Some(h) = old_handle
+                && self.handles.get(&h) == Some(&pos)
+            {
+                self.handles.remove(&h);
+            }
+            if let Some(h) = new_handle {
+                self.handles.entry(h).or_insert(pos);
+            }
+        }
+        Some(old)
+    }
+
+    /// `pos` 番目のオブジェクトを空の墓標に置き換え、元のオブジェクトを返す（添字をずらさず O(log M) で取り消せる）
+    #[cfg(feature = "drawing")]
+    pub(crate) fn tombstone_at(&mut self, pos: usize) -> Option<Object> {
+        self.swap_object(
+            pos,
+            Object {
+                kind: Vec::new(),
+                section: Section::Other(Vec::new()),
+                values: Vec::new(),
+                origin: Origin::New,
+            },
+        )
+    }
+
     /// ヘッダーの変数を置く。同じ名前がすでにあれば置き換える
     pub fn set_variable(&mut self, name: &[u8], values: Vec<Value>) {
         self.variables.insert(name.to_vec(), values);
+    }
+
+    /// ヘッダーの変数を除く（取り消し用）
+    #[cfg(feature = "drawing")]
+    pub(crate) fn remove_variable(&mut self, name: &[u8]) -> Option<Vec<Value>> {
+        self.variables.remove(name)
     }
 
     /// ヘッダーの変数の値。なければ `None`

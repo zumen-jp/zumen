@@ -18,16 +18,19 @@ use zumen_sdk::{Codec, Error};
 
 use crate::db::{Data, Section, Value};
 use crate::dwg::single::{
-    DwgFastStep, DwgSingle, DwgSourceLayout, DwgSourceSpans, UpdatedDwgRecord,
+    DwgControlOp, DwgFastStep, DwgSingle, DwgSourceLayout, DwgSourceSpans, DwgTableNameOp,
+    DwgTableNames, UpdatedDwgRecord,
 };
 use crate::dwg::{Dwg, DwgFile};
+use crate::dxf::binary::encodable_tag;
 use crate::dxf::live_io::{
-    AppliedTagOp, OTag, OverlayRecord, Span, apply_tag_edits, decode_record, replay_tag_ops,
-    revert_tag_ops, save_dxf_overlay_with_cx,
+    AppliedTagOp, OTag, OverlayRecord, SaveOverlayError, Span, apply_tag_edits,
+    decode_binary_record, decode_record, replay_tag_ops, revert_tag_ops,
+    save_dxf_overlay_mode_with_cx,
 };
 use crate::dxf::{
-    Dxf, DxfFile, advance_handseed, diff_values, entity_extents, merge_extents, on_tag,
-    value_bytes, widen_extents,
+    Dxf, DxfFile, advance_handseed, diff_values, entity_extents, has_newline, merge_extents,
+    on_tag, value_bytes, widen_extents,
 };
 
 /// 常駐文書エンジンが開いている元の形式
@@ -41,7 +44,7 @@ pub enum LiveFormat {
     Dwg,
 }
 
-/// DXF ヘッダーのうち編集で変わりうる 5 変数の現在値
+/// DXF ヘッダーのうち編集で変わりうる変数の現在値
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DxfHeaderValues {
     /// `$EXTMIN`
@@ -54,6 +57,8 @@ pub struct DxfHeaderValues {
     pub pdmode: Option<Vec<Value>>,
     /// `$PDSIZE`
     pub pdsize: Option<Vec<Value>>,
+    /// 表の改名などで変わりうるその他のヘッダー変数（`$CLAYER`・`$CELTYPE`・`$TEXTSTYLE`・`$DIMSTYLE` 等）
+    pub extra: BTreeMap<Vec<u8>, Vec<Value>>,
 }
 
 /// ASCII DXF の 1 レコードに対する変更記録 `(record, applied_ops, before_edited_values, after_edited_values, created_overlay)`
@@ -68,6 +73,8 @@ pub struct DxfStepPatch {
     pub born_added: Vec<(u32, OverlayRecord, Vec<Value>)>,
     /// 削除されたレコード番号
     pub removed_records: Vec<u32>,
+    /// 新しく追加されたブロック定義の `(BLOCK_RECORD ハンドル, ENDBLK レコード番号)`
+    pub block_endblk_added: Vec<(u64, u32)>,
     /// 変更前のヘッダー変数
     pub before_header: DxfHeaderValues,
     /// 変更後のヘッダー変数
@@ -129,30 +136,46 @@ impl DxfStepPatch {
             .iter()
             .map(|(_, ov, vals)| 24 + overlay_logical_bytes(ov) + vals.len() * 24)
             .sum();
-        ops_bytes + born_bytes + self.removed_records.len() * 4 + 128
+        ops_bytes
+            + born_bytes
+            + self.removed_records.len() * 4
+            + self.block_endblk_added.len() * 16
+            + 128
     }
 }
 
-/// ASCII DXF のページ保持とレコード差分
+/// DXF（ASCII・バイナリ共通）のページ保持とレコード差分
 #[derive(Clone)]
 pub struct DxfLiveBacking {
-    /// 64 KiB ページ列に分割した元のバイト列
+    /// 64 KiB ページ列に分割した元のバイト列（バイナリ DXF では先頭センチネル以降の生バイト列）
     pub src: SourceBytes,
+    /// バイナリ DXF のときのグループ・コード幅（`Some(true)` = R13 以降 2 バイト、`Some(false)` = R12 1 バイト、`None` = ASCII）
+    pub binary_wide: Option<bool>,
     /// 元の各レコードの開始オフセット（`0..source_records`）
     pub record_starts: Vec<u32>,
     /// `EOF` の直後（トレーラーの開始オフセット）
     pub trailer_start: u32,
     /// `ENTITIES` セクションの最初の `ENDSEC` レコード番号
     pub entities_end_record: Option<u32>,
+    /// `BLOCKS` セクションの最初の `ENDSEC` レコード番号
+    pub blocks_end_record: Option<u32>,
+    /// `CLASSES` セクションの最初の `ENDSEC` レコード番号
+    pub classes_end_record: Option<u32>,
+    /// `OBJECTS` セクションの最初の `ENDSEC` レコード番号
+    pub objects_end_record: Option<u32>,
+    /// 各表（大文字の表名 `LAYER`・`LTYPE`・`STYLE`・`DIMSTYLE`・`BLOCK_RECORD`）の最初の `ENDTAB` レコード番号
+    pub table_end_records: BTreeMap<Vec<u8>, u32>,
+    /// `BLOCK_RECORD` ハンドルごとの一意な `ENDBLK` レコード番号
+    pub block_endblk_records: BTreeMap<u64, u32>,
     /// `HEADER` セクションの `SECTION` レコード番号
     pub header_record: Option<u32>,
-    /// `HEADER` レコードの元のスパン列
+    /// `HEADER` レコードの元のスパン列（ASCII のみ。バイナリは空）
     pub header_spans: Box<[Span]>,
     /// `HEADER` に元からあった全変数の開始タグ添字（名前のタグの次）
     pub header_known_starts: BTreeMap<Vec<u8>, usize>,
-    /// 編集で変わりうる 5 変数の初期値
+    /// 編集で変わりうる変数の初期値
     pub base_header: DxfHeaderValues,
-    /// 編集で変わりうる 5 変数の現在値
+    /// 編集で変わりうる変数の現在値
     pub header: DxfHeaderValues,
     /// 変更・追加されたレコードのタグ差分（`HEADER` 以外）
     pub overlay: BTreeMap<u32, OverlayRecord>,
@@ -160,9 +183,11 @@ pub struct DxfLiveBacking {
     pub gone: BTreeSet<u32>,
     /// 編集・追加済みレコードの現在の `Value` 列
     pub edited_values: BTreeMap<u32, Vec<Value>>,
+    /// 追加された生きているレコードのハンドルから仮想レコード番号への対応
+    pub born_by_handle: BTreeMap<u64, u32>,
     /// 次に割り当てる追加レコード番号
     pub next_born_record: u32,
-    /// 現在生きているオブジェクトの最大ハンドル（削除で厳密に減らしたいとき以外は単調でもよいが、元ファイルの全非モデル最大値も保持する）
+    /// 現在生きているオブジェクトの最大ハンドル（元ファイルの全非モデル最大値も保持する）
     pub non_model_max_handle: Option<u64>,
     /// 現在の全体最大ハンドルのキャッシュ
     pub current_max_handle: Option<u64>,
@@ -414,16 +439,57 @@ impl DxfLiveBacking {
                 inserted.entry(target).or_default().push(record);
             }
         }
-        let mut insertions = Vec::with_capacity(inserted.len());
-        let mut born = BTreeMap::new();
-        let mut count = 0_u32;
-        for (target, records) in inserted {
-            let removed_before = removed.partition_point(|&r| r < target) as u32;
-            for record in records {
-                let effective = target.checked_sub(removed_before)?.checked_add(count)?;
+        fn assign_born(
+            target: u32,
+            inserted: &BTreeMap<u32, Vec<u32>>,
+            base_target: u32,
+            removed_before: u32,
+            count: &mut u32,
+            born: &mut BTreeMap<u32, u32>,
+            visited: &mut BTreeSet<u32>,
+        ) -> Option<()> {
+            let Some(records) = inserted.get(&target) else {
+                return Some(());
+            };
+            for &record in records {
+                if !visited.insert(record) {
+                    continue;
+                }
+                assign_born(
+                    record,
+                    inserted,
+                    base_target,
+                    removed_before,
+                    count,
+                    born,
+                    visited,
+                )?;
+                let effective = base_target
+                    .checked_sub(removed_before)?
+                    .checked_add(*count)?;
                 born.insert(record, effective);
-                count = count.checked_add(1)?;
+                *count = count.checked_add(1)?;
             }
+            Some(())
+        }
+        let mut insertions = Vec::new();
+        let mut born = BTreeMap::new();
+        let mut visited = BTreeSet::new();
+        let mut count = 0_u32;
+        for &target in inserted.keys() {
+            if target >= source_records {
+                continue;
+            }
+            let removed_before = removed.partition_point(|&r| r < target) as u32;
+            assign_born(
+                target,
+                &inserted,
+                target,
+                removed_before,
+                &mut count,
+                &mut born,
+                &mut visited,
+            )?;
             insertions.push((target, count));
         }
         Some(DxfRecordMapper {
@@ -455,6 +521,30 @@ impl DxfLiveBacking {
         (start as usize)..(end as usize)
     }
 
+    /// 元のレコード `record` を `OverlayRecord` として展開する（ASCII・バイナリ両対応）
+    pub fn overlay_from_source(&self, record: u32) -> Option<OverlayRecord> {
+        if record >= self.source_records() {
+            return None;
+        }
+        let range = self.record_range(record);
+        match self.binary_wide {
+            Some(wide) => self
+                .src
+                .with_range(range, |rs| OverlayRecord::from_binary_slice(rs, wide)),
+            None => Some(self.src.with_range(range, OverlayRecord::from_slice)),
+        }
+    }
+
+    /// タグの値が現在の形式（ASCII の改行禁止・バイナリの型符号化）で書けるか
+    #[inline]
+    pub fn tag_value_encodable(&self, code: i16, value: &[u8]) -> bool {
+        if has_newline(value) {
+            return false;
+        }
+        self.binary_wide
+            .is_none_or(|wide| encodable_tag(wide, code, value))
+    }
+
     /// レコード `record` の現在の `(kind, values)` を 1 件だけ復号する
     pub fn decode_current(
         &self,
@@ -464,10 +554,16 @@ impl DxfLiveBacking {
         if self.gone.contains(&record) {
             return None;
         }
+        let decode_src = |rec: u32| -> Option<(Vec<u8>, Vec<Value>)> {
+            let range = self.record_range(rec);
+            match self.binary_wide {
+                Some(wide) => decode_binary_record(&self.src, range, wide),
+                None => decode_record(&self.src, range),
+            }
+        };
         if let Some(vals) = self.edited_values.get(&record) {
             let kind = if record < self.source_records() {
-                decode_record(&self.src, self.record_range(record))
-                    .map_or_else(|| fallback_kind.to_vec(), |(k, _)| k)
+                decode_src(record).map_or_else(|| fallback_kind.to_vec(), |(k, _)| k)
             } else if let Some(ov) = self.overlay.get(&record) {
                 ov.tags
                     .first()
@@ -479,23 +575,37 @@ impl DxfLiveBacking {
             return Some((kind, vals.clone()));
         }
         if record < self.source_records() {
-            decode_record(&self.src, self.record_range(record))
+            decode_src(record)
         } else {
             None
         }
     }
 
-    /// 新しいレコードのタグ列を組み立てる（符号化できない実数があればそのグループ・コードを `Err` で返す）
-    pub fn build_born_overlay(kind: &[u8], values: &[Value]) -> Result<OverlayRecord, i16> {
+    /// 新しいレコードのタグ列を組み立て、バイナリ DXF の符号化可能性と改行禁止も検査する
+    pub fn build_born_overlay_checked(
+        &self,
+        kind: &[u8],
+        values: &[Value],
+        insert_before: Option<u32>,
+    ) -> Result<OverlayRecord, i16> {
+        if !self.tag_value_encodable(0, kind) {
+            return Err(0);
+        }
         let mut tags = Vec::with_capacity(values.len().saturating_add(1));
         tags.push(OTag::added(0, kind.to_vec()));
         for val in values {
             let bytes = value_bytes(&val.data)
                 .map(|b| b.into_owned())
                 .ok_or(val.code)?;
+            if !self.tag_value_encodable(val.code, &bytes) {
+                return Err(val.code);
+            }
             tags.push(OTag::added(val.code, bytes));
         }
-        Ok(OverlayRecord::born(tags))
+        Ok(match insert_before {
+            Some(target) => OverlayRecord::born_before(target, tags),
+            None => OverlayRecord::born(tags),
+        })
     }
 
     /// 触れた・追加したモデル空間図形と最大ハンドルから、更新後のヘッダー変数を計算する
@@ -542,68 +652,107 @@ impl DxfLiveBacking {
     }
 
     /// `HEADER` の差分 `OverlayRecord` を現在の変数状態から組み立てる
-    fn build_header_overlay(&self) -> Result<Option<(u32, OverlayRecord)>, (u32, i16)> {
-        type TrackedVar<'a> = (&'a [u8], Option<&'a [Value]>, Option<&'a [Value]>);
-        type ChangedVar<'a> = (&'a [u8], Option<&'a [Value]>, &'a [Value]);
-        if self.header == self.base_header {
+    pub fn build_header_overlay(&self) -> Result<Option<(u32, OverlayRecord)>, (u32, i16)> {
+        self.build_header_overlay_for(&self.header)
+    }
+
+    /// 指定した変数状態 `header` に対する `HEADER` の差分 `OverlayRecord` を組み立てる（`DxfBacking` を複製しない）
+    pub fn build_header_overlay_for(
+        &self,
+        header: &DxfHeaderValues,
+    ) -> Result<Option<(u32, OverlayRecord)>, (u32, i16)> {
+        if *header == self.base_header {
             return Ok(None);
         }
         let Some(hdr_rec) = self.header_record else {
             return Ok(None);
         };
+        // `AcadDb::variables` は変数名の辞書順（BTreeMap）で並ぶため、同じ順序で変更分を集める
+        type VarChange<'a> = (Option<&'a [Value]>, &'a [Value]);
+        type TrackedVar<'a> = (&'a [u8], Option<&'a [Value]>, Option<&'a [Value]>);
+        let mut changed_map: BTreeMap<&[u8], VarChange<'_>> = BTreeMap::new();
         let tracked: [TrackedVar<'_>; 5] = [
             (
                 b"$EXTMAX",
                 self.base_header.extmax.as_deref(),
-                self.header.extmax.as_deref(),
+                header.extmax.as_deref(),
             ),
             (
                 b"$EXTMIN",
                 self.base_header.extmin.as_deref(),
-                self.header.extmin.as_deref(),
+                header.extmin.as_deref(),
             ),
             (
                 b"$HANDSEED",
                 self.base_header.handseed.as_deref(),
-                self.header.handseed.as_deref(),
+                header.handseed.as_deref(),
             ),
             (
                 b"$PDMODE",
                 self.base_header.pdmode.as_deref(),
-                self.header.pdmode.as_deref(),
+                header.pdmode.as_deref(),
             ),
             (
                 b"$PDSIZE",
                 self.base_header.pdsize.as_deref(),
-                self.header.pdsize.as_deref(),
+                header.pdsize.as_deref(),
             ),
         ];
-        // `AcadDb::variables` は変数名の辞書順（BTreeMap）で並ぶため、同じ順序で変更分を集める
-        let mut changed: Vec<ChangedVar<'_>> = Vec::new();
         for (name, base_vals, cur_vals) in tracked {
             if let Some(cur) = cur_vals
                 && base_vals != Some(cur)
             {
-                changed.push((name, base_vals, cur));
+                changed_map.insert(name, (base_vals, cur));
             }
         }
-        if changed.is_empty() {
+        for (name, cur) in &header.extra {
+            let base_vals = self.base_header.extra.get(name).map(Vec::as_slice);
+            if base_vals != Some(cur.as_slice()) {
+                changed_map.insert(name.as_slice(), (base_vals, cur.as_slice()));
+            }
+        }
+        if changed_map.is_empty() {
             return Ok(None);
         }
-        let mut ov = OverlayRecord::from_spans(&self.header_spans);
+        let mut ov = if let Some(wide) = self.binary_wide {
+            let range = self.record_range(hdr_rec);
+            self.src
+                .with_range(range, |rs| OverlayRecord::from_binary_slice(rs, wide))
+                .ok_or((hdr_rec, 0))?
+        } else {
+            OverlayRecord::from_spans(&self.header_spans)
+        };
         let mut end = ov.tags.len();
-        for &(name, _, cur) in &changed {
+        for (&name, &(_, cur)) in &changed_map {
             if !self.header_known_starts.contains_key(name) {
+                if !self.tag_value_encodable(9, name) {
+                    return Err((hdr_rec, 9));
+                }
                 ov.tags.insert(end, OTag::added(9, name.to_vec()));
                 end += 1;
                 let edits = diff_values(end, &[], cur).map_err(|code| (hdr_rec, code))?;
+                for edit in &edits {
+                    match edit {
+                        crate::dxf::TagEdit::Set { value, .. } => {
+                            if !self.tag_value_encodable(0, value) {
+                                return Err((hdr_rec, 0));
+                            }
+                        }
+                        crate::dxf::TagEdit::Insert { code, value, .. } => {
+                            if !self.tag_value_encodable(*code, value) {
+                                return Err((hdr_rec, *code));
+                            }
+                        }
+                        crate::dxf::TagEdit::Remove { .. } => {}
+                    }
+                }
                 let _ = apply_tag_edits(&mut ov.tags, edits);
                 end += cur.len();
             }
         }
-        let mut known: Vec<(usize, &[Value], &[Value])> = changed
+        let mut known: Vec<(usize, &[Value], &[Value])> = changed_map
             .iter()
-            .filter_map(|&(name, base_vals, cur)| {
+            .filter_map(|(&name, &(base_vals, cur))| {
                 let &start = self.header_known_starts.get(name)?;
                 Some((start, base_vals.unwrap_or(&[]), cur))
             })
@@ -611,6 +760,22 @@ impl DxfLiveBacking {
         known.sort_by_key(|&(start, ..)| core::cmp::Reverse(start));
         for (start, old, new) in known {
             let edits = diff_values(start, old, new).map_err(|code| (hdr_rec, code))?;
+            for edit in &edits {
+                match edit {
+                    crate::dxf::TagEdit::Set { at, value } => {
+                        let code = ov.tags.get(*at).map_or(0, |t| t.code);
+                        if !self.tag_value_encodable(code, value) {
+                            return Err((hdr_rec, code));
+                        }
+                    }
+                    crate::dxf::TagEdit::Insert { code, value, .. } => {
+                        if !self.tag_value_encodable(*code, value) {
+                            return Err((hdr_rec, *code));
+                        }
+                    }
+                    crate::dxf::TagEdit::Remove { .. } => {}
+                }
+            }
             let _ = apply_tag_edits(&mut ov.tags, edits);
         }
         Ok(Some((hdr_rec, ov)))
@@ -619,9 +784,10 @@ impl DxfLiveBacking {
     /// 1 段階分のパッチを確定させる
     pub fn commit_patch(&mut self, patch: &DxfStepPatch) {
         for (rec, ops, _, after_vals, _) in &patch.record_ops {
-            if !self.overlay.contains_key(rec) && *rec < self.source_records() {
-                let range = self.record_range(*rec);
-                let ov = self.src.with_range(range, OverlayRecord::from_slice);
+            if !self.overlay.contains_key(rec)
+                && *rec < self.source_records()
+                && let Some(ov) = self.overlay_from_source(*rec)
+            {
                 self.overlay.insert(*rec, ov);
             }
             if let Some(ov) = self.overlay.get_mut(rec) {
@@ -630,6 +796,14 @@ impl DxfLiveBacking {
             self.edited_values.insert(*rec, after_vals.clone());
         }
         for (rec, ov, vals) in &patch.born_added {
+            let kind = ov
+                .tags
+                .first()
+                .and_then(|t| t.edited.as_deref())
+                .unwrap_or(b"");
+            if let Some(h) = crate::db::handle_of_values(kind, vals) {
+                self.born_by_handle.insert(h, *rec);
+            }
             self.overlay.insert(*rec, ov.clone());
             self.edited_values.insert(*rec, vals.clone());
             self.gone.remove(rec);
@@ -638,7 +812,25 @@ impl DxfLiveBacking {
             }
         }
         for &rec in &patch.removed_records {
+            if rec >= self.source_records()
+                && let Some(vals) = self.edited_values.get(&rec)
+            {
+                let kind = self
+                    .overlay
+                    .get(&rec)
+                    .and_then(|ov| ov.tags.first())
+                    .and_then(|t| t.edited.as_deref())
+                    .unwrap_or(b"");
+                if let Some(h) = crate::db::handle_of_values(kind, vals)
+                    && self.born_by_handle.get(&h) == Some(&rec)
+                {
+                    self.born_by_handle.remove(&h);
+                }
+            }
             self.gone.insert(rec);
+        }
+        for &(block_h, endblk_rec) in &patch.block_endblk_added {
+            self.block_endblk_records.insert(block_h, endblk_rec);
         }
         self.header = patch.after_header.clone();
         self.current_max_handle = patch.after_max_handle;
@@ -646,10 +838,36 @@ impl DxfLiveBacking {
 
     /// 1 段階分のパッチを取り消す
     pub fn undo_patch(&mut self, patch: &DxfStepPatch) {
+        for &(block_h, _) in patch.block_endblk_added.iter().rev() {
+            self.block_endblk_records.remove(&block_h);
+        }
         for &rec in patch.removed_records.iter().rev() {
             self.gone.remove(&rec);
+            if rec >= self.source_records()
+                && let Some(vals) = self.edited_values.get(&rec)
+            {
+                let kind = self
+                    .overlay
+                    .get(&rec)
+                    .and_then(|ov| ov.tags.first())
+                    .and_then(|t| t.edited.as_deref())
+                    .unwrap_or(b"");
+                if let Some(h) = crate::db::handle_of_values(kind, vals) {
+                    self.born_by_handle.insert(h, rec);
+                }
+            }
         }
-        for (rec, _, _) in patch.born_added.iter().rev() {
+        for (rec, ov, vals) in patch.born_added.iter().rev() {
+            let kind = ov
+                .tags
+                .first()
+                .and_then(|t| t.edited.as_deref())
+                .unwrap_or(b"");
+            if let Some(h) = crate::db::handle_of_values(kind, vals)
+                && self.born_by_handle.get(&h) == Some(rec)
+            {
+                self.born_by_handle.remove(&h);
+            }
             self.overlay.remove(rec);
             self.edited_values.remove(rec);
             self.gone.remove(rec);
@@ -676,7 +894,7 @@ impl DxfLiveBacking {
         self.current_max_handle = patch.before_max_handle;
     }
 
-    /// 現在の状態を ASCII DXF バイト列として書き出す（[`DxfFile::apply`] と 1 バイト単位で一致）
+    /// 現在の状態を DXF（ASCII またはバイナリ）バイト列として書き出す（[`DxfFile::apply`] と 1 バイト単位で一致）
     pub fn save(&self, cx: &mut Cx<'_>) -> Result<Vec<u8>, Error> {
         let header_ov = self.build_header_overlay().map_err(|(rec, code)| {
             cx.report(on_tag(codes::DXF_REAL_UNSUPPORTED, rec as usize, code));
@@ -702,7 +920,7 @@ impl DxfLiveBacking {
         if let Some((hdr_rec, ov)) = header_ov {
             combined.insert(hdr_rec, ov);
         }
-        save_dxf_overlay_with_cx(
+        save_dxf_overlay_mode_with_cx(
             cx,
             &self.src,
             source_records,
@@ -710,10 +928,14 @@ impl DxfLiveBacking {
             &combined,
             &self.gone,
             self.entities_end_record,
+            self.binary_wide,
         )
-        .map_err(|stop| {
-            cx.report(stop.to_diagnostic());
-            Error::Stopped(stop)
+        .map_err(|err| match err {
+            SaveOverlayError::Stopped(stop) => {
+                cx.report(stop.to_diagnostic());
+                Error::Stopped(stop)
+            }
+            SaveOverlayError::Invalid => Error::Invalid,
         })
     }
 }
@@ -738,12 +960,16 @@ pub struct DwgBornRecord {
     pub handle: u64,
     /// 種別名
     pub kind: Vec<u8>,
+    /// セクション
+    pub section: Section,
     /// ラジアン往復後の現在の `Value` 列
     pub values: Vec<Value>,
     /// 現在の符号化済みレコードバイト列
     pub encoded: Vec<u8>,
-    /// モデル空間の図形か
-    pub in_model: bool,
+    /// 既存の `BLOCK_RECORD` に所有させるならそのハンドル
+    pub adopt_block: Option<u64>,
+    /// 表コントロールへの追加操作を伴うなら `(control_handle, type_code)`
+    pub control_op: Option<(u64, u16)>,
 }
 
 /// DWG の 1 回の高速 `apply` が残すデータ（取り消し・やり直しと全体を書く保存の両方に使う）
@@ -753,10 +979,16 @@ pub struct DwgStepPatch {
     pub step_updated: Vec<UpdatedDwgRecord>,
     /// 全体を書く保存用の削除ハンドル集合
     pub step_removed_handles: BTreeSet<u64>,
-    /// 全体を書く保存用の削除モデル空間ハンドル集合
-    pub step_removed_model_handles: BTreeSet<u64>,
-    /// 全体を書く保存用の追加レコード `(handle, encoded, in_model)`
-    pub step_added: Vec<(u64, Vec<u8>, bool)>,
+    /// 全体を書く保存用のブロック別削除ハンドル集合（`BLOCK_RECORD` ハンドル -> 削除図形ハンドル集合）
+    pub step_removed_by_block: BTreeMap<u64, BTreeSet<u64>>,
+    /// 全体を書く保存用の追加レコード `(handle, encoded, adopt_block)`
+    pub step_added: Vec<(u64, Vec<u8>, Option<u64>)>,
+    /// 全体を書く保存用の表コントロール操作（削除→追加の順）
+    pub step_control_ops: Vec<DwgControlOp>,
+    /// 表レコード名の追加・改名・削除（`DwgSingle` と再現時の名前索引の更新に使う）
+    pub step_table_name_ops: Vec<DwgTableNameOp>,
+    /// 直接の所有者ハンドルごとの子オブジェクト数増減
+    pub owner_count_deltas: Vec<(u64, i32)>,
     /// 全体を書く保存用の新 `$HANDSEED`（この段階で追加があったときのみ `Some`）
     pub step_new_seed: Option<u64>,
     /// 全体を書く保存用の `PDMODE` 更新
@@ -770,9 +1002,7 @@ pub struct DwgStepPatch {
     pub born_diffs: Vec<(u32, Option<DwgBornRecord>, DwgBornRecord)>,
     /// 削除されたレコード番号
     pub removed_records: Vec<u32>,
-    /// 削除されたモデル空間ハンドル
-    pub removed_model_handles: Vec<u64>,
-    /// 変更前後の `(handseed, point_mode, point_size, max_handle)`
+    /// 変更前の `(handseed, point_mode, point_size, max_handle)`
     pub before_meta: (Option<u64>, Option<i16>, Option<f64>, Option<u64>),
     /// 変更後の `(handseed, point_mode, point_size, max_handle)`
     pub after_meta: (Option<u64>, Option<i16>, Option<f64>, Option<u64>),
@@ -808,7 +1038,27 @@ impl DwgStepPatch {
                     + a.values.len() * 24
             })
             .sum();
-        u_bytes + p_bytes + b_bytes + self.removed_records.len() * 12 + 128
+        let name_bytes: usize = self
+            .step_table_name_ops
+            .iter()
+            .map(|op| {
+                32 + op.before.as_ref().map_or(0, Vec::len) + op.after.as_ref().map_or(0, Vec::len)
+            })
+            .sum();
+        let rem_block_bytes: usize = self
+            .step_removed_by_block
+            .values()
+            .map(|s| 32 + s.len() * 8)
+            .sum();
+        u_bytes
+            + p_bytes
+            + b_bytes
+            + name_bytes
+            + rem_block_bytes
+            + self.step_control_ops.len() * 24
+            + self.owner_count_deltas.len() * 16
+            + self.removed_records.len() * 12
+            + 128
     }
 }
 
@@ -817,16 +1067,24 @@ impl DwgStepPatch {
 pub struct DwgLiveBacking {
     /// 開いた時点の `DwgFile`
     pub base_file: DwgFile,
-    /// 単一レコード復号・符号化索引
+    /// 単一レコード復号・符号化索引（現在の表名変更を反映済み）
     pub single: DwgSingle,
+    /// 開いた時点の表名索引（複数ステップの再現・出所計算の起点）
+    pub base_table_names: DwgTableNames,
     /// 変更された既存レコード
     pub patched: BTreeMap<u32, DwgRecordPatch>,
     /// 追加されたレコード（キーは `source_records..` の仮想レコード番号）
     pub born: BTreeMap<u32, DwgBornRecord>,
+    /// 追加された生きているレコードのハンドルから仮想レコード番号への対応
+    pub born_by_handle: BTreeMap<u64, u32>,
     /// 削除されたレコード番号（既存・追加の両方）
     pub gone: BTreeSet<u32>,
-    /// 削除された既存のモデル空間図形のハンドル集合
-    pub removed_base_model_handles: BTreeSet<u64>,
+    /// 削除された既存の図形のブロック別ハンドル集合（`save_compact` 用）
+    pub removed_base_by_block: BTreeMap<u64, BTreeSet<u64>>,
+    /// 削除された既存の表レコードのコントロール別ハンドル集合（`save_compact` 用）
+    pub removed_base_controls: BTreeMap<(u64, u16), BTreeSet<u64>>,
+    /// 直接の所有者ハンドルごとの子オブジェクト数増減
+    pub owner_count_deltas: BTreeMap<u64, i32>,
     /// 現在の `HANDSEED`
     pub handseed: Option<u64>,
     /// 変更された `PDMODE`（未変更なら `None`）
@@ -916,8 +1174,7 @@ impl DwgLiveBacking {
             return copy_dwg_record(&p.kind, &p.section, &p.encoded, &p.values, cx).map(Some);
         }
         if let Some(b) = self.born.get(&record) {
-            return copy_dwg_record(&b.kind, &Section::Entities, &b.encoded, &b.values, cx)
-                .map(Some);
+            return copy_dwg_record(&b.kind, &b.section, &b.encoded, &b.values, cx).map(Some);
         }
         let rec_usize = record as usize;
         let Some(obj) = self
@@ -932,12 +1189,49 @@ impl DwgLiveBacking {
         Ok(Some((obj.kind, obj.section, enc, obj.values)))
     }
 
+    /// 生きているハンドル `handle` の DWG 型番号を返す（表コントロールやブロック検証用）
+    pub fn live_type_code(&self, handle: u64) -> Option<u16> {
+        if let Some(&born_rec) = self.born_by_handle.get(&handle)
+            && !self.gone.contains(&born_rec)
+            && let Some(b) = self.born.get(&born_rec)
+        {
+            return DwgSingle::table_type_code(&b.kind);
+        }
+        let base_rec = self.single.record_of_handle(handle)?;
+        if self.gone.contains(&(base_rec as u32)) {
+            return None;
+        }
+        self.base_file
+            .entry_summary(base_rec)
+            .map(|(_, type_code, _, _)| type_code)
+    }
+
+    /// ハンドル `handle` が現在生きているレコード（元ファイルまたは追加済み）にあるか
+    pub fn is_alive_handle(&self, handle: u64) -> bool {
+        self.live_record_of_handle(handle).is_some()
+    }
+
+    /// ハンドル `handle` の現在生きているレコード番号（元ファイルまたは仮想番号）を返す
+    pub fn live_record_of_handle(&self, handle: u64) -> Option<u32> {
+        if let Some(&born_rec) = self.born_by_handle.get(&handle)
+            && !self.gone.contains(&born_rec)
+        {
+            return Some(born_rec);
+        }
+        let base = u32::try_from(self.single.record_of_handle(handle)?).ok()?;
+        (!self.gone.contains(&base)).then_some(base)
+    }
+
     /// 1 段階分のパッチを確定させる（新しい編集のとき、`is_redo` が偽なら後ろの段階を切り詰めて積む）
     pub fn commit_patch(&mut self, patch: &DwgStepPatch, is_redo: bool) {
+        for op in &patch.step_table_name_ops {
+            self.single.apply_table_name_op(op);
+        }
         for (rec, _, after) in &patch.patched_diffs {
             self.patched.insert(*rec, after.clone());
         }
         for (rec, _, after) in &patch.born_diffs {
+            self.born_by_handle.insert(after.handle, *rec);
             self.born.insert(*rec, after.clone());
             self.gone.remove(rec);
             if *rec >= self.next_born_record {
@@ -945,15 +1239,52 @@ impl DwgLiveBacking {
             }
         }
         for &rec in &patch.removed_records {
+            if let Some(b) = self.born.get(&rec)
+                && self.born_by_handle.get(&b.handle) == Some(&rec)
+            {
+                self.born_by_handle.remove(&b.handle);
+            }
             self.gone.insert(rec);
         }
-        for &h in &patch.removed_model_handles {
-            if self
-                .single
-                .record_of_handle(h)
-                .is_some_and(|r| (r as u32) < self.source_records())
+        let source_records = self.source_records();
+        for (&block_h, handles) in &patch.step_removed_by_block {
+            for &h in handles {
+                if self
+                    .single
+                    .record_of_handle(h)
+                    .is_some_and(|r| (r as u32) < source_records)
+                {
+                    self.removed_base_by_block
+                        .entry(block_h)
+                        .or_default()
+                        .insert(h);
+                }
+            }
+        }
+        for op in &patch.step_control_ops {
+            if !op.add
+                && self
+                    .single
+                    .record_of_handle(op.entry_handle)
+                    .is_some_and(|r| (r as u32) < source_records)
             {
-                self.removed_base_model_handles.insert(h);
+                self.removed_base_controls
+                    .entry((op.control_handle, op.type_code))
+                    .or_default()
+                    .insert(op.entry_handle);
+            }
+        }
+        for &(owner_h, delta) in &patch.owner_count_deltas {
+            let next = self
+                .owner_count_deltas
+                .get(&owner_h)
+                .copied()
+                .unwrap_or(0)
+                .saturating_add(delta);
+            if next == 0 {
+                self.owner_count_deltas.remove(&owner_h);
+            } else {
+                self.owner_count_deltas.insert(owner_h, next);
             }
         }
         let (seed, pmode, psize, max_h) = patch.after_meta;
@@ -972,18 +1303,58 @@ impl DwgLiveBacking {
 
     /// 1 段階分のパッチを取り消す
     pub fn undo_patch(&mut self, patch: &DwgStepPatch) {
-        for &h in patch.removed_model_handles.iter().rev() {
-            self.removed_base_model_handles.remove(&h);
+        for &(owner_h, delta) in patch.owner_count_deltas.iter().rev() {
+            let next = self
+                .owner_count_deltas
+                .get(&owner_h)
+                .copied()
+                .unwrap_or(0)
+                .saturating_sub(delta);
+            if next == 0 {
+                self.owner_count_deltas.remove(&owner_h);
+            } else {
+                self.owner_count_deltas.insert(owner_h, next);
+            }
+        }
+        for op in patch.step_control_ops.iter().rev() {
+            if !op.add
+                && let Some(set) = self
+                    .removed_base_controls
+                    .get_mut(&(op.control_handle, op.type_code))
+            {
+                set.remove(&op.entry_handle);
+                if set.is_empty() {
+                    self.removed_base_controls
+                        .remove(&(op.control_handle, op.type_code));
+                }
+            }
+        }
+        for (&block_h, handles) in patch.step_removed_by_block.iter().rev() {
+            if let Some(set) = self.removed_base_by_block.get_mut(&block_h) {
+                for &h in handles {
+                    set.remove(&h);
+                }
+                if set.is_empty() {
+                    self.removed_base_by_block.remove(&block_h);
+                }
+            }
         }
         for &rec in patch.removed_records.iter().rev() {
             self.gone.remove(&rec);
+            if let Some(b) = self.born.get(&rec) {
+                self.born_by_handle.insert(b.handle, rec);
+            }
         }
-        for (rec, before, _) in patch.born_diffs.iter().rev() {
+        for (rec, before, after) in patch.born_diffs.iter().rev() {
             match before {
                 Some(prev) => {
+                    self.born_by_handle.insert(prev.handle, *rec);
                     self.born.insert(*rec, prev.clone());
                 }
                 None => {
+                    if self.born_by_handle.get(&after.handle) == Some(rec) {
+                        self.born_by_handle.remove(&after.handle);
+                    }
                     self.born.remove(rec);
                 }
             }
@@ -997,6 +1368,9 @@ impl DwgLiveBacking {
                     self.patched.remove(rec);
                 }
             }
+        }
+        for op in patch.step_table_name_ops.iter().rev() {
+            self.single.revert_table_name_op(op);
         }
         let (seed, pmode, psize, max_h) = patch.before_meta;
         self.handseed = seed;
@@ -1025,19 +1399,25 @@ impl DwgLiveBacking {
         if self.step_cursor == 0 {
             return Ok(None);
         }
+        let active = self.steps.get(..self.step_cursor).unwrap_or_default();
+        let has_table_ops = active.iter().any(|s| !s.step_table_name_ops.is_empty());
+        let mut tables = has_table_ops.then(|| self.base_table_names.clone());
         let mut layout = DwgSourceLayout::new(&self.base_file, cx)?;
-        for step in self.steps.get(..self.step_cursor).unwrap_or_default() {
+        for step in active {
             self.single.apply_layout_step(
                 &mut layout,
                 DwgFastStep {
                     updated: &step.step_updated,
                     removed: &step.step_removed_handles,
-                    removed_model: &step.step_removed_model_handles,
+                    removed_by_block: &step.step_removed_by_block,
                     added: &step.step_added,
+                    control_ops: &step.step_control_ops,
+                    table_name_ops: &step.step_table_name_ops,
                     seed: step.step_new_seed,
                     point_mode: step.step_point_mode,
                     point_size: step.step_point_size,
                 },
+                tables.as_mut(),
                 cx,
             )?;
         }
@@ -1049,17 +1429,24 @@ impl DwgLiveBacking {
 
     fn replay_file(&self, cx: &mut Cx<'_>) -> Result<DwgFile, Error> {
         let active = self.steps.get(..self.step_cursor).unwrap_or_default();
+        let has_table_ops = active.iter().any(|s| !s.step_table_name_ops.is_empty());
+        let mut tables = has_table_ops.then(|| self.base_table_names.clone());
         let mut file = self.base_file.snapshot(cx)?;
         for step in active {
             self.single.apply_fast_step(
                 &mut file,
-                &step.step_updated,
-                &step.step_removed_handles,
-                &step.step_removed_model_handles,
-                &step.step_added,
-                step.step_new_seed,
-                step.step_point_mode,
-                step.step_point_size,
+                DwgFastStep {
+                    updated: &step.step_updated,
+                    removed: &step.step_removed_handles,
+                    removed_by_block: &step.step_removed_by_block,
+                    added: &step.step_added,
+                    control_ops: &step.step_control_ops,
+                    table_name_ops: &step.step_table_name_ops,
+                    seed: step.step_new_seed,
+                    point_mode: step.step_point_mode,
+                    point_size: step.step_point_size,
+                },
+                tables.as_mut(),
                 cx,
             )?;
         }
@@ -1068,6 +1455,18 @@ impl DwgLiveBacking {
 
     /// 後ろに足す（畳み込み）保存。複数段階の変更を 1 回のトランザクションとして書き出し、中間リビジョンを省く
     pub fn save_compact(&self, cx: &mut Cx<'_>) -> Result<Vec<u8>, Error> {
+        let active = self.steps.get(..self.step_cursor).unwrap_or_default();
+        let touches_born_block = active.iter().any(|step| {
+            step.step_removed_by_block
+                .keys()
+                .any(|&bh| self.single.record_of_handle(bh).is_none())
+                || step.step_added.iter().any(|&(_, _, adopt)| {
+                    adopt.is_some_and(|bh| self.single.record_of_handle(bh).is_none())
+                })
+        });
+        if touches_born_block {
+            return self.save(cx);
+        }
         let source_records = self.source_records();
         let mut staged: BTreeMap<usize, Vec<u8>> = BTreeMap::new();
         for (&rec, patch) in &self.patched {
@@ -1081,10 +1480,29 @@ impl DwgLiveBacking {
                 removed_records.insert(rec as usize);
             }
         }
-        let mut added: Vec<(u64, Vec<u8>, bool)> = Vec::new();
+        let mut control_ops: Vec<DwgControlOp> = Vec::new();
+        for (&(control_handle, type_code), handles) in &self.removed_base_controls {
+            for &entry_handle in handles {
+                control_ops.push(DwgControlOp {
+                    control_handle,
+                    type_code,
+                    add: false,
+                    entry_handle,
+                });
+            }
+        }
+        let mut added: Vec<(u64, Vec<u8>, Option<u64>)> = Vec::new();
         for (&rec, b) in &self.born {
             if !self.gone.contains(&rec) {
-                added.push((b.handle, b.encoded.clone(), b.in_model));
+                added.push((b.handle, b.encoded.clone(), b.adopt_block));
+                if let Some((control_handle, type_code)) = b.control_op {
+                    control_ops.push(DwgControlOp {
+                        control_handle,
+                        type_code,
+                        add: true,
+                        entry_handle: b.handle,
+                    });
+                }
             }
         }
         let new_seed = match (self.single.handle_seed(), self.handseed) {
@@ -1095,8 +1513,9 @@ impl DwgLiveBacking {
             &self.base_file,
             &staged,
             &removed_records,
-            &self.removed_base_model_handles,
+            &self.removed_base_by_block,
             &added,
+            &control_ops,
             new_seed,
             self.point_mode_override,
             self.point_size_override,
@@ -1109,10 +1528,10 @@ impl DwgLiveBacking {
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone)]
 pub enum LiveBacking {
-    /// ASCII DXF
-    AsciiDxf(DxfLiveBacking),
-    /// バイナリ DXF
-    BinaryDxf(DxfFile),
+    /// DXF（ASCII・バイナリ共通のページ保持と純差分経路）
+    Dxf(DxfLiveBacking),
+    /// 先頭非 0 タグや 4 GiB 超などのフォールバック DXF
+    FallbackDxf(DxfFile),
     /// DWG
     Dwg(DwgLiveBacking),
 }
@@ -1121,8 +1540,20 @@ impl LiveBacking {
     /// 開いている形式種別
     pub const fn format(&self) -> LiveFormat {
         match self {
-            Self::AsciiDxf(_) => LiveFormat::AsciiDxf,
-            Self::BinaryDxf(_) => LiveFormat::BinaryDxf,
+            Self::Dxf(dxf) => {
+                if dxf.binary_wide.is_some() {
+                    LiveFormat::BinaryDxf
+                } else {
+                    LiveFormat::AsciiDxf
+                }
+            }
+            Self::FallbackDxf(file) => {
+                if file.is_binary() {
+                    LiveFormat::BinaryDxf
+                } else {
+                    LiveFormat::AsciiDxf
+                }
+            }
             Self::Dwg(_) => LiveFormat::Dwg,
         }
     }
@@ -1130,8 +1561,8 @@ impl LiveBacking {
     /// 全体を書く保存
     pub fn save(&self, cx: &mut Cx<'_>) -> Result<Vec<u8>, Error> {
         match self {
-            Self::AsciiDxf(dxf) => dxf.save(cx),
-            Self::BinaryDxf(file) => {
+            Self::Dxf(dxf) => dxf.save(cx),
+            Self::FallbackDxf(file) => {
                 let mut out = Vec::new();
                 Dxf::write(file, &mut out, cx)?;
                 Ok(out)
@@ -1143,8 +1574,8 @@ impl LiveBacking {
     /// 後ろに足す保存（DWG では 1 トランザクションに畳んで書き出し、DXF では `save` と同じバイト列を返す）
     pub fn save_compact(&self, cx: &mut Cx<'_>) -> Result<Vec<u8>, Error> {
         match self {
-            Self::AsciiDxf(dxf) => dxf.save(cx),
-            Self::BinaryDxf(file) => {
+            Self::Dxf(dxf) => dxf.save(cx),
+            Self::FallbackDxf(file) => {
                 let mut out = Vec::new();
                 Dxf::write(file, &mut out, cx)?;
                 Ok(out)
@@ -1292,9 +1723,11 @@ mod tests {
                     DwgBornRecord {
                         handle: 1,
                         kind: expected.0.clone(),
+                        section: expected.1.clone(),
                         encoded: expected.2.clone(),
                         values: expected.3.clone(),
-                        in_model: true,
+                        adopt_block: backing.single.model_owner(),
+                        control_op: None,
                     },
                 );
                 check_current_record_budget(&backing, born, &expected);
@@ -1418,6 +1851,7 @@ mod tests {
             )],
             born_added: vec![(1, OverlayRecord::born(tags), Vec::new())],
             removed_records: Vec::new(),
+            block_endblk_added: Vec::new(),
             before_header: DxfHeaderValues::default(),
             after_header: DxfHeaderValues::default(),
             before_max_handle: None,

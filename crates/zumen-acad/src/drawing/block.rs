@@ -116,7 +116,7 @@ impl Lifter<'_> {
     /// BLOCK と中身の図形を、空間 `space` の記号の定義にする。空間のブロックなら `None`。中身の図形のうち
     /// 移せないものは、その図形を指す診断を返し、定義は移す
     #[allow(clippy::too_many_arguments)]
-    fn definition(
+    pub(super) fn definition(
         &self,
         db: &AcadDb,
         block: &Object,

@@ -44,19 +44,19 @@ const DIMENSIONED: [&[u8]; 5] = [
 ];
 
 /// 寸法スタイルの表のレコードか
-pub(super) fn is_dimension_style(object: &Object) -> bool {
+pub(crate) fn is_dimension_style(object: &Object) -> bool {
     object.section == Section::Tables && object.kind == b"DIMSTYLE"
 }
 
 /// 名前を変えられず、除けない寸法スタイル（Standard）か。`$` を持つ名前は、寸法の種類ごとの子の寸法スタイル
 /// なので、これも変えない
-pub(super) fn fixed_name(name: &[u8]) -> bool {
+pub(crate) fn fixed_name(name: &[u8]) -> bool {
     name.eq_ignore_ascii_case(b"Standard") || name.contains(&b'$')
 }
 
 /// 名前 `name` の寸法スタイルの、寸法の種類ごとの子の寸法スタイル（`name$0` など）が、名前の一覧 `names`
 /// （小文字）にあるか
-pub(super) fn has_children<'n>(
+pub(crate) fn has_children<'n>(
     mut names: impl Iterator<Item = &'n Vec<u8>>,
     name: &[u8],
     charset: Charset,
@@ -72,7 +72,7 @@ pub(super) fn has_children<'n>(
 /// DXF か。そこでは 5 はハンドルでなく、既定の矢印を表す空の名前を書き、両端を別にするフラグ（173。DIMSAH）を
 /// 0 にして残す。AutoCAD は、R12 の DXF の寸法スタイルに 5 と 173 の両方がないと図面を開かない（#895 の実機の
 /// 観測。仕様には書かれていない推定）
-pub(super) fn template(object: &Object, named_arrows: bool) -> Vec<Value> {
+pub(crate) fn template(object: &Object, named_arrows: bool) -> Vec<Value> {
     let mut values = Vec::new();
     let mut depth = 0usize;
     for value in &object.values {
@@ -103,12 +103,12 @@ pub(super) fn template(object: &Object, named_arrows: bool) -> Vec<Value> {
 }
 
 /// ブロックのレコードの名前から、そのハンドルを引く
-pub(super) type Blocks<'a> = &'a dyn Fn(&str) -> Option<u64>;
+pub(crate) type Blocks<'a> = &'a dyn Fn(&str) -> Option<u64>;
 
 /// レコードの値 `values` に、寸法スタイル `style` の名前と定義を書く。`was` は置き換える元のレコードと寸法
 /// スタイル（足すなら `None`）。`blocks` は、ブロックのレコードのハンドルを書けるとき（R2000 からの DXF）、
 /// 名前からそのハンドルを引く。書けない値なら `None`
-pub(super) fn write(
+pub(crate) fn write(
     born: &Born,
     values: &mut Vec<Value>,
     style: &DimensionStyle,
@@ -370,7 +370,7 @@ pub(super) fn referenced(
 
 /// 除ける寸法スタイルのレコードか。Standard・子の寸法スタイル・外部参照に依るものと、ハンドルを持たない
 /// レコードは除かない。拡張辞書は一緒に除く（決定 0170）
-pub(super) fn removable(record: &Object) -> bool {
+pub(crate) fn removable(record: &Object) -> bool {
     matches!(record.first(2), Some(Data::Text(name)) if !fixed_name(name))
         && !external(record)
         && record.handle().is_some_and(|handle| handle != 0)

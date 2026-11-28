@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use zumen_base::{Code, Cx, Diagnostic, Kind, Ref, SpecRef, codes};
 
 use crate::db::ViewError;
-mod binary;
+pub(crate) mod binary;
 mod family;
 #[cfg(feature = "drawing")]
 pub mod live_io;
@@ -167,7 +167,7 @@ impl DxfFile {
     }
 
     /// バイナリの DXF か
-    pub fn is_binary(&self) -> bool {
+    pub const fn is_binary(&self) -> bool {
         self.binary.is_some()
     }
 

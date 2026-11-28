@@ -999,10 +999,10 @@ pub(super) fn default_lighting() -> (Vec<u8>, usize) {
 }
 
 /// 表のレコードの `code` の UCS のハンドル。なければ 0。図面にある UCS を指さなければ `None`
-pub(super) fn ucs_handle(db: &AcadDb, object: &Object, code: i16) -> Option<u64> {
+pub(super) fn ucs_handle(db: &impl WriteDb, object: &Object, code: i16) -> Option<u64> {
     match object.values.iter().find(|value| value.code == code) {
         Some(value) => match value.data {
-            Data::Handle(h) => (db.get(h)?.kind == b"UCS").then_some(h),
+            Data::Handle(h) => (db.get_object(h)?.kind == b"UCS").then_some(h),
             _ => None,
         },
         None => Some(0),

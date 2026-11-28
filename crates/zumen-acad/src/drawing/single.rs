@@ -3,7 +3,7 @@
 //! 一括の変換（`lift`・`apply`）と、常駐する文書エンジンが、同じ規則を 1 か所から呼ぶために切り出した入口。
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use zumen_base::{Budget, CancelToken, Cx, Diagnostics, Limits, Ref};
@@ -14,9 +14,9 @@ use zumen_drawing::{
 };
 
 use super::apply::{
-    Born, Encoder, InSpace, OnSheet, Target, anchor, children_of_values, followed_values,
-    moved_with_attribs, moving_xdata_code, next_handle_from, replacement, restyled,
-    revalued_with_attribs, symbol_moved,
+    Born, BornRecord, Encoder, InSpace, OnSheet, Target, anchor, children_of_values,
+    followed_values, moved_with_attribs, moving_xdata_code, next_handle_from, replacement,
+    restyled, revalued_with_attribs, symbol_moved,
 };
 use super::style::transparency as decode_transparency;
 use super::{FIT_DATA, Lifter, MODEL, Out, PaperFrame, SHEET, TABLE_CONTENT, source, unit_of};
@@ -928,16 +928,17 @@ pub fn move_model(
     Some((moved.object, followers))
 }
 
-/// 用紙の 1 図形（続く ATTRIB を持たないもの）を変換 `transform` で動かした後の値。`frame` は用紙の座標と
+/// 用紙の 1 図形（と、続く ATTRIB の列）を変換 `transform` で動かした後の値。`frame` は用紙の座標と
 /// 元の図形の座標の対応。一括の `apply` と同じく、拡張データを動かす図形は書き戻さない。書き戻せなければ `None`
-pub(crate) fn move_paper(
+pub(crate) fn move_paper_with_attribs(
     was: &Element<PaperPoint>,
     kind: &[u8],
     old: &[Value],
+    attribs: &[&[Value]],
     transform: &Affine,
     frame: PaperFrame,
     charset: Charset,
-) -> Option<Vec<Value>> {
+) -> Option<(Vec<Value>, Vec<Vec<Value>>)> {
     let sheet = anchor(&was.shape)?.sheet;
     let object = Object {
         kind: kind.to_vec(),
@@ -945,29 +946,45 @@ pub(crate) fn move_paper(
         values: old.to_vec(),
         origin: Origin::New,
     };
+    let follower_objs: Vec<Object> = attribs
+        .iter()
+        .map(|vals| Object {
+            kind: b"ATTRIB".to_vec(),
+            section: Section::Entities,
+            values: (*vals).to_vec(),
+            origin: Origin::New,
+        })
+        .collect();
+    let indexed: Vec<(usize, &Object)> = follower_objs.iter().enumerate().collect();
     let encoder = Encoder::new(charset);
     let moved = moved_with_attribs(
         was,
         &object,
-        &[],
+        &indexed,
         transform,
         &encoder,
         &OnSheet(sheet, frame),
         false,
     )?;
-    moved.followers.is_empty().then_some(moved.object)
+    let followers = moved.followers.into_iter().map(|(_, vals)| vals).collect();
+    Some((moved.object, followers))
 }
 
-/// 用紙の 1 図形（続く ATTRIB を持たないもの）を置き換えた後の値。属性の値を書き換える置き換えは扱わない。
-/// 書き戻せなければ `None`
-pub(crate) fn replace_paper(
+/// 用紙の 1 図形（と、続く ATTRIB の列）を置き換えた後の値。書き戻せなければ `None`
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn replace_paper_with_attribs(
     was: &Element<PaperPoint>,
     now: &Element<PaperPoint>,
     kind: &[u8],
     old: &[Value],
+    attribs: &[&[Value]],
+    raw_attrib_count: usize,
     frame: PaperFrame,
     charset: Charset,
-) -> Option<Vec<Value>> {
+) -> Option<ReplacedWithAttribs> {
+    if symbol_moved(&was.shape, &now.shape) && raw_attrib_count > 0 {
+        return None;
+    }
     let sheet = anchor(&was.shape)?.sheet;
     let object = Object {
         kind: kind.to_vec(),
@@ -975,13 +992,21 @@ pub(crate) fn replace_paper(
         values: old.to_vec(),
         origin: Origin::New,
     };
+    let follower_objs: Vec<Object> = attribs
+        .iter()
+        .map(|vals| Object {
+            kind: b"ATTRIB".to_vec(),
+            section: Section::Entities,
+            values: (*vals).to_vec(),
+            origin: Origin::New,
+        })
+        .collect();
+    let indexed: Vec<(usize, &Object)> = follower_objs.iter().enumerate().collect();
     let frame = OnSheet(sheet, frame);
     let encoder = Encoder::new(charset);
-    let (written, followers) = revalued_with_attribs(was, now, &[], &encoder, &frame)?;
-    if !followers.is_empty() {
-        return None;
-    }
-    replacement(was, &written, &object, &encoder, &frame)
+    let (written, followers) = revalued_with_attribs(was, now, &indexed, &encoder, &frame)?;
+    let values = replacement(was, &written, &object, &encoder, &frame)?;
+    Some((values, followers))
 }
 
 /// 1 図形の追加・スタイル変更に必要な、図面の名前表と設定
@@ -1126,29 +1151,7 @@ pub fn restyle_model(
 /// 足す 1 図形と、続くレコード（ATTRIB・SEQEND）の組（種類と、ハンドル 5 から始まる値）
 pub type BornRecords = Vec<(&'static [u8], Vec<Value>)>;
 
-/// モデル空間に 1 図形をハンドル `handle` で足すレコードの列を作る。書き戻せなければ `None`
-pub fn born_model(
-    tables: &SingleTables,
-    element: &Element<ModelPoint>,
-    layer_name: &str,
-    line_type_name: Option<&str>,
-    attrib_layers: &[(LayerId, String)],
-    attrib_line_types: &[(LineTypeId, String)],
-    handle: u64,
-) -> Option<BornRecords> {
-    let mut layers = BTreeMap::from([(element.layer, layer_name.to_owned())]);
-    for (id, name) in attrib_layers {
-        layers.insert(*id, name.clone());
-    }
-    let mut line_types = BTreeMap::new();
-    if let (Inherit::Own(id), Some(name)) = (&element.style.line_type, line_type_name) {
-        line_types.insert(*id, name.to_owned());
-    }
-    for (id, name) in attrib_line_types {
-        line_types.insert(*id, name.clone());
-    }
-    let born = tables.to_born(layers, line_types, Some(handle));
-    let rec = born.record(element, &InSpace(MODEL), born.model(), 0)?;
+fn assemble_born_records(rec: BornRecord, handle: u64) -> Option<BornRecords> {
     if rec.annotation.is_some() {
         return None;
     }
@@ -1175,6 +1178,64 @@ pub fn born_model(
         next = next.checked_add(1)?;
     }
     Some(out)
+}
+
+/// モデル空間に 1 図形をハンドル `handle` で足すレコードの列を作る。書き戻せなければ `None`
+pub fn born_model(
+    tables: &SingleTables,
+    element: &Element<ModelPoint>,
+    layer_name: &str,
+    line_type_name: Option<&str>,
+    attrib_layers: &[(LayerId, String)],
+    attrib_line_types: &[(LineTypeId, String)],
+    handle: u64,
+) -> Option<BornRecords> {
+    let mut layers = BTreeMap::from([(element.layer, layer_name.to_owned())]);
+    for (id, name) in attrib_layers {
+        layers.insert(*id, name.clone());
+    }
+    let mut line_types = BTreeMap::new();
+    if let (Inherit::Own(id), Some(name)) = (&element.style.line_type, line_type_name) {
+        line_types.insert(*id, name.to_owned());
+    }
+    for (id, name) in attrib_line_types {
+        line_types.insert(*id, name.clone());
+    }
+    let born = tables.to_born(layers, line_types, Some(handle));
+    let rec = born.record(element, &InSpace(MODEL), born.model(), 0)?;
+    assemble_born_records(rec, handle)
+}
+
+/// 用紙 `sheet`（座標の対応 `frame`）に 1 図形をハンドル `handle` で足すレコードの列を作る。書き戻せなければ `None`
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn born_paper(
+    tables: &SingleTables,
+    element: &Element<PaperPoint>,
+    sheet: zumen_drawing::SheetId,
+    frame: PaperFrame,
+    ends: BTreeSet<u64>,
+    layer_name: &str,
+    line_type_name: Option<&str>,
+    attrib_layers: &[(LayerId, String)],
+    attrib_line_types: &[(LineTypeId, String)],
+    handle: u64,
+) -> Option<BornRecords> {
+    let mut layers = BTreeMap::from([(element.layer, layer_name.to_owned())]);
+    for (id, name) in attrib_layers {
+        layers.insert(*id, name.clone());
+    }
+    let mut line_types = BTreeMap::new();
+    if let (Inherit::Own(id), Some(name)) = (&element.style.line_type, line_type_name) {
+        line_types.insert(*id, name.to_owned());
+    }
+    for (id, name) in attrib_line_types {
+        line_types.insert(*id, name.clone());
+    }
+    let born = tables
+        .to_born(layers, line_types, Some(handle))
+        .with_ends(ends);
+    let rec = born.record(element, &OnSheet(sheet, frame), frame.home, 0)?;
+    assemble_born_records(rec, handle)
 }
 
 /// オブジェクトが所有を示すハンドル（拡張辞書と DICTIONARY の項目）。

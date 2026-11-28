@@ -502,12 +502,15 @@ where
     }
 
     fn apply_edits(&mut self, edits: Vec<Edit>) -> Vec<Applied> {
-        let before = fresh_cx(|cx| self.live.drawing(cx)).0.unwrap();
-        let before_bytes = fresh_cx(|cx| self.live.save(cx)).0.unwrap();
-        let changes = Changes {
+        self.apply_changes(Changes {
             document: None,
             edits,
-        };
+        })
+    }
+
+    fn apply_changes(&mut self, changes: Changes) -> Vec<Applied> {
+        let before = fresh_cx(|cx| self.live.drawing(cx)).0.unwrap();
+        let before_bytes = fresh_cx(|cx| self.live.save(cx)).0.unwrap();
         let (actual, diagnostics) = fresh_cx(|cx| self.live.apply(&changes, cx));
         let (expected, expected_diag) = fresh_cx(|cx| self.reference.apply(&changes, cx));
         assert!(expected.is_ok(), "{changes:?}: {expected_diag:?}");
@@ -1395,7 +1398,7 @@ fn implicit_layer_add_uses_fast_path_unless_block_layer_ids_move() {
             true,
         );
 
-        // ブロック定義だけが使う画層の番号が動く追加は構造経路に任せる
+        // ブロック定義だけが使う画層の番号が動く追加も純差分経路で番号を付け替える（#950）
         let mut pair = DxfPair::open(&implicit_dxf(BLOCK_ONLY_LAYER, &lines), threads);
         pair.assert_display_matches_reopen();
         let mut element = pair.element(0x11);
@@ -1420,7 +1423,7 @@ fn implicit_layer_add_uses_fast_path_unless_block_layer_ids_move() {
                 place: "space/0".to_owned(),
                 element: Box::new(Placed::Model(element)),
             }],
-            false,
+            true,
         );
     }
 }
@@ -1879,6 +1882,7 @@ where
     pair.apply(Edit::AddLayer {
         layer: Box::new(layer),
     });
+    assert_eq!(pair.live.journal.last_is_fast(), Some(true));
     let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
     let mut layer = model
         .layers
@@ -1895,6 +1899,7 @@ where
         target,
         layer: Box::new(layer),
     });
+    assert_eq!(pair.live.journal.last_is_fast(), Some(true));
     let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
     let layer = model
         .layers
@@ -1907,6 +1912,7 @@ where
             hash: Hash::layer(layer),
         },
     });
+    assert_eq!(pair.live.journal.last_is_fast(), Some(true));
 }
 
 #[test]
@@ -1943,6 +1949,7 @@ where
     pair.apply(Edit::AddTextStyle {
         style: Box::new(style),
     });
+    assert_eq!(pair.live.journal.last_is_fast(), Some(true));
     let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
     let (index, style) = model
         .text_styles
@@ -1961,6 +1968,7 @@ where
         target,
         style: Box::new(style),
     });
+    assert_eq!(pair.live.journal.last_is_fast(), Some(true));
     let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
     let (index, style) = model
         .text_styles
@@ -1974,6 +1982,7 @@ where
             hash: Hash::text_style(style),
         },
     });
+    assert_eq!(pair.live.journal.last_is_fast(), Some(true));
 }
 
 #[test]
@@ -2029,6 +2038,7 @@ where
     pair.apply(Edit::AddLineType {
         line_type: Box::new(line_type),
     });
+    assert_eq!(pair.live.journal.last_is_fast(), Some(true));
     let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
     let line_type = model
         .line_types
@@ -2045,6 +2055,7 @@ where
         target,
         line_type: Box::new(line_type),
     });
+    assert_eq!(pair.live.journal.last_is_fast(), Some(true));
     let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
     let line_type = model
         .line_types
@@ -2057,6 +2068,7 @@ where
             hash: Hash::line_type(line_type),
         },
     });
+    assert_eq!(pair.live.journal.last_is_fast(), Some(true));
 }
 
 #[test]
@@ -2089,6 +2101,7 @@ where
     pair.apply(Edit::AddDimensionStyle {
         style: Box::new(style),
     });
+    assert_eq!(pair.live.journal.last_is_fast(), Some(true));
     let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
     let (index, style) = model
         .dimension_styles
@@ -2107,6 +2120,7 @@ where
         target,
         style: Box::new(style),
     });
+    assert_eq!(pair.live.journal.last_is_fast(), Some(true));
     let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
     let (index, style) = model
         .dimension_styles
@@ -2120,6 +2134,7 @@ where
             hash: Hash::dimension_style(style),
         },
     });
+    assert_eq!(pair.live.journal.last_is_fast(), Some(true));
 }
 
 #[test]
@@ -3052,10 +3067,14 @@ fn fast_entry_above_structural_entry_survives_undo_and_redo_of_both() {
         let mut pair = DxfPair::open(&implicit_dxf(BLOCK_ONLY_LAYER, &lines), threads);
         let mut element = pair.element(0x11);
         element.layer = pair.new_zero_layer();
-        pair.apply_edits(vec![Edit::Add {
-            place: "space/0".to_owned(),
-            element: Box::new(Placed::Model(element)),
-        }]);
+        let doc_hash = Hash::document(&fresh_cx(|cx| pair.live.save(cx)).0.unwrap());
+        pair.apply_changes(Changes {
+            document: Some(doc_hash),
+            edits: vec![Edit::Add {
+                place: "space/0".to_owned(),
+                element: Box::new(Placed::Model(element)),
+            }],
+        });
         assert_eq!(pair.live.journal.last_is_fast(), Some(false));
         let mut element = pair.element(0x10);
         element.layer = pair.layer_id("B");
@@ -3087,8 +3106,12 @@ where
     let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
     let mut layer = model.layers[0].clone();
     layer.name = "LIVE_NEW".to_owned();
-    pair.apply(Edit::AddLayer {
-        layer: Box::new(layer),
+    let doc_hash = Hash::document(&fresh_cx(|cx| pair.live.save(cx)).0.unwrap());
+    pair.apply_changes(Changes {
+        document: Some(doc_hash),
+        edits: vec![Edit::AddLayer {
+            layer: Box::new(layer),
+        }],
     });
     assert_eq!(pair.live.journal.last_is_fast(), Some(false));
     let handle = model.spaces[0]
@@ -3234,11 +3257,11 @@ fn paper_transform_restyle_and_replace_use_fast_path() {
         pair.apply(Edit::Remove {
             target: pair.seen(0x130),
         });
-        assert_eq!(pair.live.journal.last_is_fast(), Some(false));
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
     }
 }
 
-/// DWG の見本の今のレイアウトとほかのレイアウト（用紙の単位が違う）に線分を足し（構造経路）、それを差分で直す
+/// DWG の見本の今のレイアウトとほかのレイアウト（用紙の単位が違う）に線分を足し、それを差分で直す
 fn dwg_paper_pair(name: &str, threads: usize) -> (DwgPair, Vec<u64>) {
     let mut pair = DwgPair::open(&dwg_sample(name), threads);
     let mut handles = Vec::new();
@@ -3267,7 +3290,7 @@ fn dwg_paper_pair(name: &str, threads: usize) -> (DwgPair, Vec<u64>) {
                 },
             })),
         });
-        assert_eq!(pair.live.journal.last_is_fast(), Some(false));
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
         let id = applied.first().unwrap().id.clone().unwrap();
         let (_, handle) = id.rsplit_once("/h").unwrap();
         handles.push(u64::from_str_radix(handle, 16).unwrap());
@@ -3476,8 +3499,12 @@ where
     let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
     let mut layer = model.layers[0].clone();
     layer.name = "LIVE_NEW".to_owned();
-    pair.apply(Edit::AddLayer {
-        layer: Box::new(layer),
+    let doc_hash = Hash::document(&fresh_cx(|cx| pair.live.save(cx)).0.unwrap());
+    pair.apply_changes(Changes {
+        document: Some(doc_hash),
+        edits: vec![Edit::AddLayer {
+            layer: Box::new(layer),
+        }],
     });
     assert_eq!(pair.live.journal.last_is_fast(), Some(false));
     let element = paper_element(&pair, *second, &Affine::rotation(0.0, 0.0, 90.0));
@@ -4308,6 +4335,7 @@ fn callout_table_attributed_insert_and_remaining_dwg_samples_match_apply() {
                 };
                 if fresh_cx(|cx| probe.apply(&changes, cx)).0.is_ok() {
                     pair.apply(candidate);
+                    assert_eq!(pair.live.journal.last_is_fast(), Some(true));
                 } else {
                     pair.reject(candidate);
                 }
@@ -4322,6 +4350,7 @@ fn callout_table_attributed_insert_and_remaining_dwg_samples_match_apply() {
             };
             if fresh_cx(|cx| probe.apply(&changes, cx)).0.is_ok() {
                 pair.apply(remove);
+                assert_eq!(pair.live.journal.last_is_fast(), Some(true));
             } else {
                 pair.reject(remove);
             }
@@ -4336,10 +4365,12 @@ fn callout_table_attributed_insert_and_remaining_dwg_samples_match_apply() {
                 size: zumen_drawing::PointSize::Length(3.0),
             },
         });
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
         pair.apply(Edit::Transform {
             target: pair.seen(0x106),
             transform: Affine::translation(4.0, -2.0),
         });
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
         let mut insert = pair.element(0x106);
         let Shape::Symbol(sym) = &mut insert.shape else {
             panic!("symbol required");
@@ -4349,6 +4380,7 @@ fn callout_table_attributed_insert_and_remaining_dwg_samples_match_apply() {
             target: pair.seen(0x106),
             element: Box::new(Placed::Model(insert.clone())),
         });
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
         let added_ins = pair
             .apply(Edit::Add {
                 place: "space/0".to_owned(),
@@ -4356,6 +4388,7 @@ fn callout_table_attributed_insert_and_remaining_dwg_samples_match_apply() {
             })
             .pop()
             .unwrap();
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
         // 属性（ATTRIB・SEQEND）を伴う INSERT の削除は逐次 apply と同じ診断で断り、状態を変えない
         pair.reject(Edit::Remove {
             target: Seen {
@@ -4419,5 +4452,1431 @@ fn callout_table_attributed_insert_and_remaining_dwg_samples_match_apply() {
                 }
             }
         }
+    }
+}
+
+fn dwg_fixture(name: &str) -> Vec<u8> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name);
+    std::fs::read(&path).unwrap_or_else(|e| panic!("fixture {}: {e}", path.display()))
+}
+
+fn ascii_to_binary_dxf(ascii: &[u8], wide: bool) -> Vec<u8> {
+    let mut out = Vec::with_capacity(ascii.len() + 32);
+    out.extend_from_slice(b"AutoCAD Binary DXF\r\n\x1a\0");
+    let text = core::str::from_utf8(ascii).expect("UTF-8 ASCII DXF");
+    let mut lines = text.lines();
+    while let Some(code_line) = lines.next() {
+        let Some(value_line) = lines.next() else {
+            break;
+        };
+        let code: i16 = code_line.trim().parse().expect("group code");
+        crate::dxf::binary::encode_tag(wide, code, value_line.as_bytes(), &mut out)
+            .unwrap_or_else(|| panic!("encode binary tag code={code} value={value_line:?}"));
+    }
+    out
+}
+
+fn default_style() -> zumen_drawing::Style {
+    zumen_drawing::Style {
+        color: Inherit::Layer,
+        line_type: Inherit::Layer,
+        line_type_scale: 1.0,
+        line_weight: None,
+        transparency: Inherit::Layer,
+    }
+}
+
+fn make_linear_dim_model(
+    layer: zumen_drawing::LayerId,
+    dx: f64,
+    dy: f64,
+) -> Element<zumen_drawing::ModelPoint> {
+    let space = zumen_drawing::SpaceId(0);
+    let pt = |x: f64, y: f64| zumen_drawing::ModelPoint {
+        space,
+        x: x + dx,
+        y: y + dy,
+    };
+    Element {
+        shape: Shape::Dimension(zumen_drawing::Dimension {
+            kind: zumen_drawing::DimensionKind::Linear {
+                first: pt(0.0, 0.0),
+                second: pt(10.0, 0.0),
+                line: pt(10.0, 5.0),
+                rotation: 0.0,
+                oblique: 0.0,
+            },
+            measurement: None,
+            label: zumen_drawing::Label::Measurement,
+            text: zumen_drawing::DimensionText {
+                position: Some(pt(5.0, 5.0)),
+                moved: false,
+                rotation: None,
+                attachment: None,
+            },
+            style: "Standard".to_owned(),
+            block: None,
+        }),
+        layer,
+        style: default_style(),
+        source: zumen_base::Ref::default(),
+    }
+}
+
+fn make_arc_dim_model(
+    layer: zumen_drawing::LayerId,
+    dx: f64,
+    dy: f64,
+) -> Element<zumen_drawing::ModelPoint> {
+    let space = zumen_drawing::SpaceId(0);
+    let pt = |x: f64, y: f64| zumen_drawing::ModelPoint {
+        space,
+        x: x + dx,
+        y: y + dy,
+    };
+    Element {
+        shape: Shape::Dimension(zumen_drawing::Dimension {
+            kind: zumen_drawing::DimensionKind::ArcLength {
+                center: pt(0.0, 0.0),
+                first: pt(10.0, 0.0),
+                second: pt(0.0, 10.0),
+                arc: pt(9.0, 9.0),
+            },
+            measurement: None,
+            label: zumen_drawing::Label::Measurement,
+            text: zumen_drawing::DimensionText {
+                position: Some(pt(8.5, 8.5)),
+                moved: false,
+                rotation: None,
+                attachment: None,
+            },
+            style: "Standard".to_owned(),
+            block: None,
+        }),
+        layer,
+        style: default_style(),
+        source: zumen_base::Ref::default(),
+    }
+}
+
+fn make_text_cell(text: &str) -> zumen_drawing::Cell {
+    zumen_drawing::Cell {
+        content: zumen_drawing::CellContent::Text {
+            content: text.to_owned(),
+            spans: Vec::new(),
+        },
+        span: [1, 1],
+        covered: false,
+        value: None,
+        rotation: 0.0,
+        format: zumen_drawing::CellFormat::default(),
+    }
+}
+
+fn make_table_model(
+    layer: zumen_drawing::LayerId,
+    x: f64,
+    y: f64,
+    a: &str,
+    b: &str,
+) -> Element<zumen_drawing::ModelPoint> {
+    let space = zumen_drawing::SpaceId(0);
+    let mlen =
+        |value: f64| zumen_drawing::Length::Model(zumen_drawing::ModelLength { space, value });
+    Element {
+        shape: Shape::Table(zumen_drawing::Table {
+            position: zumen_drawing::ModelPoint { space, x, y },
+            direction: [1.0, 0.0],
+            row_heights: vec![mlen(6.0)],
+            column_widths: vec![mlen(14.0), mlen(18.0)],
+            cells: vec![make_text_cell(a), make_text_cell(b)],
+            style: None,
+            formats: None,
+            drawn: None,
+        }),
+        layer,
+        style: default_style(),
+        source: zumen_base::Ref::default(),
+    }
+}
+
+fn make_linear_dim_paper(
+    sheet: zumen_drawing::SheetId,
+    layer: zumen_drawing::LayerId,
+    dx: f64,
+    dy: f64,
+) -> Element<PaperPoint> {
+    let pt = |x: f64, y: f64| PaperPoint {
+        sheet,
+        x: x + dx,
+        y: y + dy,
+    };
+    Element {
+        shape: Shape::Dimension(zumen_drawing::Dimension {
+            kind: zumen_drawing::DimensionKind::Linear {
+                first: pt(0.0, 0.0),
+                second: pt(20.0, 0.0),
+                line: pt(20.0, 8.0),
+                rotation: 0.0,
+                oblique: 0.0,
+            },
+            measurement: None,
+            label: zumen_drawing::Label::Measurement,
+            text: zumen_drawing::DimensionText {
+                position: Some(pt(10.0, 8.0)),
+                moved: false,
+                rotation: None,
+                attachment: None,
+            },
+            style: "Standard".to_owned(),
+            block: None,
+        }),
+        layer,
+        style: default_style(),
+        source: zumen_base::Ref::default(),
+    }
+}
+
+fn make_table_paper(
+    sheet: zumen_drawing::SheetId,
+    layer: zumen_drawing::LayerId,
+    x: f64,
+    y: f64,
+    a: &str,
+    b: &str,
+) -> Element<PaperPoint> {
+    let plen = |value: f64| zumen_drawing::Length::Paper(zumen_drawing::PaperLength(value));
+    Element {
+        shape: Shape::Table(zumen_drawing::Table {
+            position: PaperPoint { sheet, x, y },
+            direction: [1.0, 0.0],
+            row_heights: vec![plen(10.0)],
+            column_widths: vec![plen(24.0), plen(30.0)],
+            cells: vec![make_text_cell(a), make_text_cell(b)],
+            style: None,
+            formats: None,
+            drawn: None,
+        }),
+        layer,
+        style: default_style(),
+        source: zumen_base::Ref::default(),
+    }
+}
+
+fn paper_and_parts_dxf() -> Vec<u8> {
+    let mut s = String::from_utf8(paper_dxf()).unwrap();
+    s = s.replacen("AC1015\n", "AC1018\n", 1);
+    let classes = concat!(
+        "  0\nSECTION\n  2\nCLASSES\n",
+        "  0\nCLASS\n  1\nARC_DIMENSION\n  2\nAcDbArcDimension\n  3\nObjectDBX Classes\n 90\n0\n 91\n0\n280\n0\n281\n1\n",
+        "  0\nENDSEC\n",
+    );
+    s = s.replacen(
+        "  0\nSECTION\n  2\nTABLES\n",
+        &format!("{classes}  0\nSECTION\n  2\nTABLES\n"),
+        1,
+    );
+    let dimstyle_table = concat!(
+        "  0\nTABLE\n  2\nDIMSTYLE\n  5\n45\n100\nAcDbSymbolTable\n 70\n1\n100\nAcDbDimStyleTable\n",
+        "  0\nDIMSTYLE\n105\n46\n330\n45\n100\nAcDbSymbolTableRecord\n100\nAcDbDimStyleTableRecord\n  2\nStandard\n 70\n0\n",
+        "  0\nENDTAB\n",
+    );
+    s = s.replacen(
+        "  0\nTABLE\n  2\nBLOCK_RECORD\n",
+        &format!("{dimstyle_table}  0\nTABLE\n  2\nBLOCK_RECORD\n"),
+        1,
+    );
+    s = s.replacen("  5\n41\n", "  5\n41\n330\n40\n", 1);
+    s = s.replacen("  5\n42\n", "  5\n42\n330\n40\n", 1);
+    s = s.replacen("  5\n43\n", "  5\n43\n330\n40\n", 1);
+    let objects = concat!(
+        "  0\nSECTION\n  2\nOBJECTS\n",
+        "  0\nDICTIONARY\n  5\nC\n330\n0\n100\nAcDbDictionary\n281\n1\n",
+        "  0\nENDSEC\n",
+    );
+    s = s.replacen("  0\nEOF\n", &format!("{objects}  0\nEOF\n"), 1);
+    s.into_bytes()
+}
+
+/// 寸法（DIMENSION・ARC_DIMENSION）と表（ACAD_TABLE）の追加・変換・置き換え・削除（DXF）が、
+/// モデル・ペーパー空間および ASCII DXF・DWG（R2004・R2018）で純差分経路を通り逐次 apply と一致する
+#[test]
+fn dimension_and_acad_table_pure_diff_matches_sequential_apply() {
+    let dxf = paper_and_parts_dxf();
+    for threads in [1, 4] {
+        // 1. ASCII DXF: モデル空間とペーパー空間の DIMENSION・ARC_DIMENSION・ACAD_TABLE
+        let mut pair = DxfPair::open(&dxf, threads);
+        let layer0 = pair.layer_id("0");
+        let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
+        let sheet_id = model.sheets[0].id;
+        let sheet_place = format!("sheet/{}", sheet_id.0);
+
+        // モデル空間 DIMENSION 追加 -> Restyle -> Transform -> Replace
+        let added_dim = pair
+            .apply(Edit::Add {
+                place: "space/0".to_owned(),
+                element: Box::new(Placed::Model(make_linear_dim_model(layer0, 0.0, 0.0))),
+            })
+            .pop()
+            .unwrap();
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+        let dim_seen = Seen {
+            id: added_dim.id.unwrap(),
+            hash: added_dim.hash.unwrap(),
+        };
+        let dim_seen = {
+            let ap = pair
+                .apply(Edit::Restyle {
+                    target: dim_seen,
+                    style: Restyle {
+                        line_type_scale: Some(1.5),
+                        ..Restyle::default()
+                    },
+                })
+                .pop()
+                .unwrap();
+            assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+            Seen {
+                id: ap.id.unwrap(),
+                hash: ap.hash.unwrap(),
+            }
+        };
+        let dim_seen = {
+            let ap = pair
+                .apply(Edit::Transform {
+                    target: dim_seen,
+                    transform: Affine::translation(3.0, -2.0),
+                })
+                .pop()
+                .unwrap();
+            assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+            Seen {
+                id: ap.id.unwrap(),
+                hash: ap.hash.unwrap(),
+            }
+        };
+        let mut dim_repl = {
+            let m = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
+            m.spaces[0].elements.last().unwrap().clone()
+        };
+        dim_repl.shape =
+            transform::transform(&dim_repl.shape, &Affine::translation(2.0, 3.0)).unwrap();
+        if let Shape::Dimension(d) = &mut dim_repl.shape {
+            d.label = zumen_drawing::Label::Override {
+                content: "25.0".to_owned(),
+                spans: Vec::new(),
+            };
+        }
+        pair.apply(Edit::Replace {
+            target: dim_seen,
+            element: Box::new(Placed::Model(dim_repl)),
+        });
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+
+        // モデル空間 ARC_DIMENSION（引出線なし）追加 -> Transform -> Replace
+        let added_arc = pair
+            .apply(Edit::Add {
+                place: "space/0".to_owned(),
+                element: Box::new(Placed::Model(make_arc_dim_model(layer0, 0.0, 0.0))),
+            })
+            .pop()
+            .unwrap();
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+        let arc_seen = {
+            let ap = pair
+                .apply(Edit::Transform {
+                    target: Seen {
+                        id: added_arc.id.unwrap(),
+                        hash: added_arc.hash.unwrap(),
+                    },
+                    transform: Affine::translation(2.0, 4.0),
+                })
+                .pop()
+                .unwrap();
+            assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+            Seen {
+                id: ap.id.unwrap(),
+                hash: ap.hash.unwrap(),
+            }
+        };
+        let mut arc_repl = {
+            let m = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
+            m.spaces[0].elements.last().unwrap().clone()
+        };
+        arc_repl.shape =
+            transform::transform(&arc_repl.shape, &Affine::translation(2.0, 2.0)).unwrap();
+        pair.apply(Edit::Replace {
+            target: arc_seen,
+            element: Box::new(Placed::Model(arc_repl)),
+        });
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+
+        // モデル空間 ACAD_TABLE（TABLESTYLE・CLASS 未定義 DXF への初回追加を含む）-> Transform -> Replace -> Remove
+        let added_tbl = pair
+            .apply(Edit::Add {
+                place: "space/0".to_owned(),
+                element: Box::new(Placed::Model(make_table_model(
+                    layer0, 10.0, 20.0, "R1", "R2",
+                ))),
+            })
+            .pop()
+            .unwrap();
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+        let tbl_seen = {
+            let ap = pair
+                .apply(Edit::Transform {
+                    target: Seen {
+                        id: added_tbl.id.unwrap(),
+                        hash: added_tbl.hash.unwrap(),
+                    },
+                    transform: Affine::translation(5.0, -3.0),
+                })
+                .pop()
+                .unwrap();
+            assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+            Seen {
+                id: ap.id.unwrap(),
+                hash: ap.hash.unwrap(),
+            }
+        };
+        let mut tbl_repl = {
+            let m = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
+            m.spaces[0].elements.last().unwrap().clone()
+        };
+        if let Shape::Table(t) = &mut tbl_repl.shape {
+            t.cells[0].content = zumen_drawing::CellContent::Text {
+                content: "EDIT-A".to_owned(),
+                spans: Vec::new(),
+            };
+            t.cells[1].content = zumen_drawing::CellContent::Text {
+                content: "EDIT-B".to_owned(),
+                spans: Vec::new(),
+            };
+        }
+        let tbl_seen = {
+            let ap = pair
+                .apply(Edit::Replace {
+                    target: tbl_seen,
+                    element: Box::new(Placed::Model(tbl_repl)),
+                })
+                .pop()
+                .unwrap();
+            assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+            Seen {
+                id: ap.id.unwrap(),
+                hash: ap.hash.unwrap(),
+            }
+        };
+        pair.apply(Edit::Remove { target: tbl_seen });
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+
+        // ペーパー空間の DIMENSION と ACAD_TABLE の追加・変換・置き換え・削除
+        let added_pdim = pair
+            .apply(Edit::Add {
+                place: sheet_place.clone(),
+                element: Box::new(Placed::Paper(make_linear_dim_paper(
+                    sheet_id, layer0, 10.0, 10.0,
+                ))),
+            })
+            .pop()
+            .unwrap();
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+        let pdim_seen = {
+            let ap = pair
+                .apply(Edit::Transform {
+                    target: Seen {
+                        id: added_pdim.id.unwrap(),
+                        hash: added_pdim.hash.unwrap(),
+                    },
+                    transform: Affine::translation(2.0, 3.0),
+                })
+                .pop()
+                .unwrap();
+            assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+            Seen {
+                id: ap.id.unwrap(),
+                hash: ap.hash.unwrap(),
+            }
+        };
+        let mut pdim_repl = {
+            let m = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
+            m.sheets[0].elements.last().unwrap().clone()
+        };
+        pdim_repl.shape =
+            transform::transform(&pdim_repl.shape, &Affine::translation(2.0, 2.0)).unwrap();
+        pair.apply(Edit::Replace {
+            target: pdim_seen,
+            element: Box::new(Placed::Paper(pdim_repl)),
+        });
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+
+        let added_ptbl = pair
+            .apply(Edit::Add {
+                place: sheet_place,
+                element: Box::new(Placed::Paper(make_table_paper(
+                    sheet_id, layer0, 20.0, 30.0, "P1", "P2",
+                ))),
+            })
+            .pop()
+            .unwrap();
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+        let mut ptbl_repl = {
+            let m = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
+            m.sheets[0].elements.last().unwrap().clone()
+        };
+        if let Shape::Table(t) = &mut ptbl_repl.shape {
+            t.cells[0].content = zumen_drawing::CellContent::Text {
+                content: "P-NEW".to_owned(),
+                spans: Vec::new(),
+            };
+        }
+        let ptbl_seen = {
+            let ap = pair
+                .apply(Edit::Replace {
+                    target: Seen {
+                        id: added_ptbl.id.unwrap(),
+                        hash: added_ptbl.hash.unwrap(),
+                    },
+                    element: Box::new(Placed::Paper(ptbl_repl)),
+                })
+                .pop()
+                .unwrap();
+            assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+            Seen {
+                id: ap.id.unwrap(),
+                hash: ap.hash.unwrap(),
+            }
+        };
+        pair.apply(Edit::Remove { target: ptbl_seen });
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+        pair.assert_display_matches_reopen();
+
+        // 2. DWG DIMENSION (dim-dstyle-r2018.dwg)
+        {
+            let mut dwg = DwgPair::open(&dwg_fixture("dim-dstyle-r2018.dwg"), threads);
+            let m = fresh_cx(|cx| dwg.reference.lift(cx)).0.unwrap();
+            let dim_el = m.spaces[0]
+                .elements
+                .iter()
+                .find(|e| matches!(e.shape, Shape::Dimension(_)))
+                .unwrap();
+            let Some(Key::Handle(dim_h)) = dim_el.source.key() else {
+                panic!("handle required");
+            };
+            dwg.apply(Edit::Restyle {
+                target: dwg.seen(dim_h),
+                style: Restyle {
+                    line_type_scale: Some(1.5),
+                    ..Restyle::default()
+                },
+            });
+            assert_eq!(dwg.live.journal.last_is_fast(), Some(true));
+            dwg.apply(Edit::Transform {
+                target: dwg.seen(dim_h),
+                transform: Affine::translation(4.0, -3.0),
+            });
+            assert_eq!(dwg.live.journal.last_is_fast(), Some(true));
+            let m2 = fresh_cx(|cx| dwg.reference.lift(cx)).0.unwrap();
+            let mut repl = m2.spaces[0]
+                .elements
+                .iter()
+                .find(|e| e.source.key() == Some(Key::Handle(dim_h)))
+                .unwrap()
+                .clone();
+            if let Shape::Dimension(d) = &mut repl.shape {
+                d.label = zumen_drawing::Label::Override {
+                    content: "99".to_owned(),
+                    spans: Vec::new(),
+                };
+            }
+            dwg.apply(Edit::Replace {
+                target: dwg.seen(dim_h),
+                element: Box::new(Placed::Model(repl)),
+            });
+            assert_eq!(dwg.live.journal.last_is_fast(), Some(true));
+            let l0 = m2.layers[0].id;
+            dwg.apply(Edit::Add {
+                place: "space/0".to_owned(),
+                element: Box::new(Placed::Model(make_linear_dim_model(l0, 20.0, 10.0))),
+            });
+            assert_eq!(dwg.live.journal.last_is_fast(), Some(true));
+        }
+
+        // 3. DWG ARC_DIMENSION (R2004 & R2018, 引出線なし追加 -> Restyle -> Transform -> Replace)
+        for sample in ["zumen-arcdim-r2004.dwg", "zumen-arcdim-r2018.dwg"] {
+            let mut dwg = DwgPair::open(&dwg_sample(sample), threads);
+            let m0 = fresh_cx(|cx| dwg.reference.lift(cx)).0.unwrap();
+            let l0 = m0.layers[0].id;
+            let mut arc_el = make_arc_dim_model(l0, 15.0, 5.0);
+            if let Shape::Dimension(d) = &mut arc_el.shape
+                && let Some(ds) = m0.dimension_styles.first()
+            {
+                d.style = ds.name.clone();
+            }
+            let ap = dwg
+                .apply(Edit::Add {
+                    place: "space/0".to_owned(),
+                    element: Box::new(Placed::Model(arc_el)),
+                })
+                .pop()
+                .unwrap();
+            assert_eq!(dwg.live.journal.last_is_fast(), Some(true), "{sample} add");
+            let seen = {
+                let ap = dwg
+                    .apply(Edit::Restyle {
+                        target: Seen {
+                            id: ap.id.unwrap(),
+                            hash: ap.hash.unwrap(),
+                        },
+                        style: Restyle {
+                            line_type_scale: Some(2.0),
+                            ..Restyle::default()
+                        },
+                    })
+                    .pop()
+                    .unwrap();
+                assert_eq!(
+                    dwg.live.journal.last_is_fast(),
+                    Some(true),
+                    "{sample} restyle"
+                );
+                Seen {
+                    id: ap.id.unwrap(),
+                    hash: ap.hash.unwrap(),
+                }
+            };
+            let seen = {
+                let ap = dwg
+                    .apply(Edit::Transform {
+                        target: seen,
+                        transform: Affine::translation(3.0, 2.0),
+                    })
+                    .pop()
+                    .unwrap();
+                assert_eq!(
+                    dwg.live.journal.last_is_fast(),
+                    Some(true),
+                    "{sample} transform"
+                );
+                Seen {
+                    id: ap.id.unwrap(),
+                    hash: ap.hash.unwrap(),
+                }
+            };
+            let mut arc_repl = {
+                let m = fresh_cx(|cx| dwg.reference.lift(cx)).0.unwrap();
+                m.spaces[0].elements.last().unwrap().clone()
+            };
+            arc_repl.shape =
+                transform::transform(&arc_repl.shape, &Affine::translation(2.0, 2.0)).unwrap();
+            dwg.apply(Edit::Replace {
+                target: seen,
+                element: Box::new(Placed::Model(arc_repl)),
+            });
+            assert_eq!(
+                dwg.live.journal.last_is_fast(),
+                Some(true),
+                "{sample} replace"
+            );
+        }
+
+        // 4. DWG ACAD_TABLE (R2004 & R2018: 移動だけ + セル内容変更による *T 再構築)
+        for fixture in ["table-r2004.dwg", "table-r2018.dwg"] {
+            let mut dwg = DwgPair::open(&dwg_fixture(fixture), threads);
+            let m = fresh_cx(|cx| dwg.reference.lift(cx)).0.unwrap();
+            let tbl_el = m.spaces[0]
+                .elements
+                .iter()
+                .find(|e| matches!(e.shape, Shape::Table(_)))
+                .unwrap();
+            let Some(Key::Handle(tbl_h)) = tbl_el.source.key() else {
+                panic!("handle required");
+            };
+            dwg.apply(Edit::Transform {
+                target: dwg.seen(tbl_h),
+                transform: Affine::translation(5.0, -4.0),
+            });
+            assert_eq!(
+                dwg.live.journal.last_is_fast(),
+                Some(true),
+                "{fixture} transform"
+            );
+            let m2 = fresh_cx(|cx| dwg.reference.lift(cx)).0.unwrap();
+            let mut repl = m2.spaces[0]
+                .elements
+                .iter()
+                .find(|e| e.source.key() == Some(Key::Handle(tbl_h)))
+                .unwrap()
+                .clone();
+            if let Shape::Table(t) = &mut repl.shape {
+                t.cells[0].content = zumen_drawing::CellContent::Text {
+                    content: "UPDATED".to_owned(),
+                    spans: Vec::new(),
+                };
+                t.cells[0].value = None;
+            }
+            dwg.apply(Edit::Replace {
+                target: dwg.seen(tbl_h),
+                element: Box::new(Placed::Model(repl)),
+            });
+            assert_eq!(
+                dwg.live.journal.last_is_fast(),
+                Some(true),
+                "{fixture} replace"
+            );
+        }
+
+        // 5. DWG ACAD_TABLE 新規追加 -> 移動だけ -> セル内容変更による *T 再構築 (R2004 & R2018)
+        for fixture in ["table-add-r2004.dwg", "table-r2018.dwg"] {
+            let mut dwg = DwgPair::open(&dwg_fixture(fixture), threads);
+            let l0 = fresh_cx(|cx| dwg.reference.lift(cx)).0.unwrap().layers[0].id;
+            let new_tbl = make_table_model(l0, 40.0, 10.0, "N1", "N2");
+            let ap = dwg
+                .apply(Edit::Add {
+                    place: "space/0".to_owned(),
+                    element: Box::new(Placed::Model(new_tbl)),
+                })
+                .pop()
+                .unwrap();
+            assert_eq!(dwg.live.journal.last_is_fast(), Some(true), "{fixture} add");
+            let seen = {
+                let ap = dwg
+                    .apply(Edit::Transform {
+                        target: Seen {
+                            id: ap.id.unwrap(),
+                            hash: ap.hash.unwrap(),
+                        },
+                        transform: Affine::translation(2.0, 1.0),
+                    })
+                    .pop()
+                    .unwrap();
+                assert_eq!(
+                    dwg.live.journal.last_is_fast(),
+                    Some(true),
+                    "{fixture} add->transform"
+                );
+                Seen {
+                    id: ap.id.unwrap(),
+                    hash: ap.hash.unwrap(),
+                }
+            };
+            let mut t_repl = {
+                let m = fresh_cx(|cx| dwg.reference.lift(cx)).0.unwrap();
+                m.spaces[0].elements.last().unwrap().clone()
+            };
+            if let Shape::Table(t) = &mut t_repl.shape {
+                t.cells[0].content = zumen_drawing::CellContent::Text {
+                    content: "M1".to_owned(),
+                    spans: Vec::new(),
+                };
+                t.cells[0].value = None;
+            }
+            let replace_edit = Edit::Replace {
+                target: seen,
+                element: Box::new(Placed::Model(t_repl)),
+            };
+            if fixture == "table-add-r2004.dwg" {
+                // R2004 でスタイルつきの表のセル書き換えは一括 apply と同じく断る
+                dwg.reject(replace_edit);
+            } else {
+                dwg.apply(replace_edit);
+                assert_eq!(
+                    dwg.live.journal.last_is_fast(),
+                    Some(true),
+                    "{fixture} add->replace"
+                );
+            }
+        }
+    }
+}
+
+/// バイナリ DXF（R2000 以降 2 バイト幅・R12 1 バイト幅）のモデル・表・ペーパー空間・属性つき INSERT・
+/// 寸法・表・TABLES なし暗黙 ID 移動がすべて純差分経路を通り逐次 apply と一致する
+#[test]
+fn binary_dxf_pure_diff_matches_sequential_apply() {
+    let wide_src = ascii_to_binary_dxf(&paper_and_parts_dxf(), true);
+    let r12_ascii = concat!(
+        "  0\nSECTION\n  2\nHEADER\n  9\n$ACADVER\n  1\nAC1009\n  9\n$HANDLING\n 70\n1\n  9\n$HANDSEED\n  5\n100\n  9\n$INSUNITS\n 70\n4\n  0\nENDSEC\n",
+        "  0\nSECTION\n  2\nTABLES\n",
+        "  0\nTABLE\n  2\nLTYPE\n 70\n1\n  0\nLTYPE\n  5\n11\n  2\nCONTINUOUS\n 70\n0\n  3\nSolid\n 72\n65\n 73\n0\n 40\n0.0\n  0\nENDTAB\n",
+        "  0\nTABLE\n  2\nLAYER\n 70\n1\n  0\nLAYER\n  5\n12\n  2\n0\n 70\n0\n 62\n7\n  6\nCONTINUOUS\n  0\nENDTAB\n",
+        "  0\nENDSEC\n",
+        "  0\nSECTION\n  2\nENTITIES\n",
+        "  0\nLINE\n  5\n20\n  8\n0\n 10\n0.0\n 20\n0.0\n 11\n10.0\n 21\n0.0\n",
+        "  0\nENDSEC\n  0\nEOF\n",
+    );
+    let narrow_src = ascii_to_binary_dxf(r12_ascii.as_bytes(), false);
+    let implicit_bin = ascii_to_binary_dxf(
+        &implicit_dxf(BLOCK_ONLY_LAYER, &[(0x10, "A", None), (0x11, "B", None)]),
+        true,
+    );
+
+    for threads in [1, 4] {
+        // 1. 2 バイト幅バイナリ DXF: モデル・表 4 種・ペーパー空間・属性つき INSERT・寸法・表
+        let mut pair = DxfPair::open(&wide_src, threads);
+        let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
+        let layer0 = pair.layer_id("0");
+        let sheet_id = model.sheets[0].id;
+        let sheet_place = format!("sheet/{}", sheet_id.0);
+
+        // モデル空間の移動・追加・削除
+        pair.apply(Edit::Transform {
+            target: pair.seen(0x101),
+            transform: Affine::translation(2.0, -1.0),
+        });
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+        let added_line = pair
+            .apply(Edit::Add {
+                place: "space/0".to_owned(),
+                element: Box::new(Placed::Model(pair.element(0x101))),
+            })
+            .pop()
+            .unwrap();
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+        pair.apply(Edit::Remove {
+            target: Seen {
+                id: added_line.id.unwrap(),
+                hash: added_line.hash.unwrap(),
+            },
+        });
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+
+        // 4 種の表の追加・置き換え・削除
+        let mut new_layer = model.layers[0].clone();
+        new_layer.name = "BIN_LAYER".to_owned();
+        let ap_l = pair
+            .apply(Edit::AddLayer {
+                layer: Box::new(new_layer.clone()),
+            })
+            .pop()
+            .unwrap();
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+        new_layer.name = "BIN_LAYER_2".to_owned();
+        let ap_l = pair
+            .apply(Edit::ReplaceLayer {
+                target: Seen {
+                    id: ap_l.id.unwrap(),
+                    hash: ap_l.hash.unwrap(),
+                },
+                layer: Box::new(new_layer),
+            })
+            .pop()
+            .unwrap();
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+        pair.apply(Edit::RemoveLayer {
+            target: Seen {
+                id: ap_l.id.unwrap(),
+                hash: ap_l.hash.unwrap(),
+            },
+        });
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+
+        let mut new_lt = model.line_types[0].clone();
+        new_lt.name = "BIN_LT".to_owned();
+        let ap_lt = pair
+            .apply(Edit::AddLineType {
+                line_type: Box::new(new_lt),
+            })
+            .pop()
+            .unwrap();
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+        pair.apply(Edit::RemoveLineType {
+            target: Seen {
+                id: ap_lt.id.unwrap(),
+                hash: ap_lt.hash.unwrap(),
+            },
+        });
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+
+        let mut new_ts = model.text_styles[0].clone();
+        new_ts.name = "BIN_TS".to_owned();
+        let ap_ts = pair
+            .apply(Edit::AddTextStyle {
+                style: Box::new(new_ts),
+            })
+            .pop()
+            .unwrap();
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+        pair.apply(Edit::RemoveTextStyle {
+            target: Seen {
+                id: ap_ts.id.unwrap(),
+                hash: ap_ts.hash.unwrap(),
+            },
+        });
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+
+        let mut new_ds = model.dimension_styles[0].clone();
+        new_ds.name = "BIN_DS".to_owned();
+        let ap_ds = pair
+            .apply(Edit::AddDimensionStyle {
+                style: Box::new(new_ds),
+            })
+            .pop()
+            .unwrap();
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+        pair.apply(Edit::RemoveDimensionStyle {
+            target: Seen {
+                id: ap_ds.id.unwrap(),
+                hash: ap_ds.hash.unwrap(),
+            },
+        });
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+
+        // ペーパー空間の追加・移動・削除
+        let p_el = model.sheets[0].elements[0].clone();
+        let added_p = pair
+            .apply(Edit::Add {
+                place: sheet_place,
+                element: Box::new(Placed::Paper(p_el)),
+            })
+            .pop()
+            .unwrap();
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+        let moved_p = pair
+            .apply(Edit::Transform {
+                target: Seen {
+                    id: added_p.id.unwrap(),
+                    hash: added_p.hash.unwrap(),
+                },
+                transform: Affine::translation(1.5, 2.5),
+            })
+            .pop()
+            .unwrap();
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+        pair.apply(Edit::Remove {
+            target: Seen {
+                id: moved_p.id.unwrap(),
+                hash: moved_p.hash.unwrap(),
+            },
+        });
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+
+        // 属性つき INSERT の移動・属性置き換え・追加
+        pair.apply(Edit::Transform {
+            target: pair.seen(0x106),
+            transform: Affine::translation(1.0, 2.0),
+        });
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+        let mut ins = pair.element(0x106);
+        if let Shape::Symbol(s) = &mut ins.shape {
+            s.attributes[0].text.content = "BIN-ATTR".to_owned();
+        }
+        pair.apply(Edit::Replace {
+            target: pair.seen(0x106),
+            element: Box::new(Placed::Model(ins.clone())),
+        });
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+        pair.apply(Edit::Add {
+            place: "space/0".to_owned(),
+            element: Box::new(Placed::Model(ins)),
+        });
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+
+        // DIMENSION と ACAD_TABLE の追加・置き換え・削除
+        let ap_d = pair
+            .apply(Edit::Add {
+                place: "space/0".to_owned(),
+                element: Box::new(Placed::Model(make_linear_dim_model(layer0, 0.0, 0.0))),
+            })
+            .pop()
+            .unwrap();
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+        let mut bd_repl = {
+            let m = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
+            m.spaces[0].elements.last().unwrap().clone()
+        };
+        bd_repl.shape =
+            transform::transform(&bd_repl.shape, &Affine::translation(5.0, 5.0)).unwrap();
+        pair.apply(Edit::Replace {
+            target: Seen {
+                id: ap_d.id.unwrap(),
+                hash: ap_d.hash.unwrap(),
+            },
+            element: Box::new(Placed::Model(bd_repl)),
+        });
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+
+        let ap_t = pair
+            .apply(Edit::Add {
+                place: "space/0".to_owned(),
+                element: Box::new(Placed::Model(make_table_model(layer0, 0.0, 0.0, "X", "Y"))),
+            })
+            .pop()
+            .unwrap();
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+        let mut bt_repl = {
+            let m = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
+            m.spaces[0].elements.last().unwrap().clone()
+        };
+        if let Shape::Table(t) = &mut bt_repl.shape {
+            t.cells[0].content = zumen_drawing::CellContent::Text {
+                content: "X2".to_owned(),
+                spans: Vec::new(),
+            };
+        }
+        let ap_t = pair
+            .apply(Edit::Replace {
+                target: Seen {
+                    id: ap_t.id.unwrap(),
+                    hash: ap_t.hash.unwrap(),
+                },
+                element: Box::new(Placed::Model(bt_repl)),
+            })
+            .pop()
+            .unwrap();
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+        pair.apply(Edit::Remove {
+            target: Seen {
+                id: ap_t.id.unwrap(),
+                hash: ap_t.hash.unwrap(),
+            },
+        });
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+        pair.assert_display_matches_reopen();
+
+        // 2. R12 1 バイト幅バイナリ DXF
+        let mut narrow = DxfPair::open(&narrow_src, threads);
+        let m12 = fresh_cx(|cx| narrow.reference.lift(cx)).0.unwrap();
+        let line_el = m12.spaces[0].elements[0].clone();
+        let mut new_l = m12.layers[0].clone();
+        new_l.name = "R12_NEW".to_owned();
+        let ap_l = narrow
+            .apply(Edit::AddLayer {
+                layer: Box::new(new_l),
+            })
+            .pop()
+            .unwrap();
+        assert_eq!(narrow.live.journal.last_is_fast(), Some(true));
+        narrow.apply(Edit::RemoveLayer {
+            target: Seen {
+                id: ap_l.id.unwrap(),
+                hash: ap_l.hash.unwrap(),
+            },
+        });
+        assert_eq!(narrow.live.journal.last_is_fast(), Some(true));
+        let added = narrow
+            .apply(Edit::Add {
+                place: "space/0".to_owned(),
+                element: Box::new(Placed::Model(line_el)),
+            })
+            .pop()
+            .unwrap();
+        assert_eq!(narrow.live.journal.last_is_fast(), Some(true));
+        narrow.apply(Edit::Transform {
+            target: Seen {
+                id: added.id.unwrap(),
+                hash: added.hash.unwrap(),
+            },
+            transform: Affine::translation(4.0, 2.0),
+        });
+        assert_eq!(narrow.live.journal.last_is_fast(), Some(true));
+
+        // 3. TABLES なしバイナリ DXF でブロック定義の暗黙画層 ID が動く変更
+        let mut imp = DxfPair::open(&implicit_bin, threads);
+        let mut el = imp.element(0x11);
+        el.layer = imp.new_zero_layer();
+        imp.apply(Edit::Add {
+            place: "space/0".to_owned(),
+            element: Box::new(Placed::Model(el)),
+        });
+        assert_eq!(imp.live.journal.last_is_fast(), Some(true));
+        imp.assert_display_matches_reopen();
+    }
+}
+
+/// 拡張情報（厚さ 39・XDATA 1001/1010・拡張辞書 102/360）が変わる変更と、
+/// TABLES なし図面でペーパー空間・ブロック定義の暗黙画層・線種 ID が動く変更が純差分経路を通る
+#[test]
+fn extension_info_and_implicit_non_model_pure_diff_matches_sequential_apply() {
+    // 厚さ (39)・XDATA (1001/1010)・拡張辞書 (102/360) を持つ図形を synthetic_rich_dxf に足す
+    let mut rich = String::from_utf8(synthetic_rich_dxf()).unwrap();
+    let at = rich.rfind("  0\nENDSEC\n").unwrap();
+    let ext_entities = concat!(
+        "  0\nLINE\n  5\n140\n330\n41\n100\nAcDbEntity\n  8\n0\n100\nAcDbLine\n",
+        " 39\n5.0\n 10\n0.0\n 20\n0.0\n 11\n10.0\n 21\n0.0\n",
+        "1001\nZUMEN_TEST\n1010\n1.0\n1020\n2.0\n1030\n0.0\n1011\n3.0\n1021\n4.0\n1031\n0.0\n",
+        "  0\nLINE\n  5\n141\n330\n41\n100\nAcDbEntity\n  8\n0\n100\nAcDbLine\n",
+        " 39\n2.5\n 10\n1.0\n 20\n1.0\n 11\n11.0\n 21\n1.0\n",
+        "1001\nZUMEN_TEST\n1000\nNOTE\n",
+    );
+    rich.insert_str(at, ext_entities);
+    let ascii_ext = rich.into_bytes();
+    let bin_ext = ascii_to_binary_dxf(&ascii_ext, true);
+
+    // TABLES なしでペーパー空間とブロック定義にのみ現れる暗黙画層・線種を持つ DXF
+    let implicit_paper_and_block = concat!(
+        "  0\nSECTION\n  2\nHEADER\n  9\n$ACADVER\n  1\nAC1015\n  9\n$INSUNITS\n 70\n4\n  0\nENDSEC\n",
+        "  0\nSECTION\n  2\nBLOCKS\n",
+        "  0\nBLOCK\n  5\n20\n  8\n0\n  2\nBLK_IMP\n 70\n0\n 10\n0.0\n 20\n0.0\n",
+        "  0\nLINE\n  5\n21\n  8\nBLK_ONLY\n  6\nBLK_LT\n 10\n0.0\n 20\n0.0\n 11\n4.0\n 21\n0.0\n",
+        "  0\nENDBLK\n  5\n22\n  8\n0\n",
+        "  0\nENDSEC\n",
+        "  0\nSECTION\n  2\nENTITIES\n",
+        "  0\nLINE\n  5\n30\n  8\nMOD_A\n  6\nMOD_LT\n 10\n0.0\n 20\n0.0\n 11\n10.0\n 21\n0.0\n",
+        "  0\nLINE\n  5\n31\n 67\n1\n  8\nPAP_ONLY\n  6\nPAP_LT\n 10\n0.0\n 20\n0.0\n 11\n8.0\n 21\n0.0\n",
+        "  0\nENDSEC\n  0\nEOF\n",
+    );
+    let implicit_paper_bin = ascii_to_binary_dxf(implicit_paper_and_block.as_bytes(), true);
+
+    for threads in [1, 4] {
+        for bytes in [&ascii_ext, &bin_ext] {
+            let mut pair = DxfPair::open(bytes, threads);
+            // XDATA 座標 (1011) が動く変換は純差分経路を通り、Replace は apply と同じく断る
+            pair.apply(Edit::Transform {
+                target: pair.seen(0x140),
+                transform: Affine::translation(5.0, -2.0),
+            });
+            assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+            let mut repl_reject = pair.element(0x140);
+            repl_reject.shape =
+                transform::transform(&repl_reject.shape, &Affine::translation(2.0, 3.0)).unwrap();
+            pair.reject(Edit::Replace {
+                target: pair.seen(0x140),
+                element: Box::new(Placed::Model(repl_reject)),
+            });
+            // 厚さ (39) と XDATA (1000) を持つ図形の置き換え（厚さフィールドが変化・保持）も純差分経路を通る
+            let mut repl = pair.element(0x141);
+            repl.shape = transform::transform(&repl.shape, &Affine::translation(2.0, 3.0)).unwrap();
+            pair.apply(Edit::Replace {
+                target: pair.seen(0x141),
+                element: Box::new(Placed::Model(repl)),
+            });
+            assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+        }
+
+        // TABLES なし図面でペーパー空間・ブロック定義の暗黙画層・線種 ID がずれる追加・削除
+        for bytes in [
+            implicit_paper_and_block.as_bytes(),
+            implicit_paper_bin.as_slice(),
+        ] {
+            let mut pair = DxfPair::open(bytes, threads);
+            let mut add_el = pair.element(0x30);
+            add_el.layer = pair.new_zero_layer();
+            let added = pair
+                .apply(Edit::Add {
+                    place: "space/0".to_owned(),
+                    element: Box::new(Placed::Model(add_el)),
+                })
+                .pop()
+                .unwrap();
+            assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+            pair.apply(Edit::Remove {
+                target: Seen {
+                    id: added.id.unwrap(),
+                    hash: added.hash.unwrap(),
+                },
+            });
+            assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+            // モデルの最初かつ唯一の MOD_A / MOD_LT 参照を消して暗黙 ID を後ろへ詰める
+            pair.apply(Edit::Remove {
+                target: pair.seen(0x30),
+            });
+            assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+            pair.assert_display_matches_reopen();
+        }
+    }
+}
+
+/// 新しく純差分経路へ移した表・ペーパー追加削除・寸法/表追加再構築・バイナリ DXF・暗黙 ID 移動が
+/// 共有 Cx 予算（Work・DecodedBytes・Records）と CancelToken に従い、停止時に状態と履歴を壊さない
+#[test]
+fn pure_diff_new_paths_share_budget_and_cancellation() {
+    let check_atomic = |live: &mut AcadLive, changes: &Changes, label: &str| {
+        let before_model = fresh_cx(|cx| live.drawing(cx)).0.unwrap();
+        let before_save = fresh_cx(|cx| live.save(cx)).0.unwrap();
+        let before_meta = (
+            live.undo_len(),
+            live.redo_len(),
+            live.revision(),
+            live.state_id(),
+        );
+        // 1. 事前中断 (CancelToken)
+        {
+            let mut budget = Budget::new(Limits::default());
+            let mut diag = Diagnostics::new();
+            let cancel = CancelToken::new();
+            cancel.cancel();
+            let mut cx = Cx::new(&mut budget, &mut diag, &cancel);
+            let res = live.apply(changes, &mut cx);
+            assert!(
+                matches!(res, Err(Error::Stopped(_))),
+                "{label}: cancel must stop, got {res:?}"
+            );
+            assert!(!diag.is_empty(), "{label}: cancel must emit diagnostic");
+        }
+        assert_eq!(
+            (
+                live.undo_len(),
+                live.redo_len(),
+                live.revision(),
+                live.state_id()
+            ),
+            before_meta,
+            "{label}: cancel mutated meta"
+        );
+        assert_eq!(
+            fresh_cx(|cx| live.drawing(cx)).0.unwrap(),
+            before_model,
+            "{label}: cancel mutated drawing"
+        );
+        assert_eq!(
+            fresh_cx(|cx| live.save(cx)).0.unwrap(),
+            before_save,
+            "{label}: cancel mutated save"
+        );
+        // 2. Work = 0 および小さい有限予算で必ず停止・状態不変
+        for limit_work in [0u64, 1, 3, 7] {
+            let mut budget =
+                Budget::new(Limits::default().with(Kind::Work, Limit::Finite(limit_work)));
+            let mut diag = Diagnostics::new();
+            let cancel = CancelToken::new();
+            let mut cx = Cx::new(&mut budget, &mut diag, &cancel);
+            match live.apply(changes, &mut cx) {
+                Err(Error::Stopped(_)) => {
+                    assert!(
+                        !diag.is_empty(),
+                        "{label}: stop work={limit_work} missing diag"
+                    );
+                    assert_eq!(
+                        (
+                            live.undo_len(),
+                            live.redo_len(),
+                            live.revision(),
+                            live.state_id()
+                        ),
+                        before_meta,
+                        "{label}: stop work={limit_work} mutated meta"
+                    );
+                    assert_eq!(
+                        fresh_cx(|cx| live.drawing(cx)).0.unwrap(),
+                        before_model,
+                        "{label}: stop work={limit_work} mutated drawing"
+                    );
+                    assert_eq!(
+                        fresh_cx(|cx| live.save(cx)).0.unwrap(),
+                        before_save,
+                        "{label}: stop work={limit_work} mutated save"
+                    );
+                }
+                Ok(_) => {
+                    // 予算内で成功した場合は高速経路かつ undo で完全に戻せること
+                    assert_eq!(live.journal.last_is_fast(), Some(true), "{label}");
+                    assert!(fresh_cx(|cx| live.undo(cx)).0.unwrap());
+                    assert_eq!(fresh_cx(|cx| live.save(cx)).0.unwrap(), before_save);
+                    break;
+                }
+                Err(other) => panic!("{label}: unexpected error {other:?}"),
+            }
+        }
+        // 3. 十分な予算で成功し、純差分経路かつ undo で完全復元
+        let (res, _) = fresh_cx(|cx| live.apply(changes, cx));
+        res.unwrap_or_else(|e| panic!("{label}: full apply failed: {e:?}"));
+        assert_eq!(
+            live.journal.last_is_fast(),
+            Some(true),
+            "{label}: must be fast"
+        );
+        assert!(fresh_cx(|cx| live.undo(cx)).0.unwrap());
+        assert_eq!(
+            fresh_cx(|cx| live.save(cx)).0.unwrap(),
+            before_save,
+            "{label}: undo save"
+        );
+        assert_eq!(
+            fresh_cx(|cx| live.drawing(cx)).0.unwrap(),
+            before_model,
+            "{label}: undo model"
+        );
+    };
+
+    // ASCII & Binary DXF: 表追加・ペーパー追加・寸法追加・表追加
+    for (tag, bytes) in [
+        ("ascii_dxf", paper_and_parts_dxf()),
+        (
+            "binary_dxf",
+            ascii_to_binary_dxf(&paper_and_parts_dxf(), true),
+        ),
+    ] {
+        let mut live = fresh_cx(|cx| AcadLive::open_dxf(&bytes, cx)).0.unwrap();
+        let m = fresh_cx(|cx| live.drawing(cx)).0.unwrap();
+        let mut new_layer = m.layers[0].clone();
+        new_layer.name = "BUDGET_LAYER".to_owned();
+        check_atomic(
+            &mut live,
+            &Changes {
+                document: None,
+                edits: vec![Edit::AddLayer {
+                    layer: Box::new(new_layer),
+                }],
+            },
+            &format!("{tag}/add_layer"),
+        );
+        let sheet_id = m.sheets[0].id;
+        check_atomic(
+            &mut live,
+            &Changes {
+                document: None,
+                edits: vec![Edit::Add {
+                    place: format!("sheet/{}", sheet_id.0),
+                    element: Box::new(Placed::Paper(m.sheets[0].elements[0].clone())),
+                }],
+            },
+            &format!("{tag}/add_paper"),
+        );
+        check_atomic(
+            &mut live,
+            &Changes {
+                document: None,
+                edits: vec![Edit::Add {
+                    place: "space/0".to_owned(),
+                    element: Box::new(Placed::Model(make_linear_dim_model(
+                        m.layers[0].id,
+                        0.0,
+                        0.0,
+                    ))),
+                }],
+            },
+            &format!("{tag}/add_dim"),
+        );
+        check_atomic(
+            &mut live,
+            &Changes {
+                document: None,
+                edits: vec![Edit::Add {
+                    place: "space/0".to_owned(),
+                    element: Box::new(Placed::Model(make_table_model(
+                        m.layers[0].id,
+                        0.0,
+                        0.0,
+                        "B1",
+                        "B2",
+                    ))),
+                }],
+            },
+            &format!("{tag}/add_table"),
+        );
+    }
+
+    // DWG: 表追加・ペーパー追加・ACAD_TABLE 追加 & 置き換え (*T 再構築)
+    {
+        let mut layout_live =
+            fresh_cx(|cx| AcadLive::open_dwg(&dwg_sample("zumen-layout-r2018.dwg"), cx))
+                .0
+                .unwrap();
+        let lm = fresh_cx(|cx| layout_live.drawing(cx)).0.unwrap();
+        let mut new_layer = lm.layers[0].clone();
+        new_layer.name = "DWG_BUDGET_LAYER".to_owned();
+        check_atomic(
+            &mut layout_live,
+            &Changes {
+                document: None,
+                edits: vec![Edit::AddLayer {
+                    layer: Box::new(new_layer),
+                }],
+            },
+            "dwg/add_layer",
+        );
+        let sheet_id = lm.sheets[0].id;
+        let paper_line = Element {
+            shape: Shape::Line {
+                start: PaperPoint {
+                    sheet: sheet_id,
+                    x: 10.0,
+                    y: 10.0,
+                },
+                end: PaperPoint {
+                    sheet: sheet_id,
+                    x: 50.0,
+                    y: 30.0,
+                },
+            },
+            layer: lm.layers[0].id,
+            style: default_style(),
+            source: zumen_base::Ref::default(),
+        };
+        let sheet_place = layout_live.state.sheet_places[0].clone();
+        check_atomic(
+            &mut layout_live,
+            &Changes {
+                document: None,
+                edits: vec![Edit::Add {
+                    place: sheet_place,
+                    element: Box::new(Placed::Paper(paper_line)),
+                }],
+            },
+            "dwg/add_paper",
+        );
+
+        let mut live = fresh_cx(|cx| AcadLive::open_dwg(&dwg_fixture("table-r2018.dwg"), cx))
+            .0
+            .unwrap();
+        let m = fresh_cx(|cx| live.drawing(cx)).0.unwrap();
+        check_atomic(
+            &mut live,
+            &Changes {
+                document: None,
+                edits: vec![Edit::Add {
+                    place: "space/0".to_owned(),
+                    element: Box::new(Placed::Model(make_table_model(
+                        m.layers[0].id,
+                        30.0,
+                        10.0,
+                        "D1",
+                        "D2",
+                    ))),
+                }],
+            },
+            "dwg/add_table",
+        );
+        let mut repl = m.spaces[0].elements[0].clone();
+        let (id, hash) = {
+            let mut found = None;
+            let _ = id::each_element(&m, |_, name, f| {
+                if found.is_none() && name.starts_with("space/0/") {
+                    found = Some((name, f.hash()));
+                }
+                Ok::<(), ()>(())
+            });
+            found.unwrap()
+        };
+        if let Shape::Table(t) = &mut repl.shape {
+            t.cells[0].content = zumen_drawing::CellContent::Text {
+                content: "BUDGET_STOP".to_owned(),
+                spans: Vec::new(),
+            };
+            t.cells[0].value = None;
+        }
+        check_atomic(
+            &mut live,
+            &Changes {
+                document: None,
+                edits: vec![Edit::Replace {
+                    target: Seen { id, hash },
+                    element: Box::new(Placed::Model(repl)),
+                }],
+            },
+            "dwg/replace_table",
+        );
+    }
+
+    // TABLES なし暗黙 ID 移動 (ブロック定義の画層 ID 移動)
+    {
+        let src = implicit_dxf(BLOCK_ONLY_LAYER, &[(0x10, "A", None), (0x11, "B", None)]);
+        let mut pair = DxfPair::open(&src, 1);
+        let mut el0 = pair.element(0x11);
+        el0.layer = pair.new_zero_layer();
+        check_atomic(
+            &mut pair.live,
+            &Changes {
+                document: None,
+                edits: vec![Edit::Add {
+                    place: "space/0".to_owned(),
+                    element: Box::new(Placed::Model(el0)),
+                }],
+            },
+            "implicit/block_layer_shift",
+        );
     }
 }

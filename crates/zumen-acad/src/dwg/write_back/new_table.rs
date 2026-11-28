@@ -8,7 +8,7 @@ pub(super) const CODES: &[i16] = &[
 ];
 
 /// 表の表示用ブロックと表スタイルを、ハンドルのストリームに書く順で返す。
-pub(super) fn references(db: &AcadDb, object: &Object) -> Option<(Option<u64>, Option<u64>)> {
+pub(super) fn references(db: &impl WriteDb, object: &Object) -> Option<(Option<u64>, Option<u64>)> {
     let first_cell = object.values.iter().position(|v| v.code == 171)?;
     let head = object.values.get(..first_cell)?;
     if head.iter().any(|v| matches!(v.code, 1 | 145 | 172..=178))
@@ -22,12 +22,12 @@ pub(super) fn references(db: &AcadDb, object: &Object) -> Option<(Option<u64>, O
         return None;
     };
     (anon_dwg_block_name(name)? == b"*T\0").then_some(())?;
-    let block = record_handle(db, b"BLOCK_RECORD", name)?;
+    let block = db.table_handle(b"BLOCK_RECORD", name)?;
     (object.first(343) == Some(&Data::Handle(block))).then_some(())?;
     let Data::Handle(style) = object.first(342)? else {
         return None;
     };
-    db.get(*style)
+    db.get_object(*style)
         .filter(|record| record.kind == b"TABLESTYLE")?;
     Some((Some(block), Some(*style)))
 }

@@ -67,8 +67,8 @@ fn model_and_block_lifts_share_budget_and_cancellation() {
         let row_id = live.table().find_handle(0x120).unwrap();
         let row = *live.table().row(row_id).unwrap();
         let expected = live.element_of_row(row_id).unwrap();
-        let LiveBacking::AsciiDxf(backing) = &live.state.backing else {
-            panic!("ASCII DXF required");
+        let LiveBacking::Dxf(backing) = &live.state.backing else {
+            panic!("DXF required");
         };
         let (kind, values) = backing.decode_current(row.record, b"MTEXT").unwrap();
         shared_lift_budget("model", &expected, |cx| {
@@ -104,14 +104,15 @@ fn model_and_block_lifts_share_budget_and_cancellation() {
             })
             .unwrap();
         let record = expected.source.record().unwrap() as u32;
-        let LiveBacking::AsciiDxf(backing) = &live.state.backing else {
-            panic!("ASCII DXF required");
+        let LiveBacking::Dxf(backing) = &live.state.backing else {
+            panic!("DXF required");
         };
         let (kind, values) = backing.decode_current(record, b"CIRCLE").unwrap();
         shared_lift_budget("block", expected, |cx| {
-            stage_lift_block_element(
+            super::super::paper::stage_lift_block_element(
                 &live.state,
                 space,
+                0,
                 expected.source.clone(),
                 Origin::Dxf {
                     record: record as usize,
@@ -119,9 +120,10 @@ fn model_and_block_lifts_share_budget_and_cancellation() {
                 &expected.shape,
                 &kind,
                 values.clone(),
+                &[],
                 cx,
             )
-            .map(|result| result.unwrap())
+            .map(|result| result.unwrap().0)
         });
     }
 }

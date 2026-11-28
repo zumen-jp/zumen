@@ -19,9 +19,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use zumen_base::{Cx, Diagnostic, Diagnostics, Key, Kind, Ref, codes};
 use zumen_drawing::{
-    Applied, Changes, Edit, Element, Hash, Inherit, LayerId, Length, LineTypeId, ModelLength,
-    ModelPoint, PaperLength, PaperPoint, Placed, PointMark, PointSize, PointStyle, Seen, Shape,
-    Sheet, SheetId, SpaceId,
+    Applied, Changes, Draft, Edit, Element, Hash, Inherit, LayerId, LineTypeId, ModelPoint, Placed,
+    PointMark, PointSize, PointStyle, Seen, Shape,
 };
 use zumen_live::{
     CommittedTxn, ExistingRowDiff, History, PatchPayload, Revision, RowId, SideIndexes, TxnError,
@@ -29,24 +28,38 @@ use zumen_live::{
 };
 use zumen_sdk::{Codec, Error};
 
-use super::super::extension::same_entity_fields;
 use super::super::single::{self, RestyleLineType};
-use super::super::{BLOCK, FIT_DATA, Lifter, Out, PaperFrame, SHEET, TABLE_CONTENT, work};
+use super::super::{FIT_DATA, Lifter, Out, SHEET, TABLE_CONTENT, extension_work, work};
 use super::backing::{
     DwgBornRecord, DwgRecordPatch, DwgStepPatch, DxfStepPatch, LiveBacking, LiveFormat,
 };
 use super::implicit::{INACTIVE, RefDelta};
-use super::open::{
-    LiveState, collect_row_dep_sources, open_dxf, open_from_dwg_file, open_from_dxf_file,
+use super::open::{LiveState, collect_row_dep_sources, open_dxf, open_from_dwg_file};
+use super::paper::{
+    SheetAction, StagedSheetPlan, apply_sheet_actions, resolve_entity_owned_xdict,
+    stage_block_element_dwg, stage_block_element_dxf, stage_paper_add_dwg, stage_paper_add_dxf,
+    stage_paper_remove_dwg, stage_paper_remove_dxf, stage_sheet_element_dwg,
+    stage_sheet_element_dxf,
 };
+use super::parts::{
+    DeferredPartsRebuild, PartsWork, SymbolStep, apply_symbol_step, changes_add_table,
+    check_model_parts_edit, check_paper_parts_edit, is_parts_placed, prepare_dxf_table_resources,
+    stage_deferred_rebuilds_dwg, stage_deferred_rebuilds_dxf, stage_dxf_table_class_counts,
+    stage_parts_add_dwg, stage_parts_add_dxf, try_stage_dwg_moved_table,
+};
+use super::refs::{ModelRefDelta, ShellOp, space_paper_owner};
 use super::shape::{
     GeneralRow, LiveKind, LiveRow, LiveShapes, PlainGeom, PlainLifted, PlainLineType, PlainStyle,
-    ROW_BORN, ROW_DWG_ORIGIN, ROW_HAS_102_OR_360, ROW_HAS_HANDLE, ROW_UNIQUE_HANDLE, SlotCatalog,
-    display_style, general_from_element, try_lift_plain_attrib, try_lift_plain_entity,
+    ROW_BORN, ROW_DWG_ORIGIN, ROW_HAS_HANDLE, ROW_UNIQUE_HANDLE, SlotCatalog, display_style,
+    general_from_element, try_lift_plain_attrib, try_lift_plain_entity,
+};
+use super::tables::{
+    TableStep, apply_table_step, is_table_edit, merge_header_extra, remap_non_model_layers,
+    remap_non_model_line_types, stage_table_edits_dwg, stage_table_edits_dxf,
 };
 use crate::db::{AcadDb, Data, Object, Origin, Section, Value};
 use crate::dwg::Dwg;
-use crate::dxf::live_io::{OverlayRecord, apply_tag_edits};
+use crate::dxf::live_io::apply_tag_edits;
 use crate::dxf::{Dxf, diff_values};
 
 /// 既定の履歴上限（64 MiB）
@@ -80,12 +93,20 @@ impl PatchPayload for FastBackendPatch {
 pub struct FastEntry {
     step: History<LiveRow, FastBackendPatch>,
     symbol_edits: Vec<(u32, u32, Element<ModelPoint>, Element<ModelPoint>)>,
-    /// 用紙の要素の `(用紙添字, 要素添字, 前, 後)`。表示バッファーと空間索引はモデル空間だけなので、用紙の列だけを置き直す
-    sheet_edits: Vec<StagedSheetEdit>,
+    /// 用紙の要素の編集・削除・追加。表示バッファーと空間索引はモデル空間だけなので、用紙の列と索引だけを更新する
+    sheet_actions: Vec<SheetAction>,
+    /// `ENTITIES` ペーパー空間に新しく追加した属性つき `INSERT` の `(親レコード, ATTRIB レコード列)`
+    sheet_followers_added: Vec<(u32, Vec<u32>)>,
+    /// 非モデル拡張情報ひな形（`non_model_drafts`）が変わったときのみ `(前, 後)`
+    non_model_drafts_change: Option<(Vec<Draft>, Vec<Draft>)>,
     dirty_symbols: Vec<u32>,
     before_point_style: Option<PointStyle>,
     after_point_style: Option<PointStyle>,
     implicit: Option<Box<ImplicitStep>>,
+    tables: Option<Box<TableStep>>,
+    symbols: Option<Box<SymbolStep>>,
+    shell_ops: Vec<ShellOp>,
+    model_ref_delta: ModelRefDelta,
     approx_bytes: usize,
 }
 
@@ -96,6 +117,8 @@ struct ImplicitStep {
     after: SlotCatalog,
     deltas: Vec<RefDelta>,
     layer_shift: bool,
+    layer_id_remap: Vec<(LayerId, LayerId)>,
+    line_type_id_remap: Vec<(LineTypeId, LineTypeId)>,
 }
 
 impl ImplicitStep {
@@ -104,8 +127,53 @@ impl ImplicitStep {
             (c.layers.len() + c.line_types.len()) * 160
                 + (c.layer_remap.len() + c.line_type_remap.len()) * 8
         };
-        catalog(&self.before) + catalog(&self.after) + self.deltas.len() * 24 + 64
+        catalog(&self.before)
+            + catalog(&self.after)
+            + self.deltas.len() * 24
+            + (self.layer_id_remap.len() + self.line_type_id_remap.len()) * 8
+            + 64
     }
+}
+
+fn apply_implicit_step(state: &mut LiveState, step: &ImplicitStep, forward: bool) {
+    state.catalog = if forward {
+        step.after.clone()
+    } else {
+        step.before.clone()
+    };
+    state.implicit.apply(&step.deltas, forward);
+    if !step.layer_id_remap.is_empty() {
+        let map: BTreeMap<LayerId, LayerId> = if forward {
+            step.layer_id_remap.iter().copied().collect()
+        } else {
+            step.layer_id_remap.iter().map(|&(a, b)| (b, a)).collect()
+        };
+        remap_non_model_layers(state, &map);
+    }
+    if !step.line_type_id_remap.is_empty() {
+        let map: BTreeMap<LineTypeId, LineTypeId> = if forward {
+            step.line_type_id_remap.iter().copied().collect()
+        } else {
+            step.line_type_id_remap
+                .iter()
+                .map(|&(a, b)| (b, a))
+                .collect()
+        };
+        remap_non_model_line_types(state, &map);
+    }
+}
+
+fn non_model_remap_work(state: &LiveState) -> u64 {
+    let mut work = 0u64;
+    for sym in &state.symbols {
+        work = work
+            .saturating_add(sym.space.elements.len() as u64)
+            .saturating_add(sym.attributes.len() as u64);
+    }
+    for sheet in &state.sheets {
+        work = work.saturating_add(sheet.elements.len() as u64);
+    }
+    work
 }
 
 /// 構造編集 1 段階の履歴項目
@@ -118,7 +186,7 @@ pub struct StructuralEntry {
 
 #[derive(Clone)]
 enum JournalEntry {
-    Fast(FastEntry),
+    Fast(Box<FastEntry>),
     Structural(Box<StructuralEntry>),
 }
 
@@ -230,6 +298,9 @@ impl LiveJournal {
         };
         match &mut entry {
             JournalEntry::Fast(fast) => {
+                if let Some(step) = &fast.symbols {
+                    apply_symbol_step(state, step, false);
+                }
                 for (def_idx, elem_idx, before_el, _) in fast.symbol_edits.iter().rev() {
                     if let Some(sym) = state.symbols.get_mut(*def_idx as usize)
                         && let Some(slot) = sym.space.elements.get_mut(*elem_idx as usize)
@@ -237,7 +308,13 @@ impl LiveJournal {
                         *slot = before_el.clone();
                     }
                 }
-                set_sheet_elements(&mut state.sheets, &fast.sheet_edits, false);
+                apply_sheet_actions(
+                    &mut state.sheets,
+                    &mut state.sheet_element_targets,
+                    &mut state.non_model_element_ids,
+                    &fast.sheet_actions,
+                    false,
+                );
                 let side = SideIndexes {
                     grid: Some(&mut state.spatial),
                     dirty_rows: None,
@@ -247,6 +324,9 @@ impl LiveJournal {
                     Ok(Some(c)) => c,
                     Ok(None) => return Ok(false),
                     Err(stop) => {
+                        if let Some(step) = &fast.symbols {
+                            apply_symbol_step(state, step, true);
+                        }
                         for (def_idx, elem_idx, _, after_el) in &fast.symbol_edits {
                             if let Some(sym) = state.symbols.get_mut(*def_idx as usize)
                                 && let Some(slot) = sym.space.elements.get_mut(*elem_idx as usize)
@@ -254,15 +334,29 @@ impl LiveJournal {
                                 *slot = after_el.clone();
                             }
                         }
-                        set_sheet_elements(&mut state.sheets, &fast.sheet_edits, true);
+                        apply_sheet_actions(
+                            &mut state.sheets,
+                            &mut state.sheet_element_targets,
+                            &mut state.non_model_element_ids,
+                            &fast.sheet_actions,
+                            true,
+                        );
                         self.undo_stack.push(entry);
                         cx.report(stop.to_diagnostic());
                         return Err(Error::Stopped(stop));
                     }
                 };
+                if let Some((before_drafts, _)) = &fast.non_model_drafts_change {
+                    state.non_model_drafts = before_drafts.clone();
+                }
+                for (parent_rec, _) in fast.sheet_followers_added.iter().rev() {
+                    state.sheet_insert_followers.remove(parent_rec);
+                }
+                if let Some(step) = &fast.tables {
+                    apply_table_step(state, step, false);
+                }
                 if let Some(step) = &fast.implicit {
-                    state.catalog = step.before.clone();
-                    state.implicit.apply(&step.deltas, false);
+                    apply_implicit_step(state, step, false);
                 }
                 revert_display_for_txn(state, committed);
                 if let Some(step) = &fast.implicit
@@ -270,9 +364,15 @@ impl LiveJournal {
                 {
                     refresh_layer_display(state, &step.after.layer_remap);
                 }
+                if let Some(step) = &fast.tables
+                    && step.layer_shift
+                    && let Some((_, after_cat)) = &step.catalog
+                {
+                    refresh_layer_display(state, &after_cat.layer_remap);
+                }
                 for patch in committed.patches().iter().rev() {
                     match (&mut state.backing, patch) {
-                        (LiveBacking::AsciiDxf(dxf), FastBackendPatch::Dxf(p)) => {
+                        (LiveBacking::Dxf(dxf), FastBackendPatch::Dxf(p)) => {
                             dxf.undo_patch(p);
                         }
                         (LiveBacking::Dwg(dwg), FastBackendPatch::Dwg(p)) => {
@@ -281,6 +381,8 @@ impl LiveJournal {
                         _ => {}
                     }
                 }
+                state.apply_shell_ops(&fast.shell_ops, false);
+                state.model_refs.apply_delta(&fast.model_ref_delta, false);
                 state.point_style = fast.before_point_style;
                 state
                     .dirty_symbols
@@ -328,6 +430,9 @@ impl LiveJournal {
         };
         match &mut entry {
             JournalEntry::Fast(fast) => {
+                if let Some(step) = &fast.symbols {
+                    apply_symbol_step(state, step, true);
+                }
                 for (def_idx, elem_idx, _, after_el) in &fast.symbol_edits {
                     if let Some(sym) = state.symbols.get_mut(*def_idx as usize)
                         && let Some(slot) = sym.space.elements.get_mut(*elem_idx as usize)
@@ -335,7 +440,13 @@ impl LiveJournal {
                         *slot = after_el.clone();
                     }
                 }
-                set_sheet_elements(&mut state.sheets, &fast.sheet_edits, true);
+                apply_sheet_actions(
+                    &mut state.sheets,
+                    &mut state.sheet_element_targets,
+                    &mut state.non_model_element_ids,
+                    &fast.sheet_actions,
+                    true,
+                );
                 let side = SideIndexes {
                     grid: Some(&mut state.spatial),
                     dirty_rows: None,
@@ -345,6 +456,9 @@ impl LiveJournal {
                     Ok(Some(c)) => c,
                     Ok(None) => return Ok(false),
                     Err(stop) => {
+                        if let Some(step) = &fast.symbols {
+                            apply_symbol_step(state, step, false);
+                        }
                         for (def_idx, elem_idx, before_el, _) in fast.symbol_edits.iter().rev() {
                             if let Some(sym) = state.symbols.get_mut(*def_idx as usize)
                                 && let Some(slot) = sym.space.elements.get_mut(*elem_idx as usize)
@@ -352,15 +466,31 @@ impl LiveJournal {
                                 *slot = before_el.clone();
                             }
                         }
-                        set_sheet_elements(&mut state.sheets, &fast.sheet_edits, false);
+                        apply_sheet_actions(
+                            &mut state.sheets,
+                            &mut state.sheet_element_targets,
+                            &mut state.non_model_element_ids,
+                            &fast.sheet_actions,
+                            false,
+                        );
                         self.redo_stack.push(entry);
                         cx.report(stop.to_diagnostic());
                         return Err(Error::Stopped(stop));
                     }
                 };
+                if let Some((_, after_drafts)) = &fast.non_model_drafts_change {
+                    state.non_model_drafts = after_drafts.clone();
+                }
+                for (parent_rec, f_recs) in &fast.sheet_followers_added {
+                    state
+                        .sheet_insert_followers
+                        .insert(*parent_rec, f_recs.clone());
+                }
+                if let Some(step) = &fast.tables {
+                    apply_table_step(state, step, true);
+                }
                 if let Some(step) = &fast.implicit {
-                    state.catalog = step.after.clone();
-                    state.implicit.apply(&step.deltas, true);
+                    apply_implicit_step(state, step, true);
                 }
                 reapply_display_for_txn(state, committed);
                 if let Some(step) = &fast.implicit
@@ -368,9 +498,15 @@ impl LiveJournal {
                 {
                     refresh_layer_display(state, &step.before.layer_remap);
                 }
+                if let Some(step) = &fast.tables
+                    && step.layer_shift
+                    && let Some((before_cat, _)) = &step.catalog
+                {
+                    refresh_layer_display(state, &before_cat.layer_remap);
+                }
                 for patch in committed.patches() {
                     match (&mut state.backing, patch) {
-                        (LiveBacking::AsciiDxf(dxf), FastBackendPatch::Dxf(p)) => {
+                        (LiveBacking::Dxf(dxf), FastBackendPatch::Dxf(p)) => {
                             dxf.commit_patch(p);
                         }
                         (LiveBacking::Dwg(dwg), FastBackendPatch::Dwg(p)) => {
@@ -379,6 +515,8 @@ impl LiveJournal {
                         _ => {}
                     }
                 }
+                state.apply_shell_ops(&fast.shell_ops, true);
+                state.model_refs.apply_delta(&fast.model_ref_delta, true);
                 state.point_style = fast.after_point_style;
                 state
                     .dirty_symbols
@@ -507,19 +645,31 @@ fn check_layer_shift(
     state: &LiveState,
     cx: &mut Cx<'_>,
 ) -> Result<(), Error> {
-    if let Some(JournalEntry::Fast(fast)) = entry
-        && fast.implicit.as_ref().is_some_and(|step| step.layer_shift)
-    {
-        cx.check(Kind::Work, u64::from(state.table.live_count()))
-            .map_err(|stop| {
+    if let Some(JournalEntry::Fast(fast)) = entry {
+        let mut work = 0u64;
+        if fast.implicit.as_ref().is_some_and(|step| step.layer_shift)
+            || fast.tables.as_ref().is_some_and(|step| step.layer_shift)
+        {
+            work = work.saturating_add(u64::from(state.table.live_count()));
+        }
+        if fast.implicit.as_ref().is_some_and(|step| {
+            !step.layer_id_remap.is_empty() || !step.line_type_id_remap.is_empty()
+        }) || fast.tables.as_ref().is_some_and(|step| {
+            !step.layer_id_remap.is_empty() || !step.line_type_id_remap.is_empty()
+        }) {
+            work = work.saturating_add(non_model_remap_work(state));
+        }
+        if work > 0 {
+            cx.check(Kind::Work, work).map_err(|stop| {
                 cx.report(stop.to_diagnostic());
                 Error::Stopped(stop)
             })?;
+        }
     }
     Ok(())
 }
 
-enum FastAttempt {
+pub(super) enum FastAttempt {
     Applied(Vec<Applied>),
     Fallback,
     Err(Error),
@@ -564,7 +714,7 @@ pub fn apply_changes(
 
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone)]
-enum StagedLifted {
+pub(super) enum StagedLifted {
     Plain {
         item: PlainLifted,
         unique_handle: bool,
@@ -587,7 +737,7 @@ enum StagedLifted {
     },
 }
 
-enum StagedRowAction {
+pub(super) enum StagedRowAction {
     Update { row_id: RowId, lifted: StagedLifted },
     Remove { row_id: RowId },
     Born { lifted: StagedLifted },
@@ -615,7 +765,7 @@ pub(super) fn resolve_model_target(state: &LiveState, id: &str) -> Option<RowId>
         .filter(|&rid| state.table.is_alive(rid))
 }
 
-fn row_origin(row: &LiveRow) -> Origin {
+pub(super) fn row_origin(row: &LiveRow) -> Origin {
     if row.flags & ROW_BORN != 0 {
         Origin::New
     } else if row.flags & ROW_DWG_ORIGIN != 0 {
@@ -653,7 +803,7 @@ fn row_follower_records(state: &LiveState, row: &LiveRow) -> Option<(Vec<u32>, u
     }
 }
 
-fn row_fallback_kind<'a>(state: &'a LiveState, row: &LiveRow) -> &'a [u8] {
+pub(super) fn row_fallback_kind<'a>(state: &'a LiveState, row: &LiveRow) -> &'a [u8] {
     match row.kind {
         LiveKind::Line => b"LINE",
         LiveKind::Circle => b"CIRCLE",
@@ -669,7 +819,10 @@ fn row_fallback_kind<'a>(state: &'a LiveState, row: &LiveRow) -> &'a [u8] {
     }
 }
 
-fn resolve_layer_name_for_edit(catalog: &super::shape::SlotCatalog, id: LayerId) -> Option<&str> {
+pub(super) fn resolve_layer_name_for_edit(
+    catalog: &super::shape::SlotCatalog,
+    id: LayerId,
+) -> Option<&str> {
     if let Some(slot) = catalog.slot_of_layer_id(id) {
         return Some(catalog.layer_name(slot));
     }
@@ -691,9 +844,9 @@ fn has_ext_or_paper(values: &[Value]) -> bool {
 }
 
 /// 1 つのモデル空間図形（と従属レコード）を `StagedLifted` に持ち上げる（`state` は変更しない）
-type FollowerRecordData = (u32, Origin, Option<u64>, Vec<u8>, Vec<Value>);
+pub(super) type FollowerRecordData = (u32, Origin, Option<u64>, Vec<u8>, Vec<Value>);
 
-fn check_lift_values(values: &[Value], cx: &mut Cx<'_>) -> Result<(), Error> {
+pub(super) fn check_lift_values(values: &[Value], cx: &mut Cx<'_>) -> Result<(), Error> {
     let checked = |cx: &mut Cx<'_>, kind, amount| {
         cx.check(kind, amount).map_err(|stop| {
             cx.report(stop.to_diagnostic());
@@ -721,6 +874,35 @@ fn check_lift_values(values: &[Value], cx: &mut Cx<'_>) -> Result<(), Error> {
 #[allow(clippy::too_many_arguments)]
 fn stage_lift_model_entity(
     state: &LiveState,
+    record: u32,
+    origin: Origin,
+    handle: Option<u64>,
+    unique_handle: bool,
+    born: bool,
+    kind: &[u8],
+    values: Vec<Value>,
+    followers: &[FollowerRecordData],
+    cx: &mut Cx<'_>,
+) -> Result<Option<(StagedLifted, Element<ModelPoint>)>, Error> {
+    stage_lift_model_entity_in(
+        state,
+        &state.shell_db,
+        record,
+        origin,
+        handle,
+        unique_handle,
+        born,
+        kind,
+        values,
+        followers,
+        cx,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn stage_lift_model_entity_in(
+    state: &LiveState,
+    db: &AcadDb,
     record: u32,
     origin: Origin,
     handle: Option<u64>,
@@ -810,47 +992,21 @@ fn stage_lift_model_entity(
         }
     }
 
-    // `OBJECTS` セクションの辞書やスタイルレコードを参照する種類は高速経路で単独リフトしない
-    if values.iter().any(|v| matches!(v.code, 102 | 360))
-        || matches!(
-            kind,
-            b"DIMENSION"
-                | b"ARC_DIMENSION"
-                | b"MULTILEADER"
-                | b"ACAD_TABLE"
-                | b"IMAGE"
-                | b"PDFUNDERLAY"
-                | b"DWFUNDERLAY"
-                | b"DGNUNDERLAY"
-        )
-    {
-        return Ok(None);
-    }
-
-    let mut lookup_db = AcadDb::default();
+    // `HATCH`/`LEADER` が参照するモデル図形が常駐殻 DB にスタブ化されていなければ構造経路へ任せる
     if matches!(kind, b"HATCH" | b"LEADER") {
         let ref_code = if kind == b"HATCH" { 330 } else { 340 };
-        let mut added_stubs = BTreeSet::new();
         for v in &values {
             if v.code == ref_code
                 && let Data::Handle(h) = v.data
                 && h != 0
-                && added_stubs.insert(h)
-                && let Some(ref_rid) = state.table.find_handle(h)
-                && let Some(ref_row) = state.table.row(ref_rid)
+                && db.get(h).is_none()
+                && state.table.find_handle(h).is_some()
             {
-                lookup_db.push(Object {
-                    kind: Vec::new(),
-                    section: Section::Entities,
-                    values: vec![Value {
-                        code: 5,
-                        data: Data::Handle(h),
-                    }],
-                    origin: row_origin(ref_row),
-                });
+                return Ok(None);
             }
         }
     }
+    let has_102_or_360 = values.iter().any(|v| matches!(v.code, 102 | 360));
     let empty_layouts = BTreeMap::new();
     let ver = state.single_tables.version.as_slice();
     let lifter = Lifter {
@@ -873,20 +1029,32 @@ fn stage_lift_model_entity(
         out.by_name
             .entry(l.name.to_ascii_lowercase())
             .or_insert(l.id);
+        if let Some(Key::Handle(h)) = l.source.key() {
+            out.by_handle.insert(h, l.id);
+        }
     }
     for lt in &out.line_types {
         out.line_type_names
             .entry(lt.name.to_ascii_lowercase())
             .or_insert(lt.id);
+        if let Some(Key::Handle(h)) = lt.source.key() {
+            out.line_type_handles.insert(h, lt.id);
+        }
     }
     let init_layer_len = out.layers.len();
     let init_lt_len = out.line_types.len();
 
+    let obj_origin =
+        if matches!(origin, Origin::New) && matches!(state.backing, LiveBacking::Dwg(_)) {
+            Origin::Dwg { offset: 0, end: 0 }
+        } else {
+            origin
+        };
     let main_obj = Object {
         kind: kind.to_vec(),
         section: Section::Entities,
         values,
-        origin,
+        origin: obj_origin,
     };
     let src_ref = {
         let base = match origin {
@@ -917,20 +1085,21 @@ fn stage_lift_model_entity(
     let child_refs: Vec<&Object> = child_objs.iter().map(|(_, o)| o).collect();
 
     let mut diag = Diagnostics::new();
-    let mut local_cx = Cx::new(cx.budget, &mut diag, cx.cancel);
-    let lifted = lifter.entity(
-        &lookup_db,
-        &main_obj,
-        src_ref,
-        &child_refs,
-        &mut out,
-        &mut local_cx,
-    );
-    local_cx.check(Kind::Work, 0).map_err(|stop| {
+    let (lifted_ok, stopped) = {
+        let mut local_cx = Cx::new(cx.budget, &mut diag, cx.cancel);
+        if extension_work(db, &main_obj, &mut local_cx).is_err() {
+            (false, local_cx.check(Kind::Work, 0).err())
+        } else {
+            let lifted =
+                lifter.entity(db, &main_obj, src_ref, &child_refs, &mut out, &mut local_cx);
+            (lifted.is_ok(), local_cx.check(Kind::Work, 0).err())
+        }
+    };
+    if let Some(stop) = stopped {
         cx.report(stop.to_diagnostic());
-        Error::Stopped(stop)
-    })?;
-    if lifted.is_err() || !diag.is_empty() {
+        return Err(Error::Stopped(stop));
+    }
+    if !lifted_ok || !diag.is_empty() {
         return Ok(None);
     }
     // 新しい暗黙画層・線種を増やす変更は構造経路に任せる
@@ -953,7 +1122,7 @@ fn stage_lift_model_entity(
             origin,
             handle,
             unique_handle,
-            has_102_or_360: false,
+            has_102_or_360,
             born,
             element: el.clone(),
             dxf_kind: kind.to_vec(),
@@ -965,200 +1134,6 @@ fn stage_lift_model_entity(
         },
         el,
     )))
-}
-
-/// ブロック定義（`Section::Blocks`）内の 1 要素を空間 `space` の `Element<ModelPoint>` に持ち上げる
-#[allow(clippy::too_many_arguments)]
-fn stage_lift_block_element(
-    state: &LiveState,
-    space: SpaceId,
-    source_ref: Ref,
-    origin: Origin,
-    was_shape: &Shape<ModelPoint>,
-    kind: &[u8],
-    values: Vec<Value>,
-    cx: &mut Cx<'_>,
-) -> Result<Option<Element<ModelPoint>>, Error> {
-    let lift = LiftPlace {
-        section: Section::Blocks,
-        sheet: SHEET,
-        mm: state.unit.millimeters(),
-        origin: [0.0, 0.0],
-    };
-    stage_lift_element(
-        state,
-        &lift,
-        source_ref,
-        origin,
-        was_shape,
-        kind,
-        values,
-        |x, y| ModelPoint { space, x, y },
-        |value| Length::Model(ModelLength { space, value }),
-        cx,
-    )
-}
-
-/// 用紙 `sheet` の 1 要素を、読むときと同じ座標の対応 `frame` で `Element<PaperPoint>` に持ち上げる
-#[allow(clippy::too_many_arguments)]
-fn stage_lift_sheet_element(
-    state: &LiveState,
-    section: Section,
-    sheet: SheetId,
-    frame: PaperFrame,
-    source_ref: Ref,
-    origin: Origin,
-    was_shape: &Shape<PaperPoint>,
-    kind: &[u8],
-    values: Vec<Value>,
-    cx: &mut Cx<'_>,
-) -> Result<Option<Element<PaperPoint>>, Error> {
-    let PaperFrame {
-        origin: [ox, oy],
-        mm,
-        ..
-    } = frame;
-    let lift = LiftPlace {
-        section,
-        sheet,
-        mm: Some(mm),
-        origin: [ox, oy],
-    };
-    stage_lift_element(
-        state,
-        &lift,
-        source_ref,
-        origin,
-        was_shape,
-        kind,
-        values,
-        |x, y| PaperPoint {
-            sheet,
-            x: (x - ox) * mm,
-            y: (y - oy) * mm,
-        },
-        |value| Length::Paper(PaperLength(value * mm)),
-        cx,
-    )
-}
-
-/// 単独の要素を持ち上げるときの、置き場所ごとの設定
-struct LiftPlace {
-    section: Section,
-    sheet: SheetId,
-    mm: Option<f64>,
-    origin: [f64; 2],
-}
-
-/// モデル空間の行にしない 1 要素（ブロック定義の要素・用紙の要素）を持ち上げる。一括の変換と同じ
-/// [`Lifter`] の規則を通し、診断が出る・画層や線種が増える・形式固有の値を持つものは `None` を返して構造経路に任せる
-#[allow(clippy::too_many_arguments)]
-fn stage_lift_element<P: zumen_drawing::transform::Point>(
-    state: &LiveState,
-    lift: &LiftPlace,
-    source_ref: Ref,
-    origin: Origin,
-    was_shape: &Shape<P>,
-    kind: &[u8],
-    values: Vec<Value>,
-    point: impl Fn(f64, f64) -> P,
-    length: impl Fn(f64) -> Length,
-    cx: &mut Cx<'_>,
-) -> Result<Option<Element<P>>, Error> {
-    check_lift_values(&values, cx)?;
-    if state.catalog.has_implicit
-        || values
-            .iter()
-            .any(|v| v.code >= 1000 || matches!(v.code, 102 | 360 | 101))
-        || matches!(
-            kind,
-            b"DIMENSION"
-                | b"ARC_DIMENSION"
-                | b"MULTILEADER"
-                | b"ACAD_TABLE"
-                | b"IMAGE"
-                | b"PDFUNDERLAY"
-                | b"DWFUNDERLAY"
-                | b"DGNUNDERLAY"
-                | b"POLYLINE"
-                | b"VIEWPORT"
-        )
-    {
-        return Ok(None);
-    }
-    let empty_db = AcadDb::default();
-    let empty_layouts = BTreeMap::new();
-    let ver = state.single_tables.version.as_slice();
-    let lifter = Lifter {
-        layouts: &empty_layouts,
-        sheet: lift.sheet,
-        charset: state.charset,
-        fit_data: ver >= FIT_DATA,
-        table_content: ver >= TABLE_CONTENT,
-        version: (!ver.is_empty()).then(|| String::from_utf8_lossy(ver).into_owned()),
-        mm: lift.mm,
-        unit: state.unit,
-        origin: lift.origin,
-    };
-    let mut out = Out {
-        layers: state.catalog.build_layers(),
-        line_types: state.catalog.build_line_types(),
-        ..Out::default()
-    };
-    for l in &out.layers {
-        out.by_name
-            .entry(l.name.to_ascii_lowercase())
-            .or_insert(l.id);
-    }
-    for lt in &out.line_types {
-        out.line_type_names
-            .entry(lt.name.to_ascii_lowercase())
-            .or_insert(lt.id);
-    }
-    let init_layer_len = out.layers.len();
-    let init_lt_len = out.line_types.len();
-
-    let obj = Object {
-        kind: kind.to_vec(),
-        section: lift.section.clone(),
-        values,
-        origin,
-    };
-    let mut diag = Diagnostics::new();
-    let mut local_cx = Cx::new(cx.budget, &mut diag, cx.cancel);
-    let lifted = lifter.element(
-        &empty_db,
-        &obj,
-        source_ref,
-        &[],
-        point,
-        length,
-        &mut out,
-        &mut local_cx,
-    );
-    local_cx.check(Kind::Work, 0).map_err(|stop| {
-        cx.report(stop.to_diagnostic());
-        Error::Stopped(stop)
-    })?;
-    let Ok(el) = lifted else {
-        return Ok(None);
-    };
-    if !diag.is_empty() || out.layers.len() != init_layer_len || out.line_types.len() != init_lt_len
-    {
-        return Ok(None);
-    }
-    // 入れ子ブロック参照の名前変更は循環検査を通すため構造経路へ回す
-    if let Shape::Symbol(now_sym) = &el.shape {
-        match was_shape {
-            Shape::Symbol(prev_sym) if prev_sym.key == now_sym.key => {}
-            _ => {
-                if now_sym.key.namespace == BLOCK {
-                    return Ok(None);
-                }
-            }
-        }
-    }
-    Ok(Some(el))
 }
 
 fn commit_staged_lifted(state: &mut LiveState, staged: StagedLifted) -> LiveRow {
@@ -1220,7 +1195,7 @@ fn materialize_staged(
     }
 }
 
-fn dxf_seed_from_values(vals: Option<&[Value]>) -> Option<u64> {
+pub(super) fn dxf_seed_from_values(vals: Option<&[Value]>) -> Option<u64> {
     vals?.iter().find_map(|v| match v.data {
         Data::Handle(seed) if v.code == 5 => Some(seed),
         _ => None,
@@ -1289,9 +1264,9 @@ fn check_point_style_change(
     Some((dxf_mode, dxf_size, dwg_mode, dwg_size))
 }
 
-type SeenTargetRow = (RowId, LiveRow, Element<ModelPoint>);
+pub(super) type SeenTargetRow = (RowId, LiveRow, Element<ModelPoint>);
 
-fn check_target_seen(
+pub(super) fn check_target_seen(
     state: &LiveState,
     target: &Seen,
     single_edit: bool,
@@ -1336,605 +1311,7 @@ fn check_target_seen(
     Ok(Ok((row_id, row, was)))
 }
 
-type SeenBlockElement = (u32, u32, SpaceId, u64, Element<ModelPoint>);
-type StagedSymbolEdit = (u32, u32, Element<ModelPoint>, Element<ModelPoint>);
-
-fn check_block_element_seen(
-    state: &LiveState,
-    target: &Seen,
-    single_edit: bool,
-    cx: &mut Cx<'_>,
-) -> Result<Result<SeenBlockElement, FastAttempt>, Error> {
-    if state.catalog.has_implicit {
-        return Ok(Err(FastAttempt::Fallback));
-    }
-    let Some(&(def_idx, elem_idx)) = state.block_element_targets.get(&target.id) else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let Some(sym) = state.symbols.get(def_idx as usize) else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let Some(was) = sym.space.elements.get(elem_idx as usize) else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let work_before_hash = cx.budget.used(Kind::Work);
-    let cur_hash = Hash::element_checked(was, cx).map_err(|stop| {
-        cx.report(stop.to_diagnostic().at(was.source.clone()));
-        Error::Stopped(stop)
-    })?;
-    if cur_hash != target.hash {
-        if single_edit {
-            cx.report(Diagnostic::new(codes::CHANGE_ELEMENT_STALE).with("id", target.id.as_str()));
-            return Err(Error::Rejected);
-        }
-        return Ok(Err(FastAttempt::Fallback));
-    }
-    if state.shared_sources.contains(&was.source)
-        || state.noted(&was.source)
-        || matches!(was.shape, Shape::Dimension(_) | Shape::Table(_))
-    {
-        return Ok(Err(FastAttempt::Fallback));
-    }
-    if let Shape::Symbol(s) = &was.shape
-        && !s.attributes.is_empty()
-    {
-        return Ok(Err(FastAttempt::Fallback));
-    }
-    let Some(Key::Handle(handle)) = was.source.key() else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    if handle == 0 || state.attached_inserts.binary_search(&handle).is_ok() {
-        return Ok(Err(FastAttempt::Fallback));
-    }
-    let copied_bytes = cx
-        .budget
-        .used(Kind::Work)
-        .saturating_sub(work_before_hash)
-        .saturating_mul(1024)
-        .saturating_add(512);
-    cx.check(Kind::DecodedBytes, copied_bytes).map_err(|stop| {
-        cx.report(stop.to_diagnostic().at(was.source.clone()));
-        Error::Stopped(stop)
-    })?;
-    Ok(Ok((def_idx, elem_idx, sym.space.id, handle, was.clone())))
-}
-
-fn compute_block_element_values(
-    state: &LiveState,
-    edit: &Edit,
-    was: &Element<ModelPoint>,
-    kind_vec: &[u8],
-    old_vals: &[Value],
-) -> Option<Vec<Value>> {
-    if single::is_followed(kind_vec, old_vals)
-        || old_vals
-            .iter()
-            .any(|v| v.code >= 1000 || matches!(v.code, 102 | 360 | 101))
-    {
-        return None;
-    }
-    match edit {
-        Edit::Transform { transform, .. } => {
-            let (new_vals, moved_atts) =
-                single::move_model(was, kind_vec, old_vals, &[], transform, state.charset)?;
-            moved_atts.is_empty().then_some(new_vals)
-        }
-        Edit::Restyle { style, .. } => {
-            restyle_values(state, style, was.layer, &was.style, kind_vec, old_vals)
-        }
-        Edit::Replace { element, .. } => {
-            let Placed::Model(now_el) = element.as_ref() else {
-                return None;
-            };
-            if now_el.shape != was.shape && single::moving_xdata(old_vals).is_some() {
-                return None;
-            }
-            let (new_vals, changed_atts) = single::replace_model_with_attribs(
-                was,
-                now_el,
-                kind_vec,
-                old_vals,
-                &[],
-                0,
-                state.charset,
-            )?;
-            changed_atts.is_empty().then_some(new_vals)
-        }
-        _ => None,
-    }
-}
-
-/// 図形の共通属性を変えた後の値（ブロック定義の要素・用紙の要素で共通）。書き戻せなければ `None`
-fn restyle_values(
-    state: &LiveState,
-    style: &zumen_drawing::Restyle,
-    layer: LayerId,
-    was_style: &zumen_drawing::Style,
-    kind_vec: &[u8],
-    old_vals: &[Value],
-) -> Option<Vec<Value>> {
-    let cur_layer = resolve_layer_name_for_edit(&state.catalog, layer)?;
-    let cur_lt = match was_style.line_type {
-        Inherit::Own(lt_id) => state
-            .catalog
-            .slot_of_line_type_id(lt_id)
-            .and_then(|s| state.catalog.line_type_name(s)),
-        _ => None,
-    };
-    let new_layer = match style.layer {
-        None => None,
-        Some(lid) => Some(resolve_layer_name_for_edit(&state.catalog, lid)?),
-    };
-    let new_lt = match style.line_type {
-        None => None,
-        Some(Inherit::Layer) => Some(RestyleLineType::Layer),
-        Some(Inherit::Block) => Some(RestyleLineType::Block),
-        Some(Inherit::Own(lt_id)) => {
-            let slot = state.catalog.slot_of_line_type_id(lt_id)?;
-            let name = state.catalog.line_type_name(slot)?;
-            Some(RestyleLineType::Named(name))
-        }
-    };
-    single::restyle_model(
-        &state.single_tables,
-        kind_vec,
-        old_vals,
-        cur_layer,
-        cur_lt,
-        new_layer,
-        new_lt,
-        style.color,
-        style.line_type_scale,
-        style.line_weight,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn stage_block_element_dxf(
-    state: &LiveState,
-    dxf: &super::backing::DxfLiveBacking,
-    edit: &Edit,
-    target: &Seen,
-    single_edit: bool,
-    record_ops: &mut Vec<super::backing::DxfRecordOp>,
-    symbol_edits: &mut Vec<StagedSymbolEdit>,
-    cx: &mut Cx<'_>,
-) -> Result<Result<Applied, FastAttempt>, Error> {
-    let (def_idx, elem_idx, space, _, was) =
-        match check_block_element_seen(state, target, single_edit, cx)? {
-            Ok(found) => found,
-            Err(fb) => return Ok(Err(fb)),
-        };
-    let Some(rec_u64) = was.source.record() else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let Ok(rec_u32) = u32::try_from(rec_u64) else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let Some((kind_vec, old_vals)) = dxf.decode_current(rec_u32, b"LINE") else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let Some(new_vals) = compute_block_element_values(state, edit, &was, &kind_vec, &old_vals)
-    else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let Some(op) = stage_dxf_record_op(dxf, rec_u32, &old_vals, new_vals.clone()) else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let origin = Origin::Dxf {
-        record: rec_u32 as usize,
-    };
-    let Some(after_el) = stage_lift_block_element(
-        state,
-        space,
-        was.source.clone(),
-        origin,
-        &was.shape,
-        &kind_vec,
-        new_vals,
-        cx,
-    )?
-    else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let hash = Hash::element_checked(&after_el, cx).map_err(|stop| {
-        cx.report(stop.to_diagnostic().at(after_el.source.clone()));
-        Error::Stopped(stop)
-    })?;
-    record_ops.push(op);
-    symbol_edits.push((def_idx, elem_idx, was, after_el));
-    Ok(Ok(Applied {
-        id: Some(target.id.clone()),
-        hash: Some(hash),
-    }))
-}
-
-#[allow(clippy::too_many_arguments)]
-fn stage_block_element_dwg(
-    state: &LiveState,
-    dwg: &super::backing::DwgLiveBacking,
-    edit: &Edit,
-    target: &Seen,
-    single_edit: bool,
-    step_updated: &mut Vec<crate::dwg::single::UpdatedDwgRecord>,
-    patched_diffs: &mut Vec<(u32, Option<DwgRecordPatch>, DwgRecordPatch)>,
-    born_diffs: &mut Vec<(u32, Option<DwgBornRecord>, DwgBornRecord)>,
-    symbol_edits: &mut Vec<StagedSymbolEdit>,
-    cx: &mut Cx<'_>,
-) -> Result<Result<Applied, FastAttempt>, Error> {
-    let (def_idx, elem_idx, space, handle, was) =
-        match check_block_element_seen(state, target, single_edit, cx)? {
-            Ok(found) => found,
-            Err(fb) => return Ok(Err(fb)),
-        };
-    let Some(rec_usize) = dwg.single.record_of_handle(handle) else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let Ok(rec_u32) = u32::try_from(rec_usize) else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let Some((kind_vec, sec, cur_enc, old_vals)) = dwg.current_record_data(rec_u32, cx)? else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    if sec != Section::Blocks {
-        return Ok(Err(FastAttempt::Fallback));
-    }
-    let Some(new_vals_raw) = compute_block_element_values(state, edit, &was, &kind_vec, &old_vals)
-    else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let Some(new_enc) = dwg.single.encode_record_edit(
-        &cur_enc,
-        Section::Blocks,
-        &kind_vec,
-        &old_vals,
-        &new_vals_raw,
-    ) else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let Some((_, _, settled_vals)) = dwg.single.decode_encoded_with_cx(handle, &new_enc, cx)?
-    else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let origin = match was.source.bytes() {
-        Some(r) => Origin::Dwg {
-            offset: r.start as usize,
-            end: r.end as usize,
-        },
-        None => Origin::New,
-    };
-    let Some(after_el) = stage_lift_block_element(
-        state,
-        space,
-        was.source.clone(),
-        origin,
-        &was.shape,
-        &kind_vec,
-        settled_vals.clone(),
-        cx,
-    )?
-    else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let hash = Hash::element_checked(&after_el, cx).map_err(|stop| {
-        cx.report(stop.to_diagnostic().at(after_el.source.clone()));
-        Error::Stopped(stop)
-    })?;
-    step_updated.push((
-        handle,
-        Section::Blocks,
-        kind_vec.clone(),
-        old_vals,
-        new_vals_raw,
-    ));
-    record_dwg_diff(
-        dwg,
-        rec_u32,
-        handle,
-        &kind_vec,
-        Section::Blocks,
-        settled_vals,
-        new_enc,
-        patched_diffs,
-        born_diffs,
-    );
-    symbol_edits.push((def_idx, elem_idx, was, after_el));
-    Ok(Ok(Applied {
-        id: Some(target.id.clone()),
-        hash: Some(hash),
-    }))
-}
-
-type SeenSheetElement = (u32, u32, SheetId, PaperFrame, u64, Element<PaperPoint>);
-type StagedSheetEdit = (u32, u32, Element<PaperPoint>, Element<PaperPoint>);
-
-/// 用紙の要素を指す変更の対象を、ブロック定義の要素と同じ規則で確かめる。単独の変更でハッシュが違えば、
-/// 一括の `apply` と同じ診断で拒む。差分で書き戻せないものは構造経路に任せる
-fn check_sheet_element_seen(
-    state: &LiveState,
-    target: &Seen,
-    single_edit: bool,
-    cx: &mut Cx<'_>,
-) -> Result<Result<SeenSheetElement, FastAttempt>, Error> {
-    if state.catalog.has_implicit {
-        return Ok(Err(FastAttempt::Fallback));
-    }
-    let Some(&(sheet_idx, elem_idx)) = state.sheet_element_targets.get(&target.id) else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let Some(sheet) = state.sheets.get(sheet_idx as usize) else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let Some(was) = sheet.elements.get(elem_idx as usize) else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let work_before_hash = cx.budget.used(Kind::Work);
-    let cur_hash = Hash::element_checked(was, cx).map_err(|stop| {
-        cx.report(stop.to_diagnostic().at(was.source.clone()));
-        Error::Stopped(stop)
-    })?;
-    if cur_hash != target.hash {
-        if single_edit {
-            cx.report(Diagnostic::new(codes::CHANGE_ELEMENT_STALE).with("id", target.id.as_str()));
-            return Err(Error::Rejected);
-        }
-        return Ok(Err(FastAttempt::Fallback));
-    }
-    if state.shared_sources.contains(&was.source)
-        || state.noted(&was.source)
-        || matches!(was.shape, Shape::Dimension(_) | Shape::Table(_))
-    {
-        return Ok(Err(FastAttempt::Fallback));
-    }
-    if let Shape::Symbol(s) = &was.shape
-        && !s.attributes.is_empty()
-    {
-        return Ok(Err(FastAttempt::Fallback));
-    }
-    let Some(Key::Handle(handle)) = was.source.key() else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    if handle == 0 || state.attached_inserts.binary_search(&handle).is_ok() {
-        return Ok(Err(FastAttempt::Fallback));
-    }
-    let Some(&frame) = state.sheet_frames.get(&sheet.id) else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let copied_bytes = cx
-        .budget
-        .used(Kind::Work)
-        .saturating_sub(work_before_hash)
-        .saturating_mul(1024)
-        .saturating_add(512);
-    cx.check(Kind::DecodedBytes, copied_bytes).map_err(|stop| {
-        cx.report(stop.to_diagnostic().at(was.source.clone()));
-        Error::Stopped(stop)
-    })?;
-    Ok(Ok((
-        sheet_idx,
-        elem_idx,
-        sheet.id,
-        frame,
-        handle,
-        was.clone(),
-    )))
-}
-
-/// 用紙の要素の変更後の値。一括の `apply` と同じ用紙の座標の対応で書き戻す。書き戻せなければ `None`
-fn compute_sheet_element_values(
-    state: &LiveState,
-    edit: &Edit,
-    was: &Element<PaperPoint>,
-    frame: PaperFrame,
-    kind_vec: &[u8],
-    old_vals: &[Value],
-) -> Option<Vec<Value>> {
-    if single::is_followed(kind_vec, old_vals)
-        || old_vals
-            .iter()
-            .any(|v| v.code >= 1000 || matches!(v.code, 102 | 360 | 101))
-    {
-        return None;
-    }
-    let new_vals = match edit {
-        Edit::Transform { transform, .. } => {
-            single::move_paper(was, kind_vec, old_vals, transform, frame, state.charset)
-        }
-        Edit::Restyle { style, .. } => {
-            restyle_values(state, style, was.layer, &was.style, kind_vec, old_vals)
-        }
-        Edit::Replace { element, .. } => {
-            let Placed::Paper(now_el) = element.as_ref() else {
-                return None;
-            };
-            if now_el.shape != was.shape && single::moving_xdata(old_vals).is_some() {
-                return None;
-            }
-            single::replace_paper(was, now_el, kind_vec, old_vals, frame, state.charset)
-        }
-        _ => None,
-    }?;
-    // 厚さなどの拡張情報のひな形は用紙の要素の位置に結び付くので、変わる書き戻しは構造経路に任せる
-    same_entity_fields(kind_vec, old_vals, &new_vals).then_some(new_vals)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn stage_sheet_element_dxf(
-    state: &LiveState,
-    dxf: &super::backing::DxfLiveBacking,
-    edit: &Edit,
-    target: &Seen,
-    single_edit: bool,
-    record_ops: &mut Vec<super::backing::DxfRecordOp>,
-    sheet_edits: &mut Vec<StagedSheetEdit>,
-    cx: &mut Cx<'_>,
-) -> Result<Result<Applied, FastAttempt>, Error> {
-    let (sheet_idx, elem_idx, sheet, frame, _, was) =
-        match check_sheet_element_seen(state, target, single_edit, cx)? {
-            Ok(found) => found,
-            Err(fb) => return Ok(Err(fb)),
-        };
-    let Some(rec_u64) = was.source.record() else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let Ok(rec_u32) = u32::try_from(rec_u64) else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let Some((kind_vec, old_vals)) = dxf.decode_current(rec_u32, b"LINE") else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let Some(new_vals) =
-        compute_sheet_element_values(state, edit, &was, frame, &kind_vec, &old_vals)
-    else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let Some(op) = stage_dxf_record_op(dxf, rec_u32, &old_vals, new_vals.clone()) else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let origin = Origin::Dxf {
-        record: rec_u32 as usize,
-    };
-    let Some(after_el) = stage_lift_sheet_element(
-        state,
-        Section::Entities,
-        sheet,
-        frame,
-        was.source.clone(),
-        origin,
-        &was.shape,
-        &kind_vec,
-        new_vals,
-        cx,
-    )?
-    else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let hash = Hash::element_checked(&after_el, cx).map_err(|stop| {
-        cx.report(stop.to_diagnostic().at(after_el.source.clone()));
-        Error::Stopped(stop)
-    })?;
-    record_ops.push(op);
-    sheet_edits.push((sheet_idx, elem_idx, was, after_el));
-    Ok(Ok(Applied {
-        id: Some(target.id.clone()),
-        hash: Some(hash),
-    }))
-}
-
-#[allow(clippy::too_many_arguments)]
-fn stage_sheet_element_dwg(
-    state: &LiveState,
-    dwg: &super::backing::DwgLiveBacking,
-    edit: &Edit,
-    target: &Seen,
-    single_edit: bool,
-    step_updated: &mut Vec<crate::dwg::single::UpdatedDwgRecord>,
-    patched_diffs: &mut Vec<(u32, Option<DwgRecordPatch>, DwgRecordPatch)>,
-    born_diffs: &mut Vec<(u32, Option<DwgBornRecord>, DwgBornRecord)>,
-    sheet_edits: &mut Vec<StagedSheetEdit>,
-    cx: &mut Cx<'_>,
-) -> Result<Result<Applied, FastAttempt>, Error> {
-    let (sheet_idx, elem_idx, sheet, frame, handle, was) =
-        match check_sheet_element_seen(state, target, single_edit, cx)? {
-            Ok(found) => found,
-            Err(fb) => return Ok(Err(fb)),
-        };
-    let Some(rec_usize) = dwg.single.record_of_handle(handle) else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let Ok(rec_u32) = u32::try_from(rec_usize) else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let Some((kind_vec, sec, cur_enc, old_vals)) = dwg.current_record_data(rec_u32, cx)? else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    if !matches!(sec, Section::Entities | Section::Blocks) {
-        return Ok(Err(FastAttempt::Fallback));
-    }
-    let Some(new_vals_raw) =
-        compute_sheet_element_values(state, edit, &was, frame, &kind_vec, &old_vals)
-    else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let Some(new_enc) =
-        dwg.single
-            .encode_record_edit(&cur_enc, sec.clone(), &kind_vec, &old_vals, &new_vals_raw)
-    else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let Some((_, _, settled_vals)) = dwg.single.decode_encoded_with_cx(handle, &new_enc, cx)?
-    else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    if !same_entity_fields(&kind_vec, &old_vals, &settled_vals) {
-        return Ok(Err(FastAttempt::Fallback));
-    }
-    let origin = match was.source.bytes() {
-        Some(r) => Origin::Dwg {
-            offset: r.start as usize,
-            end: r.end as usize,
-        },
-        None => Origin::New,
-    };
-    let Some(after_el) = stage_lift_sheet_element(
-        state,
-        sec.clone(),
-        sheet,
-        frame,
-        was.source.clone(),
-        origin,
-        &was.shape,
-        &kind_vec,
-        settled_vals.clone(),
-        cx,
-    )?
-    else {
-        return Ok(Err(FastAttempt::Fallback));
-    };
-    let hash = Hash::element_checked(&after_el, cx).map_err(|stop| {
-        cx.report(stop.to_diagnostic().at(after_el.source.clone()));
-        Error::Stopped(stop)
-    })?;
-    step_updated.push((
-        handle,
-        sec.clone(),
-        kind_vec.clone(),
-        old_vals,
-        new_vals_raw,
-    ));
-    record_dwg_diff(
-        dwg,
-        rec_u32,
-        handle,
-        &kind_vec,
-        sec,
-        settled_vals,
-        new_enc,
-        patched_diffs,
-        born_diffs,
-    );
-    sheet_edits.push((sheet_idx, elem_idx, was, after_el));
-    Ok(Ok(Applied {
-        id: Some(target.id.clone()),
-        hash: Some(hash),
-    }))
-}
-
-/// 用紙の要素を、記録の後（`after` が真）か前の値に置き直す。前に戻すときは逆順に当てる
-fn set_sheet_elements(sheets: &mut [Sheet], edits: &[StagedSheetEdit], after: bool) {
-    let mut put = |(sheet_idx, elem_idx, before_el, after_el): &StagedSheetEdit| {
-        if let Some(sheet) = sheets.get_mut(*sheet_idx as usize)
-            && let Some(slot) = sheet.elements.get_mut(*elem_idx as usize)
-        {
-            *slot = if after { after_el } else { before_el }.clone();
-        }
-    };
-    if after {
-        edits.iter().for_each(&mut put);
-    } else {
-        edits.iter().rev().for_each(&mut put);
-    }
-}
+pub(super) type StagedSymbolEdit = (u32, u32, Element<ModelPoint>, Element<ModelPoint>);
 
 fn try_apply_fast(
     state: &mut LiveState,
@@ -1944,7 +1321,7 @@ fn try_apply_fast(
 ) -> FastAttempt {
     if changes.document.is_some()
         || state.duplicate_handles_global
-        || matches!(state.backing.format(), LiveFormat::BinaryDxf)
+        || matches!(state.backing, LiveBacking::FallbackDxf(_))
     {
         return FastAttempt::Fallback;
     }
@@ -1957,11 +1334,17 @@ fn try_apply_fast(
                     || state.block_element_targets.contains_key(&target.id)
                     || state.sheet_element_targets.contains_key(&target.id)
             }
-            Edit::Remove { target } => target.id.starts_with("space/0/"),
+            Edit::Remove { target } => {
+                target.id.starts_with("space/0/")
+                    || state.sheet_element_targets.contains_key(&target.id)
+            }
             Edit::Add { place, element } => {
-                place == "space/0" && matches!(element.as_ref(), Placed::Model(_))
+                (place == "space/0" && matches!(element.as_ref(), Placed::Model(_)))
+                    || (matches!(element.as_ref(), Placed::Paper(_))
+                        && state.sheet_places.iter().any(|p| p == place))
             }
             Edit::SetPointStyle { .. } => true,
+            edit if is_table_edit(edit) => true,
             _ => false,
         };
         if !eligible {
@@ -1970,26 +1353,40 @@ fn try_apply_fast(
     }
 
     let single_edit = changes.edits.len() == 1;
+    let has_other_edits = changes.edits.iter().any(|e| !is_table_edit(e));
     // DWG は暗黙の画層・線種の並びを差分で持たないので、参照を動かす変更を構造経路に任せる
-    let dwg_gate = !matches!(state.backing, LiveBacking::AsciiDxf(_));
+    let dwg_gate = !matches!(state.backing, LiveBacking::Dxf(_));
     let mut seen_targets: BTreeSet<&str> = BTreeSet::new();
     let mut row_actions: Vec<StagedRowAction> = Vec::with_capacity(changes.edits.len());
     let mut symbol_edits: Vec<StagedSymbolEdit> = Vec::new();
-    let mut sheet_edits: Vec<StagedSheetEdit> = Vec::new();
+    let mut sheet_plan = StagedSheetPlan::default();
+    let mut staged_shell_ops: Vec<ShellOp> = Vec::new();
+    let mut staged_removed_shell: BTreeSet<usize> = BTreeSet::new();
+    let mut next_shell_pos = state.shell_db.objects().len();
+    let mut model_ref_delta = ModelRefDelta::default();
+    let mut table_step: Option<TableStep> = None;
+    let mut parts_work = PartsWork::new();
+    let mut deferred_rebuilds: Vec<DeferredPartsRebuild> = Vec::new();
+    let space_model_owner = state.single_tables.model_owner;
+    let space_paper_owner_h = space_paper_owner(state);
     let mut applied_out: Vec<Applied> = Vec::with_capacity(changes.edits.len());
     let mut new_point_style = state.point_style;
 
     let backend_patch = match &state.backing {
-        LiveBacking::BinaryDxf(_) => return FastAttempt::Fallback,
-        LiveBacking::AsciiDxf(dxf) => {
+        LiveBacking::FallbackDxf(_) => return FastAttempt::Fallback,
+        LiveBacking::Dxf(dxf) => {
             if dxf.entities_end_record.is_none()
-                && changes.edits.iter().any(|e| matches!(e, Edit::Add { .. }))
+                && changes
+                    .edits
+                    .iter()
+                    .any(|e| matches!(e, Edit::Add { place, .. } if place == "space/0"))
             {
                 return FastAttempt::Fallback;
             }
             let mut record_ops = Vec::new();
             let mut born_added = Vec::new();
             let mut removed_records = Vec::new();
+            let mut block_endblk_added: Vec<(u64, u32)> = Vec::new();
             let mut touched_model: Vec<(Vec<u8>, Vec<Value>)> = Vec::new();
             let mut pdmode_override: Option<Vec<Value>> = None;
             let mut pdsize_override: Option<Vec<Value>> = None;
@@ -1998,8 +1395,36 @@ fn try_apply_fast(
                 .or_else(|| state.current_max_handle());
             let mut cur_max_h = before_max_h;
             let mut next_born_rec = dxf.next_born_record;
+            let mut table_edits: Vec<(usize, &Edit)> = Vec::new();
 
-            for edit in &changes.edits {
+            if changes_add_table(changes) {
+                match prepare_dxf_table_resources(
+                    state,
+                    dxf,
+                    &mut parts_work,
+                    &mut cur_max_h,
+                    &mut next_born_rec,
+                    &mut next_shell_pos,
+                    &mut record_ops,
+                    &mut born_added,
+                    &mut staged_shell_ops,
+                    cx,
+                ) {
+                    Ok(Ok(())) => {}
+                    Ok(Err(fb)) => return fb,
+                    Err(e) => return FastAttempt::Err(e),
+                }
+            }
+
+            for (edit_idx, edit) in changes.edits.iter().enumerate() {
+                if is_table_edit(edit) {
+                    table_edits.push((edit_idx, edit));
+                    applied_out.push(Applied {
+                        id: None,
+                        hash: None,
+                    });
+                    continue;
+                }
                 if let Edit::Transform { target, .. }
                 | Edit::Restyle { target, .. }
                 | Edit::Replace { target, .. } = edit
@@ -2016,6 +1441,7 @@ fn try_apply_fast(
                         single_edit,
                         &mut record_ops,
                         &mut symbol_edits,
+                        &mut sheet_plan,
                         cx,
                     ) {
                         Ok(Ok(ap)) => {
@@ -2029,10 +1455,34 @@ fn try_apply_fast(
                 if let Edit::Transform { target, .. }
                 | Edit::Restyle { target, .. }
                 | Edit::Replace { target, .. } = edit
-                    && state.sheet_element_targets.contains_key(&target.id)
+                    && let Some(&(s_idx, e_idx)) = state.sheet_element_targets.get(&target.id)
                 {
                     if !seen_targets.insert(target.id.as_str()) {
                         return FastAttempt::Fallback;
+                    }
+                    let is_parts_target =
+                        matches!(edit, Edit::Transform { .. } | Edit::Replace { .. })
+                            && state
+                                .sheets
+                                .get(s_idx as usize)
+                                .and_then(|s| s.elements.get(e_idx as usize))
+                                .is_some_and(|el| {
+                                    matches!(el.shape, Shape::Dimension(_) | Shape::Table(_))
+                                });
+                    if is_parts_target {
+                        match check_paper_parts_edit(state, edit_idx, edit, target, single_edit, cx)
+                        {
+                            Ok(Ok(rebuild)) => {
+                                deferred_rebuilds.push(rebuild);
+                                applied_out.push(Applied {
+                                    id: None,
+                                    hash: None,
+                                });
+                                continue;
+                            }
+                            Ok(Err(fb)) => return fb,
+                            Err(e) => return FastAttempt::Err(e),
+                        }
                     }
                     match stage_sheet_element_dxf(
                         state,
@@ -2041,7 +1491,90 @@ fn try_apply_fast(
                         target,
                         single_edit,
                         &mut record_ops,
-                        &mut sheet_edits,
+                        &mut sheet_plan,
+                        &mut model_ref_delta,
+                        cx,
+                    ) {
+                        Ok(Ok(ap)) => {
+                            applied_out.push(ap);
+                            continue;
+                        }
+                        Ok(Err(fb)) => return fb,
+                        Err(e) => return FastAttempt::Err(e),
+                    }
+                }
+                if let Edit::Remove { target } = edit
+                    && state.sheet_element_targets.contains_key(&target.id)
+                {
+                    if !seen_targets.insert(target.id.as_str()) {
+                        return FastAttempt::Fallback;
+                    }
+                    match stage_paper_remove_dxf(
+                        state,
+                        dxf,
+                        target,
+                        single_edit,
+                        &mut removed_records,
+                        &mut staged_shell_ops,
+                        &mut staged_removed_shell,
+                        &mut sheet_plan,
+                        &mut model_ref_delta,
+                        &mut parts_work.dxf_table_count_changed,
+                        cx,
+                    ) {
+                        Ok(Ok(ap)) => {
+                            applied_out.push(ap);
+                            continue;
+                        }
+                        Ok(Err(fb)) => return fb,
+                        Err(e) => return FastAttempt::Err(e),
+                    }
+                }
+                if let Edit::Add { place, element } = edit
+                    && is_parts_placed(element.as_ref())
+                {
+                    match stage_parts_add_dxf(
+                        state,
+                        dxf,
+                        &mut parts_work,
+                        edit_idx,
+                        place,
+                        element.as_ref(),
+                        &mut cur_max_h,
+                        &mut next_born_rec,
+                        &mut next_shell_pos,
+                        &mut born_added,
+                        &mut block_endblk_added,
+                        &mut touched_model,
+                        &mut staged_shell_ops,
+                        &mut row_actions,
+                        &mut sheet_plan,
+                        &mut model_ref_delta,
+                        cx,
+                    ) {
+                        Ok(Ok(ap)) => {
+                            applied_out.push(ap);
+                            continue;
+                        }
+                        Ok(Err(fb)) => return fb,
+                        Err(e) => return FastAttempt::Err(e),
+                    }
+                }
+                if let Edit::Add { place, element } = edit
+                    && let Placed::Paper(new_el) = element.as_ref()
+                {
+                    match stage_paper_add_dxf(
+                        state,
+                        dxf,
+                        place,
+                        new_el,
+                        &mut cur_max_h,
+                        &mut next_born_rec,
+                        &mut next_shell_pos,
+                        &mut born_added,
+                        &mut staged_shell_ops,
+                        &mut sheet_plan,
+                        &mut model_ref_delta,
                         cx,
                     ) {
                         Ok(Ok(ap)) => {
@@ -2088,7 +1621,6 @@ fn try_apply_fast(
                             };
                         if (dwg_gate && state.catalog.has_implicit)
                             || !state.non_unique_model_ids.is_empty()
-                            || (row.flags & ROW_HAS_102_OR_360 != 0)
                             || (row.flags & (ROW_HAS_HANDLE | ROW_UNIQUE_HANDLE)
                                 != (ROW_HAS_HANDLE | ROW_UNIQUE_HANDLE))
                             || state.forget_referenced_handles.contains(&row.handle)
@@ -2107,12 +1639,49 @@ fn try_apply_fast(
                         else {
                             return FastAttempt::Fallback;
                         };
-                        if single::is_followed(&kind_vec, &old_vals)
-                            || old_vals.iter().any(|v| matches!(v.code, 102 | 360))
-                        {
+                        if single::is_followed(&kind_vec, &old_vals) {
                             return FastAttempt::Fallback;
                         }
+                        if kind_vec == b"ACAD_TABLE" {
+                            parts_work.dxf_table_count_changed = true;
+                        }
+                        let owned = match resolve_entity_owned_xdict(
+                            state,
+                            &kind_vec,
+                            &old_vals,
+                            row.record,
+                            None,
+                            true,
+                            &row.source_ref(),
+                            &staged_removed_shell,
+                            cx,
+                        ) {
+                            Ok(Some(list)) => list,
+                            Ok(None) => return FastAttempt::Fallback,
+                            Err(e) => return FastAttempt::Err(e),
+                        };
                         removed_records.push(row.record);
+                        for (pos, obj_rec, _, obj) in owned {
+                            removed_records.push(obj_rec);
+                            staged_removed_shell.insert(pos);
+                            staged_shell_ops.push(ShellOp::Tombstone {
+                                pos,
+                                record: Some(obj_rec),
+                                object: obj,
+                            });
+                        }
+                        if row.kind == LiveKind::General {
+                            model_ref_delta.push_non_plain_object(
+                                row.record,
+                                &kind_vec,
+                                &old_vals,
+                                state.charset,
+                                space_model_owner,
+                                space_paper_owner_h,
+                                state.duplicate_handles_global,
+                                -1,
+                            );
+                        }
                         // 除いた図形は図面の範囲を変えない（範囲は狭めない）
                         row_actions.push(StagedRowAction::Remove { row_id });
                         applied_out.push(Applied {
@@ -2131,7 +1700,25 @@ fn try_apply_fast(
                                 Err(e) => return FastAttempt::Err(e),
                             };
                         if matches!(was.shape, Shape::Dimension(_) | Shape::Table(_)) {
-                            return FastAttempt::Fallback;
+                            match check_model_parts_edit(
+                                state,
+                                edit_idx,
+                                edit,
+                                target,
+                                single_edit,
+                                cx,
+                            ) {
+                                Ok(Ok(rebuild)) => {
+                                    deferred_rebuilds.push(rebuild);
+                                    applied_out.push(Applied {
+                                        id: None,
+                                        hash: None,
+                                    });
+                                    continue;
+                                }
+                                Ok(Err(fb)) => return fb,
+                                Err(e) => return FastAttempt::Err(e),
+                            }
                         }
                         let Some((f_recs, raw_att)) = row_follower_records(state, &row) else {
                             return FastAttempt::Fallback;
@@ -2183,6 +1770,12 @@ fn try_apply_fast(
                             touched_model.push((kind_vec.clone(), new_vals.clone()));
                         }
 
+                        let mut old_att_refs: Vec<(u32, Vec<Value>)> =
+                            if row.kind == LiveKind::General {
+                                att_decoded.clone()
+                            } else {
+                                Vec::new()
+                            };
                         let mut follower_tuples = Vec::with_capacity(moved_atts.len());
                         for ((f_rec, old_fv), new_fv) in att_decoded.into_iter().zip(moved_atts) {
                             let Some(f_op) =
@@ -2213,7 +1806,7 @@ fn try_apply_fast(
                             row.flags & ROW_UNIQUE_HANDLE != 0,
                             row.flags & ROW_BORN != 0,
                             &kind_vec,
-                            new_vals,
+                            new_vals.clone(),
                             &follower_tuples,
                             cx,
                         ) {
@@ -2221,6 +1814,54 @@ fn try_apply_fast(
                             Ok(None) => return FastAttempt::Fallback,
                             Err(error) => return FastAttempt::Err(error),
                         };
+                        if row.kind == LiveKind::General {
+                            model_ref_delta.push_non_plain_object(
+                                row.record,
+                                &kind_vec,
+                                &old_vals,
+                                state.charset,
+                                space_model_owner,
+                                space_paper_owner_h,
+                                state.duplicate_handles_global,
+                                -1,
+                            );
+                            for (f_rec, old_fv) in old_att_refs.drain(..) {
+                                model_ref_delta.push_non_plain_object(
+                                    f_rec,
+                                    b"ATTRIB",
+                                    &old_fv,
+                                    state.charset,
+                                    space_model_owner,
+                                    space_paper_owner_h,
+                                    state.duplicate_handles_global,
+                                    -1,
+                                );
+                            }
+                        }
+                        if matches!(lifted, StagedLifted::General { .. }) {
+                            model_ref_delta.push_non_plain_object(
+                                row.record,
+                                &kind_vec,
+                                &new_vals,
+                                state.charset,
+                                space_model_owner,
+                                space_paper_owner_h,
+                                state.duplicate_handles_global,
+                                1,
+                            );
+                            for (f_rec, _, _, fk, fv) in &follower_tuples {
+                                model_ref_delta.push_non_plain_object(
+                                    *f_rec,
+                                    fk,
+                                    fv,
+                                    state.charset,
+                                    space_model_owner,
+                                    space_paper_owner_h,
+                                    state.duplicate_handles_global,
+                                    1,
+                                );
+                            }
+                        }
                         let ap = match build_applied(&row, &after_el, cx) {
                             Ok(ap) => ap,
                             Err(e) => return FastAttempt::Err(e),
@@ -2330,7 +1971,7 @@ fn try_apply_fast(
                             row.flags & ROW_UNIQUE_HANDLE != 0,
                             row.flags & ROW_BORN != 0,
                             &kind_vec,
-                            new_vals,
+                            new_vals.clone(),
                             &follower_tuples,
                             cx,
                         ) {
@@ -2338,6 +1979,54 @@ fn try_apply_fast(
                             Ok(None) => return FastAttempt::Fallback,
                             Err(error) => return FastAttempt::Err(error),
                         };
+                        if row.kind == LiveKind::General {
+                            model_ref_delta.push_non_plain_object(
+                                row.record,
+                                &kind_vec,
+                                &old_vals,
+                                state.charset,
+                                space_model_owner,
+                                space_paper_owner_h,
+                                state.duplicate_handles_global,
+                                -1,
+                            );
+                            for (f_rec, _, _, fk, fv) in &follower_tuples {
+                                model_ref_delta.push_non_plain_object(
+                                    *f_rec,
+                                    fk,
+                                    fv,
+                                    state.charset,
+                                    space_model_owner,
+                                    space_paper_owner_h,
+                                    state.duplicate_handles_global,
+                                    -1,
+                                );
+                            }
+                        }
+                        if matches!(lifted, StagedLifted::General { .. }) {
+                            model_ref_delta.push_non_plain_object(
+                                row.record,
+                                &kind_vec,
+                                &new_vals,
+                                state.charset,
+                                space_model_owner,
+                                space_paper_owner_h,
+                                state.duplicate_handles_global,
+                                1,
+                            );
+                            for (f_rec, _, _, fk, fv) in &follower_tuples {
+                                model_ref_delta.push_non_plain_object(
+                                    *f_rec,
+                                    fk,
+                                    fv,
+                                    state.charset,
+                                    space_model_owner,
+                                    space_paper_owner_h,
+                                    state.duplicate_handles_global,
+                                    1,
+                                );
+                            }
+                        }
                         let ap = match build_applied(&row, &after_el, cx) {
                             Ok(ap) => ap,
                             Err(e) => return FastAttempt::Err(e),
@@ -2361,7 +2050,25 @@ fn try_apply_fast(
                                 Err(e) => return FastAttempt::Err(e),
                             };
                         if matches!(was.shape, Shape::Dimension(_) | Shape::Table(_)) {
-                            return FastAttempt::Fallback;
+                            match check_model_parts_edit(
+                                state,
+                                edit_idx,
+                                edit,
+                                target,
+                                single_edit,
+                                cx,
+                            ) {
+                                Ok(Ok(rebuild)) => {
+                                    deferred_rebuilds.push(rebuild);
+                                    applied_out.push(Applied {
+                                        id: None,
+                                        hash: None,
+                                    });
+                                    continue;
+                                }
+                                Ok(Err(fb)) => return fb,
+                                Err(e) => return FastAttempt::Err(e),
+                            }
                         }
                         let Some((f_recs, raw_att)) = row_follower_records(state, &row) else {
                             return FastAttempt::Fallback;
@@ -2408,6 +2115,12 @@ fn try_apply_fast(
                             touched_model.push((kind_vec.clone(), new_vals.clone()));
                         }
 
+                        let mut old_att_refs: Vec<(u32, Vec<Value>)> =
+                            if row.kind == LiveKind::General {
+                                att_decoded.clone()
+                            } else {
+                                Vec::new()
+                            };
                         let mut changed_map: BTreeMap<usize, Vec<Value>> =
                             changed_atts.into_iter().collect();
                         let mut follower_tuples = Vec::with_capacity(att_decoded.len());
@@ -2445,7 +2158,7 @@ fn try_apply_fast(
                             row.flags & ROW_UNIQUE_HANDLE != 0,
                             row.flags & ROW_BORN != 0,
                             &kind_vec,
-                            new_vals,
+                            new_vals.clone(),
                             &follower_tuples,
                             cx,
                         ) {
@@ -2453,6 +2166,54 @@ fn try_apply_fast(
                             Ok(None) => return FastAttempt::Fallback,
                             Err(error) => return FastAttempt::Err(error),
                         };
+                        if row.kind == LiveKind::General {
+                            model_ref_delta.push_non_plain_object(
+                                row.record,
+                                &kind_vec,
+                                &old_vals,
+                                state.charset,
+                                space_model_owner,
+                                space_paper_owner_h,
+                                state.duplicate_handles_global,
+                                -1,
+                            );
+                            for (f_rec, old_fv) in old_att_refs.drain(..) {
+                                model_ref_delta.push_non_plain_object(
+                                    f_rec,
+                                    b"ATTRIB",
+                                    &old_fv,
+                                    state.charset,
+                                    space_model_owner,
+                                    space_paper_owner_h,
+                                    state.duplicate_handles_global,
+                                    -1,
+                                );
+                            }
+                        }
+                        if matches!(lifted, StagedLifted::General { .. }) {
+                            model_ref_delta.push_non_plain_object(
+                                row.record,
+                                &kind_vec,
+                                &new_vals,
+                                state.charset,
+                                space_model_owner,
+                                space_paper_owner_h,
+                                state.duplicate_handles_global,
+                                1,
+                            );
+                            for (f_rec, _, _, fk, fv) in &follower_tuples {
+                                model_ref_delta.push_non_plain_object(
+                                    *f_rec,
+                                    fk,
+                                    fv,
+                                    state.charset,
+                                    space_model_owner,
+                                    space_paper_owner_h,
+                                    state.duplicate_handles_global,
+                                    1,
+                                );
+                            }
+                        }
                         let ap = match build_applied(&row, &after_el, cx) {
                             Ok(ap) => ap,
                             Err(e) => return FastAttempt::Err(e),
@@ -2489,7 +2250,9 @@ fn try_apply_fast(
                         };
                         let main_rec_id = next_born_rec;
                         next_born_rec = next_born_rec.saturating_add(1);
-                        let Ok(main_ov) = build_dxf_born_overlay(main_kind, &main_vals) else {
+                        let Ok(main_ov) =
+                            dxf.build_born_overlay_checked(main_kind, &main_vals, None)
+                        else {
                             return FastAttempt::Fallback;
                         };
                         born_added.push((main_rec_id, main_ov, main_vals.clone()));
@@ -2500,7 +2263,7 @@ fn try_apply_fast(
                         for (fk, fv) in born_recs.into_iter().skip(1) {
                             let f_rec_id = next_born_rec;
                             next_born_rec = next_born_rec.saturating_add(1);
-                            let Ok(f_ov) = build_dxf_born_overlay(fk, &fv) else {
+                            let Ok(f_ov) = dxf.build_born_overlay_checked(fk, &fv, None) else {
                                 return FastAttempt::Fallback;
                             };
                             if let Some(fh) = crate::db::handle_of_values(fk, &fv) {
@@ -2526,7 +2289,7 @@ fn try_apply_fast(
                             true,
                             true,
                             main_kind,
-                            main_vals,
+                            main_vals.clone(),
                             &follower_tuples,
                             cx,
                         ) {
@@ -2534,6 +2297,45 @@ fn try_apply_fast(
                             Ok(None) => return FastAttempt::Fallback,
                             Err(error) => return FastAttempt::Err(error),
                         };
+                        if matches!(lifted, StagedLifted::General { .. }) {
+                            model_ref_delta.push_non_plain_object(
+                                main_rec_id,
+                                main_kind,
+                                &main_vals,
+                                state.charset,
+                                space_model_owner,
+                                space_paper_owner_h,
+                                state.duplicate_handles_global,
+                                1,
+                            );
+                            for (f_rec, _, _, fk, fv) in &follower_tuples {
+                                model_ref_delta.push_non_plain_object(
+                                    *f_rec,
+                                    fk,
+                                    fv,
+                                    state.charset,
+                                    space_model_owner,
+                                    space_paper_owner_h,
+                                    state.duplicate_handles_global,
+                                    1,
+                                );
+                            }
+                        } else {
+                            for (f_rec, _, _, fk, fv) in &follower_tuples {
+                                if fk == b"SEQEND" {
+                                    model_ref_delta.push_non_plain_object(
+                                        *f_rec,
+                                        fk,
+                                        fv,
+                                        state.charset,
+                                        space_model_owner,
+                                        space_paper_owner_h,
+                                        state.duplicate_handles_global,
+                                        1,
+                                    );
+                                }
+                            }
+                        }
                         let hash = match Hash::element_checked(&after_el, cx) {
                             Ok(h) => h,
                             Err(stop) => {
@@ -2551,11 +2353,94 @@ fn try_apply_fast(
                 }
             }
 
+            if !deferred_rebuilds.is_empty() {
+                let rebuilds = std::mem::take(&mut deferred_rebuilds);
+                match stage_deferred_rebuilds_dxf(
+                    state,
+                    dxf,
+                    &mut parts_work,
+                    rebuilds,
+                    &mut cur_max_h,
+                    &mut next_born_rec,
+                    &mut next_shell_pos,
+                    &mut record_ops,
+                    &mut born_added,
+                    &mut removed_records,
+                    &block_endblk_added,
+                    &mut touched_model,
+                    &mut staged_shell_ops,
+                    &mut staged_removed_shell,
+                    &mut row_actions,
+                    &mut sheet_plan,
+                    &mut model_ref_delta,
+                    &mut applied_out,
+                    cx,
+                ) {
+                    Ok(Ok(())) => {}
+                    Ok(Err(fb)) => return fb,
+                    Err(e) => return FastAttempt::Err(e),
+                }
+            }
+            if parts_work.dxf_table_count_changed
+                && let Err(fb) = stage_dxf_table_class_counts(
+                    state,
+                    dxf,
+                    &mut parts_work,
+                    &model_ref_delta,
+                    &staged_removed_shell,
+                    &mut record_ops,
+                    &mut born_added,
+                    &mut staged_shell_ops,
+                )
+            {
+                return fb;
+            }
+            if !table_edits.is_empty() && parts_work.has_structural_shell_work() {
+                return FastAttempt::Fallback;
+            }
+
+            let mut header_extra_edits: BTreeMap<Vec<u8>, Vec<Value>> = BTreeMap::new();
+            if !table_edits.is_empty() {
+                match stage_table_edits_dxf(
+                    state,
+                    dxf,
+                    changes,
+                    &table_edits,
+                    has_other_edits,
+                    single_edit,
+                    &mut seen_targets,
+                    &mut cur_max_h,
+                    &mut next_born_rec,
+                    &mut next_shell_pos,
+                    &mut record_ops,
+                    &mut born_added,
+                    &mut removed_records,
+                    &mut header_extra_edits,
+                    &mut staged_shell_ops,
+                    &mut staged_removed_shell,
+                    &mut symbol_edits,
+                    &mut sheet_plan,
+                    &mut model_ref_delta,
+                    cx,
+                ) {
+                    Ok(Ok((step, table_applied))) => {
+                        for (idx, ap) in table_applied {
+                            if let Some(slot) = applied_out.get_mut(idx) {
+                                *slot = ap;
+                            }
+                        }
+                        table_step = Some(step);
+                    }
+                    Ok(Err(attempt)) => return attempt,
+                    Err(err) => return FastAttempt::Err(err),
+                }
+            }
+
             let touched_refs: Vec<(&[u8], &[Value])> = touched_model
                 .iter()
                 .map(|(k, v)| (k.as_slice(), v.as_slice()))
                 .collect();
-            let Ok((after_header, _)) = dxf.compute_updated_header(
+            let Ok((mut after_header, _)) = dxf.compute_updated_header(
                 &touched_refs,
                 pdmode_override,
                 pdsize_override,
@@ -2563,10 +2448,30 @@ fn try_apply_fast(
             ) else {
                 return FastAttempt::Fallback;
             };
+            merge_header_extra(&mut after_header, header_extra_edits);
+            if after_header != dxf.base_header && dxf.header_record.is_none() {
+                return FastAttempt::Fallback;
+            }
+            if dxf.binary_wide.is_some()
+                && after_header != dxf.header
+                && dxf.build_header_overlay_for(&after_header).is_err()
+            {
+                return FastAttempt::Fallback;
+            }
+            if !state.non_unique_model_ids.is_empty()
+                && (!removed_records.is_empty()
+                    || born_added.iter().any(|(_, ov, _)| {
+                        ov.insert_before
+                            .is_some_and(|at| dxf.entities_end_record.is_none_or(|end| at < end))
+                    }))
+            {
+                return FastAttempt::Fallback;
+            }
             FastBackendPatch::Dxf(DxfStepPatch {
                 record_ops,
                 born_added,
                 removed_records,
+                block_endblk_added,
                 before_header: dxf.header.clone(),
                 after_header,
                 before_max_handle: before_max_h,
@@ -2576,8 +2481,11 @@ fn try_apply_fast(
         LiveBacking::Dwg(dwg) => {
             let mut step_updated = Vec::new();
             let mut step_removed_handles = BTreeSet::new();
-            let mut step_removed_model_handles = BTreeSet::new();
-            let mut step_added = Vec::new();
+            let mut step_removed_by_block: BTreeMap<u64, BTreeSet<u64>> = BTreeMap::new();
+            let mut step_added: Vec<(u64, Vec<u8>, Option<u64>)> = Vec::new();
+            let mut step_control_ops = Vec::new();
+            let mut step_table_name_ops = Vec::new();
+            let mut owner_count_deltas = Vec::new();
             let mut step_new_seed: Option<u64> = None;
             let mut step_point_mode: Option<i16> = None;
             let mut step_point_size: Option<f64> = None;
@@ -2585,7 +2493,6 @@ fn try_apply_fast(
             let mut patched_diffs = Vec::new();
             let mut born_diffs = Vec::new();
             let mut removed_records = Vec::new();
-            let mut removed_model_handles = Vec::new();
 
             let before_max_h = dwg
                 .current_max_handle
@@ -2615,7 +2522,16 @@ fn try_apply_fast(
                 }]
             });
 
-            for edit in &changes.edits {
+            let mut table_edits: Vec<(usize, &Edit)> = Vec::new();
+            for (edit_idx, edit) in changes.edits.iter().enumerate() {
+                if is_table_edit(edit) {
+                    table_edits.push((edit_idx, edit));
+                    applied_out.push(Applied {
+                        id: None,
+                        hash: None,
+                    });
+                    continue;
+                }
                 if let Edit::Transform { target, .. }
                 | Edit::Restyle { target, .. }
                 | Edit::Replace { target, .. } = edit
@@ -2634,6 +2550,7 @@ fn try_apply_fast(
                         &mut patched_diffs,
                         &mut born_diffs,
                         &mut symbol_edits,
+                        &mut sheet_plan,
                         cx,
                     ) {
                         Ok(Ok(ap)) => {
@@ -2647,10 +2564,61 @@ fn try_apply_fast(
                 if let Edit::Transform { target, .. }
                 | Edit::Restyle { target, .. }
                 | Edit::Replace { target, .. } = edit
-                    && state.sheet_element_targets.contains_key(&target.id)
+                    && let Some(&(s_idx, e_idx)) = state.sheet_element_targets.get(&target.id)
                 {
                     if !seen_targets.insert(target.id.as_str()) {
                         return FastAttempt::Fallback;
+                    }
+                    let is_parts_target =
+                        matches!(edit, Edit::Transform { .. } | Edit::Replace { .. })
+                            && state
+                                .sheets
+                                .get(s_idx as usize)
+                                .and_then(|s| s.elements.get(e_idx as usize))
+                                .is_some_and(|el| {
+                                    matches!(el.shape, Shape::Dimension(_) | Shape::Table(_))
+                                });
+                    if is_parts_target {
+                        let rebuild = match check_paper_parts_edit(
+                            state,
+                            edit_idx,
+                            edit,
+                            target,
+                            single_edit,
+                            cx,
+                        ) {
+                            Ok(Ok(r)) => r,
+                            Ok(Err(fb)) => return fb,
+                            Err(e) => return FastAttempt::Err(e),
+                        };
+                        match try_stage_dwg_moved_table(
+                            state,
+                            dwg,
+                            &parts_work,
+                            &rebuild,
+                            &mut step_updated,
+                            &mut patched_diffs,
+                            &mut born_diffs,
+                            &mut row_actions,
+                            &mut sheet_plan,
+                            &mut model_ref_delta,
+                            cx,
+                        ) {
+                            Ok(Ok(Some(ap))) => {
+                                applied_out.push(ap);
+                                continue;
+                            }
+                            Ok(Ok(None)) => {
+                                deferred_rebuilds.push(rebuild);
+                                applied_out.push(Applied {
+                                    id: None,
+                                    hash: None,
+                                });
+                                continue;
+                            }
+                            Ok(Err(fb)) => return fb,
+                            Err(e) => return FastAttempt::Err(e),
+                        }
                     }
                     match stage_sheet_element_dwg(
                         state,
@@ -2661,7 +2629,100 @@ fn try_apply_fast(
                         &mut step_updated,
                         &mut patched_diffs,
                         &mut born_diffs,
-                        &mut sheet_edits,
+                        &mut sheet_plan,
+                        &mut model_ref_delta,
+                        cx,
+                    ) {
+                        Ok(Ok(ap)) => {
+                            applied_out.push(ap);
+                            continue;
+                        }
+                        Ok(Err(fb)) => return fb,
+                        Err(e) => return FastAttempt::Err(e),
+                    }
+                }
+                if let Edit::Remove { target } = edit
+                    && state.sheet_element_targets.contains_key(&target.id)
+                {
+                    if !seen_targets.insert(target.id.as_str()) {
+                        return FastAttempt::Fallback;
+                    }
+                    match stage_paper_remove_dwg(
+                        state,
+                        dwg,
+                        target,
+                        single_edit,
+                        &mut step_removed_handles,
+                        &mut step_removed_by_block,
+                        &mut removed_records,
+                        &mut staged_shell_ops,
+                        &mut staged_removed_shell,
+                        &mut sheet_plan,
+                        &mut model_ref_delta,
+                        cx,
+                    ) {
+                        Ok(Ok(ap)) => {
+                            applied_out.push(ap);
+                            continue;
+                        }
+                        Ok(Err(fb)) => return fb,
+                        Err(e) => return FastAttempt::Err(e),
+                    }
+                }
+                if let Edit::Add { place, element } = edit
+                    && is_parts_placed(element.as_ref())
+                {
+                    match stage_parts_add_dwg(
+                        state,
+                        dwg,
+                        &mut parts_work,
+                        edit_idx,
+                        place,
+                        element.as_ref(),
+                        &mut cur_seed,
+                        &mut step_new_seed,
+                        &mut cur_max_h,
+                        &mut next_born_rec,
+                        &mut next_shell_pos,
+                        &mut step_added,
+                        &mut step_control_ops,
+                        &mut step_table_name_ops,
+                        &mut born_diffs,
+                        &removed_records,
+                        &mut staged_shell_ops,
+                        &mut row_actions,
+                        &mut sheet_plan,
+                        &mut model_ref_delta,
+                        cx,
+                    ) {
+                        Ok(Ok(ap)) => {
+                            applied_out.push(ap);
+                            continue;
+                        }
+                        Ok(Err(fb)) => return fb,
+                        Err(e) => return FastAttempt::Err(e),
+                    }
+                }
+                if let Edit::Add { place, element } = edit
+                    && let Placed::Paper(new_el) = element.as_ref()
+                {
+                    match stage_paper_add_dwg(
+                        state,
+                        dwg,
+                        place,
+                        new_el,
+                        &mut cur_seed,
+                        &mut step_new_seed,
+                        &mut cur_max_h,
+                        &mut next_born_rec,
+                        &mut next_shell_pos,
+                        &mut step_added,
+                        &step_removed_handles,
+                        &mut born_diffs,
+                        &mut staged_shell_ops,
+                        &staged_removed_shell,
+                        &mut sheet_plan,
+                        &mut model_ref_delta,
                         cx,
                     ) {
                         Ok(Ok(ap)) => {
@@ -2713,10 +2774,10 @@ fn try_apply_fast(
                             };
                         if (dwg_gate && state.catalog.has_implicit)
                             || !state.non_unique_model_ids.is_empty()
-                            || (row.flags & ROW_HAS_102_OR_360 != 0)
                             || (row.flags & (ROW_HAS_HANDLE | ROW_UNIQUE_HANDLE)
                                 != (ROW_HAS_HANDLE | ROW_UNIQUE_HANDLE))
                             || state.forget_referenced_handles.contains(&row.handle)
+                            || step_removed_handles.contains(&row.handle)
                             || !state.dep.dependents_of(row_id).is_empty()
                         {
                             return FastAttempt::Fallback;
@@ -2733,33 +2794,86 @@ fn try_apply_fast(
                                 Ok(None) => return FastAttempt::Fallback,
                                 Err(error) => return FastAttempt::Err(error),
                             };
-                        if single::is_followed(&kind_vec, &old_vals)
-                            || old_vals.iter().any(|v| matches!(v.code, 102 | 360))
-                        {
+                        if single::is_followed(&kind_vec, &old_vals) {
                             return FastAttempt::Fallback;
                         }
-                        if row.record < dwg.source_records() {
-                            let group =
-                                [(row.record as usize, row.handle, dwg.single.model_owner())];
-                            if !dwg.single.can_unlink_model_entity(
+                        let owned = match resolve_entity_owned_xdict(
+                            state,
+                            &kind_vec,
+                            &old_vals,
+                            row.record,
+                            None,
+                            true,
+                            &row.source_ref(),
+                            &staged_removed_shell,
+                            cx,
+                        ) {
+                            Ok(Some(list)) => list,
+                            Ok(None) => return FastAttempt::Fallback,
+                            Err(e) => return FastAttempt::Err(e),
+                        };
+                        let ent_owner = if row.record < dwg.source_records() {
+                            let mut group = Vec::with_capacity(1 + owned.len());
+                            group.push((row.record as usize, row.handle, dwg.single.model_owner()));
+                            for &(_, obj_rec, obj_h, ref obj) in &owned {
+                                if step_removed_handles.contains(&obj_h) {
+                                    return FastAttempt::Fallback;
+                                }
+                                group.push((obj_rec as usize, obj_h, obj.owner()));
+                            }
+                            let Some(owner) = dwg.single.can_unlink_entity_in_block(
                                 &dwg.base_file,
                                 row.record as usize,
                                 &cur_enc,
                                 &kind_vec,
                                 &old_vals,
                                 &group,
-                            ) {
+                                &dwg.owner_count_deltas,
+                            ) else {
+                                return FastAttempt::Fallback;
+                            };
+                            owner
+                        } else {
+                            if !owned.is_empty()
+                                || !dwg.single.can_unlink_added_model_entity(
+                                    row.handle, &cur_enc, &kind_vec, &old_vals,
+                                )
+                            {
                                 return FastAttempt::Fallback;
                             }
-                        } else if !dwg.single.can_unlink_added_model_entity(
-                            row.handle, &cur_enc, &kind_vec, &old_vals,
-                        ) {
-                            return FastAttempt::Fallback;
-                        }
+                            let Some(model_owner) = dwg.single.model_owner() else {
+                                return FastAttempt::Fallback;
+                            };
+                            model_owner
+                        };
                         step_removed_handles.insert(row.handle);
-                        step_removed_model_handles.insert(row.handle);
+                        step_removed_by_block
+                            .entry(ent_owner)
+                            .or_default()
+                            .insert(row.handle);
                         removed_records.push(row.record);
-                        removed_model_handles.push(row.handle);
+                        for (pos, obj_rec, obj_h, obj) in owned {
+                            step_removed_handles.insert(obj_h);
+                            removed_records.push(obj_rec);
+                            staged_removed_shell.insert(pos);
+                            staged_shell_ops.push(ShellOp::Tombstone {
+                                pos,
+                                record: Some(obj_rec),
+                                object: obj,
+                            });
+                        }
+                        if row.kind == LiveKind::General {
+                            model_ref_delta.push_non_plain_object(
+                                row.record,
+                                &kind_vec,
+                                &old_vals,
+                                state.charset,
+                                space_model_owner,
+                                space_paper_owner_h,
+                                state.duplicate_handles_global,
+                                -1,
+                            );
+                        }
                         row_actions.push(StagedRowAction::Remove { row_id });
                         applied_out.push(Applied {
                             id: None,
@@ -2776,10 +2890,50 @@ fn try_apply_fast(
                                 Ok(Err(fb)) => return fb,
                                 Err(e) => return FastAttempt::Err(e),
                             };
-                        if matches!(was.shape, Shape::Dimension(_) | Shape::Table(_))
-                            || (row.flags & ROW_HAS_HANDLE == 0)
-                        {
+                        if row.flags & ROW_HAS_HANDLE == 0 {
                             return FastAttempt::Fallback;
+                        }
+                        if matches!(was.shape, Shape::Dimension(_) | Shape::Table(_)) {
+                            let rebuild = match check_model_parts_edit(
+                                state,
+                                edit_idx,
+                                edit,
+                                target,
+                                single_edit,
+                                cx,
+                            ) {
+                                Ok(Ok(r)) => r,
+                                Ok(Err(fb)) => return fb,
+                                Err(e) => return FastAttempt::Err(e),
+                            };
+                            match try_stage_dwg_moved_table(
+                                state,
+                                dwg,
+                                &parts_work,
+                                &rebuild,
+                                &mut step_updated,
+                                &mut patched_diffs,
+                                &mut born_diffs,
+                                &mut row_actions,
+                                &mut sheet_plan,
+                                &mut model_ref_delta,
+                                cx,
+                            ) {
+                                Ok(Ok(Some(ap))) => {
+                                    applied_out.push(ap);
+                                    continue;
+                                }
+                                Ok(Ok(None)) => {
+                                    deferred_rebuilds.push(rebuild);
+                                    applied_out.push(Applied {
+                                        id: None,
+                                        hash: None,
+                                    });
+                                    continue;
+                                }
+                                Ok(Err(fb)) => return fb,
+                                Err(e) => return FastAttempt::Err(e),
+                            }
                         }
                         let Some((f_recs, raw_att)) = row_follower_records(state, &row) else {
                             return FastAttempt::Fallback;
@@ -2840,6 +2994,17 @@ fn try_apply_fast(
                                 Ok(Some(record)) => record,
                                 Ok(None) => return FastAttempt::Fallback,
                                 Err(error) => return FastAttempt::Err(error),
+                            };
+                        let old_main_for_ref =
+                            (row.kind == LiveKind::General).then(|| old_vals.clone());
+                        let old_atts_for_ref: Vec<(u32, Vec<Value>)> =
+                            if row.kind == LiveKind::General {
+                                att_decoded
+                                    .iter()
+                                    .map(|(f_rec, _, _, _, fv)| (*f_rec, fv.clone()))
+                                    .collect()
+                            } else {
+                                Vec::new()
                             };
                         step_updated.push((
                             row.handle,
@@ -2912,7 +3077,7 @@ fn try_apply_fast(
                             row.flags & ROW_UNIQUE_HANDLE != 0,
                             row.flags & ROW_BORN != 0,
                             &kind_vec,
-                            settled_vals,
+                            settled_vals.clone(),
                             &follower_tuples,
                             cx,
                         ) {
@@ -2920,6 +3085,54 @@ fn try_apply_fast(
                             Ok(None) => return FastAttempt::Fallback,
                             Err(error) => return FastAttempt::Err(error),
                         };
+                        if let Some(old_m) = old_main_for_ref {
+                            model_ref_delta.push_non_plain_object(
+                                row.record,
+                                &kind_vec,
+                                &old_m,
+                                state.charset,
+                                space_model_owner,
+                                space_paper_owner_h,
+                                state.duplicate_handles_global,
+                                -1,
+                            );
+                            for (f_rec, old_fv) in old_atts_for_ref {
+                                model_ref_delta.push_non_plain_object(
+                                    f_rec,
+                                    b"ATTRIB",
+                                    &old_fv,
+                                    state.charset,
+                                    space_model_owner,
+                                    space_paper_owner_h,
+                                    state.duplicate_handles_global,
+                                    -1,
+                                );
+                            }
+                        }
+                        if matches!(lifted, StagedLifted::General { .. }) {
+                            model_ref_delta.push_non_plain_object(
+                                row.record,
+                                &kind_vec,
+                                &settled_vals,
+                                state.charset,
+                                space_model_owner,
+                                space_paper_owner_h,
+                                state.duplicate_handles_global,
+                                1,
+                            );
+                            for (f_rec, _, _, fk, fv) in &follower_tuples {
+                                model_ref_delta.push_non_plain_object(
+                                    *f_rec,
+                                    fk,
+                                    fv,
+                                    state.charset,
+                                    space_model_owner,
+                                    space_paper_owner_h,
+                                    state.duplicate_handles_global,
+                                    1,
+                                );
+                            }
+                        }
                         let ap = match build_applied(&row, &after_el, cx) {
                             Ok(ap) => ap,
                             Err(e) => return FastAttempt::Err(e),
@@ -3014,6 +3227,8 @@ fn try_apply_fast(
                                 Ok(None) => return FastAttempt::Fallback,
                                 Err(error) => return FastAttempt::Err(error),
                             };
+                        let old_main_for_ref =
+                            (row.kind == LiveKind::General).then(|| old_vals.clone());
                         step_updated.push((
                             row.handle,
                             sec.clone(),
@@ -3052,7 +3267,7 @@ fn try_apply_fast(
                             row.flags & ROW_UNIQUE_HANDLE != 0,
                             row.flags & ROW_BORN != 0,
                             &kind_vec,
-                            settled_vals,
+                            settled_vals.clone(),
                             &follower_tuples,
                             cx,
                         ) {
@@ -3060,6 +3275,54 @@ fn try_apply_fast(
                             Ok(None) => return FastAttempt::Fallback,
                             Err(error) => return FastAttempt::Err(error),
                         };
+                        if let Some(old_m) = old_main_for_ref {
+                            model_ref_delta.push_non_plain_object(
+                                row.record,
+                                &kind_vec,
+                                &old_m,
+                                state.charset,
+                                space_model_owner,
+                                space_paper_owner_h,
+                                state.duplicate_handles_global,
+                                -1,
+                            );
+                            for (f_rec, _, _, fk, fv) in &follower_tuples {
+                                model_ref_delta.push_non_plain_object(
+                                    *f_rec,
+                                    fk,
+                                    fv,
+                                    state.charset,
+                                    space_model_owner,
+                                    space_paper_owner_h,
+                                    state.duplicate_handles_global,
+                                    -1,
+                                );
+                            }
+                        }
+                        if matches!(lifted, StagedLifted::General { .. }) {
+                            model_ref_delta.push_non_plain_object(
+                                row.record,
+                                &kind_vec,
+                                &settled_vals,
+                                state.charset,
+                                space_model_owner,
+                                space_paper_owner_h,
+                                state.duplicate_handles_global,
+                                1,
+                            );
+                            for (f_rec, _, _, fk, fv) in &follower_tuples {
+                                model_ref_delta.push_non_plain_object(
+                                    *f_rec,
+                                    fk,
+                                    fv,
+                                    state.charset,
+                                    space_model_owner,
+                                    space_paper_owner_h,
+                                    state.duplicate_handles_global,
+                                    1,
+                                );
+                            }
+                        }
                         let ap = match build_applied(&row, &after_el, cx) {
                             Ok(ap) => ap,
                             Err(e) => return FastAttempt::Err(e),
@@ -3082,10 +3345,50 @@ fn try_apply_fast(
                                 Ok(Err(fb)) => return fb,
                                 Err(e) => return FastAttempt::Err(e),
                             };
-                        if matches!(was.shape, Shape::Dimension(_) | Shape::Table(_))
-                            || (row.flags & ROW_HAS_HANDLE == 0)
-                        {
+                        if row.flags & ROW_HAS_HANDLE == 0 {
                             return FastAttempt::Fallback;
+                        }
+                        if matches!(was.shape, Shape::Dimension(_) | Shape::Table(_)) {
+                            let rebuild = match check_model_parts_edit(
+                                state,
+                                edit_idx,
+                                edit,
+                                target,
+                                single_edit,
+                                cx,
+                            ) {
+                                Ok(Ok(r)) => r,
+                                Ok(Err(fb)) => return fb,
+                                Err(e) => return FastAttempt::Err(e),
+                            };
+                            match try_stage_dwg_moved_table(
+                                state,
+                                dwg,
+                                &parts_work,
+                                &rebuild,
+                                &mut step_updated,
+                                &mut patched_diffs,
+                                &mut born_diffs,
+                                &mut row_actions,
+                                &mut sheet_plan,
+                                &mut model_ref_delta,
+                                cx,
+                            ) {
+                                Ok(Ok(Some(ap))) => {
+                                    applied_out.push(ap);
+                                    continue;
+                                }
+                                Ok(Ok(None)) => {
+                                    deferred_rebuilds.push(rebuild);
+                                    applied_out.push(Applied {
+                                        id: None,
+                                        hash: None,
+                                    });
+                                    continue;
+                                }
+                                Ok(Err(fb)) => return fb,
+                                Err(e) => return FastAttempt::Err(e),
+                            }
                         }
                         let Some((f_recs, raw_att)) = row_follower_records(state, &row) else {
                             return FastAttempt::Fallback;
@@ -3144,6 +3447,17 @@ fn try_apply_fast(
                                 Ok(Some(record)) => record,
                                 Ok(None) => return FastAttempt::Fallback,
                                 Err(error) => return FastAttempt::Err(error),
+                            };
+                        let old_main_for_ref =
+                            (row.kind == LiveKind::General).then(|| old_vals.clone());
+                        let old_atts_for_ref: Vec<(u32, Vec<Value>)> =
+                            if row.kind == LiveKind::General {
+                                att_decoded
+                                    .iter()
+                                    .map(|(f_rec, _, _, _, fv)| (*f_rec, fv.clone()))
+                                    .collect()
+                            } else {
+                                Vec::new()
                             };
                         step_updated.push((
                             row.handle,
@@ -3225,7 +3539,7 @@ fn try_apply_fast(
                             row.flags & ROW_UNIQUE_HANDLE != 0,
                             row.flags & ROW_BORN != 0,
                             &kind_vec,
-                            settled_vals,
+                            settled_vals.clone(),
                             &follower_tuples,
                             cx,
                         ) {
@@ -3233,6 +3547,54 @@ fn try_apply_fast(
                             Ok(None) => return FastAttempt::Fallback,
                             Err(error) => return FastAttempt::Err(error),
                         };
+                        if let Some(old_m) = old_main_for_ref {
+                            model_ref_delta.push_non_plain_object(
+                                row.record,
+                                &kind_vec,
+                                &old_m,
+                                state.charset,
+                                space_model_owner,
+                                space_paper_owner_h,
+                                state.duplicate_handles_global,
+                                -1,
+                            );
+                            for (f_rec, old_fv) in old_atts_for_ref {
+                                model_ref_delta.push_non_plain_object(
+                                    f_rec,
+                                    b"ATTRIB",
+                                    &old_fv,
+                                    state.charset,
+                                    space_model_owner,
+                                    space_paper_owner_h,
+                                    state.duplicate_handles_global,
+                                    -1,
+                                );
+                            }
+                        }
+                        if matches!(lifted, StagedLifted::General { .. }) {
+                            model_ref_delta.push_non_plain_object(
+                                row.record,
+                                &kind_vec,
+                                &settled_vals,
+                                state.charset,
+                                space_model_owner,
+                                space_paper_owner_h,
+                                state.duplicate_handles_global,
+                                1,
+                            );
+                            for (f_rec, _, _, fk, fv) in &follower_tuples {
+                                model_ref_delta.push_non_plain_object(
+                                    *f_rec,
+                                    fk,
+                                    fv,
+                                    state.charset,
+                                    space_model_owner,
+                                    space_paper_owner_h,
+                                    state.duplicate_handles_global,
+                                    1,
+                                );
+                            }
+                        }
                         let ap = match build_applied(&row, &after_el, cx) {
                             Ok(ap) => ap,
                             Err(e) => return FastAttempt::Err(e),
@@ -3293,21 +3655,27 @@ fn try_apply_fast(
                                     Ok(None) => return FastAttempt::Fallback,
                                     Err(error) => return FastAttempt::Err(error),
                                 };
-                            let in_model = idx == 0;
+                            let adopt_block = if idx == 0 {
+                                dwg.single.model_owner()
+                            } else {
+                                None
+                            };
                             let rec_id = next_born_rec;
                             next_born_rec = next_born_rec.saturating_add(1);
                             cur_max_h = Some(cur_max_h.map_or(bh, |m| m.max(bh)));
 
-                            step_added.push((bh, benc.clone(), in_model));
+                            step_added.push((bh, benc.clone(), adopt_block));
                             born_diffs.push((
                                 rec_id,
                                 None,
                                 DwgBornRecord {
                                     handle: bh,
                                     kind: b_kind.to_vec(),
+                                    section: Section::Entities,
                                     values: b_vals.clone(),
                                     encoded: benc,
-                                    in_model,
+                                    adopt_block,
+                                    control_op: None,
                                 },
                             ));
                             if idx == 0 {
@@ -3333,7 +3701,7 @@ fn try_apply_fast(
                             true,
                             true,
                             main_kind,
-                            main_vals,
+                            main_vals.clone(),
                             &follower_tuples,
                             cx,
                         ) {
@@ -3341,6 +3709,45 @@ fn try_apply_fast(
                             Ok(None) => return FastAttempt::Fallback,
                             Err(error) => return FastAttempt::Err(error),
                         };
+                        if matches!(lifted, StagedLifted::General { .. }) {
+                            model_ref_delta.push_non_plain_object(
+                                main_rec_id,
+                                main_kind,
+                                &main_vals,
+                                state.charset,
+                                space_model_owner,
+                                space_paper_owner_h,
+                                state.duplicate_handles_global,
+                                1,
+                            );
+                            for (f_rec, _, _, fk, fv) in &follower_tuples {
+                                model_ref_delta.push_non_plain_object(
+                                    *f_rec,
+                                    fk,
+                                    fv,
+                                    state.charset,
+                                    space_model_owner,
+                                    space_paper_owner_h,
+                                    state.duplicate_handles_global,
+                                    1,
+                                );
+                            }
+                        } else {
+                            for (f_rec, _, _, fk, fv) in &follower_tuples {
+                                if fk == b"SEQEND" {
+                                    model_ref_delta.push_non_plain_object(
+                                        *f_rec,
+                                        fk,
+                                        fv,
+                                        state.charset,
+                                        space_model_owner,
+                                        space_paper_owner_h,
+                                        state.duplicate_handles_global,
+                                        1,
+                                    );
+                                }
+                            }
+                        }
                         let hash = match Hash::element_checked(&after_el, cx) {
                             Ok(h) => h,
                             Err(stop) => {
@@ -3358,23 +3765,111 @@ fn try_apply_fast(
                 }
             }
 
+            if !deferred_rebuilds.is_empty() {
+                let rebuilds = std::mem::take(&mut deferred_rebuilds);
+                match stage_deferred_rebuilds_dwg(
+                    state,
+                    dwg,
+                    &mut parts_work,
+                    rebuilds,
+                    &mut cur_seed,
+                    &mut step_new_seed,
+                    &mut cur_max_h,
+                    &mut next_born_rec,
+                    &mut next_shell_pos,
+                    &mut step_updated,
+                    &mut step_removed_handles,
+                    &mut step_removed_by_block,
+                    &mut step_added,
+                    &mut owner_count_deltas,
+                    &mut patched_diffs,
+                    &mut born_diffs,
+                    &mut removed_records,
+                    &mut staged_shell_ops,
+                    &mut staged_removed_shell,
+                    &mut row_actions,
+                    &mut sheet_plan,
+                    &mut model_ref_delta,
+                    &mut applied_out,
+                    cx,
+                ) {
+                    Ok(Ok(())) => {}
+                    Ok(Err(fb)) => return fb,
+                    Err(e) => return FastAttempt::Err(e),
+                }
+            }
+            if !table_edits.is_empty() && parts_work.has_structural_shell_work() {
+                return FastAttempt::Fallback;
+            }
+
+            if !table_edits.is_empty() {
+                match stage_table_edits_dwg(
+                    state,
+                    dwg,
+                    changes,
+                    &table_edits,
+                    has_other_edits,
+                    single_edit,
+                    &mut seen_targets,
+                    &mut cur_seed,
+                    &mut step_new_seed,
+                    &mut cur_max_h,
+                    &mut next_born_rec,
+                    &mut next_shell_pos,
+                    &mut step_updated,
+                    &mut step_removed_handles,
+                    &mut step_added,
+                    &mut step_control_ops,
+                    &mut step_table_name_ops,
+                    &mut owner_count_deltas,
+                    &mut patched_diffs,
+                    &mut born_diffs,
+                    &mut removed_records,
+                    &mut staged_shell_ops,
+                    &mut staged_removed_shell,
+                    &mut symbol_edits,
+                    &mut sheet_plan,
+                    &mut model_ref_delta,
+                    cx,
+                ) {
+                    Ok(Ok((step, table_applied))) => {
+                        for (idx, ap) in table_applied {
+                            if let Some(slot) = applied_out.get_mut(idx) {
+                                *slot = ap;
+                            }
+                        }
+                        table_step = Some(step);
+                    }
+                    Ok(Err(attempt)) => return attempt,
+                    Err(err) => return FastAttempt::Err(err),
+                }
+            }
+
             let after_meta = (cur_seed, cur_pmode, cur_psize, cur_max_h);
             FastBackendPatch::Dwg(DwgStepPatch {
                 step_updated,
                 step_removed_handles,
-                step_removed_model_handles,
+                step_removed_by_block,
                 step_added,
+                step_control_ops,
+                step_table_name_ops,
+                owner_count_deltas,
                 step_new_seed,
                 step_point_mode,
                 step_point_size,
                 patched_diffs,
                 born_diffs,
                 removed_records,
-                removed_model_handles,
                 before_meta,
                 after_meta,
             })
         }
+    };
+
+    let Some((sheet_actions, non_model_drafts_change, sheet_followers_added)) =
+        sheet_plan.finalize(state)
+    else {
+        return FastAttempt::Fallback;
     };
 
     // ブロック定義要素の編集から影響を受けるモデル空間の行を先に辿る（ここで止まれば `state` は不変）
@@ -3398,20 +3893,44 @@ fn try_apply_fast(
 
     // 暗黙の画層・線種の並びを、変更後の参照から作り直す（ハッシュも変更後の番号で計算し直す）
     // 暗黙の名前がなく、新しい名前も足さない文書では何もしない（手間・予算・診断は従来のまま）
+    let has_non_model_edits = !symbol_edits.is_empty() || !sheet_actions.is_empty();
     let implicit_step = if dwg_gate
         || !(state.catalog.has_implicit || stages_new_names(&state.catalog, &row_actions))
     {
         None
     } else {
-        match plan_implicit(state, &row_actions, &mut applied_out, cx) {
+        match plan_implicit(
+            state,
+            &row_actions,
+            has_non_model_edits,
+            &mut applied_out,
+            cx,
+        ) {
             Ok(Some(step)) => step,
             Ok(None) => return FastAttempt::Fallback,
             Err(error) => return FastAttempt::Err(error),
         }
     };
-    if let Some(step) = &implicit_step
-        && step.layer_shift
-        && let Err(stop) = cx.check(Kind::Work, u64::from(state.table.live_count()))
+    if implicit_step.is_some() && table_step.as_ref().is_some_and(|t| t.catalog.is_some()) {
+        return FastAttempt::Fallback;
+    }
+    let mut shift_work = 0u64;
+    if implicit_step.as_ref().is_some_and(|s| s.layer_shift)
+        || table_step.as_ref().is_some_and(|s| s.layer_shift)
+    {
+        shift_work = shift_work.saturating_add(u64::from(state.table.live_count()));
+    }
+    if implicit_step
+        .as_ref()
+        .is_some_and(|s| !s.layer_id_remap.is_empty() || !s.line_type_id_remap.is_empty())
+        || table_step
+            .as_ref()
+            .is_some_and(|s| !s.layer_id_remap.is_empty() || !s.line_type_id_remap.is_empty())
+    {
+        shift_work = shift_work.saturating_add(non_model_remap_work(state));
+    }
+    if shift_work > 0
+        && let Err(stop) = cx.check(Kind::Work, shift_work)
     {
         cx.report(stop.to_diagnostic());
         return FastAttempt::Err(Error::Stopped(stop));
@@ -3422,7 +3941,7 @@ fn try_apply_fast(
         .len()
         .saturating_add(affected_from_symbols.len())
         .saturating_add(symbol_edits.len())
-        .saturating_add(sheet_edits.len());
+        .saturating_add(sheet_actions.len());
     let external_source_count = row_actions.iter().fold(0u64, |total, action| {
         let StagedRowAction::Update { row_id, .. } = action else {
             return total;
@@ -3451,7 +3970,13 @@ fn try_apply_fast(
         return FastAttempt::Err(Error::Stopped(stop));
     }
 
-    // ブロック定義要素の更新を先に反映して、以降の囲む箱の計算が更新後の定義を見るようにする
+    let symbol_step = parts_work.finish_symbol_step(state);
+    let base_symbol_len = state.symbols.len();
+
+    // ブロック定義要素・匿名ブロック定義の更新を先に反映して、以降の囲む箱の計算が更新後の定義を見るようにする
+    if let Some(step) = &symbol_step {
+        apply_symbol_step(state, step, true);
+    }
     for (def_idx, elem_idx, _, after_el) in &symbol_edits {
         if let Some(sym) = state.symbols.get_mut(*def_idx as usize)
             && let Some(slot) = sym.space.elements.get_mut(*elem_idx as usize)
@@ -3459,7 +3984,13 @@ fn try_apply_fast(
             *slot = after_el.clone();
         }
     }
-    set_sheet_elements(&mut state.sheets, &sheet_edits, true);
+    apply_sheet_actions(
+        &mut state.sheets,
+        &mut state.sheet_element_targets,
+        &mut state.non_model_element_ids,
+        &sheet_actions,
+        true,
+    );
 
     let mut removed_set = BTreeSet::new();
     let mut explicit_rows = BTreeSet::new();
@@ -3584,6 +4115,9 @@ fn try_apply_fast(
     match txn_res {
         Ok(_) => {}
         Err(TxnError::Stop(stop)) => {
+            if let Some(step) = &symbol_step {
+                apply_symbol_step(state, step, false);
+            }
             for (def_idx, elem_idx, before_el, _) in symbol_edits.iter().rev() {
                 if let Some(sym) = state.symbols.get_mut(*def_idx as usize)
                     && let Some(slot) = sym.space.elements.get_mut(*elem_idx as usize)
@@ -3591,12 +4125,21 @@ fn try_apply_fast(
                     *slot = before_el.clone();
                 }
             }
-            set_sheet_elements(&mut state.sheets, &sheet_edits, false);
+            apply_sheet_actions(
+                &mut state.sheets,
+                &mut state.sheet_element_targets,
+                &mut state.non_model_element_ids,
+                &sheet_actions,
+                false,
+            );
             state.catalog = catalog_before;
             cx.report(stop.to_diagnostic());
             return FastAttempt::Err(Error::Stopped(stop));
         }
         Err(TxnError::Stage(_) | TxnError::Rejected(())) => {
+            if let Some(step) = &symbol_step {
+                apply_symbol_step(state, step, false);
+            }
             for (def_idx, elem_idx, before_el, _) in symbol_edits.iter().rev() {
                 if let Some(sym) = state.symbols.get_mut(*def_idx as usize)
                     && let Some(slot) = sym.space.elements.get_mut(*elem_idx as usize)
@@ -3604,20 +4147,36 @@ fn try_apply_fast(
                     *slot = before_el.clone();
                 }
             }
-            set_sheet_elements(&mut state.sheets, &sheet_edits, false);
+            apply_sheet_actions(
+                &mut state.sheets,
+                &mut state.sheet_element_targets,
+                &mut state.non_model_element_ids,
+                &sheet_actions,
+                false,
+            );
             state.catalog = catalog_before;
             return FastAttempt::Fallback;
         }
     }
     drop(catalog_before);
+    if let Some((_, after_drafts)) = &non_model_drafts_change {
+        state.non_model_drafts = after_drafts.clone();
+    }
+    for (parent_rec, f_recs) in &sheet_followers_added {
+        state
+            .sheet_insert_followers
+            .insert(*parent_rec, f_recs.clone());
+    }
+    if let Some(step) = &table_step {
+        apply_table_step(state, step, true);
+    }
     if let Some(step) = &implicit_step {
-        state.catalog = step.after.clone();
-        state.implicit.apply(&step.deltas, true);
+        apply_implicit_step(state, step, true);
     }
 
     // 表示バッファー・形式別バックエンド・点スタイルを同期し、履歴へ積む
     match &mut state.backing {
-        LiveBacking::AsciiDxf(dxf) => {
+        LiveBacking::Dxf(dxf) => {
             if let FastBackendPatch::Dxf(p) = &backend_patch {
                 dxf.commit_patch(p);
             }
@@ -3627,7 +4186,7 @@ fn try_apply_fast(
                 dwg.commit_patch(p, false);
             }
         }
-        LiveBacking::BinaryDxf(_) => {}
+        LiveBacking::FallbackDxf(_) => {}
     }
     state.point_style = new_point_style;
 
@@ -3636,6 +4195,18 @@ fn try_apply_fast(
         .chain(&affected_from_symbols)
         .filter_map(|r| r.as_virtual())
         .collect();
+    if let Some(step) = &symbol_step {
+        dirty_symbols.extend(step.dirty_indices(base_symbol_len));
+    }
+    if implicit_step
+        .as_ref()
+        .is_some_and(|s| !s.layer_id_remap.is_empty())
+        || table_step
+            .as_ref()
+            .is_some_and(|s| !s.layer_id_remap.is_empty())
+    {
+        dirty_symbols.extend(0..state.symbols.len() as u32);
+    }
     dirty_symbols.sort_unstable();
     dirty_symbols.dedup();
     state.dirty_symbols.extend(dirty_symbols.iter().copied());
@@ -3646,23 +4217,173 @@ fn try_apply_fast(
     {
         refresh_layer_display(state, &step.before.layer_remap);
     }
+    if let Some(step) = &table_step
+        && step.layer_shift
+        && let Some((before_cat, _)) = &step.catalog
+    {
+        refresh_layer_display(state, &before_cat.layer_remap);
+    }
 
+    let mut shell_ops: Vec<ShellOp> = Vec::new();
+    // バックエンドのレコード更新から `shell_db` の `BLOCKS` / `TABLES` / `OBJECTS` への同期差分を拾う
+    match &backend_patch {
+        FastBackendPatch::Dxf(p) => {
+            for (rec, _, _, after_vals, _) in &p.record_ops {
+                if let Some(&pos) = state.shell_pos_by_record.get(rec)
+                    && !staged_removed_shell.contains(&pos)
+                    && let Some(before) = state.shell_db.objects().get(pos)
+                {
+                    let mut after = before.clone();
+                    after.values = after_vals.clone();
+                    shell_ops.push(ShellOp::Replace {
+                        pos,
+                        before: before.clone(),
+                        after,
+                    });
+                }
+            }
+            for (name, before_v, after_v) in [
+                (
+                    b"$HANDSEED".as_slice(),
+                    &p.before_header.handseed,
+                    &p.after_header.handseed,
+                ),
+                (
+                    b"$EXTMIN".as_slice(),
+                    &p.before_header.extmin,
+                    &p.after_header.extmin,
+                ),
+                (
+                    b"$EXTMAX".as_slice(),
+                    &p.before_header.extmax,
+                    &p.after_header.extmax,
+                ),
+                (
+                    b"$PDMODE".as_slice(),
+                    &p.before_header.pdmode,
+                    &p.after_header.pdmode,
+                ),
+                (
+                    b"$PDSIZE".as_slice(),
+                    &p.before_header.pdsize,
+                    &p.after_header.pdsize,
+                ),
+            ] {
+                if before_v != after_v {
+                    shell_ops.push(ShellOp::SetVar {
+                        name: name.to_vec(),
+                        before: before_v.clone(),
+                        after: after_v.clone(),
+                    });
+                }
+            }
+        }
+        FastBackendPatch::Dwg(p) => {
+            for (rec, _, after_patch) in &p.patched_diffs {
+                if let Some(&pos) = state.shell_pos_by_record.get(rec)
+                    && !staged_removed_shell.contains(&pos)
+                    && let Some(before) = state.shell_db.objects().get(pos)
+                {
+                    let mut after = before.clone();
+                    after.values = after_patch.values.clone();
+                    shell_ops.push(ShellOp::Replace {
+                        pos,
+                        before: before.clone(),
+                        after,
+                    });
+                }
+            }
+            for (rec, before_born, after_born) in &p.born_diffs {
+                if before_born.is_some()
+                    && let Some(&pos) = state.shell_pos_by_record.get(rec)
+                    && !staged_removed_shell.contains(&pos)
+                    && let Some(before) = state.shell_db.objects().get(pos)
+                {
+                    let mut after = before.clone();
+                    after.values = after_born.values.clone();
+                    shell_ops.push(ShellOp::Replace {
+                        pos,
+                        before: before.clone(),
+                        after,
+                    });
+                }
+            }
+            if p.before_meta.0 != p.after_meta.0
+                && let Some(new_seed) = p.after_meta.0
+            {
+                let before_var = state.shell_db.variable(b"$HANDSEED").map(<[Value]>::to_vec);
+                if before_var.is_some() {
+                    shell_ops.push(ShellOp::SetVar {
+                        name: b"$HANDSEED".to_vec(),
+                        before: before_var,
+                        after: Some(vec![Value {
+                            code: 5,
+                            data: Data::Handle(new_seed),
+                        }]),
+                    });
+                }
+            }
+        }
+    }
+    shell_ops.extend(staged_shell_ops);
+    // 確定したモデル行の平面 6 種・一般図形の参照増分を `model_ref_delta` に反映する
+    if let Some(committed) = step_history.last_undo() {
+        for diff in committed.existing() {
+            match diff {
+                ExistingRowDiff::Removed { before_row, .. } => {
+                    model_ref_delta.push_plain_row(before_row, &state.shapes, state.charset, -1);
+                }
+                ExistingRowDiff::Updated {
+                    before_row,
+                    after_row,
+                    ..
+                } => {
+                    model_ref_delta.push_plain_row(before_row, &state.shapes, state.charset, -1);
+                    model_ref_delta.push_plain_row(after_row, &state.shapes, state.charset, 1);
+                }
+            }
+        }
+        for born in committed.born() {
+            model_ref_delta.push_plain_row(&born.after_row, &state.shapes, state.charset, 1);
+        }
+    }
+    state.apply_shell_ops(&shell_ops, true);
+    state.model_refs.apply_delta(&model_ref_delta, true);
+
+    let drafts_bytes = non_model_drafts_change
+        .as_ref()
+        .map_or(0, |(b, a)| (b.len() + a.len()) * 160);
     let approx_bytes = step_history.bytes()
         + symbol_edits.len() * 256
-        + sheet_edits.len() * 256
+        + sheet_actions
+            .iter()
+            .map(SheetAction::approx_bytes)
+            .sum::<usize>()
+        + sheet_followers_added.len() * 32
+        + drafts_bytes
         + dirty_symbols.len() * 4
         + implicit_step.as_ref().map_or(0, ImplicitStep::bytes)
+        + table_step.as_ref().map_or(0, TableStep::approx_bytes)
+        + symbol_step.as_ref().map_or(0, SymbolStep::approx_bytes)
+        + shell_ops.iter().map(ShellOp::approx_bytes).sum::<usize>()
+        + model_ref_delta.approx_bytes()
         + 64;
-    journal.push_entry(JournalEntry::Fast(FastEntry {
+    journal.push_entry(JournalEntry::Fast(Box::new(FastEntry {
         step: step_history,
         symbol_edits,
-        sheet_edits,
+        sheet_actions,
+        sheet_followers_added,
+        non_model_drafts_change,
         dirty_symbols,
         before_point_style,
         after_point_style: new_point_style,
         implicit: implicit_step.map(Box::new),
+        tables: table_step.map(Box::new),
+        symbols: symbol_step.map(Box::new),
+        shell_ops,
+        model_ref_delta,
         approx_bytes,
-    }));
+    })));
 
     FastAttempt::Applied(applied_out)
 }
@@ -3749,6 +4470,7 @@ thread_local! {
 fn plan_implicit(
     state: &LiveState,
     row_actions: &[StagedRowAction],
+    has_non_model_edits: bool,
     applied: &mut [Applied],
     cx: &mut Cx<'_>,
 ) -> Result<Option<Option<ImplicitStep>>, Error> {
@@ -3813,7 +4535,7 @@ fn plan_implicit(
     {
         return Ok(Some(None));
     }
-    let LiveBacking::AsciiDxf(dxf) = &state.backing else {
+    let LiveBacking::Dxf(dxf) = &state.backing else {
         return Ok(None);
     };
     let Some(projection) =
@@ -3823,17 +4545,23 @@ fn plan_implicit(
     else {
         return Ok(None);
     };
-    // 用紙・ブロック定義の要素は開いたときの番号を持つので、その番号が動く変更は構造経路に任せる
+    // 用紙・ブロック定義が参照するスロットが生きたまま番号が動く場合は、非モデル要素の番号を差し替える
     for (slot, entry) in state.catalog.layers.iter().enumerate() {
         if entry.pinned_outside_model
-            && state.catalog.layer_remap.get(slot) != projection.layer_remap.get(slot)
+            && projection
+                .layer_remap
+                .get(slot)
+                .is_none_or(|id| id.0 == INACTIVE)
         {
             return Ok(None);
         }
     }
     for (slot, entry) in state.catalog.line_types.iter().enumerate() {
         if entry.pinned_outside_model
-            && state.catalog.line_type_remap.get(slot) != projection.line_type_remap.get(slot)
+            && projection
+                .line_type_remap
+                .get(slot)
+                .is_none_or(|id| id.0 == INACTIVE)
         {
             return Ok(None);
         }
@@ -3846,17 +4574,33 @@ fn plan_implicit(
     {
         return Ok(None);
     }
+    let layer_id_remap: Vec<(LayerId, LayerId)> = state
+        .catalog
+        .layer_remap
+        .iter()
+        .zip(&projection.layer_remap)
+        .filter_map(|(&old, &new)| {
+            (old.0 != INACTIVE && new.0 != INACTIVE && old != new).then_some((old, new))
+        })
+        .collect();
+    let line_type_id_remap: Vec<(LineTypeId, LineTypeId)> = state
+        .catalog
+        .line_type_remap
+        .iter()
+        .zip(&projection.line_type_remap)
+        .filter_map(|(&old, &new)| {
+            (old.0 != INACTIVE && new.0 != INACTIVE && old != new).then_some((old, new))
+        })
+        .collect();
+    if has_non_model_edits && (!layer_id_remap.is_empty() || !line_type_id_remap.is_empty()) {
+        return Ok(None);
+    }
     catalog.active_layer_slots = projection.active_layer_slots;
     catalog.layer_remap = projection.layer_remap;
     catalog.active_line_type_slots = projection.active_line_type_slots;
     catalog.line_type_remap = projection.line_type_remap;
 
-    let layer_shift = state
-        .catalog
-        .layer_remap
-        .iter()
-        .zip(&catalog.layer_remap)
-        .any(|(old, new)| old.0 != INACTIVE && new.0 != INACTIVE && old != new);
+    let layer_shift = !layer_id_remap.is_empty();
     let moved = grew
         || catalog.layer_remap.get(..state.catalog.layer_remap.len())
             != Some(state.catalog.layer_remap.as_slice())
@@ -3894,6 +4638,8 @@ fn plan_implicit(
         after: catalog,
         deltas,
         layer_shift,
+        layer_id_remap,
+        line_type_id_remap,
     })))
 }
 
@@ -3906,11 +4652,7 @@ fn sync_display_from_step_history(
     }
 }
 
-fn build_dxf_born_overlay(kind: &[u8], values: &[Value]) -> Result<OverlayRecord, i16> {
-    super::backing::DxfLiveBacking::build_born_overlay(kind, values)
-}
-
-fn stage_dxf_record_op(
+pub(super) fn stage_dxf_record_op(
     dxf: &super::backing::DxfLiveBacking,
     record: u32,
     old_vals: &[Value],
@@ -3920,21 +4662,36 @@ fn stage_dxf_record_op(
     let created_overlay = !dxf.overlay.contains_key(&record);
     let mut temp_ov = match dxf.overlay.get(&record) {
         Some(existing) => existing.clone(),
-        None => {
-            if record >= dxf.source_records() {
-                return None;
-            }
-            let range = dxf.record_range(record);
-            dxf.src.with_range(range, OverlayRecord::from_slice)
-        }
+        None => dxf.overlay_from_source(record)?,
     };
     let ops = apply_tag_edits(&mut temp_ov.tags, edits)?;
+    for op in &ops {
+        match op {
+            crate::dxf::live_io::AppliedTagOp::Set { at, after, .. } => {
+                let code = temp_ov.tags.get(*at)?.code;
+                if code == 0 || !dxf.tag_value_encodable(code, after) {
+                    return None;
+                }
+            }
+            crate::dxf::live_io::AppliedTagOp::Insert { inserted, .. } => {
+                let bytes = inserted.edited.as_deref()?;
+                if inserted.code == 0 || !dxf.tag_value_encodable(inserted.code, bytes) {
+                    return None;
+                }
+            }
+            crate::dxf::live_io::AppliedTagOp::Remove { at, .. } => {
+                if *at == 0 {
+                    return None;
+                }
+            }
+        }
+    }
     let before_edited = dxf.edited_values.get(&record).cloned();
     Some((record, ops, before_edited, new_vals, created_overlay))
 }
 
 #[allow(clippy::too_many_arguments)]
-fn record_dwg_diff(
+pub(super) fn record_dwg_diff(
     dwg: &super::backing::DwgLiveBacking,
     record: u32,
     handle: u64,
@@ -3958,22 +4715,26 @@ fn record_dwg_diff(
             },
         ));
     } else if let Some(prev_born) = dwg.born.get(&record).cloned() {
-        let in_model = prev_born.in_model;
+        let section = prev_born.section.clone();
+        let adopt_block = prev_born.adopt_block;
+        let control_op = prev_born.control_op;
         born_diffs.push((
             record,
             Some(prev_born),
             DwgBornRecord {
                 handle,
                 kind: kind.to_vec(),
+                section,
                 values: settled_vals,
                 encoded: new_enc,
-                in_model,
+                adopt_block,
+                control_op,
             },
         ));
     }
 }
 
-fn dwg_follower_origin(dwg: &super::backing::DwgLiveBacking, record: u32) -> Origin {
+pub(super) fn dwg_follower_origin(dwg: &super::backing::DwgLiveBacking, record: u32) -> Origin {
     if record < dwg.source_records()
         && let Some((_, _, _, span)) = dwg.base_file.entry_summary(record as usize)
     {
@@ -4015,9 +4776,9 @@ type BornTableNames<'a> = (
     Vec<(LineTypeId, String)>,
 );
 
-fn collect_born_table_names<'a>(
+pub(super) fn collect_born_table_names<'a, P>(
     catalog: &'a super::shape::SlotCatalog,
-    el: &Element<ModelPoint>,
+    el: &Element<P>,
 ) -> Option<BornTableNames<'a>> {
     let layer_name = resolve_layer_name_for_edit(catalog, el.layer)?;
     let lt_name = match el.style.line_type {
@@ -4067,7 +4828,7 @@ fn apply_structural(
     }
     let before_bytes = state.backing.save(cx)?;
     let (applied, mut after_state, approx_bytes) = match format {
-        LiveFormat::AsciiDxf => {
+        LiveFormat::AsciiDxf | LiveFormat::BinaryDxf => {
             let mut quiet = Diagnostics::new();
             let mut file = crate::drawing::report_quiet_stop(
                 Dxf::read(
@@ -4095,23 +4856,6 @@ fn apply_structural(
                 cx,
             )?;
             let approx = before_bytes.len().saturating_add(out.len()).max(4096);
-            (applied, reopened, approx)
-        }
-        LiveFormat::BinaryDxf => {
-            let mut quiet = Diagnostics::new();
-            let mut file = crate::drawing::report_quiet_stop(
-                Dxf::read(
-                    &before_bytes,
-                    &mut Cx::new(cx.budget, &mut quiet, cx.cancel),
-                ),
-                cx,
-            )?;
-            let applied = file.apply_with_copies(changes, &copies(changes, copy_place), cx)?;
-            let reopened = crate::drawing::report_quiet_stop(
-                open_from_dxf_file(file, &mut Cx::new(cx.budget, &mut quiet, cx.cancel)),
-                cx,
-            )?;
-            let approx = before_bytes.len().saturating_mul(2).max(4096);
             (applied, reopened, approx)
         }
         LiveFormat::Dwg => {

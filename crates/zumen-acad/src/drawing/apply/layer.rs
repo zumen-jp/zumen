@@ -26,12 +26,12 @@ const FORBIDDEN: &[char] = &['<', '>', '/', '\\', '"', ':', ';', '?', '*', '|', 
 const ORDER: [i16; 7] = [2, 70, 62, 420, 6, 290, 370];
 
 /// 画層の表のレコードか
-pub(super) fn is_layer(object: &Object) -> bool {
+pub(crate) fn is_layer(object: &Object) -> bool {
     object.section == Section::Tables && object.kind == b"LAYER"
 }
 
 /// レコードの名前のバイト列
-pub(super) fn name_of(object: &Object) -> Option<&[u8]> {
+pub(crate) fn name_of(object: &Object) -> Option<&[u8]> {
     match object.first(2) {
         Some(Data::Text(name)) => Some(name),
         _ => None,
@@ -39,7 +39,7 @@ pub(super) fn name_of(object: &Object) -> Option<&[u8]> {
 }
 
 /// 組んだ値の名前のバイト列
-pub(super) fn value_name(values: &[Value]) -> Option<&[u8]> {
+pub(crate) fn value_name(values: &[Value]) -> Option<&[u8]> {
     match find(values, 2) {
         Some(Data::Text(name)) => Some(name),
         _ => None,
@@ -80,12 +80,12 @@ pub(super) fn usable_name(name: &str) -> bool {
 }
 
 /// 名前を変えられない画層（0 と Defpoints）か
-pub(super) fn fixed_name(name: &[u8]) -> bool {
+pub(crate) fn fixed_name(name: &[u8]) -> bool {
     name == b"0" || name.eq_ignore_ascii_case(b"Defpoints")
 }
 
 /// 外部参照に依る画層か（70 の 16、名前の `|`）
-pub(super) fn external(object: &Object) -> bool {
+pub(crate) fn external(object: &Object) -> bool {
     let flags = match object.first(70) {
         Some(Data::Int(flags)) => *flags,
         _ => 0,
@@ -95,7 +95,7 @@ pub(super) fn external(object: &Object) -> bool {
 
 /// 足すレコードの元にする値。画層 0 のレコードを写し、ハンドル（5）・拡張辞書とリアクターの組（102）・
 /// 拡張データ（1000 から）と真の色（420・430）を除く。DWG は、足せるフィールドだけを残す
-pub(super) fn template(object: &Object, target: Target) -> Vec<Value> {
+pub(crate) fn template(object: &Object, target: Target) -> Vec<Value> {
     let mut values = Vec::new();
     let mut depth = 0usize;
     for value in &object.values {
@@ -114,7 +114,7 @@ pub(super) fn template(object: &Object, target: Target) -> Vec<Value> {
 
 /// レコードの値 `values` に、レイヤ `layer` の名前・状態・スタイルを書く。`was` は置き換える元のレコードと
 /// レイヤ（足すなら `None`）。書けない値なら `None`
-pub(super) fn write(
+pub(crate) fn write(
     born: &Born,
     values: &mut Vec<Value>,
     layer: &Layer,
@@ -263,7 +263,7 @@ fn bool_value(code: i16, value: bool) -> Value {
 }
 
 /// 拡張データの前の、フィールド `code` の値
-pub(super) fn find(values: &[Value], code: i16) -> Option<&Data> {
+pub(crate) fn find(values: &[Value], code: i16) -> Option<&Data> {
     values
         .iter()
         .take_while(|value| value.code < 1000)
@@ -415,7 +415,7 @@ pub(super) fn referenced(
 
 /// 除ける画層のレコードか。0・Defpoints・外部参照に依る画層と、ハンドルを持たない（ID が並びの順で決まり、
 /// 除くと後の画層の ID が変わる）レコードは除かない。拡張辞書は一緒に除く（決定 0170）
-pub(super) fn removable(record: &Object) -> bool {
+pub(crate) fn removable(record: &Object) -> bool {
     name_of(record).is_some_and(|name| !fixed_name(name))
         && !external(record)
         && record.handle().is_some_and(|handle| handle != 0)
@@ -437,7 +437,7 @@ pub(super) fn table_end(db: &AcadDb, table: &[u8]) -> Option<usize> {
 }
 
 /// 足す表のレコード（LAYER・STYLE）
-pub(super) fn record(kind: &[u8], values: Vec<Value>, handle: Option<u64>) -> Object {
+pub(crate) fn record(kind: &[u8], values: Vec<Value>, handle: Option<u64>) -> Object {
     let values = match handle {
         Some(handle) => std::iter::once(Value {
             code: 5,

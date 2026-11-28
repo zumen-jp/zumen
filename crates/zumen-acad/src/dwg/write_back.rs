@@ -94,6 +94,144 @@ type Added = Vec<(u64, Vec<u8>)>;
 /// 並びをたどったオブジェクトのハンドルと番号の並び
 type Chain = Vec<(u64, usize)>;
 
+/// 書き戻し符号化が参照する表・オブジェクトの読み取り窓口。
+pub(super) trait WriteDb {
+    fn get_object(&self, handle: u64) -> Option<&Object>;
+    fn table_handle(&self, kind: &[u8], name: &[u8]) -> Option<u64>;
+    fn table_name_count(&self, kind: &[u8], name: &[u8]) -> usize;
+    fn dictionary_item(&self, group: &[u8], name: &[u8]) -> Option<u64>;
+    fn has_mtext(&self, handle: u64) -> bool {
+        self.get_object(handle)
+            .is_some_and(|found| found.kind == b"MTEXT")
+    }
+}
+
+impl WriteDb for AcadDb {
+    fn get_object(&self, handle: u64) -> Option<&Object> {
+        self.get(handle)
+    }
+
+    fn table_handle(&self, kind: &[u8], name: &[u8]) -> Option<u64> {
+        record_handle(self, kind, name)
+    }
+
+    fn table_name_count(&self, kind: &[u8], name: &[u8]) -> usize {
+        self.objects()
+            .iter()
+            .filter(|o| o.kind == kind && o.section == Section::Tables)
+            .filter(|o| text_of(o, 2).is_some_and(|n| n.eq_ignore_ascii_case(name)))
+            .count()
+    }
+
+    fn dictionary_item(&self, group: &[u8], name: &[u8]) -> Option<u64> {
+        dictionary_item(self, group, name)
+    }
+}
+
+/// 常駐殻 DB（非エンティティ）に 1 段階分の差分を重ねて読むビュー。
+pub(super) struct LiveShellView<'a, F: Fn(u64) -> bool> {
+    pub(super) shell_db: &'a AcadDb,
+    pub(super) replaced: &'a BTreeMap<usize, Object>,
+    pub(super) removed: &'a BTreeSet<usize>,
+    pub(super) added: &'a [Object],
+    pub(super) has_mtext_fn: F,
+}
+
+impl<'a, F: Fn(u64) -> bool> LiveShellView<'a, F> {
+    fn live_objects(&'a self) -> impl Iterator<Item = &'a Object> + Clone + 'a {
+        self.shell_db
+            .objects()
+            .iter()
+            .enumerate()
+            .filter_map(|(pos, obj)| {
+                if self.removed.contains(&pos) {
+                    None
+                } else {
+                    Some(self.replaced.get(&pos).unwrap_or(obj))
+                }
+            })
+            .chain(self.added.iter())
+    }
+}
+
+impl<F: Fn(u64) -> bool> WriteDb for LiveShellView<'_, F> {
+    fn get_object(&self, handle: u64) -> Option<&Object> {
+        if let Some(obj) = self.added.iter().find(|o| o.handle() == Some(handle)) {
+            return Some(obj);
+        }
+        let pos = self.shell_db.indexed_position(handle)?;
+        if self.removed.contains(&pos) {
+            return None;
+        }
+        self.replaced
+            .get(&pos)
+            .or_else(|| self.shell_db.objects().get(pos))
+    }
+
+    fn table_handle(&self, kind: &[u8], name: &[u8]) -> Option<u64> {
+        self.live_objects()
+            .filter(|o| o.kind == kind && o.section == Section::Tables)
+            .find(|o| text_of(o, 2).is_some_and(|n| n.eq_ignore_ascii_case(name)))?
+            .handle()
+    }
+
+    fn table_name_count(&self, kind: &[u8], name: &[u8]) -> usize {
+        self.live_objects()
+            .filter(|o| o.kind == kind && o.section == Section::Tables)
+            .filter(|o| text_of(o, 2).is_some_and(|n| n.eq_ignore_ascii_case(name)))
+            .count()
+    }
+
+    fn dictionary_item(&self, group: &[u8], name: &[u8]) -> Option<u64> {
+        let item = |dictionary: &Object, target: &[u8]| {
+            dictionary.values.windows(2).find_map(|pair| match pair {
+                [
+                    Value {
+                        code: 3,
+                        data: Data::Text(found),
+                    },
+                    Value {
+                        code: 350 | 360,
+                        data: Data::Handle(handle),
+                    },
+                ] if found.eq_ignore_ascii_case(target) => Some(*handle),
+                _ => None,
+            })
+        };
+        let mut dictionaries = self.live_objects().filter(|o| o.kind == b"DICTIONARY");
+        let group_h = dictionaries.clone().find_map(|o| item(o, group))?;
+        item(dictionaries.find(|o| o.handle() == Some(group_h))?, name)
+    }
+
+    fn has_mtext(&self, handle: u64) -> bool {
+        (self.has_mtext_fn)(handle)
+    }
+}
+
+/// 表コントロール（`LAYER_CONTROL` 等）の項目追加・削除操作。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DwgControlOp {
+    /// 表コントロール・オブジェクトのハンドル
+    pub control_handle: u64,
+    /// 表レコードの DWG 型番号（`LAYER`・`LTYPE`・`STYLE`・`DIMSTYLE`・`BLOCK_RECORD`）
+    pub type_code: u16,
+    /// 追加なら `true`、削除なら `false`
+    pub add: bool,
+    /// 追加または削除する表レコードのハンドル
+    pub entry_handle: u64,
+}
+
+/// 汎用バッチ符号化の結果。
+#[derive(Clone, Debug)]
+pub struct EncodedBornEx {
+    /// 追加するレコードの `(handle, encoded_bytes, adopt_block_handle)` 列
+    pub records: Vec<(u64, Vec<u8>, Option<u64>)>,
+    /// 追加に伴う表コントロールへの追記操作（`DwgFile::append` と同じ順）
+    pub control_ops: Vec<DwgControlOp>,
+    /// 次の `HANDSEED`
+    pub next_seed: u64,
+}
+
 /// 書き戻す変更
 #[derive(Debug, Default)]
 struct Changes {
@@ -628,6 +766,25 @@ impl DwgFile {
         seed: u64,
         parent: Option<(u64, Section)>,
     ) -> Option<NewEntity<'a>> {
+        self.prepare_with(db, object, new_blocks, seed, parent, &|owner| {
+            records
+                .get(&owner)
+                .and_then(|&rec| self.entries.get(rec))
+                .and_then(|entry| self.kind(entry.type_code))
+                .is_some_and(|(k, _)| k == b"BLOCK_RECORD")
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn prepare_with<'a>(
+        &self,
+        db: &impl WriteDb,
+        object: &'a Object,
+        new_blocks: &BTreeMap<u64, (usize, NewBlock)>,
+        seed: u64,
+        parent: Option<(u64, Section)>,
+        is_existing_block_record: &impl Fn(u64) -> bool,
+    ) -> Option<NewEntity<'a>> {
         let (type_code, own): (u16, &[i16]) = if object.kind == b"DIMENSION" {
             let tc = match small(object, 70)?? & 0b1_1111 {
                 0 => kinds::DIMENSION_LINEAR,
@@ -747,11 +904,8 @@ impl DwgFile {
             // 足したブロックの図形は、ほかのブロックと同じく所有者のハンドルを持つ
             (0, Section::Blocks)
         } else {
-            let entry = self.entries.get(*records.get(&owner)?)?;
-            let block = db.get(owner).filter(|_| {
-                self.kind(entry.type_code)
-                    .is_some_and(|(k, _)| k == b"BLOCK_RECORD")
-            })?;
+            is_existing_block_record(owner).then_some(())?;
+            let block = db.get_object(owner)?;
             // モデル空間と用紙空間の図形は、所有者のハンドルを持たない（entmode が 2・1）
             let name = text_of(block, 2)?;
             let mode = if name.eq_ignore_ascii_case(b"*Model_Space") {
@@ -773,32 +927,32 @@ impl DwgFile {
         if object.section != section || paper != (mode == 1).then_some(1) {
             return None;
         }
-        let layer = record_handle(db, b"LAYER", text_of(&object, 8)?)?;
+        let layer = db.table_handle(b"LAYER", text_of(&object, 8)?)?;
         let ltype = ltype_ref(db, &object)?;
         let (pointed, extra_pointed) = match object.kind.as_slice() {
             // 文字スタイルがなければ Standard
             b"TEXT" | b"ATTRIB" | b"ATTDEF" | b"MTEXT" => {
                 let style = match object.values.iter().any(|value| value.code == 7) {
-                    false => record_handle(db, b"STYLE", b"Standard")?,
-                    true => record_handle(db, b"STYLE", text_of(&object, 7)?)?,
+                    false => db.table_handle(b"STYLE", b"Standard")?,
+                    true => db.table_handle(b"STYLE", text_of(&object, 7)?)?,
                 };
                 (Some(style), None)
             }
             b"LEADER" => {
                 // 注記（340）は、図面にある MTEXT だけを指せる
                 if let Some(Data::Handle(annotation)) = object.first(340) {
-                    db.get(*annotation).filter(|found| found.kind == b"MTEXT")?;
+                    db.has_mtext(*annotation).then_some(())?;
                 }
                 (
-                    Some(record_handle(db, b"DIMSTYLE", text_of(&object, 3)?)?),
+                    Some(db.table_handle(b"DIMSTYLE", text_of(&object, 3)?)?),
                     None,
                 )
             }
             b"DIMENSION" | b"ARC_DIMENSION" => {
-                let dimstyle = record_handle(db, b"DIMSTYLE", text_of(&object, 3)?)?;
+                let dimstyle = db.table_handle(b"DIMSTYLE", text_of(&object, 3)?)?;
                 let block_name = text_of(&object, 2)?;
                 anon_dwg_block_name(block_name)?;
-                let block = record_handle(db, b"BLOCK_RECORD", block_name)?;
+                let block = db.table_handle(b"BLOCK_RECORD", block_name)?;
                 (Some(dimstyle), Some(block))
             }
             b"ACAD_TABLE" => new_table::references(db, &object)?,
@@ -811,7 +965,7 @@ impl DwgFile {
                         name.get(..space.len())
                             .is_some_and(|head| head.eq_ignore_ascii_case(space))
                     });
-                let block = record_handle(db, b"BLOCK_RECORD", name)?;
+                let block = db.table_handle(b"BLOCK_RECORD", name)?;
                 ((!space && block != owner).then_some(block), None)
             }
             _ => (None, None),
@@ -823,8 +977,8 @@ impl DwgFile {
         let embedded = match embedded.is_empty() {
             true => None,
             false => Some((
-                record_handle(db, b"LTYPE", b"ByLayer")?,
-                dictionary_item(db, b"ACAD_MATERIAL", b"ByLayer")?,
+                db.table_handle(b"LTYPE", b"ByLayer")?,
+                db.dictionary_item(b"ACAD_MATERIAL", b"ByLayer")?,
             )),
         };
         Some(NewEntity {
@@ -845,16 +999,6 @@ impl DwgFile {
 
     /// 足した表のレコード `object` のハンドルと、R2000 のレコードのデータ（決定 0061〜0068）。所有者（330）の
     /// 表のオブジェクトの項目の数を増やし、終わりに新しいレコードのハンドルを足したデータを `changes` に入れる。
-    /// 画層・文字スタイル・線種・アプリケーションの名前（APPID）・寸法スタイル・ビュー・ビューポートの設定（VPORT）・
-    /// ブロックのレコードと、R2010 以降の名前付き UCS を扱い、名前（2）が表にないことが要る。
-    /// 画層は、フラグ（70）・色（62）・線の太さ（370）を持ち、印刷スタイル（390）と線種（6）が表になければ
-    /// ならない。印刷スタイルがなければ、画層 0 と同じものにする。文字スタイルは、型ごとのフィールドをみな持たなければ
-    /// ならない。線種は、要素がみな形も文字も持たないことが要る。アプリケーションの名前は、フラグ（70）が 0 で
-    /// なければならない。寸法スタイルは、表にないフィールドを既定の値で書き、文字スタイルとブロックのハンドル（340〜344）
-    /// が図面になければならない。ビューは、型ごとのフィールドをみな持ち、UCS のハンドル（345・346）が図面になければ
-    /// ならない。ビューポートの設定は、型ごとのフィールドをみな持ち、UCS のハンドル（345・346）が図面になければ
-    /// ならない。ブロックのレコードは、名前が `*` で始まってはならず、`block` の BLOCK・ENDBLK・図形・INSERT と
-    /// 基点を指す。ハンドルが `seed` より小さいか、足せないレコードなら `None`
     fn add_record(
         &self,
         db: &AcadDb,
@@ -864,359 +1008,11 @@ impl DwgFile {
         changes: &mut BTreeMap<usize, Vec<u8>>,
         block: Option<&NewBlock>,
     ) -> Option<(u64, Vec<u8>)> {
-        // R2010 からは、寸法スタイルは増えたフィールドと、寸法線と補助線の線種（345〜347）を持つ（決定 0095）
-        let r2010_dimstyle = self.release >= Release::R2010;
-        let dimstyle_codes: Vec<i16> = std::iter::once(70)
-            .chain(dim_fields(self.release).iter().map(|field| field.0))
-            .chain(340..=344)
-            .chain((345..=347).filter(|_| r2010_dimstyle))
-            .collect();
-        let view_codes = [VIEW, &[345, 346]].concat();
-        let vport_codes = [VPORT, &[345, 346]].concat();
-        // レコードと表のオブジェクトの型と、型ごとのフィールドのグループ・コード
-        let (type_code, control_type, own): (u16, u16, &[i16]) = match object.kind.as_slice() {
-            b"LAYER" => (
-                kinds::LAYER,
-                kinds::LAYER_CONTROL,
-                &[70, 62, 290, 370, 390, 347, 6],
-            ),
-            b"STYLE" => (kinds::STYLE, kinds::STYLE_CONTROL, STYLE),
-            b"LTYPE" => (
-                kinds::LTYPE,
-                kinds::LTYPE_CONTROL,
-                &[70, 3, 72, 73, 40, 49, 74],
-            ),
-            b"APPID" => (kinds::APPID, kinds::APPID_CONTROL, &[70]),
-            b"DIMSTYLE" => (kinds::DIMSTYLE, kinds::DIMSTYLE_CONTROL, &dimstyle_codes),
-            b"VIEW" => (kinds::VIEW, kinds::VIEW_CONTROL, &view_codes),
-            b"UCS" => (kinds::UCS, kinds::UCS_CONTROL, UCS),
-            b"VPORT" => (kinds::VPORT, kinds::VPORT_CONTROL, &vport_codes),
-            b"BLOCK_RECORD" => (
-                kinds::BLOCK_RECORD,
-                kinds::BLOCK_RECORD_CONTROL,
-                &[70, 280, 281],
-            ),
-            _ => return None,
-        };
-        let handle = object.handle().filter(|&h| h >= seed)?;
-        // DIMSTYLE のハンドルは、DXF と同じく 105 に置く
-        let at = if type_code == kinds::DIMSTYLE { 105 } else { 5 };
-        let codes = [&[at, 330, 2], own].concat();
-        if object
-            .values
-            .iter()
-            .any(|value| !codes.contains(&value.code))
-        {
-            return None;
-        }
-        let name = text_of(object, 2)?;
-        let same = db
-            .objects()
-            .iter()
-            .filter(|o| o.kind == object.kind && o.section == Section::Tables)
-            .filter(|o| text_of(o, 2).is_some_and(|n| n.eq_ignore_ascii_case(name)))
-            .count();
-        (!name.is_empty() && same == 1).then_some(())?;
-        // 空間のブロックや未対応の匿名ブロックは足せない。寸法・表の `*D<番号>`・`*T<番号>` だけは DWG の `*D`・`*T` として書く
-        let anon_block = (type_code == kinds::BLOCK_RECORD)
-            .then(|| anon_dwg_block_name(name))
-            .flatten();
-        (type_code != kinds::BLOCK_RECORD || !name.starts_with(b"*") || anon_block.is_some())
-            .then_some(())?;
-        let r2004 = self.release >= Release::R2004;
-        // R2010 からは、文字列を文字列のストリームに書き、外部参照の番号を持たない（決定 0094）
-        let r2010 = self.release >= Release::R2010;
-        let mut fields = match r2010 {
-            true => BitWriter::with_strings(),
-            false => BitWriter::default(),
-        };
-        fields.handle(0, handle);
-        // 拡張データとリアクターがない。R2004 からは、拡張辞書を持たないフラグを立てる。R2013 からは、DS のデータを
-        // 持たないフラグが続く
-        fields.bs(0);
-        fields.bl(0);
-        if r2004 {
-            fields.bit(true);
-        }
-        if self.release >= Release::R2013 {
-            fields.bit(false);
-        }
-        match anon_block {
-            Some(anon) => fields.text(anon)?,
-            None => string(&mut fields, object, 2)?,
-        }
-        // 参照されるフラグ・外部参照の番号・外部参照に依るフラグ。
-        // R2000・R2004 の UCS は、70 が 0 の新規項目を参照済みにしない（#156）。
-        fields.bit(r2010 || type_code != kinds::UCS);
-        if !r2010 {
-            fields.bs(0);
-        }
-        fields.bit(false);
-        let control = object.owner()?;
-        let mut handles = BitWriter::default();
-        handles.handle(4, control);
-        if !r2004 {
-            handles.handle(3, 0);
-        }
-        // 外部参照のブロック
-        handles.handle(5, 0);
-        if type_code == kinds::LAYER {
-            let (flags, color) = layer_flags(object, false, 0)?;
-            fields.bs(flags);
-            cmc(&mut fields, color, self.release)?;
-            let plot_style = match object.values.iter().find(|value| value.code == 390) {
-                Some(value) => match value.data {
-                    Data::Handle(h) => h,
-                    _ => return None,
-                },
-                None => match db
-                    .get(record_handle(db, b"LAYER", b"0")?)?
-                    .values
-                    .iter()
-                    .find(|value| value.code == 390)?
-                    .data
-                {
-                    Data::Handle(h) => h,
-                    _ => return None,
-                },
-            };
-            db.get(plot_style)?;
-            handles.handle(5, plot_style);
-            if r2010 {
-                // 材質は、指定がなければ画層 0 と同じにする
-                let material = |layer: &Object| {
-                    layer.values.iter().find_map(|value| match value.data {
-                        Data::Handle(h) if value.code == 347 => Some(h),
-                        _ => None,
-                    })
-                };
-                let material = match material(object) {
-                    Some(h) => h,
-                    None => material(db.get(record_handle(db, b"LAYER", b"0")?)?)?,
-                };
-                db.get(material)?;
-                handles.handle(5, material);
-            }
-            handles.handle(5, record_handle(db, b"LTYPE", text_of(object, 6)?)?);
-        } else if type_code == kinds::STYLE {
-            // 形のファイル 1 と縦書き 4 のフラグ、高さ・幅の係数・斜めの角度・生成のフラグ・前の高さ・字体の名前
-            let flags = small(object, 70)??;
-            (flags & !(1 | 4) == 0).then_some(())?;
-            fields.bit(flags & 1 != 0);
-            fields.bit(flags & 4 != 0);
-            fields.bd(real(object, 40)??);
-            fields.bd(real(object, 41)??);
-            fields.bd(real(object, 50)??.to_radians());
-            fields.rc(u8::try_from(small(object, 71)??).ok()?);
-            fields.bd(real(object, 42)??);
-            string(&mut fields, object, 3)?;
-            string(&mut fields, object, 4)?;
-        } else if type_code == kinds::LTYPE {
-            // 外部参照に依らない線種の、説明・揃え・要素の数・長さと、要素ごとの長さ。形も文字もない要素の
-            // 形の番号・ずれ・尺度・回転は、サンプルの図面と同じく 0・0・0・1・0 とし、文字の領域は 0 で埋める
-            let mut values = Cursor(
-                object
-                    .values
-                    .iter()
-                    .filter(|value| own.contains(&value.code))
-                    .collect::<Vec<_>>()
-                    .into_iter()
-                    .peekable(),
-            );
-            (values.int(70)? == 0).then_some(())?;
-            let Data::Text(_) = values.next(3)? else {
-                return None;
-            };
-            string(&mut fields, object, 3)?;
-            let align = u8::try_from(values.int(72)?).ok()?;
-            let count = u8::try_from(values.int(73)?).ok()?;
-            fields.bd(values.real(40)?);
-            fields.rc(align);
-            fields.rc(count);
-            for _ in 0..count {
-                fields.bd(values.real(49)?);
-                (values.int(74)? == 0).then_some(())?;
-                fields.bs(0);
-                fields.rd(0.0);
-                fields.rd(0.0);
-                fields.bd(1.0);
-                fields.bd(0.0);
-                fields.bs(0);
-                // 形のファイルの文字スタイル
-                handles.handle(5, 0);
-            }
-            values.0.next().is_none().then_some(())?;
-            // R2010 からは、文字の要素がなければ文字の領域を持たない（決定 0089）
-            if !r2010 {
-                for _ in 0..256 {
-                    fields.rc(0);
-                }
-            }
-        } else if type_code == kinds::APPID {
-            // 使い道の分からない RC は、サンプルの図面と同じく 0 とする
-            (small(object, 70)?? == 0).then_some(())?;
-            fields.rc(0);
-        } else if type_code == kinds::VIEW {
-            let (lighting, bits) = default_lighting();
-            let associated = view_fields(
-                &mut fields,
-                object,
-                false,
-                r2010.then_some((&lighting[..], 0..bits)),
-            )?;
-            // R2010 からは、カメラを印刷するかの B が続き、サンプルの図面と同じく偽とする。外部参照のブロックの
-            // 後に、背景・表示スタイル・太陽を指す。表示スタイルはサンプルの図面と同じく 2dWireframe を指し、
-            // 見つからなければ持たない。背景と太陽は持たないものとする（決定 0104）
-            if r2010 {
-                fields.bit(false);
-                handles.handle(4, 0);
-                handles.handle(
-                    5,
-                    dictionary_item(db, b"ACAD_VISUALSTYLE", b"2dWireframe").unwrap_or(0),
-                );
-                handles.handle(3, 0);
-            }
-            // UCS を伴わないビューは、UCS のフィールドを持たない
-            let ucs = [110, 120, 130, 111, 121, 131, 112, 122, 132, 79, 146];
-            (associated || !object.values.iter().any(|value| ucs.contains(&value.code)))
-                .then_some(())?;
-            // UCS を伴うビューは、基準の UCS と名前の UCS を指す。サンプルの図面と同じく、参照の型は 5
-            if associated {
-                for code in [346, 345] {
-                    handles.handle(5, ucs_handle(db, object, code)?);
-                }
-            } else {
-                (ucs_handle(db, object, 346)? == 0 && ucs_handle(db, object, 345)? == 0)
-                    .then_some(())?;
-            }
-            // R2010 からは、最後に断面の表示を指す
-            if r2010 {
-                handles.handle(4, 0);
-            }
-        } else if type_code == kinds::UCS {
-            // 名前付き UCS の原点と 2 軸（3BD）、高さ（BD）、正投影の種類と原点数（BS）。
-            // #156 の自作サンプルと同じ、基準・名前付き UCS への参照を持たない座標系を足す。
-            (record_flags(object, false, 0)? == 0 && small(object, 79)?? == 0).then_some(())?;
-            for code in [10, 11, 12] {
-                point3(&mut fields, object, code)?;
-            }
-            fields.bd(real(object, 146)??);
-            fields.bs(0);
-            fields.bs(0);
-            handles.handle(5, 0);
-            handles.handle(5, 0);
-        } else if type_code == kinds::VPORT {
-            // 使い道の分からないビットは、サンプルの図面と同じく偽とする
-            let (lighting, bits) = default_lighting();
-            vport_fields(
-                &mut fields,
-                object,
-                false,
-                None,
-                false,
-                r2010.then_some((&lighting[..], 0..bits)),
-            )?;
-            // R2010 からは、格子のフラグと主の線の間隔（BS）が続く。サンプルの図面の多くと同じく 3 と 5 とする。外部参照の
-            // ブロックの後に、背景・表示スタイル・太陽を指す。どれも持たないものとする（決定 0096）
-            if r2010 {
-                fields.bs(3);
-                fields.bs(5);
-                handles.handle(4, 0);
-                handles.handle(5, 0);
-                handles.handle(3, 0);
-            }
-            // 名前の UCS と基準の UCS。サンプルの図面と同じく、参照の型は 5
-            for code in [345, 346] {
-                handles.handle(5, ucs_handle(db, object, code)?);
-            }
-        } else if type_code == kinds::BLOCK_RECORD {
-            let block = block?;
-            // 名前のないフラグ・属性を持つフラグ・外部参照のフラグ・重ねる外部参照のフラグ・読み込んだフラグと基点。属性を
-            // 持つのは、ATTDEF を持つブロック
-            fields.bit(anon_block.is_some());
-            fields.bit(block.attdef);
-            for _ in 0..3 {
-                fields.bit(false);
-            }
-            // R2004 からは、持つ図形の数を置く
-            if r2004 {
-                fields.bl(i32::try_from(block.entities.len()).ok()?);
-            }
-            for value in block.base {
-                fields.bd(value);
-            }
-            // 外部参照のパス。挿す INSERT ごとに 1 を書き、0 で閉じる
-            fields.text(b"")?;
-            for _ in &block.inserts {
-                fields.rc(1);
-            }
-            fields.rc(0);
-            // 説明と、絵の大きさ
-            fields.text(b"")?;
-            fields.bl(0);
-            // R2010 からは、挿入単位（BS）・分解できるか（B）・尺度を揃えるか（RC）が続く。レコードの 70・280・281
-            // を書き、ないものはサンプルの図面の多くと同じく、単位なし・分解できる・揃えないとする（決定 0095）
-            // R2004 までは書くフィールドがないので、単位なし・分解できる・揃えない以外は書けないものとする（推定。docs/formats/dwg.md）
-            if r2010 {
-                fields.bs(small(object, 70)?.unwrap_or(0));
-                fields.bit(small(object, 280)?.unwrap_or(1) != 0);
-                fields.rc(u8::try_from(small(object, 281)?.unwrap_or(0)).ok()?);
-            } else {
-                (small(object, 70)?.unwrap_or(0) == 0
-                    && small(object, 280)?.unwrap_or(1) == 1
-                    && small(object, 281)?.unwrap_or(0) == 0)
-                    .then_some(())?;
-            }
-            handles.handle(3, block.block?);
-            // R2000 は最初と最後の図形を指し、R2004 は持つ図形をみな固い所有で指す
-            if r2004 {
-                for &entity in &block.entities {
-                    handles.handle(3, entity);
-                }
-            } else {
-                handles.handle(4, block.entities.first().copied().unwrap_or(0));
-                handles.handle(4, block.entities.last().copied().unwrap_or(0));
-            }
-            handles.handle(3, block.endblk?);
-            for &insert in &block.inserts {
-                handles.handle(4, insert);
-            }
-            // 配置
-            handles.handle(5, 0);
-        } else {
-            (small(object, 70)?? == 0).then_some(())?;
-            // R2010 からは、文字の背景の色（DIMTFILLCLR）も 70 に置かれるので、2 つ目の 70 は受け付けない
-            (object
-                .values
-                .iter()
-                .filter(|value| value.code == 70)
-                .count()
-                == 1)
-                .then_some(())?;
-            for (code, field) in dim_fields(self.release) {
-                dim_field(&mut fields, object, code, field, self.release)?;
-            }
-            // 使い道の分からない B が続く。サンプルの図面と同じく偽とする。R2000・R2004 のサンプルの図面の寸法スタイルも、
-            // フィールドの後にこの 1 ビットを持ち、ないと AutoCAD は図面を開かない（#893）
-            fields.bit(false);
-            // 文字スタイルと、引出線・矢印・1 つめと 2 つめの矢印のブロック。サンプルの図面と同じく、参照の型は 5
-            // R2010 からは、寸法線と 2 つの補助線の線種が続く
-            let last = if r2010 { 347 } else { 344 };
-            for code in 340..=last {
-                let handle = match object.values.iter().find(|value| value.code == code) {
-                    Some(value) => match value.data {
-                        Data::Handle(h) if code < 345 => db.get(h).map(|_| h)?,
-                        Data::Handle(h) => (db.get(h)?.kind == b"LTYPE").then_some(h)?,
-                        _ => return None,
-                    },
-                    None => 0,
-                };
-                handles.handle(5, handle);
-            }
-        }
+        let (handle, type_code, control_type, control, encoded) =
+            encode_table_record_data(self.release, db, object, seed, block)?;
         let record = *records.get(&control)?;
         (self.entries.get(record)?.type_code == control_type).then_some(())?;
-        let entry = match r2010 {
+        let entry = match self.release >= Release::R2010 {
             true => {
                 let (data, handles_at) = self.current_r2010(changes, record)?;
                 add_entry_r2010(
@@ -1235,19 +1031,7 @@ impl DwgFile {
             )?,
         };
         changes.insert(record, entry);
-        if r2010 {
-            let mut out = BitWriter::default();
-            out.bot(i16::try_from(type_code).ok()?);
-            return Some((handle, r2010_assemble(out, fields, handles)?));
-        }
-        let mut out = BitWriter::default();
-        out.bs(i16::try_from(type_code).ok()?);
-        out.rl(i32::try_from(out.len() + 32 + fields.len()).ok()?);
-        for part in [fields, handles] {
-            let len = part.len();
-            out.copy(&part.into_bytes(), 0..len)?;
-        }
-        Some((handle, out.into_bytes()))
+        Some((handle, encoded))
     }
 
     /// `record` 番目のオブジェクトの、今の変更 `changes` を入れたデータの参照
@@ -1633,15 +1417,15 @@ impl DwgFile {
         }
     }
 
-    /// モデル空間のブロック・レコードから `removed` を除き、`added` の最上位の図形を末尾に繋ぐ
-    pub(super) fn patch_model_block_and_added(
+    /// ブロック・レコードから `removed` を除き、`added` のうち `adopt == Some(block)` の図形を末尾に繋ぐ
+    pub(super) fn patch_block_and_added(
         &self,
         block_record: usize,
         block: u64,
         record_of: impl Fn(u64) -> Option<usize>,
         changes: &mut BTreeMap<usize, Vec<u8>>,
         removed: &BTreeSet<u64>,
-        added: &mut [(u64, Vec<u8>, bool)],
+        added: &mut [(u64, Vec<u8>, Option<u64>)],
     ) -> Option<()> {
         if !removed.is_empty() {
             let count = removed.len();
@@ -1663,7 +1447,7 @@ impl DwgFile {
         }
         let top_handles: Vec<u64> = added
             .iter()
-            .filter(|(_, _, top)| *top)
+            .filter(|(_, _, adopt)| *adopt == Some(block))
             .map(|(h, _, _)| *h)
             .collect();
         if !top_handles.is_empty() {
@@ -1684,8 +1468,8 @@ impl DwgFile {
                 let joined =
                     self.join(block_record, block, first, &chain, &top_handles, changes)?;
                 let mut links = joined.into_iter();
-                for (handle, bytes, top) in added.iter_mut() {
-                    if *top {
+                for (handle, bytes, adopt) in added.iter_mut() {
+                    if *adopt == Some(block) {
                         let (prev, next) = links.next()?;
                         *bytes = relink(bytes, *handle, prev, next)?;
                     }
@@ -1694,6 +1478,610 @@ impl DwgFile {
         }
         Some(())
     }
+
+    /// 常駐殻 DB と 1 段階分の差分だけを使って、表・用紙・ブロック定義・寸法・表を含む追加レコード列を符号化する。
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn encode_born_for_live(
+        &self,
+        shell_db: &AcadDb,
+        replaced_shell: &BTreeMap<usize, Object>,
+        removed_shell: &BTreeSet<usize>,
+        objects: &[Object],
+        mut seed: u64,
+        has_mtext: &impl Fn(u64) -> bool,
+        lookup_existing_type: &impl Fn(u64) -> Option<u16>,
+    ) -> Option<EncodedBornEx> {
+        if self.release == Release::R2007 || objects.is_empty() {
+            return None;
+        }
+        let r2004 = self.release == Release::R2004;
+        let r2010 = self.release >= Release::R2010;
+        if r2004 && objects.iter().any(|o| !r2004_addable(o)) {
+            return None;
+        }
+        if r2010 && objects.iter().any(|o| !r2010_addable(o)) {
+            return None;
+        }
+        let view = LiveShellView {
+            shell_db,
+            replaced: replaced_shell,
+            removed: removed_shell,
+            added: objects,
+            has_mtext_fn: has_mtext,
+        };
+        let mut pending: Vec<NewEntity<'_>> = Vec::new();
+        let mut blocks: BTreeMap<u64, Vec<usize>> = BTreeMap::new();
+        let mut open: Option<(usize, Vec<usize>)> = None;
+        let mut inner: BTreeMap<usize, (u64, u64)> = BTreeMap::new();
+        let mut tables: BTreeMap<usize, (u64, Vec<u8>)> = BTreeMap::new();
+        let mut control_ops: Vec<DwgControlOp> = Vec::new();
+        let mut new_blocks: BTreeMap<u64, (usize, NewBlock)> = objects
+            .iter()
+            .enumerate()
+            .filter(|(_, o)| o.kind == b"BLOCK_RECORD" && o.section == Section::Tables)
+            .filter_map(|(pos, o)| Some((o.handle()?, (pos, NewBlock::default()))))
+            .collect();
+        let is_existing_block = |owner: u64| {
+            lookup_existing_type(owner)
+                .and_then(|tc| self.kind(tc))
+                .is_some_and(|(k, _)| k == b"BLOCK_RECORD")
+        };
+
+        for (position, object) in objects.iter().enumerate() {
+            if object.section == Section::Tables {
+                if open.is_some() {
+                    return None;
+                }
+                if object.kind == b"BLOCK_RECORD" {
+                    let handle = object.handle().filter(|&h| h >= seed)?;
+                    seed = handle.checked_add(1)?;
+                    continue;
+                }
+                let (handle, type_code, control_type, control_handle, bytes) =
+                    encode_table_record_data(self.release, &view, object, seed, None)?;
+                (lookup_existing_type(control_handle) == Some(control_type)).then_some(())?;
+                control_ops.push(DwgControlOp {
+                    control_handle,
+                    type_code,
+                    add: true,
+                    entry_handle: handle,
+                });
+                seed = handle.checked_add(1)?;
+                tables.insert(position, (handle, bytes));
+                continue;
+            }
+            let parent = open
+                .as_ref()
+                .and_then(|(i, _)| pending.get(*i))
+                .map(|ins| (ins.handle, ins.object.section.clone()));
+            let new =
+                self.prepare_with(&view, object, &new_blocks, seed, parent, &is_existing_block)?;
+            seed = new.handle.checked_add(1)?;
+            let index = pending.len();
+            if let Some((at, block)) = new_blocks.get_mut(&new.owner) {
+                match object.kind.as_slice() {
+                    b"ATTDEF" => block.attdef = true,
+                    b"BLOCK" | b"ENDBLK" => {
+                        if open.is_some() {
+                            return None;
+                        }
+                        let slot = if object.kind == b"BLOCK" {
+                            &mut block.block
+                        } else {
+                            &mut block.endblk
+                        };
+                        if slot.replace(new.handle).is_some() {
+                            return None;
+                        }
+                        if object.kind == b"BLOCK" {
+                            let name = objects.get(*at).and_then(|rec| text_of(rec, 2));
+                            block.base = base_point(object)
+                                .filter(|_| name.is_some() && name == text_of(object, 2))?;
+                        }
+                        pending.push(new);
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            if let Some((_, block)) = new
+                .pointed
+                .filter(|_| object.kind == b"INSERT")
+                .and_then(|pointed| new_blocks.get_mut(&pointed))
+            {
+                block.inserts.push(new.handle);
+            }
+            match (object.kind.as_slice(), open.take()) {
+                (b"ATTRIB", Some((ins, mut attribs))) => {
+                    attribs.push(index);
+                    open = Some((ins, attribs));
+                }
+                (b"SEQEND", Some((ins, attribs))) => {
+                    let handles: Vec<u64> = attribs
+                        .iter()
+                        .filter_map(|&i| Some(pending.get(i)?.handle))
+                        .collect();
+                    if handles.is_empty() {
+                        return None;
+                    }
+                    for (n, &i) in attribs.iter().enumerate() {
+                        let prev = n.checked_sub(1).and_then(|m| handles.get(m));
+                        let next = handles.get(n + 1);
+                        inner.insert(i, (prev.copied().unwrap_or(0), next.copied().unwrap_or(0)));
+                    }
+                    if let Some(insert) = pending.get_mut(ins) {
+                        insert.children = Some((handles, new.handle));
+                    }
+                }
+                (b"ATTRIB" | b"SEQEND", None) | (_, Some(_)) => return None,
+                (_, None) => {
+                    if small(object, 66)?.is_some() {
+                        open = Some((index, Vec::new()));
+                    }
+                    blocks.entry(new.owner).or_default().push(index);
+                }
+            }
+            pending.push(new);
+        }
+        if open.is_some() {
+            return None;
+        }
+        let mut links: Vec<(u64, u64)> = (0..pending.len())
+            .map(|i| inner.get(&i).copied().unwrap_or((0, 0)))
+            .collect();
+        let mut adopt_block: Vec<Option<u64>> = vec![None; pending.len()];
+        for (block, list) in blocks {
+            let handles: Vec<u64> = list
+                .iter()
+                .filter_map(|&i| Some(pending.get(i)?.handle))
+                .collect();
+            if let Some((_, new_blk)) = new_blocks.get_mut(&block) {
+                for (n, &i) in list.iter().enumerate() {
+                    let prev = n.checked_sub(1).and_then(|m| handles.get(m)).copied();
+                    let next = handles.get(n + 1).copied();
+                    if let Some(slot) = links.get_mut(i) {
+                        *slot = (prev.unwrap_or(0), next.unwrap_or(0));
+                    }
+                }
+                new_blk.entities = handles;
+            } else {
+                is_existing_block(block).then_some(())?;
+                for &i in &list {
+                    if let Some(slot) = adopt_block.get_mut(i) {
+                        *slot = Some(block);
+                    }
+                }
+            }
+        }
+        for (&handle, (position, block)) in &new_blocks {
+            let object = objects.get(*position)?;
+            let (rec_handle, type_code, control_type, control_handle, bytes) =
+                encode_table_record_data(self.release, &view, object, handle, Some(block))?;
+            (lookup_existing_type(control_handle) == Some(control_type)).then_some(())?;
+            control_ops.push(DwgControlOp {
+                control_handle,
+                type_code,
+                add: true,
+                entry_handle: rec_handle,
+            });
+            tables.insert(*position, (rec_handle, bytes));
+        }
+        let mut entities = pending
+            .iter()
+            .zip(links)
+            .zip(adopt_block)
+            .map(|((new, (prev, next)), adopt)| {
+                Some((new.handle, new.encode(prev, next, self.release)?, adopt))
+            })
+            .collect::<Option<Vec<_>>>()?
+            .into_iter();
+        let records = (0..objects.len())
+            .filter_map(|position| {
+                tables
+                    .remove(&position)
+                    .map(|(h, bytes)| (h, bytes, None))
+                    .or_else(|| entities.next())
+            })
+            .collect();
+        Some(EncodedBornEx {
+            records,
+            control_ops,
+            next_seed: seed,
+        })
+    }
+}
+
+/// 足す表レコード 1 件を符号化し、`(handle, type_code, control_type, control_handle, encoded_bytes)` を返す。
+fn encode_table_record_data(
+    release: Release,
+    db: &impl WriteDb,
+    object: &Object,
+    seed: u64,
+    block: Option<&NewBlock>,
+) -> Option<(u64, u16, u16, u64, Vec<u8>)> {
+    let r2010_dimstyle = release >= Release::R2010;
+    let dimstyle_codes: Vec<i16> = std::iter::once(70)
+        .chain(dim_fields(release).iter().map(|field| field.0))
+        .chain(340..=344)
+        .chain((345..=347).filter(|_| r2010_dimstyle))
+        .collect();
+    let view_codes = [VIEW, &[345, 346]].concat();
+    let vport_codes = [VPORT, &[345, 346]].concat();
+    let (type_code, control_type, own): (u16, u16, &[i16]) = match object.kind.as_slice() {
+        b"LAYER" => (
+            kinds::LAYER,
+            kinds::LAYER_CONTROL,
+            &[70, 62, 290, 370, 390, 347, 6],
+        ),
+        b"STYLE" => (kinds::STYLE, kinds::STYLE_CONTROL, STYLE),
+        b"LTYPE" => (
+            kinds::LTYPE,
+            kinds::LTYPE_CONTROL,
+            &[70, 3, 72, 73, 40, 49, 74],
+        ),
+        b"APPID" => (kinds::APPID, kinds::APPID_CONTROL, &[70]),
+        b"DIMSTYLE" => (kinds::DIMSTYLE, kinds::DIMSTYLE_CONTROL, &dimstyle_codes),
+        b"VIEW" => (kinds::VIEW, kinds::VIEW_CONTROL, &view_codes),
+        b"UCS" => (kinds::UCS, kinds::UCS_CONTROL, UCS),
+        b"VPORT" => (kinds::VPORT, kinds::VPORT_CONTROL, &vport_codes),
+        b"BLOCK_RECORD" => (
+            kinds::BLOCK_RECORD,
+            kinds::BLOCK_RECORD_CONTROL,
+            &[70, 280, 281],
+        ),
+        _ => return None,
+    };
+    let handle = object.handle().filter(|&h| h >= seed)?;
+    let at = if type_code == kinds::DIMSTYLE { 105 } else { 5 };
+    let codes = [&[at, 330, 2], own].concat();
+    if object
+        .values
+        .iter()
+        .any(|value| !codes.contains(&value.code))
+    {
+        return None;
+    }
+    let name = text_of(object, 2)?;
+    let same = db.table_name_count(&object.kind, name);
+    (!name.is_empty() && same == 1).then_some(())?;
+    let anon_block = (type_code == kinds::BLOCK_RECORD)
+        .then(|| anon_dwg_block_name(name))
+        .flatten();
+    (type_code != kinds::BLOCK_RECORD || !name.starts_with(b"*") || anon_block.is_some())
+        .then_some(())?;
+    let r2004 = release >= Release::R2004;
+    let r2010 = release >= Release::R2010;
+    let mut fields = match r2010 {
+        true => BitWriter::with_strings(),
+        false => BitWriter::default(),
+    };
+    fields.handle(0, handle);
+    fields.bs(0);
+    fields.bl(0);
+    if r2004 {
+        fields.bit(true);
+    }
+    if release >= Release::R2013 {
+        fields.bit(false);
+    }
+    match anon_block {
+        Some(anon) => fields.text(anon)?,
+        None => string(&mut fields, object, 2)?,
+    }
+    fields.bit(r2010 || type_code != kinds::UCS);
+    if !r2010 {
+        fields.bs(0);
+    }
+    fields.bit(false);
+    let control = object.owner()?;
+    let mut handles = BitWriter::default();
+    handles.handle(4, control);
+    if !r2004 {
+        handles.handle(3, 0);
+    }
+    handles.handle(5, 0);
+    if type_code == kinds::LAYER {
+        let (flags, color) = layer_flags(object, false, 0)?;
+        fields.bs(flags);
+        cmc(&mut fields, color, release)?;
+        let plot_style = match object.values.iter().find(|value| value.code == 390) {
+            Some(value) => match value.data {
+                Data::Handle(h) => h,
+                _ => return None,
+            },
+            None => match db
+                .get_object(db.table_handle(b"LAYER", b"0")?)?
+                .values
+                .iter()
+                .find(|value| value.code == 390)?
+                .data
+            {
+                Data::Handle(h) => h,
+                _ => return None,
+            },
+        };
+        db.get_object(plot_style)?;
+        handles.handle(5, plot_style);
+        if r2010 {
+            let material = |layer: &Object| {
+                layer.values.iter().find_map(|value| match value.data {
+                    Data::Handle(h) if value.code == 347 => Some(h),
+                    _ => None,
+                })
+            };
+            let material = match material(object) {
+                Some(h) => h,
+                None => material(db.get_object(db.table_handle(b"LAYER", b"0")?)?)?,
+            };
+            db.get_object(material)?;
+            handles.handle(5, material);
+        }
+        handles.handle(5, db.table_handle(b"LTYPE", text_of(object, 6)?)?);
+    } else if type_code == kinds::STYLE {
+        let flags = small(object, 70)??;
+        (flags & !(1 | 4) == 0).then_some(())?;
+        fields.bit(flags & 1 != 0);
+        fields.bit(flags & 4 != 0);
+        fields.bd(real(object, 40)??);
+        fields.bd(real(object, 41)??);
+        fields.bd(real(object, 50)??.to_radians());
+        fields.rc(u8::try_from(small(object, 71)??).ok()?);
+        fields.bd(real(object, 42)??);
+        string(&mut fields, object, 3)?;
+        string(&mut fields, object, 4)?;
+    } else if type_code == kinds::LTYPE {
+        let mut values = Cursor(
+            object
+                .values
+                .iter()
+                .filter(|value| own.contains(&value.code))
+                .collect::<Vec<_>>()
+                .into_iter()
+                .peekable(),
+        );
+        (values.int(70)? == 0).then_some(())?;
+        let Data::Text(_) = values.next(3)? else {
+            return None;
+        };
+        string(&mut fields, object, 3)?;
+        let align = u8::try_from(values.int(72)?).ok()?;
+        let count = u8::try_from(values.int(73)?).ok()?;
+        fields.bd(values.real(40)?);
+        fields.rc(align);
+        fields.rc(count);
+        for _ in 0..count {
+            fields.bd(values.real(49)?);
+            (values.int(74)? == 0).then_some(())?;
+            fields.bs(0);
+            fields.rd(0.0);
+            fields.rd(0.0);
+            fields.bd(1.0);
+            fields.bd(0.0);
+            fields.bs(0);
+            handles.handle(5, 0);
+        }
+        values.0.next().is_none().then_some(())?;
+        if !r2010 {
+            for _ in 0..256 {
+                fields.rc(0);
+            }
+        }
+    } else if type_code == kinds::APPID {
+        (small(object, 70)?? == 0).then_some(())?;
+        fields.rc(0);
+    } else if type_code == kinds::VIEW {
+        let (lighting, bits) = default_lighting();
+        let associated = view_fields(
+            &mut fields,
+            object,
+            false,
+            r2010.then_some((&lighting[..], 0..bits)),
+        )?;
+        if r2010 {
+            fields.bit(false);
+            handles.handle(4, 0);
+            handles.handle(
+                5,
+                db.dictionary_item(b"ACAD_VISUALSTYLE", b"2dWireframe")
+                    .unwrap_or(0),
+            );
+            handles.handle(3, 0);
+        }
+        let ucs = [110, 120, 130, 111, 121, 131, 112, 122, 132, 79, 146];
+        (associated || !object.values.iter().any(|value| ucs.contains(&value.code)))
+            .then_some(())?;
+        if associated {
+            for code in [346, 345] {
+                handles.handle(5, ucs_handle(db, object, code)?);
+            }
+        } else {
+            (ucs_handle(db, object, 346)? == 0 && ucs_handle(db, object, 345)? == 0)
+                .then_some(())?;
+        }
+        if r2010 {
+            handles.handle(4, 0);
+        }
+    } else if type_code == kinds::UCS {
+        (record_flags(object, false, 0)? == 0 && small(object, 79)?? == 0).then_some(())?;
+        for code in [10, 11, 12] {
+            point3(&mut fields, object, code)?;
+        }
+        fields.bd(real(object, 146)??);
+        fields.bs(0);
+        fields.bs(0);
+        handles.handle(5, 0);
+        handles.handle(5, 0);
+    } else if type_code == kinds::VPORT {
+        let (lighting, bits) = default_lighting();
+        vport_fields(
+            &mut fields,
+            object,
+            false,
+            None,
+            false,
+            r2010.then_some((&lighting[..], 0..bits)),
+        )?;
+        if r2010 {
+            fields.bs(3);
+            fields.bs(5);
+            handles.handle(4, 0);
+            handles.handle(5, 0);
+            handles.handle(3, 0);
+        }
+        for code in [345, 346] {
+            handles.handle(5, ucs_handle(db, object, code)?);
+        }
+    } else if type_code == kinds::BLOCK_RECORD {
+        let block = block?;
+        fields.bit(anon_block.is_some());
+        fields.bit(block.attdef);
+        for _ in 0..3 {
+            fields.bit(false);
+        }
+        if r2004 {
+            fields.bl(i32::try_from(block.entities.len()).ok()?);
+        }
+        for value in block.base {
+            fields.bd(value);
+        }
+        fields.text(b"")?;
+        for _ in &block.inserts {
+            fields.rc(1);
+        }
+        fields.rc(0);
+        fields.text(b"")?;
+        fields.bl(0);
+        if r2010 {
+            fields.bs(small(object, 70)?.unwrap_or(0));
+            fields.bit(small(object, 280)?.unwrap_or(1) != 0);
+            fields.rc(u8::try_from(small(object, 281)?.unwrap_or(0)).ok()?);
+        } else {
+            (small(object, 70)?.unwrap_or(0) == 0
+                && small(object, 280)?.unwrap_or(1) == 1
+                && small(object, 281)?.unwrap_or(0) == 0)
+                .then_some(())?;
+        }
+        handles.handle(3, block.block?);
+        if r2004 {
+            for &entity in &block.entities {
+                handles.handle(3, entity);
+            }
+        } else {
+            handles.handle(4, block.entities.first().copied().unwrap_or(0));
+            handles.handle(4, block.entities.last().copied().unwrap_or(0));
+        }
+        handles.handle(3, block.endblk?);
+        for &insert in &block.inserts {
+            handles.handle(4, insert);
+        }
+        handles.handle(5, 0);
+    } else {
+        (small(object, 70)?? == 0).then_some(())?;
+        (object
+            .values
+            .iter()
+            .filter(|value| value.code == 70)
+            .count()
+            == 1)
+            .then_some(())?;
+        for (code, field) in dim_fields(release) {
+            dim_field(&mut fields, object, code, field, release)?;
+        }
+        fields.bit(false);
+        let last = if r2010 { 347 } else { 344 };
+        for code in 340..=last {
+            let h = match object.values.iter().find(|value| value.code == code) {
+                Some(value) => match value.data {
+                    Data::Handle(h) if code < 345 => db.get_object(h).map(|_| h)?,
+                    Data::Handle(h) => (db.get_object(h)?.kind == b"LTYPE").then_some(h)?,
+                    _ => return None,
+                },
+                None => 0,
+            };
+            handles.handle(5, h);
+        }
+    }
+    let encoded = if r2010 {
+        let mut out = BitWriter::default();
+        out.bot(i16::try_from(type_code).ok()?);
+        r2010_assemble(out, fields, handles)?
+    } else {
+        let mut out = BitWriter::default();
+        out.bs(i16::try_from(type_code).ok()?);
+        out.rl(i32::try_from(out.len() + 32 + fields.len()).ok()?);
+        for part in [fields, handles] {
+            let len = part.len();
+            out.copy(&part.into_bytes(), 0..len)?;
+        }
+        out.into_bytes()
+    };
+    Some((handle, type_code, control_type, control, encoded))
+}
+
+/// 表コントロールの符号化済みデータに項目の追加または削除を適用する。
+pub(super) fn patch_control_encoded(
+    release: Release,
+    current_encoded: &[u8],
+    op: DwgControlOp,
+) -> Option<Vec<u8>> {
+    if release == Release::R2007 {
+        return None;
+    }
+    let entry = if op.add {
+        Entry::Add(op.entry_handle)
+    } else {
+        Entry::Remove(op.entry_handle)
+    };
+    if release >= Release::R2010 {
+        let mut skip = 0;
+        let bits = usize::try_from(modular_char(current_encoded, &mut skip, false)?).ok()?;
+        let data = current_encoded.get(skip..)?;
+        let handles_at = data.len().checked_mul(8)?.checked_sub(bits)?;
+        add_entry_r2010(data, handles_at, entry, op.type_code, release)
+    } else {
+        add_entry(current_encoded, entry, op.type_code, release)
+    }
+}
+
+/// 除く表レコード `kind`/`values` が `DwgFile::unlist` と同じ条件を満たすかを検査し、
+/// 満たせば `(type_code, control_type, control_handle)` を返す。
+pub(super) fn can_unlink_table_record(
+    release: Release,
+    kind: &[u8],
+    values: &[Value],
+    is_removed_handle: impl Fn(u64) -> bool,
+) -> Option<(u16, u16, u64)> {
+    if release == Release::R2007 {
+        return None;
+    }
+    let (type_code, control_type) = match kind {
+        b"LAYER" => (kinds::LAYER, kinds::LAYER_CONTROL),
+        b"STYLE" => (kinds::STYLE, kinds::STYLE_CONTROL),
+        b"LTYPE" => (kinds::LTYPE, kinds::LTYPE_CONTROL),
+        b"DIMSTYLE" => (kinds::DIMSTYLE, kinds::DIMSTYLE_CONTROL),
+        _ => return None,
+    };
+    let old = Object {
+        kind: kind.to_vec(),
+        section: Section::Tables,
+        values: values.to_vec(),
+        origin: Origin::New,
+    };
+    let (_, old) = split_reactors(&old)?;
+    let (xdictionary, rest) = without_xdictionary(&old);
+    let gone = match xdictionary {
+        Some(Data::Handle(handle)) => is_removed_handle(handle),
+        Some(_) => false,
+        None => true,
+    };
+    (gone
+        && !rest
+            .values
+            .iter()
+            .any(|value| matches!(value.code, 102 | 360)))
+    .then_some(())?;
+    let control = old.owner()?;
+    Some((type_code, control_type, control))
 }
 
 /// 1 つのレコードの変更（`old_values` から `new_values`）を、`current_encoded`（`DwgTxn::set_data` と同じ形）の上で符号化し直す
@@ -1746,10 +2134,40 @@ pub(super) fn encode_single_entity(
         if !reactors.is_empty() {
             return None;
         }
-        return if r2010 {
+        return if old.values == object.values {
+            Some(current_encoded.to_vec())
+        } else if r2010 {
             encode_object_r2010(raw_data, handles_at?, &old, &object, release)
         } else {
             encode_object(raw_data, &old, &object, release)
+        };
+    }
+    if section == Section::Tables {
+        if !reactors.is_empty() {
+            return None;
+        }
+        let ltype = if object.kind == b"LAYER" {
+            let first = |obj: &Object| {
+                obj.values
+                    .iter()
+                    .find(|v| v.code == 6)
+                    .map(|v| v.data.clone())
+            };
+            match first(&object) {
+                found if found == first(&old) => None,
+                Some(Data::Text(name)) => Some((3, lookup_table(b"LTYPE", &name)?)),
+                Some(Data::Handle(handle)) => Some((3, handle)),
+                _ => return None,
+            }
+        } else {
+            None
+        };
+        return if old.values == object.values {
+            Some(current_encoded.to_vec())
+        } else if r2010 {
+            encode_record_r2010(raw_data, handles_at?, &old, &object, release, ltype)
+        } else {
+            encode_record(raw_data, &old, &object, release, ltype)
         };
     }
     if !matches!(section, Section::Entities | Section::Blocks) {
@@ -1781,10 +2199,17 @@ pub(super) fn encode_single_entity(
         };
         Some(lt)
     };
+    let text_style = if matches!(object.kind.as_slice(), b"TEXT" | b"MTEXT")
+        && codes(&old, 7) != codes(&object, 7)
+    {
+        Some(lookup_table(b"STYLE", text_of(&object, 7)?)?)
+    } else {
+        None
+    };
     let restyle = Restyle {
         layer,
         ltype,
-        ..Restyle::default()
+        text_style,
     };
     let encoded = if old.values == object.values {
         current_encoded.to_vec()

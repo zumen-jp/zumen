@@ -118,14 +118,14 @@ impl Restyle {
 pub(super) type StyleSlots = crate::dwg::objects::StyleHandles;
 
 /// 図形 `object` の線種（6）の、DWG のフラグとハンドル。名前がなければ ByLayer
-pub(super) fn ltype_ref(db: &AcadDb, object: &Object) -> Option<(u8, u64)> {
+pub(super) fn ltype_ref(db: &impl WriteDb, object: &Object) -> Option<(u8, u64)> {
     Some(match object.values.iter().any(|value| value.code == 6) {
         false => (0, 0),
         true => match text_of(object, 6)? {
             name if name.eq_ignore_ascii_case(b"ByLayer") => (0, 0),
             name if name.eq_ignore_ascii_case(b"ByBlock") => (1, 0),
             name if name.eq_ignore_ascii_case(b"Continuous") => (2, 0),
-            name => (3, record_handle(db, b"LTYPE", name)?),
+            name => (3, db.table_handle(b"LTYPE", name)?),
         },
     })
 }

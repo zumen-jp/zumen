@@ -11,8 +11,12 @@ mod equivalence;
 mod implicit;
 mod ipc;
 mod open;
+mod paper;
+mod parts;
 mod query;
+pub(crate) mod refs;
 mod shape;
+mod tables;
 
 use zumen_base::Cx;
 use zumen_drawing::{Applied, Changes, Drawing2D, Element, ModelPoint, Seen};
@@ -1812,8 +1816,9 @@ mod tests {
         let src = synthetic_rich_dxf();
         let (opened, _) = fresh_cx(|cx| AcadLive::open_dxf(&src, cx));
         let mut live = opened.unwrap();
+        let doc_hash = Hash::document(&fresh_cx(|cx| live.save(cx)).0.unwrap());
         let add_layer = Changes {
-            document: None,
+            document: Some(doc_hash),
             edits: vec![Edit::AddLayer {
                 layer: Box::new(Layer {
                     id: LayerId(99),

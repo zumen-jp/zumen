@@ -14,7 +14,7 @@ use zumen_sdk::Error;
 /// レコード `record` と一緒に除くオブジェクトの位置とハンドル。拡張辞書がなければ空。
 /// レコードが拡張辞書のほかの 102 の組（リアクターなど）か組の外の 360 を持つとき、辿れないオブジェクトか
 /// 所有者の合わないオブジェクトがあるときは `None`
-pub(super) fn owned(
+pub(crate) fn owned(
     db: &AcadDb,
     record: &Object,
     cx: &mut Cx,

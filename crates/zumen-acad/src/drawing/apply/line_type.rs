@@ -31,12 +31,12 @@ const DASH_CODES: [i16; 9] = [49, 74, 75, 340, 46, 50, 44, 45, 9];
 const DWG_CODES: [i16; 7] = [330, 2, 70, 3, 72, 73, 40];
 
 /// 線種の表のレコードか
-pub(super) fn is_line_type(object: &Object) -> bool {
+pub(crate) fn is_line_type(object: &Object) -> bool {
     object.section == Section::Tables && object.kind == b"LTYPE"
 }
 
 /// 名前を変えられず、除けない線種（ByLayer・ByBlock・Continuous）か
-pub(super) fn fixed_name(name: &[u8]) -> bool {
+pub(crate) fn fixed_name(name: &[u8]) -> bool {
     [b"ByLayer".as_slice(), b"ByBlock", b"Continuous"]
         .iter()
         .any(|fixed| name.eq_ignore_ascii_case(fixed))
@@ -44,7 +44,7 @@ pub(super) fn fixed_name(name: &[u8]) -> bool {
 
 /// 足すレコードの元にする値。Continuous のレコードを写し、ハンドル（5）・拡張辞書とリアクターの組（102）・
 /// 拡張データ（1000 から）・要素の値を除く。DWG は、足せるフィールドだけを残す
-pub(super) fn template(object: &Object, target: Target) -> Vec<Value> {
+pub(crate) fn template(object: &Object, target: Target) -> Vec<Value> {
     let mut values = Vec::new();
     let mut depth = 0usize;
     for value in &object.values {
@@ -61,7 +61,7 @@ pub(super) fn template(object: &Object, target: Target) -> Vec<Value> {
 
 /// レコードの値 `values` に、線種 `line_type` の名前と定義を書く。`was` は置き換える元のレコードと線種
 /// （足すなら `None`）。書けない値なら `None`
-pub(super) fn write(
+pub(crate) fn write(
     born: &Born,
     values: &mut Vec<Value>,
     line_type: &LineType,
@@ -282,7 +282,7 @@ pub(super) fn referenced(
 
 /// 除ける線種のレコードか。ByLayer・ByBlock・Continuous・外部参照に依るものと、ハンドルを持たない
 /// レコードは除かない。拡張辞書は一緒に除く（決定 0170）
-pub(super) fn removable(record: &Object) -> bool {
+pub(crate) fn removable(record: &Object) -> bool {
     matches!(record.first(2), Some(Data::Text(name)) if !fixed_name(name))
         && !external(record)
         && record.handle().is_some_and(|handle| handle != 0)
@@ -309,7 +309,7 @@ pub(super) fn named_by_new(db: &AcadDb, name: &[u8], cx: &mut Cx) -> Result<bool
 }
 
 /// 組んだ値の名前（2）
-pub(super) fn value_name(values: &[Value]) -> Option<&[u8]> {
+pub(crate) fn value_name(values: &[Value]) -> Option<&[u8]> {
     match find(values, 2) {
         Some(Data::Text(name)) => Some(name),
         _ => None,

@@ -101,7 +101,12 @@ fn standard(id: u64, owner: u64) -> Object {
 }
 
 /// 既存の参照先と未知の書式を保つ。新しい参照のハンドルは図面と HANDSEED の両方の後から取る。
-fn prepare_style(db: &mut AcadDb, charset: Charset, cx: &mut Cx) -> Result<bool, Error> {
+fn prepare_style(
+    db: &mut AcadDb,
+    charset: Charset,
+    mut next: Option<u64>,
+    cx: &mut Cx,
+) -> Result<bool, Error> {
     let place = Ref::default();
     let mut root = None;
     for (index, item) in db.objects().iter().enumerate() {
@@ -116,7 +121,6 @@ fn prepare_style(db: &mut AcadDb, charset: Charset, cx: &mut Cx) -> Result<bool,
             root = Some(index);
         }
     }
-    let mut next = next_free_handle(db, Target::Dxf);
     let mut alloc = || {
         let id = next?;
         next = id.checked_add(1);
@@ -193,8 +197,18 @@ const CLASSES: [(&str, &str, i64, i64); 2] = [
 
 /// 書き込み前の表にだけ変更を加える。当てられない編集や中断では元の DXF に何も反映しない。
 pub(super) fn prepare(db: &mut AcadDb, cx: &mut Cx) -> Result<bool, Error> {
+    let next = next_free_handle(db, Target::Dxf);
+    prepare_with_next(db, next, cx)
+}
+
+/// 次の空きハンドル `next` を指定して、表に必要な辞書・表スタイル・クラス定義を `db` に用意する。
+pub(crate) fn prepare_with_next(
+    db: &mut AcadDb,
+    next: Option<u64>,
+    cx: &mut Cx,
+) -> Result<bool, Error> {
     let charset = crate::drawing::charset_of(db);
-    if !prepare_style(db, charset, cx)? {
+    if !prepare_style(db, charset, next, cx)? {
         return Ok(false);
     }
     for (name, cpp, flags, entity) in CLASSES {

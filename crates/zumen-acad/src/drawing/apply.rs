@@ -17,26 +17,26 @@ use super::{
     work,
 };
 use add::kind_of;
-pub(crate) use add::{Born, Target, next_handle_from};
+pub(crate) use add::{Born, Record as BornRecord, Target, next_handle_from};
 pub(crate) use callout::anchor;
-pub(crate) use owned::children_of_values;
+pub(crate) use owned::{children_of_values, owned as owned_xdictionary};
 pub(crate) use replace::replacement;
-pub(crate) use transform::{moved_with_attribs, restyled, revalued_with_attribs};
+pub(crate) use transform::{carried, moved_with_attribs, restyled, revalued_with_attribs};
 
 mod add;
 mod callout;
 mod copy;
-mod dimension_style;
-mod layer;
-mod line_type;
+pub(crate) mod dimension_style;
+pub(crate) mod layer;
+pub(crate) mod line_type;
 mod new_dxf;
 mod owned;
-mod parts;
+pub(crate) mod parts;
 mod replace;
-mod table_resources;
+pub(crate) mod table_resources;
 #[cfg(test)]
 mod tests;
-mod text_style;
+pub(crate) mod text_style;
 mod transform;
 use crate::db::{AcadDb, Data, Object, Section, Value};
 use crate::{Dwg, DwgFile, Dxf, DxfFile};
@@ -573,7 +573,7 @@ fn applied(index: &Index, id: Option<String>, cx: &mut Cx<'_>) -> Result<Applied
 }
 
 /// 当てられない変更の診断
-fn unsupported(edit: &str, kind: &str, target: Target) -> Diagnostic {
+pub(crate) fn unsupported(edit: &str, kind: &str, target: Target) -> Diagnostic {
     let format = match target {
         Target::Dxf => "DXF",
         Target::Dwg(_) => "DWG",
@@ -584,10 +584,10 @@ fn unsupported(edit: &str, kind: &str, target: Target) -> Diagnostic {
         .with("format", format)
 }
 
-#[derive(Default)]
-struct EntityClasses {
-    arc_dimension: bool,
-    table: bool,
+#[derive(Clone, Copy, Default)]
+pub(crate) struct EntityClasses {
+    pub(crate) arc_dimension: bool,
+    pub(crate) table: bool,
 }
 
 /// 変更を表に当てる。すべての変更を確かめ、当てられない変更が 1 つでもあれば、表を変えずに失敗する。
@@ -757,7 +757,7 @@ impl Encoder {
     }
 
     /// 覚えておいた、表せない文字を取り出す
-    fn take(&self) -> Option<char> {
+    pub(crate) fn take(&self) -> Option<char> {
         self.unencodable.take()
     }
 }
@@ -2024,7 +2024,7 @@ fn place<P: PartialEq>(
 /// 図形とともに動く XDATA の最初のグループ・コード。AutoCAD は、図形を動かし・回し・尺度を変えると、
 /// 1011（位置）・1012（変位）・1013（向き）・1041（距離）・1042（倍率）を同じく直す（DXF Reference
 /// 「Group Codes That Apply to Extended Data」）。置き換えから同じ変換を決められないので、書き戻さない（決定 0154）
-fn moving_xdata(object: &Object) -> Option<i16> {
+pub(crate) fn moving_xdata(object: &Object) -> Option<i16> {
     moving_xdata_code(&object.values)
 }
 
@@ -2064,7 +2064,7 @@ fn removal(
 /// 続くレコードを持つ図形は除かない。102 の組も組の外の 360 もなければ図形だけを除き、あれば表のレコードと同じ条件
 /// （[`owned::owned`]・[`owned::pointed`]）で拡張辞書の木ごと除く。DWG のリアクターは書き戻し側
 /// （`DwgFile::write_back`）でも検査する
-fn entity_removal(
+pub(crate) fn entity_removal(
     db: &AcadDb,
     position: usize,
     object: &Object,

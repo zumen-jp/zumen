@@ -30,12 +30,12 @@ const DWG_CODES: [i16; 10] = [330, 2, 70, 40, 41, 50, 71, 42, 3, 4];
 const OBLIQUE_LIMIT: f64 = 85.0;
 
 /// 文字スタイルの表のレコードか。形のファイルのレコード（70 の 1）は文字スタイルでない
-pub(super) fn is_style(object: &Object) -> bool {
+pub(crate) fn is_style(object: &Object) -> bool {
     object.section == Section::Tables && object.kind == b"STYLE" && flags(object, 70) & 1 == 0
 }
 
 /// 名前を変えられず、除けない文字スタイル（Standard）か
-pub(super) fn fixed_name(name: &[u8]) -> bool {
+pub(crate) fn fixed_name(name: &[u8]) -> bool {
     name.eq_ignore_ascii_case(b"Standard")
 }
 
@@ -73,7 +73,7 @@ fn font_file(font: Option<&Font>) -> Option<&str> {
 
 /// 足すレコードの元にする値。Standard のレコードを写し、ハンドル（5）・拡張辞書とリアクターの組（102）・
 /// 拡張データ（1000 から）を除く。DWG は、足せるフィールドだけを残す
-pub(super) fn template(object: &Object, target: Target) -> Vec<Value> {
+pub(crate) fn template(object: &Object, target: Target) -> Vec<Value> {
     let mut values = Vec::new();
     let mut depth = 0usize;
     for value in &object.values {
@@ -90,7 +90,7 @@ pub(super) fn template(object: &Object, target: Target) -> Vec<Value> {
 
 /// レコードの値 `values` に、文字スタイル `style` の名前と定義を書く。`was` は置き換える元のレコードと
 /// 文字スタイル（足すなら `None`）。書けない値なら `None`
-pub(super) fn write(
+pub(crate) fn write(
     born: &Born,
     values: &mut Vec<Value>,
     style: &TextStyle,
@@ -307,7 +307,7 @@ pub(super) fn referenced(
 
 /// 除ける文字スタイルのレコードか。Standard・外部参照に依るものと、ハンドルを持たないレコードは除かない。
 /// 拡張辞書は一緒に除く（決定 0170）
-pub(super) fn removable(record: &Object) -> bool {
+pub(crate) fn removable(record: &Object) -> bool {
     matches!(record.first(2), Some(Data::Text(name)) if !fixed_name(name))
         && !external(record)
         && record.handle().is_some_and(|handle| handle != 0)

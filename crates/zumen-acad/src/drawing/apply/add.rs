@@ -224,6 +224,12 @@ impl Born {
         }
     }
 
+    /// `BLOCKS` セクションに `ENDBLK` を持つブロックのレコードのハンドル集合を設定する
+    pub(crate) fn with_ends(mut self, ends: BTreeSet<u64>) -> Self {
+        self.ends = ends;
+        self
+    }
+
     /// 表の `table` の、名前 `name` の定義を指す値。名前は大文字と小文字を区別せずに引き、定義の名前を書く。
     /// 定義がなければ `None`。DXF で定義がないときは名前だけで指すが、文字スタイルと寸法スタイルは既定の
     /// Standard に限る
@@ -250,7 +256,7 @@ impl Born {
     }
 
     /// 書き戻す文字の符号化
-    pub(super) fn encoder(&self) -> &Encoder {
+    pub(crate) fn encoder(&self) -> &Encoder {
         &self.encoder
     }
 
@@ -259,7 +265,7 @@ impl Born {
     }
 
     /// DXF か DWG のバージョンが `release` 以後か
-    pub(super) fn since(&self, release: &[u8]) -> bool {
+    pub(crate) fn since(&self, release: &[u8]) -> bool {
         self.version.as_slice() >= release
     }
 
@@ -577,23 +583,23 @@ impl Born {
     }
 
     /// 線種を名前で指す値（`code`）。表に定義がなければ `None`
-    pub(super) fn line_type_value(&self, code: i16, line_type: LineTypeId) -> Option<Value> {
+    pub(crate) fn line_type_value(&self, code: i16, line_type: LineTypeId) -> Option<Value> {
         let name = self.line_types.get(&line_type)?;
         self.named(code, b"LTYPE", name)
     }
 
     /// 書き戻す先
-    pub(super) fn target(&self) -> Target {
+    pub(crate) fn target(&self) -> Target {
         self.target
     }
 
     /// 文字の値。2007 より前のバージョンのコード・ページで表せない文字を書くなら `None`
-    pub(super) fn text_value(&self, code: i16, value: &str) -> Option<Value> {
+    pub(crate) fn text_value(&self, code: i16, value: &str) -> Option<Value> {
         self.string(code, value)
     }
 
     /// DXF のバージョンが `release` 以後か。DWG なら真
-    pub(super) fn dxf_since(&self, release: &[u8]) -> bool {
+    pub(crate) fn dxf_since(&self, release: &[u8]) -> bool {
         self.target != Target::Dxf || self.since(release)
     }
 

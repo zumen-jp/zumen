@@ -4,10 +4,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::add::{Born, Record, Target, int, text};
 use super::{
-    Charset, Current, Encoder, Frame, Home, InSpace, MODEL, Plan, carried, count_transform_values,
-    entity_removal, moving_xdata, mtext, positive, real, split_text, work,
+    Charset, Current, Encoder, EntityClasses, Frame, Home, InSpace, MODEL, Plan, carried,
+    count_transform_values, entity_removal, moving_xdata, mtext, positive, real, split_text, work,
 };
 use crate::db::{AcadDb, Data, Object, Section, Value};
+use crate::drawing::live::refs::ModelRefIndex;
 use zumen_base::{Code, Cx, Diagnostic, Ref, codes};
 use zumen_drawing::parts::{
     self, DimensionCurve, DimensionOffsets, DimensionParts, arrow_triangle, dimension_mtext,
@@ -16,14 +17,47 @@ use zumen_drawing::parts::{
 use zumen_drawing::transform as geom_transform;
 use zumen_drawing::{
     Affine, Arrowhead, Axis, CellContent, Color, ColorCode, ColorSystem, Dimension, DimensionKind,
-    Edge, Element, Flow, FormattedText, Height, HeightMeaning, Horizontal, Inherit, Label, Length,
-    LineSpacing, ModelLength, ModelPoint, Rotation, Shape, Style, Symbol, SymbolKey, Table,
-    Vertical,
+    DimensionStyle, Edge, Element, Flow, FormattedText, Height, HeightMeaning, Horizontal, Inherit,
+    Label, Length, LineSpacing, ModelLength, ModelPoint, Rotation, Shape, Style, Symbol, SymbolKey,
+    Table, Vertical,
 };
 use zumen_sdk::Error;
 
+/// 寸法・表の部品生成で共有する軽量な参照文脈（バッチ `apply` と常駐 `live` の両方で共用）
+pub(crate) struct PartsCtx<'a> {
+    pub(crate) db: &'a AcadDb,
+    pub(crate) dimension_styles: &'a [DimensionStyle],
+    pub(crate) born: &'a Born,
+    pub(crate) charset: Charset,
+    pub(crate) encoder: &'a Encoder,
+    pub(crate) target: Target,
+    pub(crate) classes: EntityClasses,
+    pub(crate) dimension_xdata: &'a [&'a [Value]],
+}
+
+impl<'a> PartsCtx<'a> {
+    fn from_current(current: &'a Current<'a>) -> Self {
+        Self {
+            db: current.db,
+            dimension_styles: &current.drawing.dimension_styles,
+            born: current.born,
+            charset: current.charset,
+            encoder: current.encoder,
+            target: current.target,
+            classes: current.classes,
+            dimension_xdata: current.dimension_xdata,
+        }
+    }
+
+    fn dimension_style(&self, name: &str) -> Option<&DimensionStyle> {
+        self.dimension_styles
+            .iter()
+            .find(|s| s.name.eq_ignore_ascii_case(name))
+    }
+}
+
 /// 匿名ブロック（`*D<n>`・`*T<n>`）の所有者と中身・参照・寸法スタイルを一度の走査で引く索引
-pub(super) struct BlockIndex {
+pub(crate) struct BlockIndex {
     /// 小文字のブロック名 → 一意な `BLOCK_RECORD` の `(位置, ハンドル)`。重複は `None`
     records: BTreeMap<String, Option<(usize, u64)>>,
     /// `BLOCK_RECORD` のハンドル → 原点 `(0, 0, 0)` の一意な `BLOCK` の位置。重複や外部参照は `None`
@@ -220,6 +254,70 @@ impl BlockIndex {
         Some((record_handle, member_slice))
     }
 
+    /// 常駐の殻 DB（`shell_db`）から匿名ブロック索引を作る（`Section::Entities` は `ModelRefIndex` 側で検査する）
+    pub(crate) fn from_shell(
+        shell_db: &AcadDb,
+        charset: Charset,
+        cx: &mut Cx,
+    ) -> Result<Self, Error> {
+        Self::new(shell_db, charset, cx)
+    }
+
+    /// 常駐状態向け：図形（`ENTITIES` の `entity_rec` または殻 DB の `entity_shell_pos`）だけが使う
+    /// 匿名ブロック（接頭辞 `prefix`）の `BLOCK_RECORD` ハンドル・`BLOCK` 位置・中身の位置列を返す
+    pub(crate) fn locate_live(
+        &self,
+        model_refs: &ModelRefIndex,
+        entity_rec: Option<u32>,
+        entity_shell_pos: Option<usize>,
+        block_name: &str,
+        prefix: &str,
+    ) -> Option<(u64, usize, &[usize])> {
+        if self.unowned_blocks {
+            return None;
+        }
+        let lower = block_name.to_lowercase();
+        if !lower.starts_with(prefix) || lower.len() <= prefix.len() {
+            return None;
+        }
+        let (record_pos, record_handle) = (*self.records.get(&lower)?)?;
+        let block_pos = (*self.blocks.get(&record_handle)?)?;
+        let endblk_pos = (*self.endblks.get(&record_handle)?)?;
+        if self.header_handles.contains(&record_handle) {
+            return None;
+        }
+        let member_slice = self
+            .members
+            .get(&record_handle)
+            .map_or(&[][..], Vec::as_slice);
+        let mut allowed_shell = BTreeSet::from([record_pos, block_pos, endblk_pos]);
+        if let Some(pos) = entity_shell_pos {
+            allowed_shell.insert(pos);
+        }
+        allowed_shell.extend(member_slice.iter().copied());
+        if let Some(positions) = self.name_refs.get(&lower)
+            && positions.iter().any(|pos| !allowed_shell.contains(pos))
+        {
+            return None;
+        }
+        if let Some(positions) = self.handle_refs.get(&record_handle)
+            && positions.iter().any(|pos| !allowed_shell.contains(pos))
+        {
+            return None;
+        }
+        if let Some(recs) = model_refs.entity_anon_block_names.get(&lower)
+            && recs.iter().any(|&r| Some(r) != entity_rec)
+        {
+            return None;
+        }
+        if let Some(recs) = model_refs.non_plain_handle_records.get(&record_handle)
+            && recs.iter().any(|(&r, &c)| c > 0 && Some(r) != entity_rec)
+        {
+            return None;
+        }
+        Some((record_handle, block_pos, member_slice))
+    }
+
     fn dimstyle<'a>(&self, db: &'a AcadDb, name: &str) -> Option<&'a Object> {
         let &pos = self.dimstyles.get(&name.to_lowercase())?;
         db.objects().get(pos)
@@ -391,9 +489,10 @@ pub(super) fn copy_parts<P: Copy + PartialEq + geom_transform::Point>(
         return Ok(None);
     };
 
+    let ctx = PartsCtx::from_current(current);
     let built = match (&was.shape, &new_shape) {
         (Shape::Dimension(old_dim), Shape::Dimension(new_dim)) => plan_dimension(
-            current,
+            &ctx,
             blocks,
             object,
             old_dim,
@@ -408,7 +507,7 @@ pub(super) fn copy_parts<P: Copy + PartialEq + geom_transform::Point>(
             &was.source,
         )?,
         (Shape::Table(old_table), Shape::Table(new_table)) => plan_table(
-            current,
+            &ctx,
             blocks,
             object,
             old_table,
@@ -592,6 +691,41 @@ pub(super) fn add_parts<P: Copy>(
     detail: &mut Option<Diagnostic>,
     cx: &mut Cx,
 ) -> Result<Option<(Record, Vec<Record>, String)>, Error> {
+    if plan.blocks.is_none() {
+        plan.blocks = Some(BlockIndex::new(current.db, current.charset, cx)?);
+    }
+    let Some(blocks) = plan.blocks.as_ref() else {
+        return Ok(None);
+    };
+    let ctx = PartsCtx::from_current(current);
+    add_parts_with_ctx(
+        &ctx,
+        blocks,
+        &plan.anon_names,
+        plan.added_records,
+        element,
+        frame,
+        home,
+        edit_index,
+        detail,
+        cx,
+    )
+}
+
+/// 常駐状態向け：寸法または表を新しく足すためのレコード一式を組み立てる
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn add_parts_with_ctx<P: Copy>(
+    current: &PartsCtx<'_>,
+    blocks: &BlockIndex,
+    anon_names: &BTreeSet<String>,
+    added_records: u64,
+    element: &Element<P>,
+    frame: &impl Frame<P>,
+    home: Home,
+    edit_index: usize,
+    detail: &mut Option<Diagnostic>,
+    cx: &mut Cx,
+) -> Result<Option<(Record, Vec<Record>, String)>, Error> {
     let dxf = current.target == Target::Dxf;
     let needs_class = match &element.shape {
         Shape::Dimension(dimension)
@@ -634,12 +768,6 @@ pub(super) fn add_parts<P: Copy>(
     if !dxf && !current.born.since(b"AC1015") {
         return Ok(None);
     }
-    if plan.blocks.is_none() {
-        plan.blocks = Some(BlockIndex::new(current.db, current.charset, cx)?);
-    }
-    let Some(blocks) = plan.blocks.as_ref() else {
-        return Ok(None);
-    };
     let Some(model_rec) = super::add::symbol::model_record(current.db) else {
         return Ok(None);
     };
@@ -668,7 +796,7 @@ pub(super) fn add_parts<P: Copy>(
     let (anon_name, lower) = loop {
         let candidate = format!("{prefix}{number}");
         let lower = candidate.to_lowercase();
-        if !blocks.records.contains_key(&lower) && !plan.anon_names.contains(&lower) {
+        if !blocks.records.contains_key(&lower) && !anon_names.contains(&lower) {
             break (candidate, lower);
         }
         let Some(next_num) = number.checked_add(1) else {
@@ -685,12 +813,12 @@ pub(super) fn add_parts<P: Copy>(
 
     // 足す順番: [0] 寸法・表, [1] BLOCK_RECORD, [2] BLOCK, [3..] 部品, [末尾] ENDBLK
     let Some(anon_record_handle) = next
-        .checked_add(plan.added_records)
+        .checked_add(added_records)
         .and_then(|base| base.checked_add(1))
     else {
         return Ok(None);
     };
-    let Some(parts_base) = plan.added_records.checked_add(3) else {
+    let Some(parts_base) = added_records.checked_add(3) else {
         return Ok(None);
     };
     let place_ref = Ref::default();
@@ -815,7 +943,7 @@ pub(super) fn add_parts<P: Copy>(
         return Ok(None);
     };
     if next
-        .checked_add(plan.added_records)
+        .checked_add(added_records)
         .and_then(|first| first.checked_add(1))
         .and_then(|after_ent| after_ent.checked_add(total_extra))
         .and_then(|last| last.checked_add(1))
@@ -855,7 +983,7 @@ type BornPart = (&'static [u8], Vec<Value>, Vec<Record>, u64);
 
 #[allow(clippy::too_many_arguments)]
 fn add_dimension_parts<P: Copy>(
-    current: &Current<'_>,
+    current: &PartsCtx<'_>,
     blocks: &BlockIndex,
     dimension: &Dimension<P>,
     xdata: &[Value],
@@ -1366,7 +1494,7 @@ fn fits_standard_table<P>(
 
 #[allow(clippy::too_many_arguments)]
 fn add_table_parts<P: Copy>(
-    current: &Current<'_>,
+    current: &PartsCtx<'_>,
     blocks: &BlockIndex,
     table: &Table<P>,
     entity_head: &[Value],
@@ -1772,9 +1900,10 @@ fn apply_parts<P: Copy + PartialEq>(
         removals.extend(skip);
     }
 
+    let ctx = PartsCtx::from_current(current);
     let built = match (&was.shape, new_shape) {
         (Shape::Dimension(old_dim), Shape::Dimension(new_dim)) => plan_dimension(
-            current,
+            &ctx,
             blocks,
             object,
             old_dim,
@@ -1789,7 +1918,7 @@ fn apply_parts<P: Copy + PartialEq>(
             &was.source,
         )?,
         (Shape::Table(old_table), Shape::Table(new_table)) => plan_table(
-            current,
+            &ctx,
             blocks,
             object,
             old_table,
@@ -1829,10 +1958,10 @@ fn apply_parts<P: Copy + PartialEq>(
 }
 
 /// 書き直した図形の値・新しく足す匿名ブロックの部品・増えるレコード数
-type Rebuilt = (Vec<Value>, Vec<Record>, u64);
+pub(crate) type Rebuilt = (Vec<Value>, Vec<Record>, u64);
 
 /// DWG の ACAD_TABLE の挿入点だけを変える。セルの内容・書式・大きさ・向きは変えない。
-fn moved_table_values<P: Copy + PartialEq>(
+pub(crate) fn moved_table_values<P: Copy + PartialEq>(
     object: &Object,
     was: &Table<P>,
     table: &Table<P>,
@@ -1891,7 +2020,7 @@ struct DimParams {
 
 impl DimParams {
     fn resolve(
-        current: &Current<'_>,
+        current: &PartsCtx<'_>,
         blocks: &BlockIndex,
         object: &Object,
         style_name: &str,
@@ -1978,7 +2107,6 @@ impl DimParams {
             }))
         };
         let base_ends = current
-            .drawing
             .dimension_style(style_name)
             .map(|s| s.ends.clone())
             .unwrap_or([Arrowhead::Default, Arrowhead::Default]);
@@ -2122,8 +2250,8 @@ fn apply_dstyle_xdata(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn plan_dimension<P: Copy + PartialEq>(
-    current: &Current<'_>,
+pub(crate) fn plan_dimension<P: Copy + PartialEq>(
+    current: &PartsCtx<'_>,
     blocks: &BlockIndex,
     object: &Object,
     was: &Dimension<P>,
@@ -3020,8 +3148,8 @@ fn insert_after_codes(values: &mut Vec<Value>, value: Value, after: &[i16]) -> O
 
 /// `ACAD_TABLE` の書き直しと `*T<n>` の部品生成。DWG はセルの回転と未対応の書式を断る。
 #[allow(clippy::too_many_arguments)]
-fn plan_table<P: Copy + PartialEq>(
-    current: &Current<'_>,
+pub(crate) fn plan_table<P: Copy + PartialEq>(
+    current: &PartsCtx<'_>,
     blocks: &BlockIndex,
     object: &Object,
     was: &Table<P>,
