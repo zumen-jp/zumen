@@ -6126,4 +6126,186 @@ mod equivalence_tests {
             }
         }
     }
+
+    #[test]
+    fn p21_empty_base_layer_restyle_and_remove_on_added_layer_match_batch() {
+        let bytes = concat!(
+            "ISO-10303-21;\nHEADER;\n",
+            "FILE_DESCRIPTION(('SCADEC level2 AP202_mode'),'2;1');\n",
+            "FILE_SCHEMA(('ASSOCIATIVE_DRAUGHTING'));\nENDSEC;\nDATA;\n",
+            "#10=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n",
+            "#20=DRAUGHTING_PRE_DEFINED_COLOUR('black');\n",
+            "#30=DRAUGHTING_PRE_DEFINED_CURVE_FONT('continuous');\n",
+            "#40=LENGTH_MEASURE_WITH_UNIT(POSITIVE_LENGTH_MEASURE(0.25),#10);\n",
+            "#60=CURVE_STYLE(' ',#30,#40,#20);\n",
+            "#70=PRESENTATION_STYLE_ASSIGNMENT((#60));\n",
+            "#100=CARTESIAN_POINT(' ',(0.,0.));\n",
+            "#110=CARTESIAN_POINT(' ',(10.,0.));\n",
+            "#120=DIRECTION(' ',(1.,0.));\n",
+            "#130=VECTOR(' ',#120,10.);\n",
+            "#140=LINE(' ',#100,#130);\n",
+            "#150=TRIMMED_CURVE(' ',#140,(#100),(#110),.T.,.CARTESIAN.);\n",
+            "#160=ANNOTATION_CURVE_OCCURRENCE(' ',(#70),#150);\n",
+            "#170=ANNOTATION_CURVE_OCCURRENCE(' ',(#70),#150);\n",
+            "#900=PRESENTATION_LAYER_ASSIGNMENT('L1',' ',(#160));\n",
+            "#910=PRESENTATION_LAYER_ASSIGNMENT('L2',' ',(#170));\n",
+            "#950=DRAWING_SHEET_REVISION('A3_horizontal',(#160,#170),' ',' ');\n",
+            "ENDSEC;\nEND-ISO-10303-21;\n",
+        )
+        .as_bytes()
+        .to_vec();
+
+        let mut file = run(|cx| Sxf::read(&bytes, cx)).0.unwrap();
+        let mut live = run(|cx| SxfLive::open(&bytes, cx)).0.unwrap();
+        let mut snapshots = vec![(
+            run(|cx| live.drawing(cx)).0.unwrap(),
+            run(|cx| live.save(cx)).0.unwrap(),
+        )];
+
+        let apply_both = |live: &mut SxfLive,
+                          file: &mut SxfFile,
+                          snapshots: &mut Vec<(Drawing2D, Vec<u8>)>,
+                          changes: &Changes| {
+            let live_res = run(|cx| live.apply(changes, cx));
+            let batch_res = run(|cx| file.apply(changes, cx));
+            assert_eq!(live_res, batch_res);
+            live_res.0.unwrap();
+            let live_model = run(|cx| live.drawing(cx)).0.unwrap();
+            let batch_model = run(|cx| file.lift(cx)).0.unwrap();
+            assert_eq!(live_model, batch_model);
+            let live_saved = run(|cx| live.save(cx)).0.unwrap();
+            let mut batch_saved = Vec::new();
+            run(|cx| Sxf::write(file, &mut batch_saved, cx)).0.unwrap();
+            assert_eq!(live_saved, batch_saved);
+            snapshots.push((live_model, live_saved));
+        };
+
+        // 1. 新規レイヤ L3 を追加
+        let new_layer = Layer {
+            id: zumen_drawing::LayerId(0),
+            name: "L3".into(),
+            state: Some(zumen_drawing::LayerState {
+                visible: true,
+                printable: true,
+                editable: true,
+                frozen: false,
+            }),
+            style: None,
+            follows_placement: false,
+            description: None,
+            source: Ref::default(),
+        };
+        apply_both(
+            &mut live,
+            &mut file,
+            &mut snapshots,
+            &Changes {
+                edits: vec![Edit::AddLayer {
+                    layer: Box::new(new_layer),
+                }],
+                document: None,
+            },
+        );
+
+        // 2. 既存レイヤ L1 で唯一の要素 #160 を追加レイヤ L3 へ移動（L1 に補助点が入り、バッチと一致）
+        let target_160 = seen(&live, 160);
+        apply_both(
+            &mut live,
+            &mut file,
+            &mut snapshots,
+            &Changes {
+                edits: vec![Edit::Restyle {
+                    target: target_160,
+                    style: Restyle {
+                        layer: Some(zumen_drawing::LayerId(3)),
+                        ..Restyle::default()
+                    },
+                }],
+                document: None,
+            },
+        );
+
+        // 3. 追加レイヤ L3 上にある要素 #160 を削除（追加レイヤの並びから除かれ、バッチと一致）
+        let target_160_again = seen(&live, 160);
+        apply_both(
+            &mut live,
+            &mut file,
+            &mut snapshots,
+            &Changes {
+                edits: vec![Edit::Remove {
+                    target: target_160_again,
+                }],
+                document: None,
+            },
+        );
+
+        for snap in snapshots.iter().rev().skip(1) {
+            assert!(run(|cx| live.undo(cx)).0.unwrap());
+            assert_eq!(run(|cx| live.drawing(cx)).0.unwrap(), snap.0);
+            assert_eq!(run(|cx| live.save(cx)).0.unwrap(), snap.1);
+        }
+        assert_eq!(run(|cx| live.save(cx)).0.unwrap(), bytes);
+        for snap in snapshots.iter().skip(1) {
+            assert!(run(|cx| live.redo(cx)).0.unwrap());
+            assert_eq!(run(|cx| live.drawing(cx)).0.unwrap(), snap.0);
+            assert_eq!(run(|cx| live.save(cx)).0.unwrap(), snap.1);
+        }
+    }
+
+    #[test]
+    fn p21_reused_instance_id_is_garbage_collected_and_undoable() {
+        let bytes = p21_lines();
+        let mut file = run(|cx| Sxf::read(&bytes, cx)).0.unwrap();
+        let mut live = run(|cx| SxfLive::open(&bytes, cx)).0.unwrap();
+        let mut snapshots = vec![(
+            run(|cx| live.drawing(cx)).0.unwrap(),
+            run(|cx| live.save(cx)).0.unwrap(),
+        )];
+
+        // 色変更を繰り返して削除済みインスタンス番号が再利用された後でも、不要な CURVE_STYLE が漏れず回収され
+        // バッチ経路と 1 バイト一致し、undo / redo も完全復元できることを確かめる。
+        for color in [3_u32, 1, 4, 1] {
+            let target = seen(&live, 160);
+            let changes = Changes {
+                edits: vec![Edit::Restyle {
+                    target,
+                    style: Restyle {
+                        color: Some(Inherit::Own(zumen_drawing::Color {
+                            code: Some(zumen_drawing::ColorCode {
+                                system: zumen_drawing::ColorSystem::Sxf,
+                                value: color,
+                            }),
+                            rgb: None,
+                        })),
+                        ..Restyle::default()
+                    },
+                }],
+                document: None,
+            };
+            let live_res = run(|cx| live.apply(&changes, cx));
+            let batch_res = run(|cx| file.apply(&changes, cx));
+            assert_eq!(live_res, batch_res);
+            live_res.0.unwrap();
+            let live_model = run(|cx| live.drawing(cx)).0.unwrap();
+            let batch_model = run(|cx| file.lift(cx)).0.unwrap();
+            assert_eq!(live_model, batch_model);
+            let live_saved = run(|cx| live.save(cx)).0.unwrap();
+            let mut batch_saved = Vec::new();
+            run(|cx| Sxf::write(&file, &mut batch_saved, cx)).0.unwrap();
+            assert_eq!(live_saved, batch_saved);
+            snapshots.push((live_model, live_saved));
+        }
+
+        for snap in snapshots.iter().rev().skip(1) {
+            assert!(run(|cx| live.undo(cx)).0.unwrap());
+            assert_eq!(run(|cx| live.drawing(cx)).0.unwrap(), snap.0);
+            assert_eq!(run(|cx| live.save(cx)).0.unwrap(), snap.1);
+        }
+        assert_eq!(run(|cx| live.save(cx)).0.unwrap(), bytes);
+        for snap in snapshots.iter().skip(1) {
+            assert!(run(|cx| live.redo(cx)).0.unwrap());
+            assert_eq!(run(|cx| live.drawing(cx)).0.unwrap(), snap.0);
+            assert_eq!(run(|cx| live.save(cx)).0.unwrap(), snap.1);
+        }
+    }
 }

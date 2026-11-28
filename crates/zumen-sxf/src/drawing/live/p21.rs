@@ -116,16 +116,35 @@ impl InstanceIndex {
         true
     }
 
-    fn remove_exact(&mut self, id: u64, stmt: usize) {
+    fn set(&mut self, id: u64, stmt: Option<usize>) {
         if let Ok(idx) = usize::try_from(id)
             && let Some(slot) = self.dense.get_mut(idx)
-            && usize::try_from(*slot).ok() == Some(stmt)
         {
-            *slot = u32::MAX;
-            return;
+            match stmt {
+                Some(s) => {
+                    if let Ok(stmt_u32) = u32::try_from(s) {
+                        *slot = stmt_u32;
+                        self.sparse.remove(&id);
+                        return;
+                    }
+                    *slot = u32::MAX;
+                    self.sparse.insert(id, s);
+                    return;
+                }
+                None => {
+                    *slot = u32::MAX;
+                    self.sparse.remove(&id);
+                    return;
+                }
+            }
         }
-        if self.sparse.get(&id).copied() == Some(stmt) {
-            self.sparse.remove(&id);
+        match stmt {
+            Some(s) => {
+                self.sparse.insert(id, s);
+            }
+            None => {
+                self.sparse.remove(&id);
+            }
         }
     }
 
@@ -327,6 +346,8 @@ struct BornStmt {
     parsed_buf: Arc<[u8]>,
     record: Record,
     extra_leading_nl: bool,
+    /// `self.instances` をこの文で書き換えたときの直前の値（`undo` で戻すため）
+    prev_instance: Option<Option<usize>>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1276,7 +1297,6 @@ impl P21State {
             .codes
             .layers
             .get(usize::try_from(code.checked_sub(1)?).ok()?)?;
-        let mut pending: Vec<(Slot, StagedContainerOp)> = Vec::new();
         for &layer_ent in &self.codes.layers {
             let slot = self.slot(tx, layer_ent, "PRESENTATION_LAYER_ASSIGNMENT", 2)?;
             if !self.container_lists.contains_key(&slot) {
@@ -1297,18 +1317,19 @@ impl P21State {
                 continue;
             }
             let had = self.container_contains(tx, slot, id)?;
-            if layer_ent == target {
-                pending.push((slot, StagedContainerOp::MoveToEnd));
+            let op = if layer_ent == target {
+                StagedContainerOp::MoveToEnd
             } else if had {
-                pending.push((slot, StagedContainerOp::Remove));
-            }
-        }
-        for &(slot, op) in &pending {
+                StagedContainerOp::Remove
+            } else {
+                continue;
+            };
             tx.container_ops.insert((slot, id), op);
-        }
-        for &(slot, _) in &pending {
             if self.container_len_after(tx, slot)? == 0 {
-                return None;
+                // assigned_items は空にできない。バッチと同じく用紙に属さない点を残す
+                let point = self.alloc_point(tx, 0.0, 0.0)?;
+                tx.container_ops
+                    .insert((slot, point), StagedContainerOp::MoveToEnd);
             }
         }
         Some(())
@@ -1574,13 +1595,19 @@ impl P21State {
             if self.non_container_refs.get(id) > 0 {
                 return None;
             }
-            // 文書エンジンで足したレイヤの並びからは除かない
+            // 文書エンジンで足したレイヤの並びからも除く（空になる場合は非表示のみ許可＝バッチと同じ）
             for &layer_ent in &self.codes.layers {
                 if let Some(slot) = self.slot(tx, layer_ent, "PRESENTATION_LAYER_ASSIGNMENT", 2)
                     && !self.container_lists.contains_key(&slot)
-                    && self.small_list(tx, slot)?.contains(&id)
                 {
-                    return None;
+                    let mut list = self.small_list(tx, slot)?;
+                    if list.contains(&id) {
+                        list.retain(|item| *item != id);
+                        if list.is_empty() {
+                            return None;
+                        }
+                        tx.small_lists.insert(slot, list);
+                    }
                 }
             }
             let slots: Vec<Slot> = self
@@ -2108,15 +2135,23 @@ impl P21State {
                 return Err(Error::Rejected);
             }
             for (idx, ((id, body), record)) in tx.added.into_iter().zip(inst_records).enumerate() {
+                let stmt_idx = self.base_spans.len() + self.born_stmts.len();
+                let prev = self.instances.get(id);
+                let prev_instance =
+                    if prev.is_none() || prev.is_some_and(|old| self.removed.contains(&old)) {
+                        self.instances.set(id, Some(stmt_idx));
+                        Some(prev)
+                    } else {
+                        None
+                    };
                 let born = BornStmt {
                     id,
                     body,
                     parsed_buf: Arc::clone(&parsed_buf),
                     record,
                     extra_leading_nl: idx == 0 && tx.removed_last_alive,
+                    prev_instance,
                 };
-                let stmt_idx = self.base_spans.len() + self.born_stmts.len();
-                self.instances.insert_first(id, stmt_idx);
                 self.alive_id_counts.add(id);
                 self.note_stmt_aux_added(stmt_idx, &born.parsed_buf, &born.record);
                 self.born_stmts.push(born.clone());
@@ -2232,7 +2267,9 @@ impl P21State {
             if let Some(born) = self.born_stmts.pop() {
                 let stmt_idx = self.base_spans.len() + self.born_stmts.len();
                 self.note_stmt_aux_unadded(stmt_idx, &born.parsed_buf, &born.record);
-                self.instances.remove_exact(born.id, stmt_idx);
+                if let Some(prev) = born.prev_instance {
+                    self.instances.set(born.id, prev);
+                }
                 self.alive_id_counts.sub(born.id);
             }
         }
@@ -2241,7 +2278,9 @@ impl P21State {
     pub(super) fn reapply_patch(&mut self, patch: &P21Patch) {
         for born in &patch.added_stmts {
             let stmt_idx = self.base_spans.len() + self.born_stmts.len();
-            self.instances.insert_first(born.id, stmt_idx);
+            if born.prev_instance.is_some() {
+                self.instances.set(born.id, Some(stmt_idx));
+            }
             self.alive_id_counts.add(born.id);
             self.note_stmt_aux_added(stmt_idx, &born.parsed_buf, &born.record);
             self.born_stmts.push(born.clone());
