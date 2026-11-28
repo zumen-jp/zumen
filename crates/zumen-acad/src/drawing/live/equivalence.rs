@@ -5177,17 +5177,12 @@ fn dimension_and_acad_table_pure_diff_matches_sequential_apply() {
                 target: seen,
                 element: Box::new(Placed::Model(t_repl)),
             };
-            if fixture == "table-add-r2004.dwg" {
-                // R2004 でスタイルつきの表のセル書き換えは一括 apply と同じく断る
-                dwg.reject(replace_edit);
-            } else {
-                dwg.apply(replace_edit);
-                assert_eq!(
-                    dwg.live.journal.last_is_fast(),
-                    Some(true),
-                    "{fixture} add->replace"
-                );
-            }
+            dwg.apply(replace_edit);
+            assert_eq!(
+                dwg.live.journal.last_is_fast(),
+                Some(true),
+                "{fixture} add->replace"
+            );
         }
     }
 }

@@ -7,6 +7,7 @@
 | [samples.lsp](samples.lsp) | 主題ごとに図面を描き、各バージョンの DWG と ASCII DXF に保存するスクリプト |
 | [make.sh](make.sh) | SSH 先の Windows で `accoreconsole` を流し、`samples/dwg/` に回収する |
 | [run.ps1](run.ps1) | Windows 側で `accoreconsole` を時間制限つきで動かす補助スクリプト |
+| [check924/README.md](check924/README.md) | 寸法・弧長寸法・表の連続書き戻しを `accoreconsole` で校正するスクリプトと記録（#924） |
 
 ## 注意
 

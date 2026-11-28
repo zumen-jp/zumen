@@ -1422,6 +1422,75 @@ fn standard_table_margin(db: &AcadDb, style: &Object) -> Option<f64> {
     Some(*margin)
 }
 
+/// DWG の表の部品（`*T<n>`）を作り直してよいか調べ、標準表スタイルの余白（R2010 以降の `Standard`）を返す。
+/// 未対応の書式（表本体または表スタイル）があるときは `None`。
+fn dwg_table_rebuild_margin(db: &AcadDb, born: &Born, object: &Object) -> Option<Option<f64>> {
+    if object
+        .first(crate::db::DWG_UNSUPPORTED_TABLE_FORMAT)
+        .is_some()
+    {
+        return None;
+    }
+    let marker = object
+        .values
+        .iter()
+        .position(|v| matches!(v.code, 342 | 11 | 90))?;
+    let style_handle = object
+        .values
+        .get(marker..)?
+        .iter()
+        .find(|v| v.code == 342)
+        .and_then(|v| match v.data {
+            Data::Handle(handle) if handle != 0 => Some(handle),
+            _ => None,
+        });
+    let Some(handle) = style_handle else {
+        return Some(None);
+    };
+    let Some(style) = db.get(handle).filter(|s| s.kind == b"TABLESTYLE") else {
+        return Some(None);
+    };
+    if !crate::drawing::acad_table::unsupported_dwg_table_style(style) {
+        return Some(None);
+    }
+    if born.since(b"AC1024")
+        && let Some(margin) = standard_table_margin(db, style)
+    {
+        return Some(Some(margin));
+    }
+    None
+}
+
+/// 旧版 DWG（R2000・R2004）の表スタイルが、塗り・非表示枠・独自枠色/線幅を持たないか確かめる。
+fn legacy_dwg_table_formats_supported(formats: &zumen_drawing::TableFormats) -> bool {
+    let row_ok = |fmt: &zumen_drawing::CellFormat| {
+        if fmt.fill == Some(true) {
+            return false;
+        }
+        let borders = [
+            &fmt.borders.top,
+            &fmt.borders.right,
+            &fmt.borders.bottom,
+            &fmt.borders.left,
+            &fmt.borders.horizontal,
+            &fmt.borders.vertical,
+        ];
+        borders.iter().all(|border| {
+            border.visible != Some(false)
+                && matches!(border.color, None | Some(Inherit::Block | Inherit::Layer))
+                && matches!(
+                    border.weight,
+                    None | Some(
+                        Inherit::Block
+                            | Inherit::Layer
+                            | Inherit::Own(zumen_drawing::LineWeight::Default)
+                    )
+                )
+        })
+    };
+    row_ok(&formats.title_format) && row_ok(&formats.header_format) && row_ok(&formats.data_format)
+}
+
 /// 折り返しや高さの自動拡張を必要とする表を固定した行高で書かない。
 /// Arial・幅倍率 1 の自作図面で調べた 1 行の英数・和文を扱う。文字幅の上限には実測値より大きい 2 倍を使う。
 fn fits_standard_table<P>(
@@ -1437,7 +1506,6 @@ fn fits_standard_table<P>(
         .map(|width| frame.length(width))
         .collect::<Option<Vec<_>>>()?;
     let cols = widths.len();
-    let all_width: f64 = widths.iter().sum();
     for (row, cells) in table.cells.chunks(cols).enumerate() {
         let style = match row {
             0 => &formats.title_format,
@@ -1456,11 +1524,10 @@ fn fits_standard_table<P>(
             if cell.covered {
                 continue;
             }
-            let available_width = if row == 0 {
-                all_width
-            } else {
-                *widths.get(col)?
-            } - 2.0 * margin;
+            let span = usize::try_from(cell.span[0].max(1)).ok()?;
+            let end_col = col.checked_add(span)?.min(cols);
+            let cell_width: f64 = widths.get(col..end_col)?.iter().sum();
+            let available_width = cell_width - 2.0 * margin;
             if available_width < height {
                 return refuse(
                     detail,
@@ -1844,7 +1911,7 @@ fn apply_parts<P: Copy + PartialEq>(
             plan.replaced.push((position, values));
             return Ok(Some(()));
         }
-        if crate::drawing::acad_table::has_unsupported_dwg_table_format(current.db, object) {
+        if dwg_table_rebuild_margin(current.db, current.born, object).is_none() {
             return Ok(None);
         }
     }
@@ -3162,18 +3229,29 @@ pub(crate) fn plan_table<P: Copy + PartialEq>(
     place: &Ref,
 ) -> Result<Option<Rebuilt>, Error> {
     let dwg = matches!(current.target, Target::Dwg(_));
+    let mut margin = None;
     if dwg {
         let legacy = !current.born.since(b"AC1024");
         if current.born.since(b"AC1021") && legacy {
             return Ok(None);
         }
-        if legacy && (was.style.is_some() || was.formats.is_some()) {
+        let Some(resolved_margin) = dwg_table_rebuild_margin(current.db, current.born, object)
+        else {
             return Ok(None);
+        };
+        margin = resolved_margin;
+        if legacy {
+            match (was.style.is_some(), was.formats.as_deref()) {
+                (false, None) => {}
+                (true, Some(formats)) if legacy_dwg_table_formats_supported(formats) => {}
+                _ => return Ok(None),
+            }
         }
         if was.cells.iter().zip(&table.cells).any(|(old, new)| {
             old.rotation != 0.0
                 || new.rotation != 0.0
                 || (legacy && (old.value.is_some() || old.format != Default::default()))
+                || (margin.is_some() && old.format != Default::default())
         }) {
             return Ok(None);
         }
@@ -3188,6 +3266,11 @@ pub(crate) fn plan_table<P: Copy + PartialEq>(
     {
         return Ok(None);
     }
+    if let Some(m) = margin
+        && fits_standard_table(table, frame, m, &mut None).is_none()
+    {
+        return Ok(None);
+    }
     let Some(values) = update_table_values(object, was, table, frame, current.encoder) else {
         return Ok(None);
     };
@@ -3197,7 +3280,7 @@ pub(crate) fn plan_table<P: Copy + PartialEq>(
         table,
         frame,
         default_height,
-        None,
+        margin,
         record_handle,
         base_index,
         new_block,

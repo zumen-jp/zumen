@@ -74,6 +74,8 @@ cargo run -p zumen-conformance -- --write
 
 `apply_styled_dwg_table.json` は、R2010・R2013・R2018 で表スタイルと文字スタイルを参照する別の入力です。位置の変更と、幅の変更・予算停止の原子性を照らします。参照の保持は Rust の試験と ACadSharp でも確かめます。
 
+`apply_dim_table_chain.json` は、DXF（R2018・R2000）と DWG（R2004 新規表 `table-add-r2004.dwg`・R2018 Standard 表題結合表 `table-title-standard-r2018.dwg`・R2018 弧長寸法 `zumen-arcdim-r2018.dwg`）で、寸法・弧長寸法・表の `add` → `replace` → 剛体 `transform` の連続往復、未対応版の拒否、作業量予算停止の原子性をネイティブと wasm で照らします（#924）。AutoCAD での監査と値の照合は `xtask/autocad/check924/verify.py` で別に行います。
+
 ### 管理 XML の変更
 
 `delivery_apply.json` は項目の更新と木の追加、符号化・BOM の 7 通り、DTD・名前空間・未変更の項目と元の入力の保持、`delivery_check` での参照とプロファイルの再照合を検査します。古いハッシュ、元の文書にない経路、書けない値、予算境界と停止後の再利用も含みます。`cargo run -p zumen-abi --example delivery_apply_case` で作り、`-- --check` で生成元との一致を検査します。XML 自体は [Python と Expat で別に照合](../../xtask/verify/README.md#管理-xml-の書き戻しを照らす)します。
