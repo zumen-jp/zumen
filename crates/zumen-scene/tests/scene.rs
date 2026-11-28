@@ -408,6 +408,228 @@ fn layout_viewports_scale_line_types_in_model_or_paper_units_before_clipping() {
 }
 
 #[test]
+fn viewport_line_types_handle_scaled_blocks_polylines_dots_and_collapse() {
+    use zumen_drawing::{
+        Affine, Axes, Element, ModelPoint, ModelSpace, PaperLength, PaperPoint, Polyline, Sheet,
+        SheetId, SheetItem, SpaceId, Style, Symbol, SymbolDefinition, SymbolKey, Vertex, View,
+        ViewLineTypes,
+    };
+
+    let sheet = SheetId(0);
+    let block_space = SpaceId(10);
+    let mut drawing = lift(&SHAPES[..9]);
+    drawing.line_types.push(LineType {
+        id: LineTypeId(90),
+        name: "DASH150".to_string(),
+        source: Default::default(),
+        definition: Some(LineTypeDefinition {
+            description: String::new(),
+            pattern: vec![150.0, -50.0],
+            basis: PatternBasis::Element,
+            marks: Vec::new(),
+        }),
+    });
+    drawing.line_types.push(LineType {
+        id: LineTypeId(91),
+        name: "DOT50".to_string(),
+        source: Default::default(),
+        definition: Some(LineTypeDefinition {
+            description: String::new(),
+            pattern: vec![0.0, -50.0],
+            basis: PatternBasis::Element,
+            marks: Vec::new(),
+        }),
+    });
+    let base_layer = drawing.spaces[0].elements[0].layer;
+    let base_style = drawing.spaces[0].elements[0].style;
+    let dash_style = |scale| Style {
+        line_type: Inherit::Own(LineTypeId(90)),
+        line_type_scale: scale,
+        ..base_style
+    };
+    let key = SymbolKey {
+        namespace: "acad".into(),
+        name: "B2".to_string(),
+    };
+    drawing.symbols.push(SymbolDefinition {
+        key: key.clone(),
+        base: None,
+        space: ModelSpace {
+            id: block_space,
+            unit: drawing.spaces[0].unit,
+            axes: Axes::EastNorth,
+            elements: vec![Element {
+                shape: Shape::Line {
+                    start: ModelPoint {
+                        space: block_space,
+                        x: 0.0,
+                        y: 0.0,
+                    },
+                    end: ModelPoint {
+                        space: block_space,
+                        x: 2500.0,
+                        y: 0.0,
+                    },
+                },
+                layer: drawing.spaces[0].elements[0].layer,
+                style: dash_style(1.0),
+                source: Default::default(),
+            }],
+            order: vec![0],
+        },
+        attributes: Vec::new(),
+        anonymous: false,
+        external: None,
+        source: Default::default(),
+    });
+    // 長さ 2500 mm の線を 2 倍（5000 mm）で配置したブロック（直接の 5000 mm の線と一致する）
+    drawing.spaces[0].elements = vec![Element {
+        shape: Shape::Symbol(Symbol {
+            key,
+            position: at(0.0, 0.0),
+            scale: [2.0, 2.0],
+            rotation: 0.0,
+            grid: None,
+            attributes: Vec::new(),
+            clip: None,
+        }),
+        layer: drawing.spaces[0].elements[0].layer,
+        style: dash_style(2.0),
+        source: Default::default(),
+    }];
+    drawing.spaces[0].order = vec![0];
+    let make_view = |scale| View {
+        space: MODEL,
+        sheet,
+        transform: Affine {
+            m: [scale, 0.0, 0.0, 0.0, scale, 0.0],
+        },
+        clip: [(0.0, -10.0), (128.0, -10.0), (128.0, 10.0), (0.0, 10.0)]
+            .map(|(x, y)| PaperPoint { sheet, x, y })
+            .to_vec(),
+        hidden_layers: Vec::new(),
+        paper_unit: Some(PaperLength(1.0)),
+        source: Default::default(),
+    };
+    drawing.sheets = vec![Sheet {
+        id: sheet,
+        name: None,
+        size: None,
+        source: Default::default(),
+        elements: Vec::new(),
+        views: vec![make_view(0.02), make_view(0.01)],
+        order: vec![SheetItem::View(0), SheetItem::View(1)],
+    }];
+    let line_lengths = |drawing: &Drawing2D, origin| {
+        let (scene, codes) = made(
+            drawing,
+            &Options {
+                origin,
+                tolerance: None,
+                print: true,
+                ..options()
+            },
+        );
+        assert!(codes.is_empty(), "{codes:?}");
+        Read(&scene.bytes)
+            .f32s(layout::LINE_XY)
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|xy| (xy[2] - xy[0]).abs())
+            .collect::<Vec<_>>()
+    };
+
+    // ブロックの尺度（2.0）と INSERT の 48（2.0）は内部要素の線種を拡大しない（AutoCAD 2027 照合）。
+    drawing.view_line_types = Some(ViewLineTypes::Paper);
+    drawing.line_type_scale = Some(0.02);
+    let vp50 = line_lengths(&drawing, Origin::View { sheet, view: 0 });
+    assert_eq!(vp50.len(), 26);
+    assert_eq!(vp50[0], 1.5);
+    assert_eq!(vp50[1], 3.0);
+    assert_eq!(vp50[25], 1.5);
+    let vp100 = line_lengths(&drawing, Origin::View { sheet, view: 1 });
+    assert_eq!(vp100.len(), 13);
+    assert_eq!(vp100[0], 2.5);
+    assert_eq!(vp100[1], 3.0);
+    assert_eq!(vp100[12], 2.5);
+
+    drawing.view_line_types = Some(ViewLineTypes::Model);
+    drawing.line_type_scale = Some(1.0);
+    let vp50_m = line_lengths(&drawing, Origin::View { sheet, view: 0 });
+    assert_eq!(vp50_m.len(), 26);
+    assert_eq!(vp50_m[0], 1.5);
+    let vp100_m = line_lengths(&drawing, Origin::View { sheet, view: 1 });
+    assert_eq!(vp100_m.len(), 26);
+    assert_eq!(vp100_m[0], 0.75);
+    // モデル空間自体は PSLTSCALE=0/1 で変わらない。
+    let model_m = line_lengths(&drawing, Origin::Space(MODEL));
+    drawing.view_line_types = Some(ViewLineTypes::Paper);
+    assert_eq!(line_lengths(&drawing, Origin::Space(MODEL)), model_m);
+    assert_eq!(model_m.len(), 26);
+    assert_eq!(model_m[0], 75.0);
+
+    // 1 周が許容差（0.02 mm）以下になると詰まって実線になる。
+    drawing.view_line_types = Some(ViewLineTypes::Paper);
+    drawing.line_type_scale = Some(0.0001); // 200 * 0.0001 = 0.02 mm <= PAPER_TOLERANCE
+    assert_eq!(
+        line_lengths(&drawing, Origin::View { sheet, view: 0 }),
+        [100.0]
+    );
+
+    // 折れ線の line_type_generation (PLINEGEN=0 vs 1): 1500+1500 mm（1:50 で 30+30 mm）。
+    let make_poly = |line_type_generation| Element {
+        shape: Shape::Polyline(Polyline {
+            vertices: [(0.0, 0.0), (1500.0, 0.0), (3000.0, 0.0)]
+                .map(|(x, y)| Vertex {
+                    point: at(x, y),
+                    bulge: 0.0,
+                })
+                .to_vec(),
+            closed: false,
+            width: None,
+            vertex_widths: Vec::new(),
+            line_type_generation,
+        }),
+        layer: base_layer,
+        style: dash_style(1.0),
+        source: Default::default(),
+    };
+    drawing.view_line_types = Some(ViewLineTypes::Model);
+    drawing.line_type_scale = Some(1.0);
+    drawing.spaces[0].elements = vec![make_poly(false)];
+    let g0 = line_lengths(&drawing, Origin::View { sheet, view: 0 });
+    assert_eq!(g0.len(), 16); // 各区間 8 本（両端 2.5 mm、内部 3.0 mm）
+    assert_eq!(g0[0], 2.5);
+    assert_eq!(g0[7], 2.5);
+    assert_eq!(g0[8], 2.5);
+    assert_eq!(g0[15], 2.5);
+
+    drawing.spaces[0].elements = vec![make_poly(true)];
+    let g1 = line_lengths(&drawing, Origin::View { sheet, view: 0 });
+    assert_eq!(g1.len(), 16); // 通し 60 mm（両端 1.5 mm、内部 3.0 mm）
+    assert_eq!(g1[0], 1.5);
+    assert_eq!(g1[15], 1.5);
+
+    // 点線種（[0, -50]）: 220 mm（1:50 で 4.4 mm、1 周 1.0 mm）は両端に点を置き 5 点になる。
+    drawing.spaces[0].elements = vec![Element {
+        shape: Shape::Line {
+            start: at(0.0, 0.0),
+            end: at(220.0, 0.0),
+        },
+        layer: base_layer,
+        style: Style {
+            line_type: Inherit::Own(LineTypeId(91)),
+            line_type_scale: 1.0,
+            ..dash_style(1.0)
+        },
+        source: Default::default(),
+    }];
+    let dots = line_lengths(&drawing, Origin::View { sheet, view: 0 });
+    assert_eq!(dots, [0.0, 0.0, 0.0, 0.0, 0.0]);
+}
+
+#[test]
 fn fills_solid_hatches_and_reports_what_it_does_not_draw() {
     let mut drawing = lift(&SHAPES[..9]);
     let mut hatch = drawing.spaces[0].elements[0].clone();

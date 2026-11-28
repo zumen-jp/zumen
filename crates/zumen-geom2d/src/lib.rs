@@ -781,11 +781,14 @@ pub fn period(pattern: &[f64]) -> f64 {
     pattern.iter().map(|v| v.abs()).sum()
 }
 
-/// 両端を同じ長さの線にそろえたときの、端の線の長さと間を入れる回数
+/// 両端を同じ長さの線または点にそろえたときの、端の長さと間を入れる回数
 #[derive(Clone, Copy, Debug)]
 pub struct DashFit {
     first: f64,
-    repeats: usize,
+    repeats: u64,
+    /// 先頭が点（長さ 0）で前後が間の線種なら真。余りを最初と最後の間へ等分し、両端に点を置く
+    dot_ends: bool,
+    gap_pad: f64,
 }
 
 /// 元の経路の長さに線種を合わせる。切り抜きの後の長さを使わない。
@@ -795,9 +798,42 @@ pub fn fit_dashes(length: f64, pattern: &[f64]) -> Option<DashFit> {
     if !length.is_finite() || length < 0.0 || dash < 0.0 || !period.is_finite() || period <= 0.0 {
         return None;
     }
+    let ratio = length / period;
+    if !ratio.is_finite() {
+        return None;
+    }
+    // 浮動小数の丸めで length / period が切り上がっても、length - count * period と整合させる。
+    let mut count = libm::floor(ratio);
+    let mut rem = length - count * period;
+    if rem < 0.0 {
+        if count > 0.0 {
+            count -= 1.0;
+            rem = (length - count * period).max(0.0);
+        } else {
+            rem = 0.0;
+        }
+    } else if rem >= period {
+        count += 1.0;
+        rem = (length - count * period).max(0.0);
+    }
+    let repeats = if count >= u64::MAX as f64 {
+        u64::MAX
+    } else {
+        count as u64
+    };
+    let dot_ends = dash == 0.0
+        && pattern.get(1).is_some_and(|v| *v < 0.0)
+        && pattern.last().is_some_and(|v| *v < 0.0);
+    let (first, gap_pad) = if dot_ends {
+        (0.0, rem * 0.5)
+    } else {
+        ((rem + dash) * 0.5, 0.0)
+    };
     Some(DashFit {
-        first: (length % period + dash) * 0.5,
-        repeats: (length / period) as usize,
+        first,
+        repeats,
+        dot_ends,
+        gap_pad,
     })
 }
 
@@ -807,7 +843,8 @@ pub fn dashes(points: &[Xy], pattern: &[f64]) -> Vec<Vec<Xy>> {
     dashes_with_fit(points, pattern, None)
 }
 
-/// 端をそろえるときは、1 周に満たない経路を実線にし、両端に余りを等分する。
+/// 端をそろえるときは、実線始まりなら 1 周に満たない経路を実線にし両端に余りを等分する。
+/// 点始まりなら両端に点を置き、余りを最初と最後の間へ等分する。
 pub fn dashes_with_fit(points: &[Xy], pattern: &[f64], fit: Option<DashFit>) -> Vec<Vec<Xy>> {
     let total = period(pattern);
     if pattern.is_empty()
@@ -815,8 +852,21 @@ pub fn dashes_with_fit(points: &[Xy], pattern: &[f64], fit: Option<DashFit>) -> 
         || total <= 0.0
         || !total.is_finite()
         || points.len() < 2
-        || fit.is_some_and(|fit| fit.repeats == 0)
     {
+        return vec![points.to_vec()];
+    }
+    if let Some(fit) = fit
+        && fit.repeats == 0
+    {
+        if fit.dot_ends
+            && let (Some(&first), Some(&last)) = (points.first(), points.last())
+        {
+            return if first == last {
+                vec![vec![first, first]]
+            } else {
+                vec![vec![first, first], vec![last, last]]
+            };
+        }
         return vec![points.to_vec()];
     }
     let mut out = Vec::new();
@@ -824,6 +874,10 @@ pub fn dashes_with_fit(points: &[Xy], pattern: &[f64], fit: Option<DashFit>) -> 
     let mut index = 0;
     let mut left = fit.map_or_else(|| pattern.first().map_or(0.0, |v| v.abs()), |fit| fit.first);
     let mut repeats = fit.map(|fit| fit.repeats);
+    let dot_ends = fit.is_some_and(|fit| fit.dot_ends);
+    let gap_pad = fit.map_or(0.0, |fit| fit.gap_pad);
+    let mut first_gap = dot_ends;
+    let last_index = pattern.len() - 1;
     let mut drawing = pattern.first().is_some_and(|v| *v >= 0.0);
     if drawing {
         current = points.first().map(|p| vec![*p]);
@@ -858,11 +912,23 @@ pub fn dashes_with_fit(points: &[Xy], pattern: &[f64], fit: Option<DashFit>) -> 
             let value = pattern.get(index).copied().unwrap_or(0.0);
             left = value.abs();
             drawing = value >= 0.0;
-            if index == 0
-                && let Some(repeats) = repeats.as_mut()
+            if dot_ends {
+                if index == 0
+                    && let Some(rem) = repeats.as_mut()
+                {
+                    *rem = rem.saturating_sub(1);
+                }
+                if repeats == Some(1) && index == last_index {
+                    left = f64::INFINITY;
+                } else if first_gap && index == 1 {
+                    left += gap_pad;
+                    first_gap = false;
+                }
+            } else if index == 0
+                && let Some(rem) = repeats.as_mut()
             {
-                *repeats = repeats.saturating_sub(1);
-                if *repeats == 0 {
+                *rem = rem.saturating_sub(1);
+                if *rem == 0 {
                     left = f64::INFINITY;
                 }
             }
@@ -871,7 +937,11 @@ pub fn dashes_with_fit(points: &[Xy], pattern: &[f64], fit: Option<DashFit>) -> 
             }
         }
     }
-    if let Some(line) = current
+    if dot_ends {
+        if let Some(&last) = points.last() {
+            out.push(vec![last, last]);
+        }
+    } else if let Some(line) = current
         && line.len() > 1
     {
         out.push(line);
@@ -1245,14 +1315,19 @@ pub fn starts_with_fit(
     if fit.is_some_and(|fit| fit.repeats == 0) {
         return Vec::new();
     }
+    let dot_ends = fit.is_some_and(|fit| fit.dot_ends);
     let shift = fit.map_or(0.0, |fit| {
-        fit.first - pattern.first().map_or(0.0, |dash| dash.abs())
+        if fit.dot_ends {
+            fit.gap_pad
+        } else {
+            fit.first - pattern.first().map_or(0.0, |dash| dash.abs())
+        }
     });
-    let mut next = if index == 0 { 0.0 } else { first + shift };
+    let anchor_zero = index == 0 || (dot_ends && index == 1);
+    let mut next = if anchor_zero { 0.0 } else { first + shift };
     let limit = fit.map_or(MAX_STEPS, |fit| {
-        fit.repeats
-            .saturating_add(usize::from(index == 0))
-            .min(MAX_STEPS)
+        let count = fit.repeats.saturating_add(u64::from(index == 0));
+        usize::try_from(count).unwrap_or(MAX_STEPS).min(MAX_STEPS)
     });
     let mut walked = 0.0;
     for pair in points.windows(2) {
@@ -1269,7 +1344,7 @@ pub fn starts_with_fit(
                 direction,
             ));
             next += total;
-            if index == 0 && out.len() == 1 {
+            if anchor_zero && out.len() == 1 {
                 next += shift;
             }
         }
@@ -1499,6 +1574,9 @@ mod tests {
         let pattern = [150.0, -50.0];
         for (length, count, edge) in [
             (170.0, 1, 170.0),
+            (199.0, 1, 199.0),
+            (200.0, 2, 75.0),
+            (201.0, 2, 75.5),
             (250.0, 2, 100.0),
             (5000.0, 26, 75.0),
             (5100.0, 26, 125.0),
@@ -1514,6 +1592,70 @@ mod tests {
                 for i in 1..count {
                     assert!((distance(lines[i - 1][1], lines[i][0]) - 50.0).abs() < 1e-9);
                 }
+            }
+        }
+        // 二進浮動小数の丸めで length / period が切り上がる境界でも両端の対称性と終端の実線を保つ。
+        for (length, pat) in [
+            (0.3_f64, [0.075, -0.025]),
+            (0.6_f64, [0.15, -0.05]),
+            (1.8_f64, [0.45, -0.15]),
+            (3.0_f64, [0.75, -0.25]),
+        ] {
+            let points = [[0.0, 0.0], [length, 0.0]];
+            let lines = dashes_with_fit(&points, &pat, fit_dashes(length, &pat));
+            assert!(lines.len() >= 2, "{length} {pat:?}");
+            let first = distance(lines[0][0], lines[0][1]);
+            let last = distance(lines.last().unwrap()[0], lines.last().unwrap()[1]);
+            assert!((first - last).abs() < 1e-12, "{length}: {first} vs {last}");
+            assert!(close(lines[0][0], [0.0, 0.0]));
+            assert!(close(*lines.last().unwrap().last().unwrap(), [length, 0.0]));
+            for pair in lines.windows(2) {
+                assert!(
+                    (distance(pair[0][1], pair[1][0]) - pat[1].abs()).abs() < 1e-12,
+                    "{length}"
+                );
+            }
+        }
+        // 複線種（長線・間・短線・間）でも両端を長線の長さでそろえる。
+        let center = [150.0, -50.0, 25.0, -50.0];
+        let lines = dashes_with_fit(
+            &[[0.0, 0.0], [5000.0, 0.0]],
+            &center,
+            fit_dashes(5000.0, &center),
+        );
+        assert_eq!(lines.len(), 37);
+        assert!((distance(lines[0][0], lines[0][1]) - 100.0).abs() < 1e-9);
+        assert!((distance(lines[1][0], lines[1][1]) - 25.0).abs() < 1e-9);
+        assert!((distance(lines[2][0], lines[2][1]) - 150.0).abs() < 1e-9);
+        assert!((distance(lines[36][0], lines[36][1]) - 100.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn fitted_dot_line_types_keep_dots_at_both_ends_and_pad_outer_gaps() {
+        let dot = [0.0, -50.0];
+        for (length, expected_gaps) in [
+            (40.0, vec![40.0]),
+            (50.0, vec![50.0]),
+            (100.0, vec![50.0, 50.0]),
+            (120.0, vec![60.0, 60.0]),
+            (220.0, vec![60.0, 50.0, 50.0, 60.0]),
+            (250.0, vec![50.0, 50.0, 50.0, 50.0, 50.0]),
+        ] {
+            let points = [[0.0, 0.0], [length, 0.0]];
+            let dots = dashes_with_fit(&points, &dot, fit_dashes(length, &dot));
+            assert_eq!(dots.len(), expected_gaps.len() + 1, "length={length}");
+            for d in &dots {
+                assert_eq!(d.len(), 2);
+                assert!(close(d[0], d[1]), "dot should have zero length: {d:?}");
+            }
+            assert!(close(dots[0][0], [0.0, 0.0]));
+            assert!(close(dots.last().unwrap()[0], [length, 0.0]));
+            for (pair, expected) in dots.windows(2).zip(&expected_gaps) {
+                let gap = distance(pair[0][0], pair[1][0]);
+                assert!(
+                    (gap - expected).abs() < 1e-9,
+                    "length={length}: got {gap}, expected {expected}"
+                );
             }
         }
     }

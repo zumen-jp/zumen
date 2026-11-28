@@ -176,6 +176,20 @@ fn viewport_line_type_mode_distinguishes_the_absent_header_from_zero_and_one() {
         let file = testkit::read::<Dxf>(source.as_bytes()).0.unwrap();
         let mut drawing = lift(&file);
         assert_eq!(drawing.view_line_types, Some(expected));
+        // 文書エンジン（AcadLive）経由でも同じ view_line_types を保持する。
+        let mut live_budget = Budget::default();
+        let mut live_diag = Diagnostics::new();
+        let live_cancel = CancelToken::new();
+        let mut live_cx = Cx::new(&mut live_budget, &mut live_diag, &live_cancel);
+        let live = zumen_acad::AcadLive::open_dxf(source.as_bytes(), &mut live_cx).unwrap();
+        let live_drawing = live.drawing(&mut live_cx).unwrap();
+        assert_eq!(live_drawing.view_line_types, Some(expected));
+        assert!(
+            !live_diag
+                .iter()
+                .any(|d| d.code() == codes::DXF_LIFT_INVALID),
+            "{live_diag:?}"
+        );
         drawing.line_type_scale = Some(0.125);
         let template = zumen_acad::NewDxfTemplate::new(&drawing);
         let new_file = testkit::read::<Dxf>(template.bytes()).0.unwrap();

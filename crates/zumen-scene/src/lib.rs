@@ -413,6 +413,7 @@ fn row<K: Ord + Clone>(seen: &mut BTreeMap<K, u32>, rows: &mut Vec<K>, key: K) -
 
 struct Builder<'d, 'c, 'x> {
     drawing: &'d Drawing2D,
+    current_view: Option<&'d zumen_drawing::View>,
     dimension_display: Option<DimensionDisplayIndex<'d>>,
     tolerance: f64,
     palette: &'d Palette,
@@ -450,6 +451,12 @@ impl<'d> WalkVisitor<'d> for Builder<'d, '_, '_> {
     }
     // 最初の走査で、表示しない要素の診断も含めて記録している。
     fn diagnostic(&mut self, _: Diagnostic) {}
+    fn enter_view(&mut self, view: &'d zumen_drawing::View) {
+        self.current_view = Some(view);
+    }
+    fn leave_view(&mut self) {
+        self.current_view = None;
+    }
     fn visit(&mut self, visit: VisitRef<'d, '_>) -> Result<(), (Stop, Ref)> {
         if if self.print {
             visit.printable
@@ -523,6 +530,7 @@ impl<'d, 'c, 'x> Builder<'d, 'c, 'x> {
     ) -> Self {
         Self {
             drawing,
+            current_view: None,
             dimension_display: None,
             tolerance,
             palette: &options.palette,
@@ -1224,7 +1232,13 @@ impl<'d, 'c, 'x> Builder<'d, 'c, 'x> {
             Item::ModelAttribute { .. } | Item::PaperAttribute { .. } => 1.0,
         };
         let document = self.drawing.line_type_scale.unwrap_or(1.0);
-        let scale = own * document * visit.line_type_basis_scale(self.drawing, definition.basis);
+        let scale = own
+            * document
+            * visit.line_type_basis_scale_in_view(
+                self.drawing,
+                definition.basis,
+                self.current_view,
+            );
         if !(scale.is_finite() && scale > 0.0) {
             return None;
         }
@@ -1277,6 +1291,34 @@ impl<'d, 'c, 'x> Builder<'d, 'c, 'x> {
             return Ok(());
         }
         // 膨らみのある区間ごとに点を作り、頂点の数に比例して増えるので、作る前に数える（#756）
+        let segment_count = if polyline.closed {
+            vertices.len()
+        } else {
+            vertices.len().saturating_sub(1)
+        };
+        if self.drawing.view_line_types.is_some()
+            && !polyline.line_type_generation
+            && segment_count > 1
+            && self.pattern(visit).is_some()
+        {
+            self.points(
+                geom::polyline_points(&vertices, polyline.closed, local)
+                    .saturating_add(segment_count as u64 - 1),
+                source,
+            )?;
+            let count = vertices.len();
+            for i in 0..segment_count {
+                let (Some(from), Some(to)) = (vertices.get(i), vertices.get((i + 1) % count))
+                else {
+                    continue;
+                };
+                let mut points = vec![from.0];
+                geom::bulge(from.0, to.0, from.1, local, &mut points);
+                let points = points.into_iter().map(|p| map(&t, p)).collect();
+                self.stroke(visit, points, unit, source)?;
+            }
+            return Ok(());
+        }
         self.points(
             geom::polyline_points(&vertices, polyline.closed, local),
             source,

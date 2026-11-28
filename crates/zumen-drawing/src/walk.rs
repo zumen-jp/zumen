@@ -154,9 +154,40 @@ impl<'a> VisitRef<'a, '_> {
             (
                 Some(view),
                 Some(crate::ViewLineTypes::Paper | crate::ViewLineTypes::DefaultPaper),
-            ) => scale / view,
+            ) if view.is_finite() && view > 0.0 => scale / view,
             _ => scale,
         }
+    }
+
+    /// 現在のビュー（あれば）を踏まえて、線種の長さの単位を起点の座標に直す倍率を求める。
+    /// AutoCAD 系の図面（[`Drawing2D::view_line_types`] が `Some`）では、記号の配置（INSERT）の
+    /// 倍率を線種へ掛けない。要素と文書の線種の倍率は含まない。
+    pub fn line_type_basis_scale_in_view(
+        &self,
+        drawing: &Drawing2D,
+        basis: crate::PatternBasis,
+        view: Option<&View>,
+    ) -> f64 {
+        if basis == crate::PatternBasis::Paper {
+            return 1.0;
+        }
+        if let Some(mode) = drawing.view_line_types {
+            return match view {
+                Some(view) => match mode {
+                    crate::ViewLineTypes::Paper | crate::ViewLineTypes::DefaultPaper => view
+                        .paper_unit
+                        .map(|unit| unit.0)
+                        .filter(|mm| mm.is_finite() && *mm > 0.0)
+                        .unwrap_or(1.0),
+                    crate::ViewLineTypes::Model => {
+                        let [a, b, _, d, e, _] = view.transform.m;
+                        (a * e - b * d).abs().sqrt()
+                    }
+                },
+                None => 1.0,
+            };
+        }
+        self.line_type_basis_scale(drawing, basis)
     }
 
     fn owned(&self) -> Visit<'a> {
@@ -185,6 +216,10 @@ pub trait WalkVisitor<'a> {
     fn diagnostic(&mut self, diagnostic: Diagnostic) {
         self.context().report(diagnostic);
     }
+    /// ビューの中へ入るときに呼ぶ
+    fn enter_view(&mut self, _view: &'a View) {}
+    /// ビューから出るときに呼ぶ
+    fn leave_view(&mut self) {}
     /// 要素を 1 つ受け取る。結果に残す量を、受け取り側で予算に数える
     fn visit(&mut self, visit: VisitRef<'a, '_>) -> Result<(), (Stop, Ref)>;
 }
@@ -552,8 +587,14 @@ impl<'a> Walker<'a, '_> {
                 .map_err(|s| (s, view.source.clone()))?;
             let mut frame = Frame::top(view.transform);
             let [a, b, _, d, e, _] = view.transform.m;
-            frame.view_scale =
-                Some((a * e - b * d).abs().sqrt() / view.paper_unit.map_or(1.0, |unit| unit.0));
+            let view_det = (a * e - b * d).abs().sqrt();
+            let unit = view
+                .paper_unit
+                .map(|unit| unit.0)
+                .filter(|mm| mm.is_finite() && *mm > 0.0)
+                .unwrap_or(1.0);
+            let ratio = view_det / unit;
+            frame.view_scale = (ratio.is_finite() && ratio > 0.0).then_some(ratio);
             if !view.clip.is_empty() {
                 frame.clips = Rc::from([Clipping {
                     polygon: view.clip.iter().map(|p| [p.x, p.y]).collect(),
@@ -564,7 +605,10 @@ impl<'a> Walker<'a, '_> {
             self.views.insert(key, frame.clone());
             frame
         };
-        self.space(space, &frame)
+        self.visitor.enter_view(view);
+        let result = self.space(space, &frame);
+        self.visitor.leave_view();
+        result
     }
 
     fn space(&mut self, space: &'a ModelSpace, frame: &Frame) -> Result<(), (Stop, Ref)> {
@@ -1776,5 +1820,164 @@ mod tests {
         let mut cx = Cx::new(&mut budget, &mut diag, &cancel);
         let (stop, _) = drawing.walk(Origin::Space(MODEL), &mut cx).unwrap_err();
         assert!(matches!(stop, Stop::Exceeded(_)));
+    }
+
+    #[test]
+    fn line_type_basis_scale_in_view_ignores_symbol_scale_for_acad_drawings() {
+        use crate::{PatternBasis, ViewLineTypes};
+
+        struct Probe<'a, 'c, 'x> {
+            drawing: &'a Drawing2D,
+            view: Option<&'a View>,
+            cx: &'c mut Cx<'x>,
+            scales: Vec<f64>,
+        }
+        impl<'a> WalkVisitor<'a> for Probe<'a, '_, '_> {
+            fn context(&mut self) -> Cx<'_> {
+                Cx::new(self.cx.budget, self.cx.diag, self.cx.cancel)
+            }
+            fn enter_view(&mut self, view: &'a View) {
+                self.view = Some(view);
+            }
+            fn leave_view(&mut self) {
+                self.view = None;
+            }
+            fn visit(&mut self, visit: VisitRef<'a, '_>) -> Result<(), (Stop, Ref)> {
+                if matches!(visit.item, Item::Model(el) if matches!(el.shape, Shape::Line { .. })) {
+                    self.scales.push(visit.line_type_basis_scale_in_view(
+                        self.drawing,
+                        PatternBasis::Element,
+                        self.view,
+                    ));
+                }
+                Ok(())
+            }
+        }
+
+        // nested() は scale=[2, 2] の配置の中に scale=[2, 2] の入れ子配置を持つ（合成倍率 4）。
+        let mut drawing = nested();
+        drawing.sheets.push(Sheet {
+            id: SHEET,
+            name: None,
+            size: None,
+            elements: Vec::new(),
+            views: vec![
+                View {
+                    space: MODEL,
+                    sheet: SHEET,
+                    transform: Affine {
+                        m: [0.02, 0.0, 0.0, 0.0, 0.02, 0.0],
+                    },
+                    clip: Vec::new(),
+                    hidden_layers: Vec::new(),
+                    paper_unit: Some(PaperLength(1.0)),
+                    source: Ref::default(),
+                },
+                View {
+                    space: MODEL,
+                    sheet: SHEET,
+                    transform: Affine {
+                        m: [0.02 * 25.4, 0.0, 0.0, 0.0, 0.02 * 25.4, 0.0],
+                    },
+                    clip: Vec::new(),
+                    hidden_layers: Vec::new(),
+                    paper_unit: Some(PaperLength(25.4)),
+                    source: Ref::default(),
+                },
+                // 無効な paper_unit でも NaN や無限大にならず 1.0 へ安全に倒れる。
+                View {
+                    space: MODEL,
+                    sheet: SHEET,
+                    transform: Affine {
+                        m: [0.01, 0.0, 0.0, 0.0, 0.01, 0.0],
+                    },
+                    clip: Vec::new(),
+                    hidden_layers: Vec::new(),
+                    paper_unit: Some(PaperLength(0.0)),
+                    source: Ref::default(),
+                },
+            ],
+            order: vec![SheetItem::View(0), SheetItem::View(1), SheetItem::View(2)],
+            source: Ref::default(),
+        });
+        let measure = |drawing: &Drawing2D, origin| {
+            let mut budget = Budget::default();
+            let mut diag = Diagnostics::new();
+            let cancel = CancelToken::new();
+            let mut cx = Cx::new(&mut budget, &mut diag, &cancel);
+            let mut probe = Probe {
+                drawing,
+                view: None,
+                cx: &mut cx,
+                scales: Vec::new(),
+            };
+            drawing.walk_to(origin, false, &mut probe).unwrap();
+            assert!(probe.view.is_none());
+            probe.scales
+        };
+        for mode in [ViewLineTypes::Paper, ViewLineTypes::DefaultPaper] {
+            drawing.view_line_types = Some(mode);
+            assert_eq!(
+                measure(
+                    &drawing,
+                    Origin::View {
+                        sheet: SHEET,
+                        view: 0
+                    }
+                ),
+                [1.0, 1.0]
+            );
+            assert_eq!(
+                measure(
+                    &drawing,
+                    Origin::View {
+                        sheet: SHEET,
+                        view: 1
+                    }
+                ),
+                [25.4, 25.4]
+            );
+            assert_eq!(
+                measure(
+                    &drawing,
+                    Origin::View {
+                        sheet: SHEET,
+                        view: 2
+                    }
+                ),
+                [1.0, 1.0]
+            );
+            assert_eq!(measure(&drawing, Origin::Space(MODEL)), [1.0, 1.0]);
+        }
+        drawing.view_line_types = Some(ViewLineTypes::Model);
+        assert_eq!(
+            measure(
+                &drawing,
+                Origin::View {
+                    sheet: SHEET,
+                    view: 0
+                }
+            ),
+            [0.02, 0.02]
+        );
+        let inch_model = measure(
+            &drawing,
+            Origin::View {
+                sheet: SHEET,
+                view: 1,
+            },
+        );
+        assert!((inch_model[0] - 0.02 * 25.4).abs() < 1e-12);
+        assert_eq!(measure(&drawing, Origin::Space(MODEL)), [1.0, 1.0]);
+        // AutoCAD 系でない図面（view_line_types = None）は従来の変換倍率を保つ。
+        drawing.view_line_types = None;
+        let non_acad = measure(
+            &drawing,
+            Origin::View {
+                sheet: SHEET,
+                view: 0,
+            },
+        );
+        assert!((non_acad[0] - 0.02 * 4.0).abs() < 1e-12);
     }
 }

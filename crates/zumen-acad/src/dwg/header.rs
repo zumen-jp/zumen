@@ -702,7 +702,17 @@ mod tests {
     /// バージョン `release` のヘッダーの変数のセクションを、読む側の並びどおりに作る。PDMODE・PDSIZE は `point`、INSUNITS は 4、
     /// 用紙空間の範囲は [`LIMITS`]。R2010 からは文字列とハンドルを別のストリームに書き、`high` なら大きさの後に上位の RL を
     /// 置く
-    fn section_of(release: Release, (mode, size): (i16, f64), high: bool) -> Vec<u8> {
+    fn section_of(release: Release, point: (i16, f64), high: bool) -> Vec<u8> {
+        section_with_line_types(release, point, high, false, 0.0)
+    }
+
+    fn section_with_line_types(
+        release: Release,
+        (mode, size): (i16, f64),
+        high: bool,
+        paper_line_types: bool,
+        line_type_scale: f64,
+    ) -> Vec<u8> {
         let split = release >= Release::R2007;
         let mut s = Streams {
             release,
@@ -718,9 +728,15 @@ mod tests {
             s.main.bb(0);
             s.main.bit(false);
         }
-        let (mut bs_seen, mut bd_seen) = (false, false);
+        let (mut b_seen, mut bs_seen, mut bd_seen) = (false, false, false);
         for &(field, count) in first_fields(release).unwrap() {
             match field {
+                B if !b_seen => {
+                    s.put(B, 7);
+                    s.main.bit(paper_line_types);
+                    s.put(B, count - 8);
+                    b_seen = true;
+                }
                 Bs if !bs_seen => {
                     s.put(Bs, 7);
                     s.main.bs(mode);
@@ -728,7 +744,8 @@ mod tests {
                     bs_seen = true;
                 }
                 Bd if !bd_seen && count == 21 => {
-                    s.put(Bd, 7);
+                    s.main.bd(line_type_scale);
+                    s.put(Bd, 6);
                     s.main.bd(size);
                     s.put(Bd, 13);
                     bd_seen = true;
@@ -877,6 +894,56 @@ mod tests {
                 ..Values::default()
             };
             assert!(set_values(&src, 0, release, values).is_none());
+        }
+    }
+
+    #[test]
+    fn line_type_header_variables_are_read_for_every_release() {
+        let releases = [
+            (Release::R2000, false),
+            (Release::R2004, false),
+            (Release::R2007, false),
+            (Release::R2010, false),
+            (Release::R2013, true),
+            (Release::R2018, false),
+        ];
+        for (release, high) in releases {
+            for (paper_line_types, line_type_scale) in [(false, 1.0), (true, 0.02)] {
+                let src = section_with_line_types(
+                    release,
+                    (3, 2.5),
+                    high,
+                    paper_line_types,
+                    line_type_scale,
+                );
+                let (found, diag) = read(&src, release);
+                assert!(diag.is_empty(), "{release:?} {paper_line_types}");
+                let found = found.unwrap();
+                assert_eq!(found.paper_line_types, paper_line_types, "{release:?}");
+                assert_eq!(found.line_type_scale, line_type_scale, "{release:?}");
+                assert_eq!(
+                    (found.paper, found.model, found.units, found.limits),
+                    (PAPER, MODEL, 4, LIMITS),
+                    "{release:?}"
+                );
+                // ほかのヘッダー変数を書き換えても PSLTSCALE と LTSCALE は保たれる。
+                let (_, edited) = set_values(
+                    &src,
+                    0,
+                    release,
+                    Values {
+                        point_mode: Some(35),
+                        point_size: Some(-7.5),
+                        ..Values::default()
+                    },
+                )
+                .unwrap();
+                let (reread, diag) = read(&edited, release);
+                assert!(diag.is_empty(), "{release:?}");
+                let reread = reread.unwrap();
+                assert_eq!(reread.paper_line_types, paper_line_types, "{release:?}");
+                assert_eq!(reread.line_type_scale, line_type_scale, "{release:?}");
+            }
         }
     }
 }
