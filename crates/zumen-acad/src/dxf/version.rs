@@ -231,6 +231,8 @@ impl R12Writer<'_, '_> {
 
     fn record(&mut self, index: usize, record: &Record, in_tables: bool) {
         let file = self.file;
+        let kind = file.kind(record);
+        let is_dimstyle = in_tables && kind == b"DIMSTYLE";
         let mut in_group = false;
         for tag in &record.tags {
             let value = file.value(tag);
@@ -241,10 +243,11 @@ impl R12Writer<'_, '_> {
             match tag.code {
                 102 => in_group = value.trim_ascii().starts_with(b"{"),
                 100 | 105 | 330 | 360 => {}
-                5 if in_tables => {}
-                code if !r12_code(code) => self.drop(
+                // DIMSTYLE の 5 はハンドルではなく矢印ブロック名（DIMBLK）なので残す（#174）
+                5 if in_tables && !is_dimstyle => {}
+                code if !r12_record_code(code, is_dimstyle) => self.drop(
                     Diagnostic::new(codes::DXF_GROUP_CODE_DROPPED)
-                        .with("kind", text(file.kind(record)))
+                        .with("kind", text(kind))
                         .with("code", i64::from(code)),
                     index,
                 ),
@@ -282,9 +285,14 @@ impl R12Writer<'_, '_> {
     }
 }
 
-/// R12 のグループ・コード（推定。docs/formats/dxf.md）
+/// R12 のグループ・コード（AutoCAD 2027 の R12 読み書きで確かめた。docs/formats/dxf.md）
 fn r12_code(code: i16) -> bool {
     matches!(code, 0..=79 | 210..=239 | 999 | 1000..=1071)
+}
+
+/// R12 のレコードで許すグループ・コード。DIMSTYLE は 140〜147・170〜178 も R12 の項目として保つ（#174）
+fn r12_record_code(code: i16, is_dimstyle: bool) -> bool {
+    r12_code(code) || (is_dimstyle && matches!(code, 140..=147 | 170..=178))
 }
 
 /// 最初のグループ・コード 2 の値（前後の空白を除く）

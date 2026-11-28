@@ -152,7 +152,9 @@ impl Lifter<'_> {
         Ok(())
     }
 
-    /// ペーパー空間のビューポート（DXF Reference「VIEWPORT」）。ねじれ・視点の向き・注視点のないものだけを扱う
+    /// ペーパー空間のビューポート（DXF Reference「VIEWPORT」）。ねじれ・視点の向きが既定のものを扱う。
+    /// 視点の向きが (0, 0, 1) でねじれ 0 のとき、ビューの中心は注視点（17・27）に 12・22 を足した
+    /// 実寸座標になる（AutoCAD 2027 の印刷結果で校正、#174）。Z の注視点（37）は有限性だけを確かめる
     pub(super) fn view(&self, object: &Object, mm: f64, source: Ref) -> Lifted<View> {
         let kind = object.kind.as_slice();
         let real = |code: i16, default: Option<f64>| self.real(object, code, default);
@@ -167,20 +169,20 @@ impl Lifter<'_> {
         {
             return Err(unsupported(16));
         }
-        if [
+        let [tx, ty, _tz] = [
             real(17, Some(0.0))?,
             real(27, Some(0.0))?,
             real(37, Some(0.0))?,
-        ] != [0.0; 3]
-        {
-            return Err(unsupported(17));
-        }
+        ];
         if real(51, Some(0.0))? != 0.0 {
             return Err(unsupported(51));
         }
         let [px, py] = [real(10, None)?, real(20, None)?];
         let [width, height] = [real(40, None)?, real(41, None)?];
-        let [vx, vy] = [real(12, Some(0.0))?, real(22, Some(0.0))?];
+        let [vx, vy] = [
+            finite(kind, 12, real(12, Some(0.0))? + tx)?,
+            finite(kind, 22, real(22, Some(0.0))? + ty)?,
+        ];
         let view_height = real(45, None)?;
         for (code, value) in [(40, width), (41, height), (45, view_height)] {
             if value <= 0.0 {
