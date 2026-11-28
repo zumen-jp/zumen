@@ -1,0 +1,30 @@
+[package]
+name = "zumen-wasm-component"
+description = "zumen の API の WebAssembly Component Model（WIT）試作実装"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+name = "zumen_wasm_component"
+crate-type = ["cdylib", "rlib"]
+
+# zumen-abi と同じモジュール分割 feature を引き継ぐ（決定 0013・0221）
+[features]
+default = ["drawing", "bim", "civil", "pointcloud"]
+drawing = ["zumen-abi/drawing"]
+bim = ["zumen-abi/bim"]
+civil = ["zumen-abi/civil"]
+pointcloud = ["zumen-abi/pointcloud"]
+plugin = ["zumen-abi/plugin"]
+
+[dependencies]
+# WIT 定義（wit/zumen.wit）から Rust のゲストバインディングを生成する（Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT）
+wit-bindgen = { version = "0.63.0", default-features = false, features = ["macros", "realloc", "std"] }
+zumen-abi = { path = "../zumen-abi", default-features = false }
+zumen-base = { path = "../zumen-base" }
+
+[lints]
+workspace = true

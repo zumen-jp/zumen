@@ -33,6 +33,7 @@ mod scene3d;
 mod schema;
 mod swift;
 mod vba;
+mod wit;
 // 適合テストと同じ SHA-256 を使う
 #[path = "../../bindings/conformance/src/sha256.rs"]
 mod sha256;
@@ -257,6 +258,7 @@ fn codegen(mode: Mode) -> Result<(), String> {
             vba::OUTPUT,
             vba::render(PACKAGE_VERSION, &boundary, &scene)?,
         ),
+        (wit::OUTPUT, wit::render(&boundary)?),
         (JS_MESSAGES, javascript::render_types(&schema)),
         (
             JS_CONSTANTS,

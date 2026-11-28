@@ -1,0 +1,75 @@
+// 生成したファイル。手で直さない。
+// 元は schema/boundary.toml で、`cargo xtask codegen` で作り直す。
+//
+// zumen の API（WebAssembly Component Model の WIT 定義、決定 0011・0012・#948）。
+//
+// - 外部の WIT パッケージ（wit/deps）と WASI への import を持たない自己完結の定義
+// - ABI のメジャーバージョン: 1（スキーマのメジャーバージョン: 1）
+// - 要求 JSON・入力名・設定も list<u8> で受け渡し、不正な UTF-8 を含む適合テストと決定性を保つ
+// - コアモジュール専用のメモリ管理関数（zm_push_owned・zm_free・zm_alloc・zm_dealloc）は Canonical ABI に置き換える
+// - ネイティブ専用の関数（zm_take_arrow）は対象外とする
+
+package zumen:abi@1.0.0;
+
+/// API の型と関数（schema/boundary.toml から生成）
+interface boundary {
+    /// 状態コード。理由は応答の診断で返す
+    enum status {
+        /// 成功した
+        ok,
+        /// 操作が失敗した。応答に error の診断がある
+        failed,
+        /// 引数が使えない（NULL、長さが合わない、使えない名前など）。応答は書かない
+        invalid,
+        /// 別のスレッドが、同じセッションを使っている
+        busy,
+        /// コアの不具合で止まった。セッションは閉じるしかない
+        panicked,
+    }
+
+    /// 状態コードと、コアが返したバイト列の組
+    record reply {
+        /// 状態コード
+        status: status,
+        /// コアが返したバイト列。応答や結果を書かない状態では none
+        data: option<list<u8>>,
+    }
+
+    /// ABI のメジャーバージョンを返す。この関数の形は変えない
+    abi-version: func() -> u32;
+
+    /// セッション。中身はコアだけが知る
+    resource session {
+        /// セッションを作る。設定は JSON（schema/messages.json の session_options）で渡す
+        ///
+        /// options: 設定の JSON（UTF-8）。長さが 0 なら既定の設定
+        new: static func(options: list<u8>) -> result<session, status>;
+
+        /// 名前のついた入力に、バイト列を足す。同じ名前で何回か呼ぶと、後ろに足していく
+        ///
+        /// name: 入力の名前（UTF-8）。/ で区切った相対の名前で、空の部分・.・..・\・:・NUL を含まない
+        /// data: 足すバイト列。呼び出しの間だけ借りる
+        push: func(name: list<u8>, data: list<u8>) -> status;
+
+        /// 要求のメッセージを渡し、応答のメッセージを受け取る。前の呼び出しのバイナリの結果は、ここで捨てる
+        ///
+        /// request: 要求の JSON（UTF-8）
+        call: func(request: list<u8>) -> reply;
+
+        /// 直前の zm_call が作ったバイナリの結果を取り出す。取り出したものは、セッションを閉じたあとも使える
+        ///
+        /// blob: 応答の blobs にある番号
+        take: func(blob: u32) -> reply;
+
+        /// 動いている呼び出しを止める。どのスレッドからも呼べる。動いている呼び出しがなければ、何もしない
+        cancel: func();
+
+        /// セッションを閉じる。NULL なら何もしない。別のスレッドが使っている途中なら閉じない
+        close: func();
+    }
+}
+
+/// import を持たず、API だけを export する世界（全体版と分割モジュールで共通）
+world zumen {
+    export boundary;
+}

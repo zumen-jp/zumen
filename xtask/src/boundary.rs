@@ -393,7 +393,7 @@ fn rust_type(name: &str) -> &'static str {
     type_of(name).map_or("()", |(_, rust)| rust)
 }
 
-fn has_target(function: &Function, target: &str) -> bool {
+pub fn has_target(function: &Function, target: &str) -> bool {
     function.targets.iter().any(|t| t == target)
 }
 
