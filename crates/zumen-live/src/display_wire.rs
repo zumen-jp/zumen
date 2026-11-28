@@ -304,33 +304,106 @@ impl Encoder<'_, '_> {
 }
 
 fn valid_lengths(rows: &[u32; COLUMNS_V1]) -> bool {
-    let mut size = 0u64;
-    let mut previous = 0;
-    for (index, (&count, width)) in rows.iter().zip(WIDTHS).enumerate() {
-        if matches!(index, 0 | 3 | 6 | 9) {
-            previous = count;
-        }
-        if count != previous {
-            return false;
-        }
-        size += u64::from(count) * u64::from(width) * 4;
-    }
-    size <= MAX_PACKET_BYTES as u64
+    let [s0, s1, s2, a0, a1, a2, t0, t1, t2, i0, i1, i2, i3] = *rows;
+    let [
+        ws0,
+        ws1,
+        ws2,
+        wa0,
+        wa1,
+        wa2,
+        wt0,
+        wt1,
+        wt2,
+        wi0,
+        wi1,
+        wi2,
+        wi3,
+    ] = WIDTHS;
+    s0 == s1
+        && s0 == s2
+        && a0 == a1
+        && a0 == a2
+        && t0 == t1
+        && t0 == t2
+        && i0 == i1
+        && i0 == i2
+        && i0 == i3
+        && (u64::from(s0) * u64::from(ws0 + ws1 + ws2)
+            + u64::from(a0) * u64::from(wa0 + wa1 + wa2)
+            + u64::from(t0) * u64::from(wt0 + wt1 + wt2)
+            + u64::from(i0) * u64::from(wi0 + wi1 + wi2 + wi3))
+            * 4
+            <= MAX_PACKET_BYTES as u64
 }
 
 fn valid_lengths_v2(rows: &[u32; COLUMNS_V2]) -> bool {
-    let mut size = 0u64;
-    let mut previous = 0;
-    for (index, (&count, width)) in rows.iter().zip(WIDTHS_V2).enumerate() {
-        if matches!(index, 0 | 3 | 6 | 9 | 13 | 16) {
-            previous = count;
-        }
-        if count != previous {
-            return false;
-        }
-        size += u64::from(count) * u64::from(width) * 4;
-    }
-    size <= MAX_PACKET_BYTES as u64
+    let [
+        s0,
+        s1,
+        s2,
+        a0,
+        a1,
+        a2,
+        t0,
+        t1,
+        t2,
+        i0,
+        i1,
+        i2,
+        i3,
+        tr0,
+        tr1,
+        tr2,
+        g0,
+        g1,
+        g2,
+        g3,
+    ] = *rows;
+    let [
+        ws0,
+        ws1,
+        ws2,
+        wa0,
+        wa1,
+        wa2,
+        wt0,
+        wt1,
+        wt2,
+        wi0,
+        wi1,
+        wi2,
+        wi3,
+        wtr0,
+        wtr1,
+        wtr2,
+        wg0,
+        wg1,
+        wg2,
+        wg3,
+    ] = WIDTHS_V2;
+    s0 == s1
+        && s0 == s2
+        && a0 == a1
+        && a0 == a2
+        && t0 == t1
+        && t0 == t2
+        && i0 == i1
+        && i0 == i2
+        && i0 == i3
+        && tr0 == tr1
+        && tr0 == tr2
+        && g0 == g1
+        && g0 == g2
+        && g0 == g3
+        && (u64::from(s0) * u64::from(ws0 + ws1 + ws2)
+            + u64::from(a0) * u64::from(wa0 + wa1 + wa2)
+            + u64::from(t0) * u64::from(wt0 + wt1 + wt2)
+            + u64::from(i0) * u64::from(wi0 + wi1 + wi2 + wi3)
+            + u64::from(tr0) * u64::from(wtr0 + wtr1 + wtr2)
+            + u64::from(g0) * u64::from(wg0 + wg1 + wg2 + wg3))
+            * 4
+            <= MAX_PACKET_BYTES as u64
 }
 
 /// 版 1（基本 13 列）の全列または変更した塊を、予算検査後に 1 つのパケットへ写す。成功・失敗とも変更追跡を保つ。
