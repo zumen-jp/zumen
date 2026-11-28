@@ -186,6 +186,34 @@ python xtask/release/android_aar.py verify target/release-packages/zumen-android
 
 `verify` は ELF64 のアーキテクチャ一致と GLIBC 非混入、`AndroidManifest.xml` の `minSdkVersion="31"`、`classes.jar` のクラス集合、ライセンス本文と SBOM のハッシュ・依存グラフを照合します。エミュレーターでの実機検証は `sh bindings/java/android/run-aar.sh <AAR>` を使います。
 
+## conda-forge・Pyodide・vcpkg・Conan の配布レシピを作る
+
+科学計算・GIS・ブラウザー内 Python・C++ のエコシステム向けレシピは、それぞれの生成・検証スクリプトで決定的に作り、代表操作（`capabilities` と `scene.json`）の SHA-256 ハッシュ照合まで確かめます。自前チャネル・overlay port・自前レジストリの運用と上流提出の詳細は [配布レシピの手順](../../docs/release-recipes.md)にあります。
+
+```bash
+# conda-forge（既定は rattler-build 形式 recipe.yaml。--format all で meta.yaml も出力）
+python xtask/release/conda_forge.py generate --tag v<バージョン> --source-sha256 <SHA-256> --out target/conda-forge
+python xtask/release/conda_forge.py verify target/conda-forge/recipes/zumen --tag v<バージョン>
+python xtask/release/conda_forge.py verify-local target/conda-forge/recipes/zumen --prebuilt-library <共有ライブラリ> --conformance
+
+# Pyodide（純 Python wheel zumen_pyodide と @zumen-jp/zumen wasm 橋渡し検証）
+python xtask/release/pyodide.py build-wheel --out target/pyodide-wheels
+python xtask/release/pyodide.py verify-wheel target/pyodide-wheels/zumen_pyodide-<バージョン>-py3-none-any.whl
+python xtask/release/pyodide.py verify-wasm target/wasm32-unknown-unknown/release/zumen_abi1.wasm
+
+# vcpkg（ZumenConfig.cmake と整合する port。--git-tree で自前レジストリの versions/ も生成）
+python xtask/release/vcpkg.py generate --tag v<バージョン> --source-sha512 <SHA-512> --out target/vcpkg-registry
+python xtask/release/vcpkg.py verify target/vcpkg-registry/ports/zumen --tag v<バージョン>
+python xtask/release/vcpkg.py verify-cmake target/vcpkg-registry/ports/zumen --rid <rid> --library <共有ライブラリ> [--implib <implib>]
+
+# Conan 2.x（conanfile.py・conandata.yml・config.yml・test_package/）
+python xtask/release/conan.py generate --tag v<バージョン> --source-sha256 <SHA-256> --out target/conan-recipes
+python xtask/release/conan.py verify target/conan-recipes/recipes/zumen --tag v<バージョン>
+python xtask/release/conan.py verify-cmake target/conan-recipes/recipes/zumen --rid <rid> --library <共有ライブラリ> [--implib <implib>]
+```
+
+上流リポジトリ（`conda-forge/staged-recipes`・`microsoft/vcpkg`・`conan-io/conan-center-index`）への PR 提出、外部レジストリ・チャネル公開、`zumen_pyodide` wheel の公開、および `release.yml` の公開権限追加は、[利用者に頼むこと](../../docs/work.md#利用者に頼むこと)に従い利用者の承認後に実施します。
+
 ## 子プロセス用軽量 CLI の扱い
 
 `bindings/cli/Cargo.toml` では `default = ["http", "mcp"]` を定義し、`cargo build --release -p zumen-cli --no-default-features` で HTTP と MCP を外した `serve --stdio` 中心の軽量 CLI を作れます。公式の GitHub Release では引き続き 1 本の標準 CLI（`http`・`mcp` を含む）を配布し、別バイナリ配布を増やす必要がある場合は利用者の判断で確認します。

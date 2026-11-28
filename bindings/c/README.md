@@ -85,6 +85,10 @@ PKG_CONFIG_PATH=/path/to/zumen-c-<バージョン>-<rid>/lib/pkgconfig pkg-confi
 python xtask/release/c_package.py verify-cmake path/to/zumen-c-<バージョン>-<rid>.tar.gz
 ```
 
+### vcpkg と Conan 2.x から使う
+
+vcpkg の port（`xtask/release/vcpkg.py`）と Conan 2.x のレシピ（`xtask/release/conan.py`）も、上と同じ `find_package(Zumen CONFIG REQUIRED)` と `Zumen::zumen`（C11）・`Zumen::cpp`（C++17）・`pkg-config`（`zumen`）を提供します。レシピの生成・ローカル結合検証・自前レジストリ運用・上流提出の手順は [配布レシピの手順](../../docs/release-recipes.md)にまとめています。
+
 ## テスト
 
 この Cargo のパッケージ（`zumen-c`）はテストのためだけのもので、成果物には入りません。テストの C と C++ を、ヘッダーとラッパーで、警告を失敗にして組み立てます。

@@ -53,3 +53,22 @@ python3 bindings/python/tests/conformance.py target/debug/libzumen_abi1.so
 read_scene3d(session.take(response['result']['blob'])) で ZMS3 を読みます。scene.element_id(scene.instance_element(0)) から建物の要素 ID を引けます。columns と rows で型付きの列を読み、リトルエンディアンでは元の blob を共有します。
 
 同じ blob の 2D 用の読み手との混用はできません。列の配置・座標・単位・色・選択と検査範囲は [3D のシーンの契約](../../schema/README.md#3d-のシーンの契約)に従います。元の blob を共有する読み手の利用中は、そのバイト列を変更しません。
+
+## conda-forge と Pyodide
+
+- **conda-forge（ArcGIS Pro・conda 環境）**: `xtask/release/conda_forge.py` でソースビルド用の `recipe.yaml`（`rattler-build` 形式）および `meta.yaml`（`conda-build` 形式）を生成・検証できます。実行時の追加依存は不要です。
+- **Pyodide（ブラウザー内の Python）**: `zumen.pyodide`（`wrap_js`・`load_wasm`）は、JavaScript 側の `@zumen-jp/zumen`（wasm）または `WebAssembly.Instance` を橋渡しし、ネイティブ版と同じ `Session`・`ZumenError`・`read_scene`・`read_scene3d` で扱えます。Pyodide 向けの純 Python wheel（`zumen_pyodide-<バージョン>-py3-none-any.whl`）は `xtask/release/pyodide.py build-wheel` で生成します。
+
+```python
+from zumen import read_scene
+from zumen.pyodide import wrap_js
+
+z = wrap_js(js_zumen)  # @zumen-jp/zumen の load(...) が返した Zumen
+with z.open() as session:
+    session.push("a.dxf", dxf_bytes)
+    opened = session.call({"v": 1, "op": "open", "input": "a.dxf"})
+    scene = session.call({"v": 1, "op": "scene", "doc": opened["result"]["doc"], "from": "space/0"})
+    parsed = read_scene(session.take(scene["result"]["blob"]))
+```
+
+自前チャネル運用・Pyodide 導入例・上流提出の手順は [配布レシピの手順](../../docs/release-recipes.md)にまとめています。

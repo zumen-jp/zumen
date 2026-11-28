@@ -82,3 +82,14 @@ JavaScript のラッパーと表示部品は、`Object.hasOwn`・`Array.prototyp
 | Unity | 6 の LTS | .NET Standard 2.1 / .NET（64 bit プラットフォーム） |
 
 - 古いホストアプリ（.NET Framework 4.8 の AutoCAD・Revit 2024、Python 3.9 の Rhino 8・Dynamo 3.x、32 bit の Excel など）から使う場合は、同じ PC の 64 bit の CLI（`zumen serve --stdio` または `zumen serve --http`）を別プロセスとして呼びます（[Tier 3 の言語から使う](tier3.md)）。
+
+## 科学計算・ブラウザー Python・C++ 向けの配布レシピ
+
+PyPI・npm・GitHub Releases の公式配布に加えて、次のエコシステム向けの配布レシピと検証手順をリポジトリ内に備えています。上流リポジトリへの PR 提出と外部レジストリ公開は [利用者に頼むこと](work.md#利用者に頼むこと)に従い利用者の確認後に進めます（[手順の詳細](release-recipes.md)）。
+
+| エコシステム | 対象 | 構成 | 現状 |
+| --- | --- | --- | --- |
+| conda-forge | ArcGIS Pro 3.6 以降・conda 環境（Python 3.12 以降、64 bit） | ソースビルドレシピ（`recipe.yaml`・`meta.yaml`） | 生成・検証済み。自前チャネル運用可、上流 PR は利用者確認待ち |
+| Pyodide | ブラウザー内の Python（WebAssembly `simd128` 対応） | `@zumen-jp/zumen` wasm 橋渡し（`zumen.pyodide`）と純 Python wheel（`zumen_pyodide`） | wheel 生成・wasm 橋渡し検証済み。公開経路は利用者確認待ち |
+| vcpkg | C11・C++17（Windows x64・ARM64、Linux x64・arm64、macOS arm64、動的リンク） | `vcpkg.json`・`portfile.cmake`・`ZumenConfig.cmake`（`Zumen::zumen`・`Zumen::cpp`） | 生成・CMake 結合検証済み。overlay port・自前レジストリ可、上流 PR は利用者確認待ち |
+| Conan 2.x | C11・C++17（Windows x64・ARM64、Linux x64・arm64、macOS arm64、共有ライブラリ） | `conanfile.py`・`conandata.yml`・`test_package/`（`Zumen::zumen`・`Zumen::cpp`） | 生成・`test_package` 結合検証済み。自前リモート可、上流 PR は利用者確認待ち |
