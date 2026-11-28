@@ -46,6 +46,7 @@ CLI と C ABI の共有ライブラリは [GitHub Release](https://github.com/zu
 - 1 回だけ呼ぶなら、`zumen call --input <名前>=<ファイル> <要求の JSON のファイル>`。応答の JSON を標準出力に書き、終了コードが状態コードです。1 回が 1 つのセッションです。
 - 続けて呼ぶなら、`zumen serve --stdio` を子プロセスで起こし、1 行に 1 つの JSON-RPC 2.0 のメッセージを送ります。メソッドは `session_new`・`push`（`name` と `base64` か `text`）・`call`（`request` に要求の JSON の値）・`take`（`blob`）・`cancel` です。答えは `{"status": "ok", "response": "<応答の JSON の文字列>"}` の形で、id のない行は進み具合の通知です。
 - ネイティブのライブラリを読み込める言語は、セッションの設定を `{"v": 1, "engine": "process"}` にすると、同じ CLI を子プロセスで使えます（[CLI の使い方](../bindings/cli/README.md)）。
+- ホストアプリ（Revit・AutoCAD・Rhino・Grasshopper・Excel・Blender・QGIS・SketchUp・Unity・Web・Python）や Jw_cad 外部変形（`JWC_TEMP.TXT`）で `process` 形態を使う手順とサンプルは、[ホストアプリ連携例と Jw_cad 外部変形](examples.md)にまとめています。
 
 ## wasm（WASI）
 
@@ -83,7 +84,12 @@ wasmtime run target/wasm32-wasip1/release/zumen.wasm serve --stdio
 py -3 examples/tier3/autolisp/verify.py target/release/zumen.exe 'C:\Program Files\Autodesk\AutoCAD 2027\accoreconsole.exe'
 ```
 
-Windows x64 の AutoCAD 2027（26.0.118.0.0）と jq 1.8.2 で、改行を LF にそろえた出力が `expected.txt` と一致しました。
+Windows x64 の AutoCAD 2027（26.0.118.0.0）と jq 1.8.2 で、改行を LF にそろえた出力が `expected.txt` と一致しました。DXF 変換を含む応用例と .NET 連携は [examples/hosts/autocad](../examples/hosts/autocad/README.md) にあります。
+
+### SketchUp（Ruby）と Jw_cad 外部変形
+
+- SketchUp 2024 以降（Ruby 3.2）では、本体を保護するため Fiddle の直接呼び出しではなく `Open3.popen3` で `zumen serve --stdio` を起動する構成を推奨します（[examples/hosts/sketchup](../examples/hosts/sketchup/README.md)）。
+- Jw_cad の外部変形（`JWC_TEMP.TXT`・CP932・CRLF）から `zumen` CLI を呼ぶ補助スクリプトと自動テストは [examples/jwcad-ext](../examples/jwcad-ext/README.md) にあります。
 
 ### MATLAB
 
