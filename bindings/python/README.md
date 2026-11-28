@@ -49,6 +49,8 @@ python3 bindings/python/tests/conformance.py target/debug/libzumen_abi1.so
 
 `tests/arrow_table.py` は、`pyarrow` と `duckdb` を使い、全 5 op（`entities`・`tables`・`building_elements`・`pointcloud`・`deviation`）で `zm_take_arrow`（Arrow C Stream Interface）・`zm_take`（Arrow IPC・TSV）・JSON の一致と寿命・エラーを確かめます。
 
+`tests/parquet_export.py` は、同じ全 5 op と 0 行表について、`zm_take_arrow` と `zm_take`（Arrow IPC）から `pyarrow`・DuckDB 経由で Parquet ファイルを書き出して再読し、JSON の基準結果と全行・全列・型・NULL が一致することをネイティブと `process` エンジンの両方で確かめます。Parquet 変換の採否と手順は [表データの Parquet 書き出しの採否と利用手順](../../docs/parquet.md) にまとめています。
+
 `tests/conformance.py` は、[適合テスト](../conformance/README.md)の組をこのラッパーで流し、ハッシュの一覧が `hashes.txt` と一致することを確かめます。CI は、テストの行列（Linux x64・macOS arm64・Windows x64）で、Python 3.12 と最新を分けて流します。
 
 ## 3D のシーン
