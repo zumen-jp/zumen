@@ -296,6 +296,11 @@ public final class Messages {
         public DrawingDiffRequest asDrawingDiffRequest() {
             return "drawing_diff".equals(json.get("op")) ? new DrawingDiffRequest(json) : null;
         }
+
+        /** op が extract_tables の形なら、そのビュー。違えば null */
+        public ExtractTablesRequest asExtractTablesRequest() {
+            return "extract_tables".equals(json.get("op")) ? new ExtractTablesRequest(json) : null;
+        }
     }
 
     /** どの op の要求にも置けるフィールド */
@@ -3952,6 +3957,923 @@ public final class Messages {
         /** {@link #getDiscarded()} を書く。null ならフィールドを除く */
         public RegionsResult withDiscarded(List<RegionDiscard> value) {
             put("discarded", value);
+            return this;
+        }
+    }
+
+    /** 指定した空間・用紙・範囲から、明示的な表（ACAD_TABLE）と罫線表、および明示的な表題欄属性（SXF・ATTRIB）と罫線・文字による表題欄を構造化して抽出する。文書を変更しない。マイナーバージョン 123 から */
+    public static final class ExtractTablesRequest extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public ExtractTablesRequest(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static ExtractTablesRequest of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new ExtractTablesRequest(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public ExtractTablesRequest() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("op", "extract_tables");
+        }
+
+        /** メッセージのスキーマのメジャーバージョン。今は 1 */
+        public Long getV() {
+            return Json.read(json.get("v"), Json::integer);
+        }
+
+        /** {@link #getV()} を書く。null ならフィールドを除く */
+        public ExtractTablesRequest withV(Long value) {
+            put("v", value);
+            return this;
+        }
+
+        /** 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010） */
+        public Budget getBudget() {
+            return Json.read(json.get("budget"), Budget::of);
+        }
+
+        /** {@link #getBudget()} を書く。null ならフィールドを除く */
+        public ExtractTablesRequest withBudget(Budget value) {
+            put("budget", value);
+            return this;
+        }
+
+        /** 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010） */
+        public Boolean getPartial() {
+            return Json.read(json.get("partial"), Json::bool);
+        }
+
+        /** {@link #getPartial()} を書く。null ならフィールドを除く */
+        public ExtractTablesRequest withPartial(Boolean value) {
+            put("partial", value);
+            return this;
+        }
+
+        /** 診断ごとに返す場所の数。書かなければ 16（決定 0009） */
+        public Long getMaxPlaces() {
+            return Json.read(json.get("max_places"), Json::integer);
+        }
+
+        /** {@link #getMaxPlaces()} を書く。null ならフィールドを除く */
+        public ExtractTablesRequest withMaxPlaces(Long value) {
+            put("max_places", value);
+            return this;
+        }
+
+        /** 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010） */
+        public Long getTimeLimitMs() {
+            return Json.read(json.get("time_limit_ms"), Json::integer);
+        }
+
+        /** {@link #getTimeLimitMs()} を書く。null ならフィールドを除く */
+        public ExtractTablesRequest withTimeLimitMs(Long value) {
+            put("time_limit_ms", value);
+            return this;
+        }
+
+        /** op の名前 */
+        public String getOp() {
+            return Json.read(json.get("op"), Json::string);
+        }
+
+        /** {@link #getOp()} を書く。null ならフィールドを除く */
+        public ExtractTablesRequest withOp(String value) {
+            put("op", value);
+            return this;
+        }
+
+        /** 開いた文書の名前 */
+        public String getDoc() {
+            return Json.read(json.get("doc"), Json::string);
+        }
+
+        /** {@link #getDoc()} を書く。null ならフィールドを除く */
+        public ExtractTablesRequest withDoc(String value) {
+            put("doc", value);
+            return this;
+        }
+
+        /** 抽出する実寸の空間または用紙の公開 ID（space/0・sheet/0 など） */
+        public String getFrom() {
+            return Json.read(json.get("from"), Json::string);
+        }
+
+        /** {@link #getFrom()} を書く。null ならフィールドを除く */
+        public ExtractTablesRequest withFrom(String value) {
+            put("from", value);
+            return this;
+        }
+
+        /** 抽出する範囲 [min_x, min_y, max_x, max_y]。省略すると空間または用紙の全体 */
+        public List<Double> getRegion() {
+            return Json.read(json.get("region"), v0 -> Json.list(v0, Json::number));
+        }
+
+        /** {@link #getRegion()} を書く。null ならフィールドを除く */
+        public ExtractTablesRequest withRegion(List<Double> value) {
+            put("region", value);
+            return this;
+        }
+
+        /** 罫線の整列・接続・境界判定に使う許容差。空間または用紙の長さの単位で正の値。既定は 0.001。整数格子の間隔はこの 1/4 */
+        public Double getTolerance() {
+            return Json.read(json.get("tolerance"), Json::number);
+        }
+
+        /** {@link #getTolerance()} を書く。null ならフィールドを除く */
+        public ExtractTablesRequest withTolerance(Double value) {
+            put("tolerance", value);
+            return this;
+        }
+
+        /** 抽出する対象の種類（tables・title_blocks）。重複なし。省略すると両方を抽出する */
+        public List<String> getInclude() {
+            return Json.read(json.get("include"), v0 -> Json.list(v0, Json::string));
+        }
+
+        /** {@link #getInclude()} を書く。null ならフィールドを除く */
+        public ExtractTablesRequest withInclude(List<String> value) {
+            put("include", value);
+            return this;
+        }
+
+        /** 期待する元の文書のハッシュ。open の元のバイト列のハッシュと照合する */
+        public String getExpectedHash() {
+            return Json.read(json.get("expected_hash"), Json::string);
+        }
+
+        /** {@link #getExpectedHash()} を書く。null ならフィールドを除く */
+        public ExtractTablesRequest withExpectedHash(String value) {
+            put("expected_hash", value);
+            return this;
+        }
+
+        /** 結果の返し方。省略または json は応答の JSON の配列に返す。arrow または tsv を指定すると tables と title_blocks の配列は空にし、blobs に表一覧・セル一覧・表題欄項目一覧の 3 つの blob を登録して table_blobs に番号を返す */
+        public String getFormat() {
+            return Json.read(json.get("format"), Json::string);
+        }
+
+        /** {@link #getFormat()} を書く。null ならフィールドを除く */
+        public ExtractTablesRequest withFormat(String value) {
+            put("format", value);
+            return this;
+        }
+    }
+
+    /**
+     * extract_tables で抽出する対象の種類。tables は表、title_blocks は表題欄
+     *
+     * 列挙の値。知らない値も受け取る
+     */
+    public static final class TableExtractTarget {
+        private TableExtractTarget() {}
+
+        public static final String TABLES = "tables";
+
+        public static final String TITLE_BLOCKS = "title_blocks";
+    }
+
+    /**
+     * 抽出した表の由来。explicit は ACAD_TABLE などの明示的な表要素、ruled は直交する線分・折れ線と文字から幾何抽出した罫線表
+     *
+     * 列挙の値。知らない値も受け取る
+     */
+    public static final class ExtractedTableKind {
+        private ExtractedTableKind() {}
+
+        public static final String EXPLICIT = "explicit";
+
+        public static final String RULED = "ruled";
+    }
+
+    /**
+     * 抽出した表題欄の由来。sxf_attribute は SXF の図面表題欄属性、symbol_attribute は記号配置の明示的な属性（ATTRIB）、ruled は用紙枠・外枠・罫線格子と文字から幾何抽出した表題欄
+     *
+     * 列挙の値。知らない値も受け取る
+     */
+    public static final class ExtractedTitleBlockKind {
+        private ExtractedTitleBlockKind() {}
+
+        public static final String SXF_ATTRIBUTE = "sxf_attribute";
+
+        public static final String SYMBOL_ATTRIBUTE = "symbol_attribute";
+
+        public static final String RULED = "ruled";
+    }
+
+    /**
+     * 罫線表題欄が用紙枠または外枠のどの位置に接しているか
+     *
+     * 列挙の値。知らない値も受け取る
+     */
+    public static final class TitleBlockAnchor {
+        private TitleBlockAnchor() {}
+
+        public static final String BOTTOM_RIGHT = "bottom_right";
+
+        public static final String BOTTOM_LEFT = "bottom_left";
+
+        public static final String TOP_RIGHT = "top_right";
+
+        public static final String TOP_LEFT = "top_left";
+
+        public static final String BOTTOM = "bottom";
+
+        public static final String RIGHT = "right";
+
+        public static final String TOP = "top";
+
+        public static final String LEFT = "left";
+
+        public static final String FRAME = "frame";
+    }
+
+    /** 抽出した表の 1 セル。結合セルは左上の起点セルだけを返す */
+    public static final class ExtractedTableCell extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public ExtractedTableCell(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static ExtractedTableCell of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new ExtractedTableCell(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public ExtractedTableCell() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 0 始まりの行番号（上から下） */
+        public Long getRow() {
+            return Json.read(json.get("row"), Json::integer);
+        }
+
+        /** {@link #getRow()} を書く。null ならフィールドを除く */
+        public ExtractedTableCell withRow(Long value) {
+            put("row", value);
+            return this;
+        }
+
+        /** 0 始まりの列番号（左から右） */
+        public Long getColumn() {
+            return Json.read(json.get("column"), Json::integer);
+        }
+
+        /** {@link #getColumn()} を書く。null ならフィールドを除く */
+        public ExtractedTableCell withColumn(Long value) {
+            put("column", value);
+            return this;
+        }
+
+        /** 結合する行数 */
+        public Long getRowSpan() {
+            return Json.read(json.get("row_span"), Json::integer);
+        }
+
+        /** {@link #getRowSpan()} を書く。null ならフィールドを除く */
+        public ExtractedTableCell withRowSpan(Long value) {
+            put("row_span", value);
+            return this;
+        }
+
+        /** 結合する列数 */
+        public Long getColSpan() {
+            return Json.read(json.get("col_span"), Json::integer);
+        }
+
+        /** {@link #getColSpan()} を書く。null ならフィールドを除く */
+        public ExtractedTableCell withColSpan(Long value) {
+            put("col_span", value);
+            return this;
+        }
+
+        /** セル内の文字。翻訳しない。空欄は空文字列 */
+        public String getText() {
+            return Json.read(json.get("text"), Json::string);
+        }
+
+        /** {@link #getText()} を書く。null ならフィールドを除く */
+        public ExtractedTableCell withText(String value) {
+            put("text", value);
+            return this;
+        }
+
+        /** 明示的な表のセルが記号定義を指すときの記号名 */
+        public String getSymbol() {
+            return Json.read(json.get("symbol"), Json::string);
+        }
+
+        /** {@link #getSymbol()} を書く。null ならフィールドを除く */
+        public ExtractedTableCell withSymbol(String value) {
+            put("symbol", value);
+            return this;
+        }
+
+        /** セルの範囲 */
+        public Extent getBbox() {
+            return Json.read(json.get("bbox"), Extent::of);
+        }
+
+        /** {@link #getBbox()} を書く。null ならフィールドを除く */
+        public ExtractedTableCell withBbox(Extent value) {
+            put("bbox", value);
+            return this;
+        }
+
+        /** セル内の文字の元要素の公開 ID（読む順） */
+        public List<String> getTextElementIds() {
+            return Json.read(json.get("text_element_ids"), v0 -> Json.list(v0, Json::string));
+        }
+
+        /** {@link #getTextElementIds()} を書く。null ならフィールドを除く */
+        public ExtractedTableCell withTextElementIds(List<String> value) {
+            put("text_element_ids", value);
+            return this;
+        }
+
+        /** セルを囲む罫線または明示的な表の元要素の公開 ID（決定順） */
+        public List<String> getBorderElementIds() {
+            return Json.read(json.get("border_element_ids"), v0 -> Json.list(v0, Json::string));
+        }
+
+        /** {@link #getBorderElementIds()} を書く。null ならフィールドを除く */
+        public ExtractedTableCell withBorderElementIds(List<String> value) {
+            put("border_element_ids", value);
+            return this;
+        }
+
+        /** このセルを構成する元要素の出所（重複なし・決定順） */
+        public List<Source> getSources() {
+            return Json.read(json.get("sources"), v0 -> Json.list(v0, Source::of));
+        }
+
+        /** {@link #getSources()} を書く。null ならフィールドを除く */
+        public ExtractedTableCell withSources(List<Source> value) {
+            put("sources", value);
+            return this;
+        }
+    }
+
+    /** 抽出した 1 つの表 */
+    public static final class ExtractedTable extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public ExtractedTable(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static ExtractedTable of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new ExtractedTable(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public ExtractedTable() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 表の由来（明示的か罫線抽出か） */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public ExtractedTable withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** 明示的な表要素の公開 ID。罫線表は持たない */
+        public String getId() {
+            return Json.read(json.get("id"), Json::string);
+        }
+
+        /** {@link #getId()} を書く。null ならフィールドを除く */
+        public ExtractedTable withId(String value) {
+            put("id", value);
+            return this;
+        }
+
+        /** 行数 */
+        public Long getRows() {
+            return Json.read(json.get("rows"), Json::integer);
+        }
+
+        /** {@link #getRows()} を書く。null ならフィールドを除く */
+        public ExtractedTable withRows(Long value) {
+            put("rows", value);
+            return this;
+        }
+
+        /** 列数 */
+        public Long getColumns() {
+            return Json.read(json.get("columns"), Json::integer);
+        }
+
+        /** {@link #getColumns()} を書く。null ならフィールドを除く */
+        public ExtractedTable withColumns(Long value) {
+            put("columns", value);
+            return this;
+        }
+
+        /** 表の範囲 */
+        public Extent getBbox() {
+            return Json.read(json.get("bbox"), Extent::of);
+        }
+
+        /** {@link #getBbox()} を書く。null ならフィールドを除く */
+        public ExtractedTable withBbox(Extent value) {
+            put("bbox", value);
+            return this;
+        }
+
+        /** セルの一覧（row、column の昇順） */
+        public List<ExtractedTableCell> getCells() {
+            return Json.read(json.get("cells"), v0 -> Json.list(v0, ExtractedTableCell::of));
+        }
+
+        /** {@link #getCells()} を書く。null ならフィールドを除く */
+        public ExtractedTable withCells(List<ExtractedTableCell> value) {
+            put("cells", value);
+            return this;
+        }
+
+        /** この表を構成する全元要素の公開 ID（重複なし・決定順） */
+        public List<String> getElementIds() {
+            return Json.read(json.get("element_ids"), v0 -> Json.list(v0, Json::string));
+        }
+
+        /** {@link #getElementIds()} を書く。null ならフィールドを除く */
+        public ExtractedTable withElementIds(List<String> value) {
+            put("element_ids", value);
+            return this;
+        }
+
+        /** この表を構成する全元要素の出所（重複なし・決定順） */
+        public List<Source> getSources() {
+            return Json.read(json.get("sources"), v0 -> Json.list(v0, Source::of));
+        }
+
+        /** {@link #getSources()} を書く。null ならフィールドを除く */
+        public ExtractedTable withSources(List<Source> value) {
+            put("sources", value);
+            return this;
+        }
+    }
+
+    /** 抽出した表題欄の 1 項目 */
+    public static final class ExtractedTitleBlockItem extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public ExtractedTitleBlockItem(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static ExtractedTitleBlockItem of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new ExtractedTitleBlockItem(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public ExtractedTitleBlockItem() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 形式が明示する共通キー（SXF の表題欄属性のみ）。幾何抽出や ATTRIB から推測しない */
+        public String getKey() {
+            return Json.read(json.get("key"), Json::string);
+        }
+
+        /** {@link #getKey()} を書く。null ならフィールドを除く */
+        public ExtractedTitleBlockItem withKey(String value) {
+            put("key", value);
+            return this;
+        }
+
+        /** 元の項目名・属性タグ・見出しセルの文字。翻訳しない */
+        public String getLabel() {
+            return Json.read(json.get("label"), Json::string);
+        }
+
+        /** {@link #getLabel()} を書く。null ならフィールドを除く */
+        public ExtractedTitleBlockItem withLabel(String value) {
+            put("label", value);
+            return this;
+        }
+
+        /** 記号定義の属性定義が持つプロンプト（symbol_attribute で非空のときのみ） */
+        public String getPrompt() {
+            return Json.read(json.get("prompt"), Json::string);
+        }
+
+        /** {@link #getPrompt()} を書く。null ならフィールドを除く */
+        public ExtractedTitleBlockItem withPrompt(String value) {
+            put("prompt", value);
+            return this;
+        }
+
+        /** 値または幾何抽出の値候補。空欄は空文字列で推測しない */
+        public String getValue() {
+            return Json.read(json.get("value"), Json::string);
+        }
+
+        /** {@link #getValue()} を書く。null ならフィールドを除く */
+        public ExtractedTitleBlockItem withValue(String value) {
+            put("value", value);
+            return this;
+        }
+
+        /** 非表示属性であるか（symbol_attribute で非表示のときのみ true） */
+        public Boolean getHidden() {
+            return Json.read(json.get("hidden"), Json::bool);
+        }
+
+        /** {@link #getHidden()} を書く。null ならフィールドを除く */
+        public ExtractedTitleBlockItem withHidden(Boolean value) {
+            put("hidden", value);
+            return this;
+        }
+
+        /** 項目の位置範囲。SXF の属性など座標を持たない場合は省く */
+        public Extent getBbox() {
+            return Json.read(json.get("bbox"), Extent::of);
+        }
+
+        /** {@link #getBbox()} を書く。null ならフィールドを除く */
+        public ExtractedTitleBlockItem withBbox(Extent value) {
+            put("bbox", value);
+            return this;
+        }
+
+        /** 項目名・タグの元要素の公開 ID */
+        public List<String> getLabelElementIds() {
+            return Json.read(json.get("label_element_ids"), v0 -> Json.list(v0, Json::string));
+        }
+
+        /** {@link #getLabelElementIds()} を書く。null ならフィールドを除く */
+        public ExtractedTitleBlockItem withLabelElementIds(List<String> value) {
+            put("label_element_ids", value);
+            return this;
+        }
+
+        /** 値の元要素の公開 ID */
+        public List<String> getValueElementIds() {
+            return Json.read(json.get("value_element_ids"), v0 -> Json.list(v0, Json::string));
+        }
+
+        /** {@link #getValueElementIds()} を書く。null ならフィールドを除く */
+        public ExtractedTitleBlockItem withValueElementIds(List<String> value) {
+            put("value_element_ids", value);
+            return this;
+        }
+
+        /** この項目の元要素の出所（重複なし・決定順） */
+        public List<Source> getSources() {
+            return Json.read(json.get("sources"), v0 -> Json.list(v0, Source::of));
+        }
+
+        /** {@link #getSources()} を書く。null ならフィールドを除く */
+        public ExtractedTitleBlockItem withSources(List<Source> value) {
+            put("sources", value);
+            return this;
+        }
+    }
+
+    /** 抽出した 1 つの表題欄 */
+    public static final class ExtractedTitleBlock extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public ExtractedTitleBlock(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static ExtractedTitleBlock of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new ExtractedTitleBlock(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public ExtractedTitleBlock() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 表題欄の由来 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public ExtractedTitleBlock withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** 記号配置の公開 ID（symbol_attribute のみ） */
+        public String getId() {
+            return Json.read(json.get("id"), Json::string);
+        }
+
+        /** {@link #getId()} を書く。null ならフィールドを除く */
+        public ExtractedTitleBlock withId(String value) {
+            put("id", value);
+            return this;
+        }
+
+        /** 記号定義の名前（symbol_attribute のみ） */
+        public String getSymbolName() {
+            return Json.read(json.get("symbol_name"), Json::string);
+        }
+
+        /** {@link #getSymbolName()} を書く。null ならフィールドを除く */
+        public ExtractedTitleBlock withSymbolName(String value) {
+            put("symbol_name", value);
+            return this;
+        }
+
+        /** 罫線表題欄の元になった tables 内の 0 始まり位置 */
+        public Long getTableIndex() {
+            return Json.read(json.get("table_index"), Json::integer);
+        }
+
+        /** {@link #getTableIndex()} を書く。null ならフィールドを除く */
+        public ExtractedTitleBlock withTableIndex(Long value) {
+            put("table_index", value);
+            return this;
+        }
+
+        /** 用紙枠・外枠に対する表題欄の配置 */
+        public String getAnchor() {
+            return Json.read(json.get("anchor"), Json::string);
+        }
+
+        /** {@link #getAnchor()} を書く。null ならフィールドを除く */
+        public ExtractedTitleBlock withAnchor(String value) {
+            put("anchor", value);
+            return this;
+        }
+
+        /** 表題欄の範囲。SXF 属性は持たない */
+        public Extent getBbox() {
+            return Json.read(json.get("bbox"), Extent::of);
+        }
+
+        /** {@link #getBbox()} を書く。null ならフィールドを除く */
+        public ExtractedTitleBlock withBbox(Extent value) {
+            put("bbox", value);
+            return this;
+        }
+
+        /** 項目の一覧 */
+        public List<ExtractedTitleBlockItem> getItems() {
+            return Json.read(json.get("items"), v0 -> Json.list(v0, ExtractedTitleBlockItem::of));
+        }
+
+        /** {@link #getItems()} を書く。null ならフィールドを除く */
+        public ExtractedTitleBlock withItems(List<ExtractedTitleBlockItem> value) {
+            put("items", value);
+            return this;
+        }
+
+        /** この表題欄を構成する全元要素の公開 ID（重複なし・決定順） */
+        public List<String> getElementIds() {
+            return Json.read(json.get("element_ids"), v0 -> Json.list(v0, Json::string));
+        }
+
+        /** {@link #getElementIds()} を書く。null ならフィールドを除く */
+        public ExtractedTitleBlock withElementIds(List<String> value) {
+            put("element_ids", value);
+            return this;
+        }
+
+        /** この表題欄を構成する全元要素の出所（重複なし・決定順） */
+        public List<Source> getSources() {
+            return Json.read(json.get("sources"), v0 -> Json.list(v0, Source::of));
+        }
+
+        /** {@link #getSources()} を書く。null ならフィールドを除く */
+        public ExtractedTitleBlock withSources(List<Source> value) {
+            put("sources", value);
+            return this;
+        }
+    }
+
+    /** extract_tables で format に arrow または tsv を指定したときの表ごとの blob 番号。tables・cells・title_block_items の順に登録する */
+    public static final class ExtractedTableBlobs extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public ExtractedTableBlobs(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static ExtractedTableBlobs of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new ExtractedTableBlobs(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public ExtractedTableBlobs() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 抽出した表一覧の blob 番号 */
+        public Long getTables() {
+            return Json.read(json.get("tables"), Json::integer);
+        }
+
+        /** {@link #getTables()} を書く。null ならフィールドを除く */
+        public ExtractedTableBlobs withTables(Long value) {
+            put("tables", value);
+            return this;
+        }
+
+        /** 抽出した全セル一覧の blob 番号 */
+        public Long getCells() {
+            return Json.read(json.get("cells"), Json::integer);
+        }
+
+        /** {@link #getCells()} を書く。null ならフィールドを除く */
+        public ExtractedTableBlobs withCells(Long value) {
+            put("cells", value);
+            return this;
+        }
+
+        /** 抽出した表題欄項目一覧の blob 番号 */
+        public Long getTitleBlockItems() {
+            return Json.read(json.get("title_block_items"), Json::integer);
+        }
+
+        /** {@link #getTitleBlockItems()} を書く。null ならフィールドを除く */
+        public ExtractedTableBlobs withTitleBlockItems(Long value) {
+            put("title_block_items", value);
+            return this;
+        }
+    }
+
+    /** 抽出した表と表題欄の結果 */
+    public static final class ExtractTablesResult extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public ExtractTablesResult(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static ExtractTablesResult of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new ExtractTablesResult(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public ExtractTablesResult() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 元の文書のハッシュ */
+        public String getHash() {
+            return Json.read(json.get("hash"), Json::string);
+        }
+
+        /** {@link #getHash()} を書く。null ならフィールドを除く */
+        public ExtractTablesResult withHash(String value) {
+            put("hash", value);
+            return this;
+        }
+
+        /** 対象とした空間または用紙の公開 ID */
+        public String getFrom() {
+            return Json.read(json.get("from"), Json::string);
+        }
+
+        /** {@link #getFrom()} を書く。null ならフィールドを除く */
+        public ExtractTablesResult withFrom(String value) {
+            put("from", value);
+            return this;
+        }
+
+        /** 対象空間の長さの単位。用紙なら millimeter */
+        public String getUnit() {
+            return Json.read(json.get("unit"), Json::string);
+        }
+
+        /** {@link #getUnit()} を書く。null ならフィールドを除く */
+        public ExtractTablesResult withUnit(String value) {
+            put("unit", value);
+            return this;
+        }
+
+        /** 使用した許容差 */
+        public Double getTolerance() {
+            return Json.read(json.get("tolerance"), Json::number);
+        }
+
+        /** {@link #getTolerance()} を書く。null ならフィールドを除く */
+        public ExtractTablesResult withTolerance(Double value) {
+            put("tolerance", value);
+            return this;
+        }
+
+        /** 整数格子の間隔（tolerance / 4） */
+        public Double getGridSpacing() {
+            return Json.read(json.get("grid_spacing"), Json::number);
+        }
+
+        /** {@link #getGridSpacing()} を書く。null ならフィールドを除く */
+        public ExtractTablesResult withGridSpacing(Double value) {
+            put("grid_spacing", value);
+            return this;
+        }
+
+        /** 用紙枠または検出した外枠の範囲 */
+        public Extent getOuterFrame() {
+            return Json.read(json.get("outer_frame"), Extent::of);
+        }
+
+        /** {@link #getOuterFrame()} を書く。null ならフィールドを除く */
+        public ExtractTablesResult withOuterFrame(Extent value) {
+            put("outer_frame", value);
+            return this;
+        }
+
+        /** 抽出した表の総数 */
+        public Long getTableCount() {
+            return Json.read(json.get("table_count"), Json::integer);
+        }
+
+        /** {@link #getTableCount()} を書く。null ならフィールドを除く */
+        public ExtractTablesResult withTableCount(Long value) {
+            put("table_count", value);
+            return this;
+        }
+
+        /** 抽出した全セルの総数 */
+        public Long getCellCount() {
+            return Json.read(json.get("cell_count"), Json::integer);
+        }
+
+        /** {@link #getCellCount()} を書く。null ならフィールドを除く */
+        public ExtractTablesResult withCellCount(Long value) {
+            put("cell_count", value);
+            return this;
+        }
+
+        /** 抽出した表題欄の総数 */
+        public Long getTitleBlockCount() {
+            return Json.read(json.get("title_block_count"), Json::integer);
+        }
+
+        /** {@link #getTitleBlockCount()} を書く。null ならフィールドを除く */
+        public ExtractTablesResult withTitleBlockCount(Long value) {
+            put("title_block_count", value);
+            return this;
+        }
+
+        /** 抽出した表題欄項目の総数 */
+        public Long getTitleBlockItemCount() {
+            return Json.read(json.get("title_block_item_count"), Json::integer);
+        }
+
+        /** {@link #getTitleBlockItemCount()} を書く。null ならフィールドを除く */
+        public ExtractTablesResult withTitleBlockItemCount(Long value) {
+            put("title_block_item_count", value);
+            return this;
+        }
+
+        /** 抽出した表の一覧。format に arrow または tsv を指定したときは空 */
+        public List<ExtractedTable> getTables() {
+            return Json.read(json.get("tables"), v0 -> Json.list(v0, ExtractedTable::of));
+        }
+
+        /** {@link #getTables()} を書く。null ならフィールドを除く */
+        public ExtractTablesResult withTables(List<ExtractedTable> value) {
+            put("tables", value);
+            return this;
+        }
+
+        /** 抽出した表題欄の一覧。format に arrow または tsv を指定したときは空 */
+        public List<ExtractedTitleBlock> getTitleBlocks() {
+            return Json.read(json.get("title_blocks"), v0 -> Json.list(v0, ExtractedTitleBlock::of));
+        }
+
+        /** {@link #getTitleBlocks()} を書く。null ならフィールドを除く */
+        public ExtractTablesResult withTitleBlocks(List<ExtractedTitleBlock> value) {
+            put("title_blocks", value);
+            return this;
+        }
+
+        /** format に arrow または tsv を指定したときの blob 番号。json または省略時は持たない */
+        public ExtractedTableBlobs getTableBlobs() {
+            return Json.read(json.get("table_blobs"), ExtractedTableBlobs::of);
+        }
+
+        /** {@link #getTableBlobs()} を書く。null ならフィールドを除く */
+        public ExtractTablesResult withTableBlobs(ExtractedTableBlobs value) {
+            put("table_blobs", value);
             return this;
         }
     }
@@ -32308,5 +33230,7 @@ public final class Messages {
         public static final String SCENE3D_EXPORT = "scene3d_export";
 
         public static final String DRAWING_DIFF = "drawing_diff";
+
+        public static final String EXTRACT_TABLES = "extract_tables";
     }
 }

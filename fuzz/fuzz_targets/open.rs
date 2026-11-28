@@ -174,6 +174,19 @@ fn read_drawing(calls: &mut Calls, doc: &str, summary: &Reply, depth: Depth) {
             field(out, "doc", doc);
             field(out, "from", &from);
         });
+        calls.call("extract_tables", |out| {
+            field(out, "doc", doc);
+            field(out, "from", &from);
+        });
+        if depth == Depth::Source {
+            for table_format in ["arrow", "tsv"] {
+                calls.call("extract_tables", |out| {
+                    field(out, "doc", doc);
+                    field(out, "from", &from);
+                    field(out, "format", table_format);
+                });
+            }
+        }
     }
     for (index, sheet) in summary.items("/sheets").iter().take(PLACES).enumerate() {
         let from = text(sheet, "/id").map_or_else(|| format!("sheet/{index}"), str::to_string);
@@ -183,6 +196,19 @@ fn read_drawing(calls: &mut Calls, doc: &str, summary: &Reply, depth: Depth) {
             out.key("print");
             out.bool(true);
         });
+        calls.call("extract_tables", |out| {
+            field(out, "doc", doc);
+            field(out, "from", &from);
+        });
+        if depth == Depth::Source {
+            for table_format in ["arrow", "tsv"] {
+                calls.call("extract_tables", |out| {
+                    field(out, "doc", doc);
+                    field(out, "from", &from);
+                    field(out, "format", table_format);
+                });
+            }
+        }
         if count(sheet, "/views").is_some_and(|views| views > 0) {
             calls.call("scene", |out| {
                 field(out, "doc", doc);

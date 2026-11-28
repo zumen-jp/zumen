@@ -29,6 +29,8 @@ mod review_ops;
 #[cfg(any(feature = "bim", feature = "civil", feature = "pointcloud"))]
 mod scene3d_ops;
 mod scene_ops;
+#[cfg(feature = "drawing")]
+mod table_extract_ops;
 
 use std::collections::BTreeMap;
 
@@ -524,6 +526,10 @@ impl Session {
                 self.construct(request, &mut cx).map(|r| Box::new(r) as _)
             }
             #[cfg(feature = "drawing")]
+            Request::ExtractTables(request) => self
+                .extract_tables(request, &mut cx)
+                .map(|r| Box::new(r) as _),
+            #[cfg(feature = "drawing")]
             Request::Scene(request) => self.scene(request, &mut cx).map(|r| Box::new(r) as _),
             #[cfg(any(feature = "bim", feature = "civil", feature = "pointcloud"))]
             Request::Scene3d(request) => self.scene3d(request, &mut cx).map(|r| Box::new(r) as _),
@@ -894,6 +900,7 @@ fn common(request: &Request) -> &RequestCommon {
         Request::Intersect(request) => &request.request_common,
         Request::Regions(request) => &request.request_common,
         Request::Construct(request) => &request.request_common,
+        Request::ExtractTables(request) => &request.request_common,
         Request::Scene(request) => &request.request_common,
         Request::Scene3d(request) => &request.request_common,
         Request::Scene3dExport(request) => &request.request_common,

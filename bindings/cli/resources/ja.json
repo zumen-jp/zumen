@@ -155,6 +155,8 @@
     "drawing.measurement.failed": "校正領域「{id}」で距離を測れませんでした（理由: {reason}、{count} 件）。",
     "drawing.metadata.failed": "図面の「{id}」の詳細を返せませんでした（理由: {reason}、{count} 件）。",
     "drawing.placement.invalid": "記号の配置「{id}」は、外側の配置と同じ定義を置いて循環するので、中をたどりませんでした（{count} 件）。",
+    "drawing.table-extract.dropped": "表・表題欄の抽出で対象「{id}」をそのまま組み込めませんでした（理由: {reason}、{count} 件）。",
+    "drawing.table-extract.failed": "対象「{id}」の表・表題欄の抽出を完了できませんでした（理由: {reason}、{count} 件）。",
     "dwg.change.unsupported": "「{kind}」の変更は、まだ DWG に書き戻せません。変更を反映しませんでした。",
     "dwg.crc.invalid": "DWG の{part}の CRC が合いません（{count} 件）。読むのは続けました。",
     "dwg.data.invalid": "DWG の {record} 番目のオブジェクトに置くデータの型を読めません。変更を反映しませんでした。",

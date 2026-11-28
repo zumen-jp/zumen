@@ -78,7 +78,7 @@ DXF の編集では、[DXF の編集](formats/dxf.md#編集) と [図面モデ�
 
 実寸の要素の長さ・周長・面積・最短距離は [`measure` の契約](../schema/README.md#モデル空間の計測)に従います。`zumen-geom2d::measure` が線分と円弧を元の定義のまま計測し、ABI の独立した処理が公開 ID と空間を選び、ほかの曲線の分割と出所付きの診断を担います。文書エンジンと表示のシーンから計測の算術を分離し、どの入口でも同じ図面モデルと予算を使います。
 
-実寸の 2 要素の交点・接点・重なりは [`intersect` の契約](../schema/README.md#モデル空間の交わり)に従います。計測と同じ経路を `zumen-geom2d::topology` の整数格子へ移して判定し、ABI の処理が公開 ID・空間・出所付きの診断を担います。要素の集合の閉領域は [`regions` の契約](../schema/README.md#モデル空間の閉領域)に従い、同じ格子で `zumen-geom2d::topology` の閉領域の検出と集合演算を使います。オフセット・トリム・延長・面取り・フィレットの形の値は [`construct` の契約](../schema/README.md#モデル空間の作図)に従い、同じ格子で `zumen-geom2d::topology` の作図と編集を使います。値を返すだけで、図面への反映は `apply` が担います。
+実寸の 2 要素の交点・接点・重なりは [`intersect` の契約](../schema/README.md#モデル空間の交わり)に従います。計測と同じ経路を `zumen-geom2d::topology` の整数格子へ移して判定し、ABI の処理が公開 ID・空間・出所付きの診断を担います。要素の集合の閉領域は [`regions` の契約](../schema/README.md#モデル空間の閉領域)に従い、同じ格子で `zumen-geom2d::topology` の閉領域の検出と集合演算を使います。オフセット・トリム・延長・面取り・フィレットの形の値は [`construct` の契約](../schema/README.md#モデル空間の作図)に従い、同じ格子で `zumen-geom2d::topology` の作図と編集を使います。値を返すだけで、図面への反映は `apply` が担います。線分・折れ線と文字からの罫線表および表題欄の構造化抽出は [`extract_tables` の契約](../schema/README.md#罫線表と表題欄の抽出)に従い、`zumen-drawing::table_extract` が同じ `zumen-geom2d::topology` の整数格子と共有 `Cx` 予算で明示的な表・表題欄属性と幾何抽出を区別して返し、斜め線・隙間・重なり・境界跨ぎ・枠外文字を `drawing.table-extract.dropped` で診断します。
 
 2 つの版の図面モデル（L2）の要素差分は [`drawing_diff` の契約](../schema/README.md#図面の-2-版の比較)に従います。`zumen-drawing::diff` が空間・用紙ごとに安定キーによる確定一致と許容差付きの幾何・文字・レイヤ照合による推測一致を分けて対応付け、追加・削除・幾何変更・文字変更・スタイル変更を分類します。単位や座標軸の不一致、未対応要素、曖昧な候補、許容差超過を診断で報告し、`libm` と全順序で計算して予算（`work`・`decoded_bytes`・`elements`）と中断の原子性を保ちます。
 

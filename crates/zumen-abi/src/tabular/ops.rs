@@ -16,6 +16,8 @@ use super::{
 #[cfg(feature = "bim")]
 use crate::messages::{BuildingComponent, BuildingElement};
 use crate::messages::{Entity, EntityField, TablesResult};
+#[cfg(feature = "drawing")]
+use crate::messages::{ExtractedTable, ExtractedTitleBlock};
 
 fn json_of(value: &impl ToJson) -> String {
     let mut writer = Writer::new();
@@ -770,4 +772,208 @@ pub(crate) fn deviation(
             rule.finish(),
         ],
     })
+}
+
+/// `extract_tables` の 3 つの表（`tables`・`cells`・`title_block_items`）を作る（#945・#938）。
+#[cfg(feature = "drawing")]
+pub(crate) fn extract_tables(
+    tables: &[ExtractedTable],
+    title_blocks: &[ExtractedTitleBlock],
+    cx: &mut Cx<'_>,
+) -> Result<[Table; 3], Stop> {
+    let tables_tab = {
+        let mut table_index = UInt64Builder::new("table_index", false);
+        let mut kind = Utf8Builder::new("kind", false);
+        let mut id = Utf8Builder::new("id", true);
+        let mut rows = UInt64Builder::new("rows", false);
+        let mut columns = UInt64Builder::new("columns", false);
+        let mut bbox_min_x = Float64Builder::new("bbox_min_x", false);
+        let mut bbox_min_y = Float64Builder::new("bbox_min_y", false);
+        let mut bbox_max_x = Float64Builder::new("bbox_max_x", false);
+        let mut bbox_max_y = Float64Builder::new("bbox_max_y", false);
+        let mut element_ids = Utf8Builder::new("element_ids", false);
+        let mut sources = Utf8Builder::new("sources", false);
+
+        for (idx, table) in tables.iter().enumerate() {
+            cx.check(Kind::Elements, 1)?;
+            cx.check(Kind::Work, 1)?;
+            table_index.push(idx as u64, cx)?;
+            kind.push(table.kind.name(), cx)?;
+            id.push_opt(table.id.as_deref(), cx)?;
+            rows.push(table.rows, cx)?;
+            columns.push(table.columns, cx)?;
+            bbox_min_x.push(table.bbox.min_x, cx)?;
+            bbox_min_y.push(table.bbox.min_y, cx)?;
+            bbox_max_x.push(table.bbox.max_x, cx)?;
+            bbox_max_y.push(table.bbox.max_y, cx)?;
+            let ids_json = json_strings(&table.element_ids);
+            element_ids.push(&ids_json, cx)?;
+            let src_json = json_array_of(&table.sources);
+            sources.push(&src_json, cx)?;
+        }
+
+        Table {
+            rows: tables.len(),
+            columns: vec![
+                table_index.finish(),
+                kind.finish(),
+                id.finish(),
+                rows.finish(),
+                columns.finish(),
+                bbox_min_x.finish(),
+                bbox_min_y.finish(),
+                bbox_max_x.finish(),
+                bbox_max_y.finish(),
+                element_ids.finish(),
+                sources.finish(),
+            ],
+        }
+    };
+
+    let cells_tab = {
+        let mut table_index = UInt64Builder::new("table_index", false);
+        let mut table_kind = Utf8Builder::new("table_kind", false);
+        let mut table_id = Utf8Builder::new("table_id", true);
+        let mut row = UInt64Builder::new("row", false);
+        let mut column = UInt64Builder::new("column", false);
+        let mut row_span = UInt64Builder::new("row_span", false);
+        let mut col_span = UInt64Builder::new("col_span", false);
+        let mut text = Utf8Builder::new("text", false);
+        let mut symbol = Utf8Builder::new("symbol", true);
+        let mut bbox_min_x = Float64Builder::new("bbox_min_x", false);
+        let mut bbox_min_y = Float64Builder::new("bbox_min_y", false);
+        let mut bbox_max_x = Float64Builder::new("bbox_max_x", false);
+        let mut bbox_max_y = Float64Builder::new("bbox_max_y", false);
+        let mut text_element_ids = Utf8Builder::new("text_element_ids", false);
+        let mut border_element_ids = Utf8Builder::new("border_element_ids", false);
+        let mut sources = Utf8Builder::new("sources", false);
+
+        let mut total_rows = 0_usize;
+        for (idx, table) in tables.iter().enumerate() {
+            for cell in &table.cells {
+                cx.check(Kind::Elements, 1)?;
+                cx.check(Kind::Work, 1)?;
+                table_index.push(idx as u64, cx)?;
+                table_kind.push(table.kind.name(), cx)?;
+                table_id.push_opt(table.id.as_deref(), cx)?;
+                row.push(cell.row, cx)?;
+                column.push(cell.column, cx)?;
+                row_span.push(cell.row_span, cx)?;
+                col_span.push(cell.col_span, cx)?;
+                text.push(&cell.text, cx)?;
+                symbol.push_opt(cell.symbol.as_deref(), cx)?;
+                bbox_min_x.push(cell.bbox.min_x, cx)?;
+                bbox_min_y.push(cell.bbox.min_y, cx)?;
+                bbox_max_x.push(cell.bbox.max_x, cx)?;
+                bbox_max_y.push(cell.bbox.max_y, cx)?;
+                let text_ids_json = json_strings(&cell.text_element_ids);
+                text_element_ids.push(&text_ids_json, cx)?;
+                let border_ids_json = json_strings(&cell.border_element_ids);
+                border_element_ids.push(&border_ids_json, cx)?;
+                let src_json = json_array_of(&cell.sources);
+                sources.push(&src_json, cx)?;
+                total_rows += 1;
+            }
+        }
+
+        Table {
+            rows: total_rows,
+            columns: vec![
+                table_index.finish(),
+                table_kind.finish(),
+                table_id.finish(),
+                row.finish(),
+                column.finish(),
+                row_span.finish(),
+                col_span.finish(),
+                text.finish(),
+                symbol.finish(),
+                bbox_min_x.finish(),
+                bbox_min_y.finish(),
+                bbox_max_x.finish(),
+                bbox_max_y.finish(),
+                text_element_ids.finish(),
+                border_element_ids.finish(),
+                sources.finish(),
+            ],
+        }
+    };
+
+    let title_block_items_tab = {
+        let mut title_block_index = UInt64Builder::new("title_block_index", false);
+        let mut title_block_kind = Utf8Builder::new("title_block_kind", false);
+        let mut title_block_id = Utf8Builder::new("title_block_id", true);
+        let mut symbol_name = Utf8Builder::new("symbol_name", true);
+        let mut table_index = UInt64Builder::new("table_index", true);
+        let mut anchor = Utf8Builder::new("anchor", true);
+        let mut key = Utf8Builder::new("key", true);
+        let mut label = Utf8Builder::new("label", false);
+        let mut prompt = Utf8Builder::new("prompt", true);
+        let mut value = Utf8Builder::new("value", false);
+        let mut hidden = BoolBuilder::new("hidden", true);
+        let mut bbox_min_x = Float64Builder::new("bbox_min_x", true);
+        let mut bbox_min_y = Float64Builder::new("bbox_min_y", true);
+        let mut bbox_max_x = Float64Builder::new("bbox_max_x", true);
+        let mut bbox_max_y = Float64Builder::new("bbox_max_y", true);
+        let mut label_element_ids = Utf8Builder::new("label_element_ids", false);
+        let mut value_element_ids = Utf8Builder::new("value_element_ids", false);
+        let mut sources = Utf8Builder::new("sources", false);
+
+        let mut total_rows = 0_usize;
+        for (tb_idx, tb) in title_blocks.iter().enumerate() {
+            for item in &tb.items {
+                cx.check(Kind::Elements, 1)?;
+                cx.check(Kind::Work, 1)?;
+                title_block_index.push(tb_idx as u64, cx)?;
+                title_block_kind.push(tb.kind.name(), cx)?;
+                title_block_id.push_opt(tb.id.as_deref(), cx)?;
+                symbol_name.push_opt(tb.symbol_name.as_deref(), cx)?;
+                table_index.push_opt(tb.table_index, cx)?;
+                anchor.push_opt(tb.anchor.map(|a| a.name()), cx)?;
+                key.push_opt(item.key.as_deref(), cx)?;
+                label.push(&item.label, cx)?;
+                prompt.push_opt(item.prompt.as_deref(), cx)?;
+                value.push(&item.value, cx)?;
+                hidden.push_opt(item.hidden, cx)?;
+                let b = item.bbox.as_ref();
+                bbox_min_x.push_opt(b.map(|e| e.min_x), cx)?;
+                bbox_min_y.push_opt(b.map(|e| e.min_y), cx)?;
+                bbox_max_x.push_opt(b.map(|e| e.max_x), cx)?;
+                bbox_max_y.push_opt(b.map(|e| e.max_y), cx)?;
+                let label_ids_json = json_strings(&item.label_element_ids);
+                label_element_ids.push(&label_ids_json, cx)?;
+                let value_ids_json = json_strings(&item.value_element_ids);
+                value_element_ids.push(&value_ids_json, cx)?;
+                let src_json = json_array_of(&item.sources);
+                sources.push(&src_json, cx)?;
+                total_rows += 1;
+            }
+        }
+
+        Table {
+            rows: total_rows,
+            columns: vec![
+                title_block_index.finish(),
+                title_block_kind.finish(),
+                title_block_id.finish(),
+                symbol_name.finish(),
+                table_index.finish(),
+                anchor.finish(),
+                key.finish(),
+                label.finish(),
+                prompt.finish(),
+                value.finish(),
+                hidden.finish(),
+                bbox_min_x.finish(),
+                bbox_min_y.finish(),
+                bbox_max_x.finish(),
+                bbox_max_y.finish(),
+                label_element_ids.finish(),
+                value_element_ids.finish(),
+                sources.finish(),
+            ],
+        }
+    };
+
+    Ok([tables_tab, cells_tab, title_block_items_tab])
 }

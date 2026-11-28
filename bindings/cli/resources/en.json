@@ -155,6 +155,8 @@
     "drawing.measurement.failed": "Could not measure distance with calibration \"{id}\" (reason: {reason}; {count}).",
     "drawing.metadata.failed": "Could not return drawing metadata for {id} (reason: {reason}, {count} occurrence(s)).",
     "drawing.placement.invalid": "Did not walk into the symbol placement \"{id}\", because it places the same definition as an outer placement and forms a cycle ({count}).",
+    "drawing.table-extract.dropped": "Could not incorporate \"{id}\" cleanly during table and title-block extraction (reason: {reason}; {count}).",
+    "drawing.table-extract.failed": "Could not extract tables and title blocks for \"{id}\" (reason: {reason}; {count}).",
     "dwg.change.unsupported": "Cannot write back the change to \"{kind}\" to DWG yet. The changes were not applied.",
     "dwg.crc.invalid": "The CRC of the DWG {part} does not match in {count} places. Reading continued.",
     "dwg.data.invalid": "The type of the data for DWG object {record} cannot be read. The changes were not applied.",

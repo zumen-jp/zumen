@@ -73,6 +73,7 @@ namespace Zumen.Messages
             ["georeference"] = typeof(GeoreferenceRequest),
             ["scene3d_export"] = typeof(Scene3dExportRequest),
             ["drawing_diff"] = typeof(DrawingDiffRequest),
+            ["extract_tables"] = typeof(ExtractTablesRequest),
         };
     }
 
@@ -1919,6 +1920,498 @@ namespace Zumen.Messages
         /// </summary>
         [JsonPropertyName("discarded")]
         public IReadOnlyList<RegionDiscard> Discarded { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// 指定した空間・用紙・範囲から、明示的な表（ACAD_TABLE）と罫線表、および明示的な表題欄属性（SXF・ATTRIB）と罫線・文字による表題欄を構造化して抽出する。文書を変更しない。マイナーバージョン 123 から
+    /// </summary>
+    public sealed record ExtractTablesRequest
+    {
+        /// <summary>
+        /// メッセージのスキーマのメジャーバージョン。今は 1
+        /// </summary>
+        [JsonPropertyName("v")]
+        public ulong V { get; init; }
+
+        /// <summary>
+        /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+        /// </summary>
+        [JsonPropertyName("budget")]
+        public Budget? Budget { get; init; }
+
+        /// <summary>
+        /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+        /// </summary>
+        [JsonPropertyName("partial")]
+        public bool? Partial { get; init; }
+
+        /// <summary>
+        /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+        /// </summary>
+        [JsonPropertyName("max_places")]
+        public ulong? MaxPlaces { get; init; }
+
+        /// <summary>
+        /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+        /// </summary>
+        [JsonPropertyName("time_limit_ms")]
+        public ulong? TimeLimitMs { get; init; }
+
+        /// <summary>
+        /// op の名前
+        /// </summary>
+        [JsonPropertyName("op")]
+        public string Op { get; init; } = "extract_tables";
+
+        /// <summary>
+        /// 開いた文書の名前
+        /// </summary>
+        [JsonPropertyName("doc")]
+        public string Doc { get; init; } = default!;
+
+        /// <summary>
+        /// 抽出する実寸の空間または用紙の公開 ID（space/0・sheet/0 など）
+        /// </summary>
+        [JsonPropertyName("from")]
+        public string From { get; init; } = default!;
+
+        /// <summary>
+        /// 抽出する範囲 [min_x, min_y, max_x, max_y]。省略すると空間または用紙の全体
+        /// </summary>
+        [JsonPropertyName("region")]
+        public IReadOnlyList<double>? Region { get; init; }
+
+        /// <summary>
+        /// 罫線の整列・接続・境界判定に使う許容差。空間または用紙の長さの単位で正の値。既定は 0.001。整数格子の間隔はこの 1/4
+        /// </summary>
+        [JsonPropertyName("tolerance")]
+        public double? Tolerance { get; init; }
+
+        /// <summary>
+        /// 抽出する対象の種類（tables・title_blocks）。重複なし。省略すると両方を抽出する
+        /// </summary>
+        [JsonPropertyName("include")]
+        public IReadOnlyList<string>? Include { get; init; }
+
+        /// <summary>
+        /// 期待する元の文書のハッシュ。open の元のバイト列のハッシュと照合する
+        /// </summary>
+        [JsonPropertyName("expected_hash")]
+        public string? ExpectedHash { get; init; }
+
+        /// <summary>
+        /// 結果の返し方。省略または json は応答の JSON の配列に返す。arrow または tsv を指定すると tables と title_blocks の配列は空にし、blobs に表一覧・セル一覧・表題欄項目一覧の 3 つの blob を登録して table_blobs に番号を返す
+        /// </summary>
+        [JsonPropertyName("format")]
+        public string? Format { get; init; }
+    }
+
+    /// <summary>
+    /// extract_tables で抽出する対象の種類。tables は表、title_blocks は表題欄
+    /// </summary>
+    public static class TableExtractTarget
+    {
+        /// <summary>tables</summary>
+        public const string Tables = "tables";
+        /// <summary>title_blocks</summary>
+        public const string TitleBlocks = "title_blocks";
+    }
+
+    /// <summary>
+    /// 抽出した表の由来。explicit は ACAD_TABLE などの明示的な表要素、ruled は直交する線分・折れ線と文字から幾何抽出した罫線表
+    /// </summary>
+    public static class ExtractedTableKind
+    {
+        /// <summary>explicit</summary>
+        public const string Explicit = "explicit";
+        /// <summary>ruled</summary>
+        public const string Ruled = "ruled";
+    }
+
+    /// <summary>
+    /// 抽出した表題欄の由来。sxf_attribute は SXF の図面表題欄属性、symbol_attribute は記号配置の明示的な属性（ATTRIB）、ruled は用紙枠・外枠・罫線格子と文字から幾何抽出した表題欄
+    /// </summary>
+    public static class ExtractedTitleBlockKind
+    {
+        /// <summary>sxf_attribute</summary>
+        public const string SxfAttribute = "sxf_attribute";
+        /// <summary>symbol_attribute</summary>
+        public const string SymbolAttribute = "symbol_attribute";
+        /// <summary>ruled</summary>
+        public const string Ruled = "ruled";
+    }
+
+    /// <summary>
+    /// 罫線表題欄が用紙枠または外枠のどの位置に接しているか
+    /// </summary>
+    public static class TitleBlockAnchor
+    {
+        /// <summary>bottom_right</summary>
+        public const string BottomRight = "bottom_right";
+        /// <summary>bottom_left</summary>
+        public const string BottomLeft = "bottom_left";
+        /// <summary>top_right</summary>
+        public const string TopRight = "top_right";
+        /// <summary>top_left</summary>
+        public const string TopLeft = "top_left";
+        /// <summary>bottom</summary>
+        public const string Bottom = "bottom";
+        /// <summary>right</summary>
+        public const string Right = "right";
+        /// <summary>top</summary>
+        public const string Top = "top";
+        /// <summary>left</summary>
+        public const string Left = "left";
+        /// <summary>frame</summary>
+        public const string Frame = "frame";
+    }
+
+    /// <summary>
+    /// 抽出した表の 1 セル。結合セルは左上の起点セルだけを返す
+    /// </summary>
+    public sealed record ExtractedTableCell
+    {
+        /// <summary>
+        /// 0 始まりの行番号（上から下）
+        /// </summary>
+        [JsonPropertyName("row")]
+        public ulong Row { get; init; }
+
+        /// <summary>
+        /// 0 始まりの列番号（左から右）
+        /// </summary>
+        [JsonPropertyName("column")]
+        public ulong Column { get; init; }
+
+        /// <summary>
+        /// 結合する行数
+        /// </summary>
+        [JsonPropertyName("row_span")]
+        public ulong RowSpan { get; init; }
+
+        /// <summary>
+        /// 結合する列数
+        /// </summary>
+        [JsonPropertyName("col_span")]
+        public ulong ColSpan { get; init; }
+
+        /// <summary>
+        /// セル内の文字。翻訳しない。空欄は空文字列
+        /// </summary>
+        [JsonPropertyName("text")]
+        public string Text { get; init; } = default!;
+
+        /// <summary>
+        /// 明示的な表のセルが記号定義を指すときの記号名
+        /// </summary>
+        [JsonPropertyName("symbol")]
+        public string? Symbol { get; init; }
+
+        /// <summary>
+        /// セルの範囲
+        /// </summary>
+        [JsonPropertyName("bbox")]
+        public Extent Bbox { get; init; } = default!;
+
+        /// <summary>
+        /// セル内の文字の元要素の公開 ID（読む順）
+        /// </summary>
+        [JsonPropertyName("text_element_ids")]
+        public IReadOnlyList<string> TextElementIds { get; init; } = default!;
+
+        /// <summary>
+        /// セルを囲む罫線または明示的な表の元要素の公開 ID（決定順）
+        /// </summary>
+        [JsonPropertyName("border_element_ids")]
+        public IReadOnlyList<string> BorderElementIds { get; init; } = default!;
+
+        /// <summary>
+        /// このセルを構成する元要素の出所（重複なし・決定順）
+        /// </summary>
+        [JsonPropertyName("sources")]
+        public IReadOnlyList<Source> Sources { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// 抽出した 1 つの表
+    /// </summary>
+    public sealed record ExtractedTable
+    {
+        /// <summary>
+        /// 表の由来（明示的か罫線抽出か）
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = default!;
+
+        /// <summary>
+        /// 明示的な表要素の公開 ID。罫線表は持たない
+        /// </summary>
+        [JsonPropertyName("id")]
+        public string? Id { get; init; }
+
+        /// <summary>
+        /// 行数
+        /// </summary>
+        [JsonPropertyName("rows")]
+        public ulong Rows { get; init; }
+
+        /// <summary>
+        /// 列数
+        /// </summary>
+        [JsonPropertyName("columns")]
+        public ulong Columns { get; init; }
+
+        /// <summary>
+        /// 表の範囲
+        /// </summary>
+        [JsonPropertyName("bbox")]
+        public Extent Bbox { get; init; } = default!;
+
+        /// <summary>
+        /// セルの一覧（row、column の昇順）
+        /// </summary>
+        [JsonPropertyName("cells")]
+        public IReadOnlyList<ExtractedTableCell> Cells { get; init; } = default!;
+
+        /// <summary>
+        /// この表を構成する全元要素の公開 ID（重複なし・決定順）
+        /// </summary>
+        [JsonPropertyName("element_ids")]
+        public IReadOnlyList<string> ElementIds { get; init; } = default!;
+
+        /// <summary>
+        /// この表を構成する全元要素の出所（重複なし・決定順）
+        /// </summary>
+        [JsonPropertyName("sources")]
+        public IReadOnlyList<Source> Sources { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// 抽出した表題欄の 1 項目
+    /// </summary>
+    public sealed record ExtractedTitleBlockItem
+    {
+        /// <summary>
+        /// 形式が明示する共通キー（SXF の表題欄属性のみ）。幾何抽出や ATTRIB から推測しない
+        /// </summary>
+        [JsonPropertyName("key")]
+        public string? Key { get; init; }
+
+        /// <summary>
+        /// 元の項目名・属性タグ・見出しセルの文字。翻訳しない
+        /// </summary>
+        [JsonPropertyName("label")]
+        public string Label { get; init; } = default!;
+
+        /// <summary>
+        /// 記号定義の属性定義が持つプロンプト（symbol_attribute で非空のときのみ）
+        /// </summary>
+        [JsonPropertyName("prompt")]
+        public string? Prompt { get; init; }
+
+        /// <summary>
+        /// 値または幾何抽出の値候補。空欄は空文字列で推測しない
+        /// </summary>
+        [JsonPropertyName("value")]
+        public string Value { get; init; } = default!;
+
+        /// <summary>
+        /// 非表示属性であるか（symbol_attribute で非表示のときのみ true）
+        /// </summary>
+        [JsonPropertyName("hidden")]
+        public bool? Hidden { get; init; }
+
+        /// <summary>
+        /// 項目の位置範囲。SXF の属性など座標を持たない場合は省く
+        /// </summary>
+        [JsonPropertyName("bbox")]
+        public Extent? Bbox { get; init; }
+
+        /// <summary>
+        /// 項目名・タグの元要素の公開 ID
+        /// </summary>
+        [JsonPropertyName("label_element_ids")]
+        public IReadOnlyList<string> LabelElementIds { get; init; } = default!;
+
+        /// <summary>
+        /// 値の元要素の公開 ID
+        /// </summary>
+        [JsonPropertyName("value_element_ids")]
+        public IReadOnlyList<string> ValueElementIds { get; init; } = default!;
+
+        /// <summary>
+        /// この項目の元要素の出所（重複なし・決定順）
+        /// </summary>
+        [JsonPropertyName("sources")]
+        public IReadOnlyList<Source> Sources { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// 抽出した 1 つの表題欄
+    /// </summary>
+    public sealed record ExtractedTitleBlock
+    {
+        /// <summary>
+        /// 表題欄の由来
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = default!;
+
+        /// <summary>
+        /// 記号配置の公開 ID（symbol_attribute のみ）
+        /// </summary>
+        [JsonPropertyName("id")]
+        public string? Id { get; init; }
+
+        /// <summary>
+        /// 記号定義の名前（symbol_attribute のみ）
+        /// </summary>
+        [JsonPropertyName("symbol_name")]
+        public string? SymbolName { get; init; }
+
+        /// <summary>
+        /// 罫線表題欄の元になった tables 内の 0 始まり位置
+        /// </summary>
+        [JsonPropertyName("table_index")]
+        public ulong? TableIndex { get; init; }
+
+        /// <summary>
+        /// 用紙枠・外枠に対する表題欄の配置
+        /// </summary>
+        [JsonPropertyName("anchor")]
+        public string? Anchor { get; init; }
+
+        /// <summary>
+        /// 表題欄の範囲。SXF 属性は持たない
+        /// </summary>
+        [JsonPropertyName("bbox")]
+        public Extent? Bbox { get; init; }
+
+        /// <summary>
+        /// 項目の一覧
+        /// </summary>
+        [JsonPropertyName("items")]
+        public IReadOnlyList<ExtractedTitleBlockItem> Items { get; init; } = default!;
+
+        /// <summary>
+        /// この表題欄を構成する全元要素の公開 ID（重複なし・決定順）
+        /// </summary>
+        [JsonPropertyName("element_ids")]
+        public IReadOnlyList<string> ElementIds { get; init; } = default!;
+
+        /// <summary>
+        /// この表題欄を構成する全元要素の出所（重複なし・決定順）
+        /// </summary>
+        [JsonPropertyName("sources")]
+        public IReadOnlyList<Source> Sources { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// extract_tables で format に arrow または tsv を指定したときの表ごとの blob 番号。tables・cells・title_block_items の順に登録する
+    /// </summary>
+    public sealed record ExtractedTableBlobs
+    {
+        /// <summary>
+        /// 抽出した表一覧の blob 番号
+        /// </summary>
+        [JsonPropertyName("tables")]
+        public uint Tables { get; init; }
+
+        /// <summary>
+        /// 抽出した全セル一覧の blob 番号
+        /// </summary>
+        [JsonPropertyName("cells")]
+        public uint Cells { get; init; }
+
+        /// <summary>
+        /// 抽出した表題欄項目一覧の blob 番号
+        /// </summary>
+        [JsonPropertyName("title_block_items")]
+        public uint TitleBlockItems { get; init; }
+    }
+
+    /// <summary>
+    /// 抽出した表と表題欄の結果
+    /// </summary>
+    public sealed record ExtractTablesResult
+    {
+        /// <summary>
+        /// 元の文書のハッシュ
+        /// </summary>
+        [JsonPropertyName("hash")]
+        public string Hash { get; init; } = default!;
+
+        /// <summary>
+        /// 対象とした空間または用紙の公開 ID
+        /// </summary>
+        [JsonPropertyName("from")]
+        public string From { get; init; } = default!;
+
+        /// <summary>
+        /// 対象空間の長さの単位。用紙なら millimeter
+        /// </summary>
+        [JsonPropertyName("unit")]
+        public string Unit { get; init; } = default!;
+
+        /// <summary>
+        /// 使用した許容差
+        /// </summary>
+        [JsonPropertyName("tolerance")]
+        public double Tolerance { get; init; }
+
+        /// <summary>
+        /// 整数格子の間隔（tolerance / 4）
+        /// </summary>
+        [JsonPropertyName("grid_spacing")]
+        public double GridSpacing { get; init; }
+
+        /// <summary>
+        /// 用紙枠または検出した外枠の範囲
+        /// </summary>
+        [JsonPropertyName("outer_frame")]
+        public Extent? OuterFrame { get; init; }
+
+        /// <summary>
+        /// 抽出した表の総数
+        /// </summary>
+        [JsonPropertyName("table_count")]
+        public ulong TableCount { get; init; }
+
+        /// <summary>
+        /// 抽出した全セルの総数
+        /// </summary>
+        [JsonPropertyName("cell_count")]
+        public ulong CellCount { get; init; }
+
+        /// <summary>
+        /// 抽出した表題欄の総数
+        /// </summary>
+        [JsonPropertyName("title_block_count")]
+        public ulong TitleBlockCount { get; init; }
+
+        /// <summary>
+        /// 抽出した表題欄項目の総数
+        /// </summary>
+        [JsonPropertyName("title_block_item_count")]
+        public ulong TitleBlockItemCount { get; init; }
+
+        /// <summary>
+        /// 抽出した表の一覧。format に arrow または tsv を指定したときは空
+        /// </summary>
+        [JsonPropertyName("tables")]
+        public IReadOnlyList<ExtractedTable> Tables { get; init; } = default!;
+
+        /// <summary>
+        /// 抽出した表題欄の一覧。format に arrow または tsv を指定したときは空
+        /// </summary>
+        [JsonPropertyName("title_blocks")]
+        public IReadOnlyList<ExtractedTitleBlock> TitleBlocks { get; init; } = default!;
+
+        /// <summary>
+        /// format に arrow または tsv を指定したときの blob 番号。json または省略時は持たない
+        /// </summary>
+        [JsonPropertyName("table_blobs")]
+        public ExtractedTableBlobs? TableBlobs { get; init; }
     }
 
     /// <summary>
@@ -16318,6 +16811,7 @@ namespace Zumen.Messages
                 ["georeference"] = (typeof(GeoreferenceRequest), typeof(GeoreferenceResult)),
                 ["scene3d_export"] = (typeof(Scene3dExportRequest), typeof(Scene3dExportResult)),
                 ["drawing_diff"] = (typeof(DrawingDiffRequest), typeof(DrawingDiffResult)),
+                ["extract_tables"] = (typeof(ExtractTablesRequest), typeof(ExtractTablesResult)),
             };
     }
 }

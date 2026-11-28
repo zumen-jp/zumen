@@ -56,6 +56,7 @@ Request = Union[
     "GeoreferenceRequest",
     "Scene3dExportRequest",
     "DrawingDiffRequest",
+    "ExtractTablesRequest",
 ]
 
 
@@ -1158,6 +1159,296 @@ RegionsResult = TypedDict(
         "discarded": List["RegionDiscard"],
     },
 )
+
+
+# 指定した空間・用紙・範囲から、明示的な表（ACAD_TABLE）と罫線表、および明示的な表題欄属性（SXF・ATTRIB）と罫線・文字による表題欄を構造化して抽出する。文書を変更しない。マイナーバージョン 123 から
+_ExtractTablesRequestRequired = TypedDict(
+    "_ExtractTablesRequestRequired",
+    {
+        # メッセージのスキーマのメジャーバージョン。今は 1
+        "v": int,
+        # op の名前
+        "op": Literal["extract_tables"],
+        # 開いた文書の名前
+        "doc": str,
+        # 抽出する実寸の空間または用紙の公開 ID（space/0・sheet/0 など）
+        "from": str,
+    },
+)
+_ExtractTablesRequestOptional = TypedDict(
+    "_ExtractTablesRequestOptional",
+    {
+        # 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+        "budget": "Budget",
+        # 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+        "partial": bool,
+        # 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+        "max_places": int,
+        # 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+        "time_limit_ms": int,
+        # 抽出する範囲 [min_x, min_y, max_x, max_y]。省略すると空間または用紙の全体
+        "region": List[float],
+        # 罫線の整列・接続・境界判定に使う許容差。空間または用紙の長さの単位で正の値。既定は 0.001。整数格子の間隔はこの 1/4
+        "tolerance": float,
+        # 抽出する対象の種類（tables・title_blocks）。重複なし。省略すると両方を抽出する
+        "include": List["TableExtractTarget"],
+        # 期待する元の文書のハッシュ。open の元のバイト列のハッシュと照合する
+        "expected_hash": str,
+        # 結果の返し方。省略または json は応答の JSON の配列に返す。arrow または tsv を指定すると tables と title_blocks の配列は空にし、blobs に表一覧・セル一覧・表題欄項目一覧の 3 つの blob を登録して table_blobs に番号を返す
+        "format": "TableFormat",
+    },
+    total=False,
+)
+
+
+class ExtractTablesRequest(_ExtractTablesRequestRequired, _ExtractTablesRequestOptional):
+    "指定した空間・用紙・範囲から、明示的な表（ACAD_TABLE）と罫線表、および明示的な表題欄属性（SXF・ATTRIB）と罫線・文字による表題欄を構造化して抽出する。文書を変更しない。マイナーバージョン 123 から"
+
+# extract_tables で抽出する対象の種類。tables は表、title_blocks は表題欄
+TableExtractTarget = Union[
+    Literal[
+        "tables",
+        "title_blocks",
+    ],
+    str,
+]
+
+# 抽出した表の由来。explicit は ACAD_TABLE などの明示的な表要素、ruled は直交する線分・折れ線と文字から幾何抽出した罫線表
+ExtractedTableKind = Union[
+    Literal[
+        "explicit",
+        "ruled",
+    ],
+    str,
+]
+
+# 抽出した表題欄の由来。sxf_attribute は SXF の図面表題欄属性、symbol_attribute は記号配置の明示的な属性（ATTRIB）、ruled は用紙枠・外枠・罫線格子と文字から幾何抽出した表題欄
+ExtractedTitleBlockKind = Union[
+    Literal[
+        "sxf_attribute",
+        "symbol_attribute",
+        "ruled",
+    ],
+    str,
+]
+
+# 罫線表題欄が用紙枠または外枠のどの位置に接しているか
+TitleBlockAnchor = Union[
+    Literal[
+        "bottom_right",
+        "bottom_left",
+        "top_right",
+        "top_left",
+        "bottom",
+        "right",
+        "top",
+        "left",
+        "frame",
+    ],
+    str,
+]
+
+
+# 抽出した表の 1 セル。結合セルは左上の起点セルだけを返す
+_ExtractedTableCellRequired = TypedDict(
+    "_ExtractedTableCellRequired",
+    {
+        # 0 始まりの行番号（上から下）
+        "row": int,
+        # 0 始まりの列番号（左から右）
+        "column": int,
+        # 結合する行数
+        "row_span": int,
+        # 結合する列数
+        "col_span": int,
+        # セル内の文字。翻訳しない。空欄は空文字列
+        "text": str,
+        # セルの範囲
+        "bbox": "Extent",
+        # セル内の文字の元要素の公開 ID（読む順）
+        "text_element_ids": List[str],
+        # セルを囲む罫線または明示的な表の元要素の公開 ID（決定順）
+        "border_element_ids": List[str],
+        # このセルを構成する元要素の出所（重複なし・決定順）
+        "sources": List["Source"],
+    },
+)
+_ExtractedTableCellOptional = TypedDict(
+    "_ExtractedTableCellOptional",
+    {
+        # 明示的な表のセルが記号定義を指すときの記号名
+        "symbol": str,
+    },
+    total=False,
+)
+
+
+class ExtractedTableCell(_ExtractedTableCellRequired, _ExtractedTableCellOptional):
+    "抽出した表の 1 セル。結合セルは左上の起点セルだけを返す"
+
+
+# 抽出した 1 つの表
+_ExtractedTableRequired = TypedDict(
+    "_ExtractedTableRequired",
+    {
+        # 表の由来（明示的か罫線抽出か）
+        "kind": "ExtractedTableKind",
+        # 行数
+        "rows": int,
+        # 列数
+        "columns": int,
+        # 表の範囲
+        "bbox": "Extent",
+        # セルの一覧（row、column の昇順）
+        "cells": List["ExtractedTableCell"],
+        # この表を構成する全元要素の公開 ID（重複なし・決定順）
+        "element_ids": List[str],
+        # この表を構成する全元要素の出所（重複なし・決定順）
+        "sources": List["Source"],
+    },
+)
+_ExtractedTableOptional = TypedDict(
+    "_ExtractedTableOptional",
+    {
+        # 明示的な表要素の公開 ID。罫線表は持たない
+        "id": str,
+    },
+    total=False,
+)
+
+
+class ExtractedTable(_ExtractedTableRequired, _ExtractedTableOptional):
+    "抽出した 1 つの表"
+
+
+# 抽出した表題欄の 1 項目
+_ExtractedTitleBlockItemRequired = TypedDict(
+    "_ExtractedTitleBlockItemRequired",
+    {
+        # 元の項目名・属性タグ・見出しセルの文字。翻訳しない
+        "label": str,
+        # 値または幾何抽出の値候補。空欄は空文字列で推測しない
+        "value": str,
+        # 項目名・タグの元要素の公開 ID
+        "label_element_ids": List[str],
+        # 値の元要素の公開 ID
+        "value_element_ids": List[str],
+        # この項目の元要素の出所（重複なし・決定順）
+        "sources": List["Source"],
+    },
+)
+_ExtractedTitleBlockItemOptional = TypedDict(
+    "_ExtractedTitleBlockItemOptional",
+    {
+        # 形式が明示する共通キー（SXF の表題欄属性のみ）。幾何抽出や ATTRIB から推測しない
+        "key": str,
+        # 記号定義の属性定義が持つプロンプト（symbol_attribute で非空のときのみ）
+        "prompt": str,
+        # 非表示属性であるか（symbol_attribute で非表示のときのみ true）
+        "hidden": bool,
+        # 項目の位置範囲。SXF の属性など座標を持たない場合は省く
+        "bbox": "Extent",
+    },
+    total=False,
+)
+
+
+class ExtractedTitleBlockItem(_ExtractedTitleBlockItemRequired, _ExtractedTitleBlockItemOptional):
+    "抽出した表題欄の 1 項目"
+
+
+# 抽出した 1 つの表題欄
+_ExtractedTitleBlockRequired = TypedDict(
+    "_ExtractedTitleBlockRequired",
+    {
+        # 表題欄の由来
+        "kind": "ExtractedTitleBlockKind",
+        # 項目の一覧
+        "items": List["ExtractedTitleBlockItem"],
+        # この表題欄を構成する全元要素の公開 ID（重複なし・決定順）
+        "element_ids": List[str],
+        # この表題欄を構成する全元要素の出所（重複なし・決定順）
+        "sources": List["Source"],
+    },
+)
+_ExtractedTitleBlockOptional = TypedDict(
+    "_ExtractedTitleBlockOptional",
+    {
+        # 記号配置の公開 ID（symbol_attribute のみ）
+        "id": str,
+        # 記号定義の名前（symbol_attribute のみ）
+        "symbol_name": str,
+        # 罫線表題欄の元になった tables 内の 0 始まり位置
+        "table_index": int,
+        # 用紙枠・外枠に対する表題欄の配置
+        "anchor": "TitleBlockAnchor",
+        # 表題欄の範囲。SXF 属性は持たない
+        "bbox": "Extent",
+    },
+    total=False,
+)
+
+
+class ExtractedTitleBlock(_ExtractedTitleBlockRequired, _ExtractedTitleBlockOptional):
+    "抽出した 1 つの表題欄"
+
+
+# extract_tables で format に arrow または tsv を指定したときの表ごとの blob 番号。tables・cells・title_block_items の順に登録する
+ExtractedTableBlobs = TypedDict(
+    "ExtractedTableBlobs",
+    {
+        # 抽出した表一覧の blob 番号
+        "tables": int,
+        # 抽出した全セル一覧の blob 番号
+        "cells": int,
+        # 抽出した表題欄項目一覧の blob 番号
+        "title_block_items": int,
+    },
+)
+
+
+# 抽出した表と表題欄の結果
+_ExtractTablesResultRequired = TypedDict(
+    "_ExtractTablesResultRequired",
+    {
+        # 元の文書のハッシュ
+        "hash": str,
+        # 対象とした空間または用紙の公開 ID
+        "from": str,
+        # 対象空間の長さの単位。用紙なら millimeter
+        "unit": "Unit",
+        # 使用した許容差
+        "tolerance": float,
+        # 整数格子の間隔（tolerance / 4）
+        "grid_spacing": float,
+        # 抽出した表の総数
+        "table_count": int,
+        # 抽出した全セルの総数
+        "cell_count": int,
+        # 抽出した表題欄の総数
+        "title_block_count": int,
+        # 抽出した表題欄項目の総数
+        "title_block_item_count": int,
+        # 抽出した表の一覧。format に arrow または tsv を指定したときは空
+        "tables": List["ExtractedTable"],
+        # 抽出した表題欄の一覧。format に arrow または tsv を指定したときは空
+        "title_blocks": List["ExtractedTitleBlock"],
+    },
+)
+_ExtractTablesResultOptional = TypedDict(
+    "_ExtractTablesResultOptional",
+    {
+        # 用紙枠または検出した外枠の範囲
+        "outer_frame": "Extent",
+        # format に arrow または tsv を指定したときの blob 番号。json または省略時は持たない
+        "table_blobs": "ExtractedTableBlobs",
+    },
+    total=False,
+)
+
+
+class ExtractTablesResult(_ExtractTablesResultRequired, _ExtractTablesResultOptional):
+    "抽出した表と表題欄の結果"
 
 
 # 同じ実寸の空間の要素のオフセット・トリム・延長・面取り・フィレットの結果の形を求める。文書を変更しない。結果は apply の remove・replace・add で当てる。形の種類が変わるときは replace でなく remove と add にする。マイナーバージョン 92 から
@@ -10181,6 +10472,7 @@ Operation = Literal[
     "georeference",
     "scene3d_export",
     "drawing_diff",
+    "extract_tables",
 ]
 
 # op ごとの要求と結果の型の名前。結果は応答の result を typing.cast で読む型
@@ -10232,4 +10524,5 @@ OPERATIONS: Dict[str, Any] = {
     "georeference": ("GeoreferenceRequest", "GeoreferenceResult"),
     "scene3d_export": ("Scene3dExportRequest", "Scene3dExportResult"),
     "drawing_diff": ("DrawingDiffRequest", "DrawingDiffResult"),
+    "extract_tables": ("ExtractTablesRequest", "ExtractTablesResult"),
 }

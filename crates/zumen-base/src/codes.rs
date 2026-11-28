@@ -1891,6 +1891,34 @@ pub const DRAWING_PLACEMENT_INVALID: Code = Code::new(
     &["id"],
 );
 
+/// 罫線表または表題欄の抽出で、斜め線・隙間・重なり・曖昧なセル結合・文字の境界跨ぎ・枠外文字などのため要素をそのまま組み込まなかった。id は元要素の公開 ID、reason は理由
+///
+/// `drawing.table-extract.dropped`（0.4.0 から）
+pub const DRAWING_TABLE_EXTRACT_DROPPED: Code = Code::new(
+    "drawing.table-extract.dropped",
+    Severity::Warning,
+    Some(Fidelity::Dropped),
+    &[
+        Param::new("id", ParamType::Text),
+        Param::new("reason", ParamType::Key),
+    ],
+    &["id", "reason"],
+);
+
+/// 指定した空間または用紙からの表・表題欄の抽出を完了できなかった。id は対象の公開 ID、reason は失敗の理由
+///
+/// `drawing.table-extract.failed`（0.4.0 から）
+pub const DRAWING_TABLE_EXTRACT_FAILED: Code = Code::new(
+    "drawing.table-extract.failed",
+    Severity::Error,
+    None,
+    &[
+        Param::new("id", ParamType::Text),
+        Param::new("reason", ParamType::Key),
+    ],
+    &["id", "reason"],
+);
+
 /// この DWG から読んでいないオブジェクトの変更や、まだ符号化できない値の変更は、DWG に書き戻せない
 ///
 /// `dwg.change.unsupported`（0.0.0 から）
@@ -6669,6 +6697,8 @@ pub const ALL: &[Code] = &[
     DRAWING_MEASUREMENT_FAILED,
     DRAWING_METADATA_FAILED,
     DRAWING_PLACEMENT_INVALID,
+    DRAWING_TABLE_EXTRACT_DROPPED,
+    DRAWING_TABLE_EXTRACT_FAILED,
     DWG_CHANGE_UNSUPPORTED,
     DWG_CRC_INVALID,
     DWG_DATA_INVALID,

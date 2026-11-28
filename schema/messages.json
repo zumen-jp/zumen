@@ -53,7 +53,8 @@
         { "$ref": "#/$defs/raster_request" },
         { "$ref": "#/$defs/georeference_request" },
         { "$ref": "#/$defs/scene3d_export_request" },
-        { "$ref": "#/$defs/drawing_diff_request" }
+        { "$ref": "#/$defs/drawing_diff_request" },
+        { "$ref": "#/$defs/extract_tables_request" }
       ]
     },
     "request_common": {
@@ -835,6 +836,216 @@
         }
       },
       "required": ["hash", "from", "unit", "tolerance", "approximate", "regions", "rounded", "discarded"],
+      "additionalProperties": false
+    },
+    "extract_tables_request": {
+      "description": "指定した空間・用紙・範囲から、明示的な表（ACAD_TABLE）と罫線表、および明示的な表題欄属性（SXF・ATTRIB）と罫線・文字による表題欄を構造化して抽出する。文書を変更しない。マイナーバージョン 123 から",
+      "type": "object",
+      "allOf": [{ "$ref": "#/$defs/request_common" }],
+      "properties": {
+        "op": { "description": "op の名前", "const": "extract_tables" },
+        "doc": { "description": "開いた文書の名前", "type": "string" },
+        "from": { "description": "抽出する実寸の空間または用紙の公開 ID（space/0・sheet/0 など）", "type": "string" },
+        "region": {
+          "description": "抽出する範囲 [min_x, min_y, max_x, max_y]。省略すると空間または用紙の全体",
+          "type": "array",
+          "items": { "type": "number" }
+        },
+        "tolerance": {
+          "description": "罫線の整列・接続・境界判定に使う許容差。空間または用紙の長さの単位で正の値。既定は 0.001。整数格子の間隔はこの 1/4",
+          "type": "number"
+        },
+        "include": {
+          "description": "抽出する対象の種類（tables・title_blocks）。重複なし。省略すると両方を抽出する",
+          "type": "array",
+          "items": { "$ref": "#/$defs/table_extract_target" }
+        },
+        "expected_hash": { "description": "期待する元の文書のハッシュ。open の元のバイト列のハッシュと照合する", "type": "string" },
+        "format": {
+          "description": "結果の返し方。省略または json は応答の JSON の配列に返す。arrow または tsv を指定すると tables と title_blocks の配列は空にし、blobs に表一覧・セル一覧・表題欄項目一覧の 3 つの blob を登録して table_blobs に番号を返す",
+          "$ref": "#/$defs/table_format"
+        }
+      },
+      "required": ["op", "doc", "from"],
+      "unevaluatedProperties": false
+    },
+    "table_extract_target": {
+      "description": "extract_tables で抽出する対象の種類。tables は表、title_blocks は表題欄",
+      "type": "string",
+      "enum": ["tables", "title_blocks"]
+    },
+    "extracted_table_kind": {
+      "description": "抽出した表の由来。explicit は ACAD_TABLE などの明示的な表要素、ruled は直交する線分・折れ線と文字から幾何抽出した罫線表",
+      "type": "string",
+      "enum": ["explicit", "ruled"]
+    },
+    "extracted_title_block_kind": {
+      "description": "抽出した表題欄の由来。sxf_attribute は SXF の図面表題欄属性、symbol_attribute は記号配置の明示的な属性（ATTRIB）、ruled は用紙枠・外枠・罫線格子と文字から幾何抽出した表題欄",
+      "type": "string",
+      "enum": ["sxf_attribute", "symbol_attribute", "ruled"]
+    },
+    "title_block_anchor": {
+      "description": "罫線表題欄が用紙枠または外枠のどの位置に接しているか",
+      "type": "string",
+      "enum": ["bottom_right", "bottom_left", "top_right", "top_left", "bottom", "right", "top", "left", "frame"]
+    },
+    "extracted_table_cell": {
+      "description": "抽出した表の 1 セル。結合セルは左上の起点セルだけを返す",
+      "type": "object",
+      "properties": {
+        "row": { "description": "0 始まりの行番号（上から下）", "type": "integer", "minimum": 0 },
+        "column": { "description": "0 始まりの列番号（左から右）", "type": "integer", "minimum": 0 },
+        "row_span": { "description": "結合する行数", "type": "integer", "minimum": 1 },
+        "col_span": { "description": "結合する列数", "type": "integer", "minimum": 1 },
+        "text": { "description": "セル内の文字。翻訳しない。空欄は空文字列", "type": "string" },
+        "symbol": { "description": "明示的な表のセルが記号定義を指すときの記号名", "type": "string" },
+        "bbox": { "description": "セルの範囲", "$ref": "#/$defs/extent" },
+        "text_element_ids": {
+          "description": "セル内の文字の元要素の公開 ID（読む順）",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "border_element_ids": {
+          "description": "セルを囲む罫線または明示的な表の元要素の公開 ID（決定順）",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "sources": {
+          "description": "このセルを構成する元要素の出所（重複なし・決定順）",
+          "type": "array",
+          "items": { "$ref": "#/$defs/source" }
+        }
+      },
+      "required": ["row", "column", "row_span", "col_span", "text", "bbox", "text_element_ids", "border_element_ids", "sources"],
+      "additionalProperties": false
+    },
+    "extracted_table": {
+      "description": "抽出した 1 つの表",
+      "type": "object",
+      "properties": {
+        "kind": { "description": "表の由来（明示的か罫線抽出か）", "$ref": "#/$defs/extracted_table_kind" },
+        "id": { "description": "明示的な表要素の公開 ID。罫線表は持たない", "type": "string" },
+        "rows": { "description": "行数", "type": "integer", "minimum": 0 },
+        "columns": { "description": "列数", "type": "integer", "minimum": 0 },
+        "bbox": { "description": "表の範囲", "$ref": "#/$defs/extent" },
+        "cells": {
+          "description": "セルの一覧（row、column の昇順）",
+          "type": "array",
+          "items": { "$ref": "#/$defs/extracted_table_cell" }
+        },
+        "element_ids": {
+          "description": "この表を構成する全元要素の公開 ID（重複なし・決定順）",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "sources": {
+          "description": "この表を構成する全元要素の出所（重複なし・決定順）",
+          "type": "array",
+          "items": { "$ref": "#/$defs/source" }
+        }
+      },
+      "required": ["kind", "rows", "columns", "bbox", "cells", "element_ids", "sources"],
+      "additionalProperties": false
+    },
+    "extracted_title_block_item": {
+      "description": "抽出した表題欄の 1 項目",
+      "type": "object",
+      "properties": {
+        "key": { "description": "形式が明示する共通キー（SXF の表題欄属性のみ）。幾何抽出や ATTRIB から推測しない", "type": "string" },
+        "label": { "description": "元の項目名・属性タグ・見出しセルの文字。翻訳しない", "type": "string" },
+        "prompt": { "description": "記号定義の属性定義が持つプロンプト（symbol_attribute で非空のときのみ）", "type": "string" },
+        "value": { "description": "値または幾何抽出の値候補。空欄は空文字列で推測しない", "type": "string" },
+        "hidden": { "description": "非表示属性であるか（symbol_attribute で非表示のときのみ true）", "type": "boolean" },
+        "bbox": { "description": "項目の位置範囲。SXF の属性など座標を持たない場合は省く", "$ref": "#/$defs/extent" },
+        "label_element_ids": {
+          "description": "項目名・タグの元要素の公開 ID",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "value_element_ids": {
+          "description": "値の元要素の公開 ID",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "sources": {
+          "description": "この項目の元要素の出所（重複なし・決定順）",
+          "type": "array",
+          "items": { "$ref": "#/$defs/source" }
+        }
+      },
+      "required": ["label", "value", "label_element_ids", "value_element_ids", "sources"],
+      "additionalProperties": false
+    },
+    "extracted_title_block": {
+      "description": "抽出した 1 つの表題欄",
+      "type": "object",
+      "properties": {
+        "kind": { "description": "表題欄の由来", "$ref": "#/$defs/extracted_title_block_kind" },
+        "id": { "description": "記号配置の公開 ID（symbol_attribute のみ）", "type": "string" },
+        "symbol_name": { "description": "記号定義の名前（symbol_attribute のみ）", "type": "string" },
+        "table_index": { "description": "罫線表題欄の元になった tables 内の 0 始まり位置", "type": "integer", "minimum": 0 },
+        "anchor": { "description": "用紙枠・外枠に対する表題欄の配置", "$ref": "#/$defs/title_block_anchor" },
+        "bbox": { "description": "表題欄の範囲。SXF 属性は持たない", "$ref": "#/$defs/extent" },
+        "items": {
+          "description": "項目の一覧",
+          "type": "array",
+          "items": { "$ref": "#/$defs/extracted_title_block_item" }
+        },
+        "element_ids": {
+          "description": "この表題欄を構成する全元要素の公開 ID（重複なし・決定順）",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "sources": {
+          "description": "この表題欄を構成する全元要素の出所（重複なし・決定順）",
+          "type": "array",
+          "items": { "$ref": "#/$defs/source" }
+        }
+      },
+      "required": ["kind", "items", "element_ids", "sources"],
+      "additionalProperties": false
+    },
+    "extracted_table_blobs": {
+      "description": "extract_tables で format に arrow または tsv を指定したときの表ごとの blob 番号。tables・cells・title_block_items の順に登録する",
+      "type": "object",
+      "properties": {
+        "tables": { "description": "抽出した表一覧の blob 番号", "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "cells": { "description": "抽出した全セル一覧の blob 番号", "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "title_block_items": { "description": "抽出した表題欄項目一覧の blob 番号", "type": "integer", "minimum": 0, "maximum": 4294967295 }
+      },
+      "required": ["tables", "cells", "title_block_items"],
+      "additionalProperties": false
+    },
+    "extract_tables_result": {
+      "description": "抽出した表と表題欄の結果",
+      "type": "object",
+      "properties": {
+        "hash": { "description": "元の文書のハッシュ", "type": "string" },
+        "from": { "description": "対象とした空間または用紙の公開 ID", "type": "string" },
+        "unit": { "description": "対象空間の長さの単位。用紙なら millimeter", "$ref": "#/$defs/unit" },
+        "tolerance": { "description": "使用した許容差", "type": "number" },
+        "grid_spacing": { "description": "整数格子の間隔（tolerance / 4）", "type": "number" },
+        "outer_frame": { "description": "用紙枠または検出した外枠の範囲", "$ref": "#/$defs/extent" },
+        "table_count": { "description": "抽出した表の総数", "type": "integer", "minimum": 0 },
+        "cell_count": { "description": "抽出した全セルの総数", "type": "integer", "minimum": 0 },
+        "title_block_count": { "description": "抽出した表題欄の総数", "type": "integer", "minimum": 0 },
+        "title_block_item_count": { "description": "抽出した表題欄項目の総数", "type": "integer", "minimum": 0 },
+        "tables": {
+          "description": "抽出した表の一覧。format に arrow または tsv を指定したときは空",
+          "type": "array",
+          "items": { "$ref": "#/$defs/extracted_table" }
+        },
+        "title_blocks": {
+          "description": "抽出した表題欄の一覧。format に arrow または tsv を指定したときは空",
+          "type": "array",
+          "items": { "$ref": "#/$defs/extracted_title_block" }
+        },
+        "table_blobs": {
+          "description": "format に arrow または tsv を指定したときの blob 番号。json または省略時は持たない",
+          "$ref": "#/$defs/extracted_table_blobs"
+        }
+      },
+      "required": ["hash", "from", "unit", "tolerance", "grid_spacing", "table_count", "cell_count", "title_block_count", "title_block_item_count", "tables", "title_blocks"],
       "additionalProperties": false
     },
     "construct_request": {

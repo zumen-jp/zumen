@@ -248,6 +248,11 @@ public struct Request: Message {
     public var asDrawingDiffRequest: DrawingDiffRequest? {
         taggedView("op", "drawing_diff")
     }
+
+    /// op が extract_tables の形なら、そのビュー。違えば nil
+    public var asExtractTablesRequest: ExtractTablesRequest? {
+        taggedView("op", "extract_tables")
+    }
 }
 
 /// どの op の要求にも置けるフィールド
@@ -2492,6 +2497,548 @@ public struct RegionsResult: Message {
     public var discarded: [RegionDiscard]? {
         get { readField("discarded") }
         set { writeField("discarded", newValue) }
+    }
+}
+
+/// 指定した空間・用紙・範囲から、明示的な表（ACAD_TABLE）と罫線表、および明示的な表題欄属性（SXF・ATTRIB）と罫線・文字による表題欄を構造化して抽出する。文書を変更しない。マイナーバージョン 123 から
+public struct ExtractTablesRequest: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["op": .string("extract_tables")]
+    }
+
+    /// メッセージのスキーマのメジャーバージョン。今は 1
+    public var v: Int64? {
+        get { readField("v") }
+        set { writeField("v", newValue) }
+    }
+
+    /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+    public var budget: Budget? {
+        get { readField("budget") }
+        set { writeField("budget", newValue) }
+    }
+
+    /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+    public var partial: Bool? {
+        get { readField("partial") }
+        set { writeField("partial", newValue) }
+    }
+
+    /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+    public var maxPlaces: Int64? {
+        get { readField("max_places") }
+        set { writeField("max_places", newValue) }
+    }
+
+    /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+    public var timeLimitMs: Int64? {
+        get { readField("time_limit_ms") }
+        set { writeField("time_limit_ms", newValue) }
+    }
+
+    /// op の名前
+    public var op: String? {
+        get { readField("op") }
+        set { writeField("op", newValue) }
+    }
+
+    /// 開いた文書の名前
+    public var doc: String? {
+        get { readField("doc") }
+        set { writeField("doc", newValue) }
+    }
+
+    /// 抽出する実寸の空間または用紙の公開 ID（space/0・sheet/0 など）
+    public var from: String? {
+        get { readField("from") }
+        set { writeField("from", newValue) }
+    }
+
+    /// 抽出する範囲 [min_x, min_y, max_x, max_y]。省略すると空間または用紙の全体
+    public var region: [Double]? {
+        get { readField("region") }
+        set { writeField("region", newValue) }
+    }
+
+    /// 罫線の整列・接続・境界判定に使う許容差。空間または用紙の長さの単位で正の値。既定は 0.001。整数格子の間隔はこの 1/4
+    public var tolerance: Double? {
+        get { readField("tolerance") }
+        set { writeField("tolerance", newValue) }
+    }
+
+    /// 抽出する対象の種類（tables・title_blocks）。重複なし。省略すると両方を抽出する
+    public var include: [String]? {
+        get { readField("include") }
+        set { writeField("include", newValue) }
+    }
+
+    /// 期待する元の文書のハッシュ。open の元のバイト列のハッシュと照合する
+    public var expectedHash: String? {
+        get { readField("expected_hash") }
+        set { writeField("expected_hash", newValue) }
+    }
+
+    /// 結果の返し方。省略または json は応答の JSON の配列に返す。arrow または tsv を指定すると tables と title_blocks の配列は空にし、blobs に表一覧・セル一覧・表題欄項目一覧の 3 つの blob を登録して table_blobs に番号を返す
+    public var format: String? {
+        get { readField("format") }
+        set { writeField("format", newValue) }
+    }
+}
+
+/// extract_tables で抽出する対象の種類。tables は表、title_blocks は表題欄
+///
+/// 列挙の値。知らない値も受け取る
+public enum TableExtractTarget {
+    public static let tables = "tables"
+    public static let titleBlocks = "title_blocks"
+}
+
+/// 抽出した表の由来。explicit は ACAD_TABLE などの明示的な表要素、ruled は直交する線分・折れ線と文字から幾何抽出した罫線表
+///
+/// 列挙の値。知らない値も受け取る
+public enum ExtractedTableKind {
+    public static let explicit = "explicit"
+    public static let ruled = "ruled"
+}
+
+/// 抽出した表題欄の由来。sxf_attribute は SXF の図面表題欄属性、symbol_attribute は記号配置の明示的な属性（ATTRIB）、ruled は用紙枠・外枠・罫線格子と文字から幾何抽出した表題欄
+///
+/// 列挙の値。知らない値も受け取る
+public enum ExtractedTitleBlockKind {
+    public static let sxfAttribute = "sxf_attribute"
+    public static let symbolAttribute = "symbol_attribute"
+    public static let ruled = "ruled"
+}
+
+/// 罫線表題欄が用紙枠または外枠のどの位置に接しているか
+///
+/// 列挙の値。知らない値も受け取る
+public enum TitleBlockAnchor {
+    public static let bottomRight = "bottom_right"
+    public static let bottomLeft = "bottom_left"
+    public static let topRight = "top_right"
+    public static let topLeft = "top_left"
+    public static let bottom = "bottom"
+    public static let right = "right"
+    public static let top = "top"
+    public static let left = "left"
+    public static let frame = "frame"
+}
+
+/// 抽出した表の 1 セル。結合セルは左上の起点セルだけを返す
+public struct ExtractedTableCell: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 0 始まりの行番号（上から下）
+    public var row: Int64? {
+        get { readField("row") }
+        set { writeField("row", newValue) }
+    }
+
+    /// 0 始まりの列番号（左から右）
+    public var column: Int64? {
+        get { readField("column") }
+        set { writeField("column", newValue) }
+    }
+
+    /// 結合する行数
+    public var rowSpan: Int64? {
+        get { readField("row_span") }
+        set { writeField("row_span", newValue) }
+    }
+
+    /// 結合する列数
+    public var colSpan: Int64? {
+        get { readField("col_span") }
+        set { writeField("col_span", newValue) }
+    }
+
+    /// セル内の文字。翻訳しない。空欄は空文字列
+    public var text: String? {
+        get { readField("text") }
+        set { writeField("text", newValue) }
+    }
+
+    /// 明示的な表のセルが記号定義を指すときの記号名
+    public var symbol: String? {
+        get { readField("symbol") }
+        set { writeField("symbol", newValue) }
+    }
+
+    /// セルの範囲
+    public var bbox: Extent? {
+        get { readField("bbox") }
+        set { writeField("bbox", newValue) }
+    }
+
+    /// セル内の文字の元要素の公開 ID（読む順）
+    public var textElementIds: [String]? {
+        get { readField("text_element_ids") }
+        set { writeField("text_element_ids", newValue) }
+    }
+
+    /// セルを囲む罫線または明示的な表の元要素の公開 ID（決定順）
+    public var borderElementIds: [String]? {
+        get { readField("border_element_ids") }
+        set { writeField("border_element_ids", newValue) }
+    }
+
+    /// このセルを構成する元要素の出所（重複なし・決定順）
+    public var sources: [Source]? {
+        get { readField("sources") }
+        set { writeField("sources", newValue) }
+    }
+}
+
+/// 抽出した 1 つの表
+public struct ExtractedTable: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 表の由来（明示的か罫線抽出か）
+    public var kind: String? {
+        get { readField("kind") }
+        set { writeField("kind", newValue) }
+    }
+
+    /// 明示的な表要素の公開 ID。罫線表は持たない
+    public var id: String? {
+        get { readField("id") }
+        set { writeField("id", newValue) }
+    }
+
+    /// 行数
+    public var rows: Int64? {
+        get { readField("rows") }
+        set { writeField("rows", newValue) }
+    }
+
+    /// 列数
+    public var columns: Int64? {
+        get { readField("columns") }
+        set { writeField("columns", newValue) }
+    }
+
+    /// 表の範囲
+    public var bbox: Extent? {
+        get { readField("bbox") }
+        set { writeField("bbox", newValue) }
+    }
+
+    /// セルの一覧（row、column の昇順）
+    public var cells: [ExtractedTableCell]? {
+        get { readField("cells") }
+        set { writeField("cells", newValue) }
+    }
+
+    /// この表を構成する全元要素の公開 ID（重複なし・決定順）
+    public var elementIds: [String]? {
+        get { readField("element_ids") }
+        set { writeField("element_ids", newValue) }
+    }
+
+    /// この表を構成する全元要素の出所（重複なし・決定順）
+    public var sources: [Source]? {
+        get { readField("sources") }
+        set { writeField("sources", newValue) }
+    }
+}
+
+/// 抽出した表題欄の 1 項目
+public struct ExtractedTitleBlockItem: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 形式が明示する共通キー（SXF の表題欄属性のみ）。幾何抽出や ATTRIB から推測しない
+    public var key: String? {
+        get { readField("key") }
+        set { writeField("key", newValue) }
+    }
+
+    /// 元の項目名・属性タグ・見出しセルの文字。翻訳しない
+    public var label: String? {
+        get { readField("label") }
+        set { writeField("label", newValue) }
+    }
+
+    /// 記号定義の属性定義が持つプロンプト（symbol_attribute で非空のときのみ）
+    public var prompt: String? {
+        get { readField("prompt") }
+        set { writeField("prompt", newValue) }
+    }
+
+    /// 値または幾何抽出の値候補。空欄は空文字列で推測しない
+    public var value: String? {
+        get { readField("value") }
+        set { writeField("value", newValue) }
+    }
+
+    /// 非表示属性であるか（symbol_attribute で非表示のときのみ true）
+    public var hidden: Bool? {
+        get { readField("hidden") }
+        set { writeField("hidden", newValue) }
+    }
+
+    /// 項目の位置範囲。SXF の属性など座標を持たない場合は省く
+    public var bbox: Extent? {
+        get { readField("bbox") }
+        set { writeField("bbox", newValue) }
+    }
+
+    /// 項目名・タグの元要素の公開 ID
+    public var labelElementIds: [String]? {
+        get { readField("label_element_ids") }
+        set { writeField("label_element_ids", newValue) }
+    }
+
+    /// 値の元要素の公開 ID
+    public var valueElementIds: [String]? {
+        get { readField("value_element_ids") }
+        set { writeField("value_element_ids", newValue) }
+    }
+
+    /// この項目の元要素の出所（重複なし・決定順）
+    public var sources: [Source]? {
+        get { readField("sources") }
+        set { writeField("sources", newValue) }
+    }
+}
+
+/// 抽出した 1 つの表題欄
+public struct ExtractedTitleBlock: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 表題欄の由来
+    public var kind: String? {
+        get { readField("kind") }
+        set { writeField("kind", newValue) }
+    }
+
+    /// 記号配置の公開 ID（symbol_attribute のみ）
+    public var id: String? {
+        get { readField("id") }
+        set { writeField("id", newValue) }
+    }
+
+    /// 記号定義の名前（symbol_attribute のみ）
+    public var symbolName: String? {
+        get { readField("symbol_name") }
+        set { writeField("symbol_name", newValue) }
+    }
+
+    /// 罫線表題欄の元になった tables 内の 0 始まり位置
+    public var tableIndex: Int64? {
+        get { readField("table_index") }
+        set { writeField("table_index", newValue) }
+    }
+
+    /// 用紙枠・外枠に対する表題欄の配置
+    public var anchor: String? {
+        get { readField("anchor") }
+        set { writeField("anchor", newValue) }
+    }
+
+    /// 表題欄の範囲。SXF 属性は持たない
+    public var bbox: Extent? {
+        get { readField("bbox") }
+        set { writeField("bbox", newValue) }
+    }
+
+    /// 項目の一覧
+    public var items: [ExtractedTitleBlockItem]? {
+        get { readField("items") }
+        set { writeField("items", newValue) }
+    }
+
+    /// この表題欄を構成する全元要素の公開 ID（重複なし・決定順）
+    public var elementIds: [String]? {
+        get { readField("element_ids") }
+        set { writeField("element_ids", newValue) }
+    }
+
+    /// この表題欄を構成する全元要素の出所（重複なし・決定順）
+    public var sources: [Source]? {
+        get { readField("sources") }
+        set { writeField("sources", newValue) }
+    }
+}
+
+/// extract_tables で format に arrow または tsv を指定したときの表ごとの blob 番号。tables・cells・title_block_items の順に登録する
+public struct ExtractedTableBlobs: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 抽出した表一覧の blob 番号
+    public var tables: Int64? {
+        get { readField("tables") }
+        set { writeField("tables", newValue) }
+    }
+
+    /// 抽出した全セル一覧の blob 番号
+    public var cells: Int64? {
+        get { readField("cells") }
+        set { writeField("cells", newValue) }
+    }
+
+    /// 抽出した表題欄項目一覧の blob 番号
+    public var titleBlockItems: Int64? {
+        get { readField("title_block_items") }
+        set { writeField("title_block_items", newValue) }
+    }
+}
+
+/// 抽出した表と表題欄の結果
+public struct ExtractTablesResult: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 元の文書のハッシュ
+    public var hash: String? {
+        get { readField("hash") }
+        set { writeField("hash", newValue) }
+    }
+
+    /// 対象とした空間または用紙の公開 ID
+    public var from: String? {
+        get { readField("from") }
+        set { writeField("from", newValue) }
+    }
+
+    /// 対象空間の長さの単位。用紙なら millimeter
+    public var unit: String? {
+        get { readField("unit") }
+        set { writeField("unit", newValue) }
+    }
+
+    /// 使用した許容差
+    public var tolerance: Double? {
+        get { readField("tolerance") }
+        set { writeField("tolerance", newValue) }
+    }
+
+    /// 整数格子の間隔（tolerance / 4）
+    public var gridSpacing: Double? {
+        get { readField("grid_spacing") }
+        set { writeField("grid_spacing", newValue) }
+    }
+
+    /// 用紙枠または検出した外枠の範囲
+    public var outerFrame: Extent? {
+        get { readField("outer_frame") }
+        set { writeField("outer_frame", newValue) }
+    }
+
+    /// 抽出した表の総数
+    public var tableCount: Int64? {
+        get { readField("table_count") }
+        set { writeField("table_count", newValue) }
+    }
+
+    /// 抽出した全セルの総数
+    public var cellCount: Int64? {
+        get { readField("cell_count") }
+        set { writeField("cell_count", newValue) }
+    }
+
+    /// 抽出した表題欄の総数
+    public var titleBlockCount: Int64? {
+        get { readField("title_block_count") }
+        set { writeField("title_block_count", newValue) }
+    }
+
+    /// 抽出した表題欄項目の総数
+    public var titleBlockItemCount: Int64? {
+        get { readField("title_block_item_count") }
+        set { writeField("title_block_item_count", newValue) }
+    }
+
+    /// 抽出した表の一覧。format に arrow または tsv を指定したときは空
+    public var tables: [ExtractedTable]? {
+        get { readField("tables") }
+        set { writeField("tables", newValue) }
+    }
+
+    /// 抽出した表題欄の一覧。format に arrow または tsv を指定したときは空
+    public var titleBlocks: [ExtractedTitleBlock]? {
+        get { readField("title_blocks") }
+        set { writeField("title_blocks", newValue) }
+    }
+
+    /// format に arrow または tsv を指定したときの blob 番号。json または省略時は持たない
+    public var tableBlobs: ExtractedTableBlobs? {
+        get { readField("table_blobs") }
+        set { writeField("table_blobs", newValue) }
     }
 }
 
@@ -19848,4 +20395,5 @@ public enum Operations {
     public static let georeference = "georeference"
     public static let scene3dExport = "scene3d_export"
     public static let drawingDiff = "drawing_diff"
+    public static let extractTables = "extract_tables"
 }

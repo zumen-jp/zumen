@@ -2240,6 +2240,23 @@ group-by = ["id", "reason"]
 since = "0.3.0"
 status = "active"
 
+[codes."drawing.table-extract.dropped"]
+description = "罫線表または表題欄の抽出で、斜め線・隙間・重なり・曖昧なセル結合・文字の境界跨ぎ・枠外文字などのため要素をそのまま組み込まなかった。id は元要素の公開 ID、reason は理由"
+severity = "warning"
+fidelity = "dropped"
+params = { id = "text", reason = "key" }
+group-by = ["id", "reason"]
+since = "0.4.0"
+status = "active"
+
+[codes."drawing.table-extract.failed"]
+description = "指定した空間または用紙からの表・表題欄の抽出を完了できなかった。id は対象の公開 ID、reason は失敗の理由"
+severity = "error"
+params = { id = "text", reason = "key" }
+group-by = ["id", "reason"]
+since = "0.4.0"
+status = "active"
+
 [codes."pdf.date.approximated"]
 description = "文書の情報の辞書の日付（CreationDate・ModDate）で省略された要素を既定値で補うか、時差のない日時を +00:00 として ISO 8601 の日時にした。原値と時差の有無は形式固有情報に残す。field は項目名（created・modified）"
 severity = "warning"

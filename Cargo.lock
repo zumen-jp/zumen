@@ -1159,6 +1159,7 @@ dependencies = [
  "libm",
  "zumen-base",
  "zumen-crs",
+ "zumen-geom2d",
 ]
 
 [[package]]

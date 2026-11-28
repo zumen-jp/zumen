@@ -30,25 +30,41 @@ VBA7 向けには、`boundary.toml` と `scene.toml` から `bindings/vba/ZumenN
 
 ## 表の結果（Arrow・TSV）
 
-スキーマ 1.118 から、`entities`・`tables`・`building_elements`・`pointcloud`・`deviation` の要求に任意の `format`（`"json"`・`"arrow"`・`"tsv"`、省略時は `"json"`）を指定できます（決定 0012・#938）。
+スキーマ 1.118 から、`entities`・`tables`・`building_elements`・`pointcloud`・`deviation` の要求に任意の `format`（`"json"`・`"arrow"`・`"tsv"`、省略時は `"json"`）を指定でき、スキーマ 1.123 の `extract_tables` でも同じ 3 形式を指定できます（決定 0012・#938・#945）。
 
 ```json
 {"v":1,"op":"entities","doc":"plan.dxf","fields":["kind","layer","bbox"],"format":"arrow"}
 {"v":1,"op":"tables","doc":"plan.dxf","format":"tsv"}
+{"v":1,"op":"extract_tables","doc":"plan.dxf","from":"space/0","format":"arrow"}
 ```
 
 - `format: "arrow"` では、`kind` が `"arrow"` の blob を登録します。ネイティブのライブラリでは `zm_take_arrow(session, blob, &stream)` で Arrow C Stream Interface（`struct ArrowArrayStream`）としてコピーなしで取り出せ、取り出したストリームはセッションを閉じたあとも独立に読めます。`zm_take`（ネイティブ・wasm 共通）では、同じ表を Arrow IPC ストリーム形式（MetadataVersion V5・リトルエンディアン・非圧縮）の決定的なバイト列として取り出せます。
 - `format: "tsv"` では、`kind` が `"tsv"` の UTF-8 の TSV blob を登録し、`zm_take` で取り出せます。1 行目は列のキー、改行は LF、欠損は空セルです。セル内の `\`・タブ・LF・CR は `\\`・`\t`・`\n`・`\r` にエスケープします。
-- 表の blob を返すとき、応答 JSON の配列本体（`entities.items`・`tables` の 5 配列・`building_elements.elements`・`pointcloud.selected.positions`・`deviation.differences`）は空にし、総数やページ送りのメタデータ（`total`・`next_offset`・`truncated` など）と `blob`（`tables` は 5 表の番号を持つ `table_blobs`）を返します。`pointcloud` と `deviation` は `limit` を省略した場合でも 0 行でスキーマを持つ表 blob を返し、`deviation` では `scene3d` の blob とも併用できます。
-- 予算（`elements`・`work`・`decoded_bytes`）や中断に達した場合は部分結果も blob も残さずに失敗します。`tables`（5 表）や `deviation` + `scene3d` でも原子性を保ちます。`zm_take_arrow` に範囲外や `"arrow"` 以外の blob 番号を渡すと `ZM_INVALID` を返し、別の種類の blob は消費しません。
+- 表の blob を返すとき、応答 JSON の配列本体（`entities.items`・`tables` の 5 配列・`extract_tables` の `tables`/`title_blocks`・`building_elements.elements`・`pointcloud.selected.positions`・`deviation.differences`）は空にし、総数やページ送りのメタデータ（`total`・`next_offset`・`truncated`・`table_count`・`cell_count`・`title_block_count`・`title_block_item_count` など）と `blob`（`tables` は 5 表、`extract_tables` は 3 表の番号を持つ `table_blobs`）を返します。`pointcloud`・`deviation`・`extract_tables` は 0 行でもスキーマを持つ表 blob を返し、`deviation` では `scene3d` の blob とも併用できます。
+- 予算（`elements`・`work`・`decoded_bytes`）や中断に達した場合は部分結果も blob も残さずに失敗します。`tables`（5 表）・`extract_tables`（3 表）や `deviation` + `scene3d` でも原子性を保ちます。`zm_take_arrow` に範囲外や `"arrow"` 以外の blob 番号を渡すと `ZM_INVALID` を返し、別の種類の blob は消費しません。
 
 | op | blob の参照先 | 列の並び（基本型） |
 | --- | --- | --- |
 | `entities` | `result.blob` | `id`（Utf8、非 null）に続けて要求した `fields` の順（`kind`・`layer`・`source_*`・`bbox_*`・`hash`・`geometry`・`style`・`extensions`）。入れ子の構造は決まった順のコンパクト JSON 文字列 |
 | `tables` | `result.table_blobs`（5 件） | `layers`・`line_types`・`dimension_styles`・`text_styles`・`symbols` の順に 5 個の blob。各表は `id`・`name` を先頭とし、スカラーは数値・真偽値、入れ子はコンパクト JSON 文字列 |
+| `extract_tables` | `result.table_blobs`（3 件） | `tables`・`cells`・`title_block_items` の順に 3 個の blob。各表は `table_index`/`title_block_index`・`kind`/`table_kind`/`title_block_kind`・`row`/`column`/`row_span`/`col_span`・`text`/`label`/`value`・`bbox_*`・元要素 ID 配列・`sources`（コンパクト JSON 文字列）を持つ |
 | `building_elements` | `result.blob` | `id`・`hash`（Utf8、非 null）に続けて要求した `components` の順（`identity_*`・`class_*`・`spatial_*`・`parent_*`・`opening_*`・`joinery_*`・`level_*`・`zone_*` など） |
 | `pointcloud` | `result.blob` | `northing`・`easting`・`height`（Float64）に続けて、点群が持つ属性だけ `intensity`（UInt16）・`classification`（UInt8）・`color_r`/`color_g`/`color_b`（UInt16） |
 | `deviation` | `result.blob` | `index`（UInt64）・`northing`・`easting`・`height`・`difference`（Float64）・`rule`（Utf8） |
+
+## 罫線表と表題欄の抽出
+
+スキーマ 1.123 から、図面のモジュールで `extract_tables` を使えます（#945）。指定した空間または用紙（`from`、例: `"space/0"`・`"sheet/0"`）と任意の範囲（`region: [min_x, min_y, max_x, max_y]`）から、明示的な表・表題欄属性と、線分・折れ線と文字から幾何抽出した罫線表・表題欄を構造化して返します。文書は変更しません。
+
+```json
+{"v":1,"op":"extract_tables","doc":"plan.dxf","from":"space/0","tolerance":0.001,"include":["tables","title_blocks"]}
+{"v":1,"op":"extract_tables","doc":"plan.sfc","from":"sheet/0","format":"tsv"}
+```
+
+- `tolerance` は正の有限値で、省略時は `0.001`（対象空間の単位、用紙は mm）です。`zumen-geom2d::topology` の整数格子を間隔 `tolerance / 4` で組み、直交する線分・直線折れ線の格子と結合セル（`row_span`・`col_span`）を決定的に抽出します。
+- 表は `kind` で明示的な `ACAD_TABLE` 由来の `"explicit"` と幾何罫線由来の `"ruled"` を区別し、行・列・結合範囲・文字・`bbox`・元要素の公開 ID（`border_element_ids`・`text_element_ids`）・出所（`sources`）を返します。
+- 表題欄は `kind` で SXF 表題欄属性由来の `"sxf_attribute"`、記号の `ATTRIB` 属性由来の `"symbol_attribute"`、用紙枠・外枠・罫線格子と文字の位置関係から幾何抽出した `"ruled"` を区別します。空欄を推測で埋めず、曖昧なセル結合（`ambiguous-merge`）・斜め線（`diagonal-line`）・隙間（`line-gap`）・線の重なり（`overlapping-lines`）・文字の境界跨ぎ（`text-crossing-boundary`）・枠外文字（`text-outside-frame`）・表の重なり（`overlapping-tables`）・曖昧な項目対応（`ambiguous-title-item`）は `drawing.table-extract.dropped` で理由・要素 ID・出所を報告します。
+- `include` で `"tables"`・`"title_blocks"` を絞り込め（省略時は両方）、`expected_hash` で元の文書ハッシュを照合できます。共有 `Cx` 予算（`work`・`decoded_bytes`・`elements`・`segments`）と中断（`zm_cancel`）で停止した場合は部分結果や blob を残さず失敗し、セッションと文書を再利用できます。
 
 ## IFC の階から平面図を切り出す
 

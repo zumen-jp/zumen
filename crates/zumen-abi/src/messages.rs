@@ -105,6 +105,8 @@ pub enum Request {
     Scene3dExport(Scene3dExportRequest),
     /// 同一セッションで開いた 2 つの図面（before・after）を L2 図面モデルで比較し、要素の追加・削除・幾何変更・文字変更・スタイル変更・無変更を決定順に返す。安定キーによる一致（id）と許容差付きの推測照合（inferred）を明示して区別し、比較不能な単位違い・軸違い・未対応要素・曖昧な候補・許容差超過は診断で報告する。マイナーバージョン 120 から
     DrawingDiff(DrawingDiffRequest),
+    /// 指定した空間・用紙・範囲から、明示的な表（ACAD_TABLE）と罫線表、および明示的な表題欄属性（SXF・ATTRIB）と罫線・文字による表題欄を構造化して抽出する。文書を変更しない。マイナーバージョン 123 から
+    ExtractTables(ExtractTablesRequest),
 }
 
 impl Request {
@@ -157,6 +159,7 @@ impl Request {
         "georeference",
         "scene3d_export",
         "drawing_diff",
+        "extract_tables",
     ];
 
     /// タグのフィールド（`op`）の値
@@ -209,6 +212,7 @@ impl Request {
             Self::Georeference(_) => "georeference",
             Self::Scene3dExport(_) => "scene3d_export",
             Self::DrawingDiff(_) => "drawing_diff",
+            Self::ExtractTables(_) => "extract_tables",
         }
     }
 }
@@ -282,6 +286,9 @@ impl FromJson for Request {
                 Self::Scene3dExport(Scene3dExportRequest::read_fields(&mut object)?)
             }
             "drawing_diff" => Self::DrawingDiff(DrawingDiffRequest::read_fields(&mut object)?),
+            "extract_tables" => {
+                Self::ExtractTables(ExtractTablesRequest::read_fields(&mut object)?)
+            }
             other => return Err(Invalid::new(Problem::Tag(other.to_string())).in_key("op")),
         };
         object.finish()?;
@@ -339,6 +346,7 @@ impl ToJson for Request {
             Self::Georeference(value) => value.to_json(out),
             Self::Scene3dExport(value) => value.to_json(out),
             Self::DrawingDiff(value) => value.to_json(out),
+            Self::ExtractTables(value) => value.to_json(out),
         }
     }
 }
@@ -3353,6 +3361,874 @@ impl FromJson for RegionsResult {
 }
 
 impl ToJson for RegionsResult {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 指定した空間・用紙・範囲から、明示的な表（ACAD_TABLE）と罫線表、および明示的な表題欄属性（SXF・ATTRIB）と罫線・文字による表題欄を構造化して抽出する。文書を変更しない。マイナーバージョン 123 から
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExtractTablesRequest {
+    /// `request_common` のフィールド
+    pub request_common: RequestCommon,
+    /// 開いた文書の名前
+    pub doc: String,
+    /// 抽出する実寸の空間または用紙の公開 ID（space/0・sheet/0 など）
+    pub from: String,
+    /// 抽出する範囲 [min_x, min_y, max_x, max_y]。省略すると空間または用紙の全体
+    pub region: Option<Vec<f64>>,
+    /// 罫線の整列・接続・境界判定に使う許容差。空間または用紙の長さの単位で正の値。既定は 0.001。整数格子の間隔はこの 1/4
+    pub tolerance: Option<f64>,
+    /// 抽出する対象の種類（tables・title_blocks）。重複なし。省略すると両方を抽出する
+    pub include: Option<Vec<TableExtractTarget>>,
+    /// 期待する元の文書のハッシュ。open の元のバイト列のハッシュと照合する
+    pub expected_hash: Option<String>,
+    /// 結果の返し方。省略または json は応答の JSON の配列に返す。arrow または tsv を指定すると tables と title_blocks の配列は空にし、blobs に表一覧・セル一覧・表題欄項目一覧の 3 つの blob を登録して table_blobs に番号を返す
+    pub format: Option<TableFormat>,
+}
+
+impl ExtractTablesRequest {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let request_common = RequestCommon::read_fields(object)?;
+        object.constant("op", "extract_tables")?;
+        let doc = object.required("doc", json::string)?;
+        let from = object.required("from", json::string)?;
+        let region = object.optional("region", |value| json::array(value, json::number))?;
+        let tolerance = object.optional("tolerance", json::number)?;
+        let include = object.optional("include", |value| {
+            json::array(value, TableExtractTarget::from_json)
+        })?;
+        let expected_hash = object.optional("expected_hash", json::string)?;
+        let format = object.optional("format", TableFormat::from_json)?;
+        Ok(Self {
+            request_common,
+            doc,
+            from,
+            region,
+            tolerance,
+            include,
+            expected_hash,
+            format,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        self.request_common.write_fields(out);
+        out.key("op");
+        out.string("extract_tables");
+        out.key("doc");
+        out.string(&self.doc);
+        out.key("from");
+        out.string(&self.from);
+        if let Some(value) = &self.region {
+            out.key("region");
+            out.array(value, |out, item| out.float(*item));
+        }
+        if let Some(value) = &self.tolerance {
+            out.key("tolerance");
+            out.float(*value);
+        }
+        if let Some(value) = &self.include {
+            out.key("include");
+            out.array(value, |out, item| item.to_json(out));
+        }
+        if let Some(value) = &self.expected_hash {
+            out.key("expected_hash");
+            out.string(value);
+        }
+        if let Some(value) = &self.format {
+            out.key("format");
+            value.to_json(out);
+        }
+    }
+}
+
+impl FromJson for ExtractTablesRequest {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for ExtractTablesRequest {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// extract_tables で抽出する対象の種類。tables は表、title_blocks は表題欄
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TableExtractTarget {
+    /// `tables`
+    Tables,
+    /// `title_blocks`
+    TitleBlocks,
+}
+
+impl TableExtractTarget {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[Self::Tables, Self::TitleBlocks];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Tables => "tables",
+            Self::TitleBlocks => "title_blocks",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "tables" => Some(Self::Tables),
+            "title_blocks" => Some(Self::TitleBlocks),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for TableExtractTarget {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for TableExtractTarget {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
+    }
+}
+
+/// 抽出した表の由来。explicit は ACAD_TABLE などの明示的な表要素、ruled は直交する線分・折れ線と文字から幾何抽出した罫線表
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ExtractedTableKind {
+    /// `explicit`
+    Explicit,
+    /// `ruled`
+    Ruled,
+}
+
+impl ExtractedTableKind {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[Self::Explicit, Self::Ruled];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Explicit => "explicit",
+            Self::Ruled => "ruled",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "explicit" => Some(Self::Explicit),
+            "ruled" => Some(Self::Ruled),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for ExtractedTableKind {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for ExtractedTableKind {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
+    }
+}
+
+/// 抽出した表題欄の由来。sxf_attribute は SXF の図面表題欄属性、symbol_attribute は記号配置の明示的な属性（ATTRIB）、ruled は用紙枠・外枠・罫線格子と文字から幾何抽出した表題欄
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ExtractedTitleBlockKind {
+    /// `sxf_attribute`
+    SxfAttribute,
+    /// `symbol_attribute`
+    SymbolAttribute,
+    /// `ruled`
+    Ruled,
+}
+
+impl ExtractedTitleBlockKind {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[Self::SxfAttribute, Self::SymbolAttribute, Self::Ruled];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::SxfAttribute => "sxf_attribute",
+            Self::SymbolAttribute => "symbol_attribute",
+            Self::Ruled => "ruled",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "sxf_attribute" => Some(Self::SxfAttribute),
+            "symbol_attribute" => Some(Self::SymbolAttribute),
+            "ruled" => Some(Self::Ruled),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for ExtractedTitleBlockKind {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for ExtractedTitleBlockKind {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
+    }
+}
+
+/// 罫線表題欄が用紙枠または外枠のどの位置に接しているか
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TitleBlockAnchor {
+    /// `bottom_right`
+    BottomRight,
+    /// `bottom_left`
+    BottomLeft,
+    /// `top_right`
+    TopRight,
+    /// `top_left`
+    TopLeft,
+    /// `bottom`
+    Bottom,
+    /// `right`
+    Right,
+    /// `top`
+    Top,
+    /// `left`
+    Left,
+    /// `frame`
+    Frame,
+}
+
+impl TitleBlockAnchor {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[
+        Self::BottomRight,
+        Self::BottomLeft,
+        Self::TopRight,
+        Self::TopLeft,
+        Self::Bottom,
+        Self::Right,
+        Self::Top,
+        Self::Left,
+        Self::Frame,
+    ];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::BottomRight => "bottom_right",
+            Self::BottomLeft => "bottom_left",
+            Self::TopRight => "top_right",
+            Self::TopLeft => "top_left",
+            Self::Bottom => "bottom",
+            Self::Right => "right",
+            Self::Top => "top",
+            Self::Left => "left",
+            Self::Frame => "frame",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "bottom_right" => Some(Self::BottomRight),
+            "bottom_left" => Some(Self::BottomLeft),
+            "top_right" => Some(Self::TopRight),
+            "top_left" => Some(Self::TopLeft),
+            "bottom" => Some(Self::Bottom),
+            "right" => Some(Self::Right),
+            "top" => Some(Self::Top),
+            "left" => Some(Self::Left),
+            "frame" => Some(Self::Frame),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for TitleBlockAnchor {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for TitleBlockAnchor {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
+    }
+}
+
+/// 抽出した表の 1 セル。結合セルは左上の起点セルだけを返す
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExtractedTableCell {
+    /// 0 始まりの行番号（上から下）
+    pub row: u64,
+    /// 0 始まりの列番号（左から右）
+    pub column: u64,
+    /// 結合する行数
+    pub row_span: u64,
+    /// 結合する列数
+    pub col_span: u64,
+    /// セル内の文字。翻訳しない。空欄は空文字列
+    pub text: String,
+    /// 明示的な表のセルが記号定義を指すときの記号名
+    pub symbol: Option<String>,
+    /// セルの範囲
+    pub bbox: Extent,
+    /// セル内の文字の元要素の公開 ID（読む順）
+    pub text_element_ids: Vec<String>,
+    /// セルを囲む罫線または明示的な表の元要素の公開 ID（決定順）
+    pub border_element_ids: Vec<String>,
+    /// このセルを構成する元要素の出所（重複なし・決定順）
+    pub sources: Vec<Source>,
+}
+
+impl ExtractedTableCell {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let row = object.required("row", |value| json::uint(value, 0, 9007199254740991))?;
+        let column = object.required("column", |value| json::uint(value, 0, 9007199254740991))?;
+        let row_span =
+            object.required("row_span", |value| json::uint(value, 1, 9007199254740991))?;
+        let col_span =
+            object.required("col_span", |value| json::uint(value, 1, 9007199254740991))?;
+        let text = object.required("text", json::string)?;
+        let symbol = object.optional("symbol", json::string)?;
+        let bbox = object.required("bbox", Extent::from_json)?;
+        let text_element_ids =
+            object.required("text_element_ids", |value| json::array(value, json::string))?;
+        let border_element_ids = object.required("border_element_ids", |value| {
+            json::array(value, json::string)
+        })?;
+        let sources = object.required("sources", |value| json::array(value, Source::from_json))?;
+        Ok(Self {
+            row,
+            column,
+            row_span,
+            col_span,
+            text,
+            symbol,
+            bbox,
+            text_element_ids,
+            border_element_ids,
+            sources,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("row");
+        out.uint(self.row);
+        out.key("column");
+        out.uint(self.column);
+        out.key("row_span");
+        out.uint(self.row_span);
+        out.key("col_span");
+        out.uint(self.col_span);
+        out.key("text");
+        out.string(&self.text);
+        if let Some(value) = &self.symbol {
+            out.key("symbol");
+            out.string(value);
+        }
+        out.key("bbox");
+        self.bbox.to_json(out);
+        out.key("text_element_ids");
+        out.array(&self.text_element_ids, |out, item| out.string(item));
+        out.key("border_element_ids");
+        out.array(&self.border_element_ids, |out, item| out.string(item));
+        out.key("sources");
+        out.array(&self.sources, |out, item| item.to_json(out));
+    }
+}
+
+impl FromJson for ExtractedTableCell {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for ExtractedTableCell {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 抽出した 1 つの表
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExtractedTable {
+    /// 表の由来（明示的か罫線抽出か）
+    pub kind: ExtractedTableKind,
+    /// 明示的な表要素の公開 ID。罫線表は持たない
+    pub id: Option<String>,
+    /// 行数
+    pub rows: u64,
+    /// 列数
+    pub columns: u64,
+    /// 表の範囲
+    pub bbox: Extent,
+    /// セルの一覧（row、column の昇順）
+    pub cells: Vec<ExtractedTableCell>,
+    /// この表を構成する全元要素の公開 ID（重複なし・決定順）
+    pub element_ids: Vec<String>,
+    /// この表を構成する全元要素の出所（重複なし・決定順）
+    pub sources: Vec<Source>,
+}
+
+impl ExtractedTable {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let kind = object.required("kind", ExtractedTableKind::from_json)?;
+        let id = object.optional("id", json::string)?;
+        let rows = object.required("rows", |value| json::uint(value, 0, 9007199254740991))?;
+        let columns = object.required("columns", |value| json::uint(value, 0, 9007199254740991))?;
+        let bbox = object.required("bbox", Extent::from_json)?;
+        let cells = object.required("cells", |value| {
+            json::array(value, ExtractedTableCell::from_json)
+        })?;
+        let element_ids =
+            object.required("element_ids", |value| json::array(value, json::string))?;
+        let sources = object.required("sources", |value| json::array(value, Source::from_json))?;
+        Ok(Self {
+            kind,
+            id,
+            rows,
+            columns,
+            bbox,
+            cells,
+            element_ids,
+            sources,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        self.kind.to_json(out);
+        if let Some(value) = &self.id {
+            out.key("id");
+            out.string(value);
+        }
+        out.key("rows");
+        out.uint(self.rows);
+        out.key("columns");
+        out.uint(self.columns);
+        out.key("bbox");
+        self.bbox.to_json(out);
+        out.key("cells");
+        out.array(&self.cells, |out, item| item.to_json(out));
+        out.key("element_ids");
+        out.array(&self.element_ids, |out, item| out.string(item));
+        out.key("sources");
+        out.array(&self.sources, |out, item| item.to_json(out));
+    }
+}
+
+impl FromJson for ExtractedTable {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for ExtractedTable {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 抽出した表題欄の 1 項目
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExtractedTitleBlockItem {
+    /// 形式が明示する共通キー（SXF の表題欄属性のみ）。幾何抽出や ATTRIB から推測しない
+    pub key: Option<String>,
+    /// 元の項目名・属性タグ・見出しセルの文字。翻訳しない
+    pub label: String,
+    /// 記号定義の属性定義が持つプロンプト（symbol_attribute で非空のときのみ）
+    pub prompt: Option<String>,
+    /// 値または幾何抽出の値候補。空欄は空文字列で推測しない
+    pub value: String,
+    /// 非表示属性であるか（symbol_attribute で非表示のときのみ true）
+    pub hidden: Option<bool>,
+    /// 項目の位置範囲。SXF の属性など座標を持たない場合は省く
+    pub bbox: Option<Extent>,
+    /// 項目名・タグの元要素の公開 ID
+    pub label_element_ids: Vec<String>,
+    /// 値の元要素の公開 ID
+    pub value_element_ids: Vec<String>,
+    /// この項目の元要素の出所（重複なし・決定順）
+    pub sources: Vec<Source>,
+}
+
+impl ExtractedTitleBlockItem {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let key = object.optional("key", json::string)?;
+        let label = object.required("label", json::string)?;
+        let prompt = object.optional("prompt", json::string)?;
+        let value = object.required("value", json::string)?;
+        let hidden = object.optional("hidden", json::boolean)?;
+        let bbox = object.optional("bbox", Extent::from_json)?;
+        let label_element_ids = object.required("label_element_ids", |value| {
+            json::array(value, json::string)
+        })?;
+        let value_element_ids = object.required("value_element_ids", |value| {
+            json::array(value, json::string)
+        })?;
+        let sources = object.required("sources", |value| json::array(value, Source::from_json))?;
+        Ok(Self {
+            key,
+            label,
+            prompt,
+            value,
+            hidden,
+            bbox,
+            label_element_ids,
+            value_element_ids,
+            sources,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        if let Some(value) = &self.key {
+            out.key("key");
+            out.string(value);
+        }
+        out.key("label");
+        out.string(&self.label);
+        if let Some(value) = &self.prompt {
+            out.key("prompt");
+            out.string(value);
+        }
+        out.key("value");
+        out.string(&self.value);
+        if let Some(value) = &self.hidden {
+            out.key("hidden");
+            out.bool(*value);
+        }
+        if let Some(value) = &self.bbox {
+            out.key("bbox");
+            value.to_json(out);
+        }
+        out.key("label_element_ids");
+        out.array(&self.label_element_ids, |out, item| out.string(item));
+        out.key("value_element_ids");
+        out.array(&self.value_element_ids, |out, item| out.string(item));
+        out.key("sources");
+        out.array(&self.sources, |out, item| item.to_json(out));
+    }
+}
+
+impl FromJson for ExtractedTitleBlockItem {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for ExtractedTitleBlockItem {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 抽出した 1 つの表題欄
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExtractedTitleBlock {
+    /// 表題欄の由来
+    pub kind: ExtractedTitleBlockKind,
+    /// 記号配置の公開 ID（symbol_attribute のみ）
+    pub id: Option<String>,
+    /// 記号定義の名前（symbol_attribute のみ）
+    pub symbol_name: Option<String>,
+    /// 罫線表題欄の元になった tables 内の 0 始まり位置
+    pub table_index: Option<u64>,
+    /// 用紙枠・外枠に対する表題欄の配置
+    pub anchor: Option<TitleBlockAnchor>,
+    /// 表題欄の範囲。SXF 属性は持たない
+    pub bbox: Option<Extent>,
+    /// 項目の一覧
+    pub items: Vec<ExtractedTitleBlockItem>,
+    /// この表題欄を構成する全元要素の公開 ID（重複なし・決定順）
+    pub element_ids: Vec<String>,
+    /// この表題欄を構成する全元要素の出所（重複なし・決定順）
+    pub sources: Vec<Source>,
+}
+
+impl ExtractedTitleBlock {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let kind = object.required("kind", ExtractedTitleBlockKind::from_json)?;
+        let id = object.optional("id", json::string)?;
+        let symbol_name = object.optional("symbol_name", json::string)?;
+        let table_index = object.optional("table_index", |value| {
+            json::uint(value, 0, 9007199254740991)
+        })?;
+        let anchor = object.optional("anchor", TitleBlockAnchor::from_json)?;
+        let bbox = object.optional("bbox", Extent::from_json)?;
+        let items = object.required("items", |value| {
+            json::array(value, ExtractedTitleBlockItem::from_json)
+        })?;
+        let element_ids =
+            object.required("element_ids", |value| json::array(value, json::string))?;
+        let sources = object.required("sources", |value| json::array(value, Source::from_json))?;
+        Ok(Self {
+            kind,
+            id,
+            symbol_name,
+            table_index,
+            anchor,
+            bbox,
+            items,
+            element_ids,
+            sources,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("kind");
+        self.kind.to_json(out);
+        if let Some(value) = &self.id {
+            out.key("id");
+            out.string(value);
+        }
+        if let Some(value) = &self.symbol_name {
+            out.key("symbol_name");
+            out.string(value);
+        }
+        if let Some(value) = &self.table_index {
+            out.key("table_index");
+            out.uint(*value);
+        }
+        if let Some(value) = &self.anchor {
+            out.key("anchor");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.bbox {
+            out.key("bbox");
+            value.to_json(out);
+        }
+        out.key("items");
+        out.array(&self.items, |out, item| item.to_json(out));
+        out.key("element_ids");
+        out.array(&self.element_ids, |out, item| out.string(item));
+        out.key("sources");
+        out.array(&self.sources, |out, item| item.to_json(out));
+    }
+}
+
+impl FromJson for ExtractedTitleBlock {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for ExtractedTitleBlock {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// extract_tables で format に arrow または tsv を指定したときの表ごとの blob 番号。tables・cells・title_block_items の順に登録する
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExtractedTableBlobs {
+    /// 抽出した表一覧の blob 番号
+    pub tables: u64,
+    /// 抽出した全セル一覧の blob 番号
+    pub cells: u64,
+    /// 抽出した表題欄項目一覧の blob 番号
+    pub title_block_items: u64,
+}
+
+impl ExtractedTableBlobs {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let tables = object.required("tables", |value| json::uint(value, 0, 4294967295))?;
+        let cells = object.required("cells", |value| json::uint(value, 0, 4294967295))?;
+        let title_block_items = object.required("title_block_items", |value| {
+            json::uint(value, 0, 4294967295)
+        })?;
+        Ok(Self {
+            tables,
+            cells,
+            title_block_items,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("tables");
+        out.uint(self.tables);
+        out.key("cells");
+        out.uint(self.cells);
+        out.key("title_block_items");
+        out.uint(self.title_block_items);
+    }
+}
+
+impl FromJson for ExtractedTableBlobs {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for ExtractedTableBlobs {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 抽出した表と表題欄の結果
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExtractTablesResult {
+    /// 元の文書のハッシュ
+    pub hash: String,
+    /// 対象とした空間または用紙の公開 ID
+    pub from: String,
+    /// 対象空間の長さの単位。用紙なら millimeter
+    pub unit: Unit,
+    /// 使用した許容差
+    pub tolerance: f64,
+    /// 整数格子の間隔（tolerance / 4）
+    pub grid_spacing: f64,
+    /// 用紙枠または検出した外枠の範囲
+    pub outer_frame: Option<Extent>,
+    /// 抽出した表の総数
+    pub table_count: u64,
+    /// 抽出した全セルの総数
+    pub cell_count: u64,
+    /// 抽出した表題欄の総数
+    pub title_block_count: u64,
+    /// 抽出した表題欄項目の総数
+    pub title_block_item_count: u64,
+    /// 抽出した表の一覧。format に arrow または tsv を指定したときは空
+    pub tables: Vec<ExtractedTable>,
+    /// 抽出した表題欄の一覧。format に arrow または tsv を指定したときは空
+    pub title_blocks: Vec<ExtractedTitleBlock>,
+    /// format に arrow または tsv を指定したときの blob 番号。json または省略時は持たない
+    pub table_blobs: Option<ExtractedTableBlobs>,
+}
+
+impl ExtractTablesResult {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let hash = object.required("hash", json::string)?;
+        let from = object.required("from", json::string)?;
+        let unit = object.required("unit", Unit::from_json)?;
+        let tolerance = object.required("tolerance", json::number)?;
+        let grid_spacing = object.required("grid_spacing", json::number)?;
+        let outer_frame = object.optional("outer_frame", Extent::from_json)?;
+        let table_count = object.required("table_count", |value| {
+            json::uint(value, 0, 9007199254740991)
+        })?;
+        let cell_count =
+            object.required("cell_count", |value| json::uint(value, 0, 9007199254740991))?;
+        let title_block_count = object.required("title_block_count", |value| {
+            json::uint(value, 0, 9007199254740991)
+        })?;
+        let title_block_item_count = object.required("title_block_item_count", |value| {
+            json::uint(value, 0, 9007199254740991)
+        })?;
+        let tables = object.required("tables", |value| {
+            json::array(value, ExtractedTable::from_json)
+        })?;
+        let title_blocks = object.required("title_blocks", |value| {
+            json::array(value, ExtractedTitleBlock::from_json)
+        })?;
+        let table_blobs = object.optional("table_blobs", ExtractedTableBlobs::from_json)?;
+        Ok(Self {
+            hash,
+            from,
+            unit,
+            tolerance,
+            grid_spacing,
+            outer_frame,
+            table_count,
+            cell_count,
+            title_block_count,
+            title_block_item_count,
+            tables,
+            title_blocks,
+            table_blobs,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("hash");
+        out.string(&self.hash);
+        out.key("from");
+        out.string(&self.from);
+        out.key("unit");
+        self.unit.to_json(out);
+        out.key("tolerance");
+        out.float(self.tolerance);
+        out.key("grid_spacing");
+        out.float(self.grid_spacing);
+        if let Some(value) = &self.outer_frame {
+            out.key("outer_frame");
+            value.to_json(out);
+        }
+        out.key("table_count");
+        out.uint(self.table_count);
+        out.key("cell_count");
+        out.uint(self.cell_count);
+        out.key("title_block_count");
+        out.uint(self.title_block_count);
+        out.key("title_block_item_count");
+        out.uint(self.title_block_item_count);
+        out.key("tables");
+        out.array(&self.tables, |out, item| item.to_json(out));
+        out.key("title_blocks");
+        out.array(&self.title_blocks, |out, item| item.to_json(out));
+        if let Some(value) = &self.table_blobs {
+            out.key("table_blobs");
+            value.to_json(out);
+        }
+    }
+}
+
+impl FromJson for ExtractTablesResult {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for ExtractTablesResult {
     fn to_json(&self, out: &mut Writer) {
         out.begin_object();
         self.write_fields(out);

@@ -265,6 +265,11 @@ func (u Request) AsDrawingDiffRequest() *DrawingDiffRequest {
 	return asTagged[DrawingDiffRequest](u, "op", "drawing_diff")
 }
 
+// AsExtractTablesRequest は、op が extract_tables の形なら、その型で読む。違えば nil。
+func (u Request) AsExtractTablesRequest() *ExtractTablesRequest {
+	return asTagged[ExtractTablesRequest](u, "op", "extract_tables")
+}
+
 // RequestCommon: どの op の要求にも置けるフィールド
 type RequestCommon struct {
 	// メッセージのスキーマのメジャーバージョン。今は 1
@@ -1353,6 +1358,297 @@ type RegionsResult struct {
 
 	// 閉領域を作らなかった入力。degenerate、続いて open を元の入力順で返す
 	Discarded []RegionDiscard `json:"discarded,omitempty"`
+}
+
+// ExtractTablesRequest: 指定した空間・用紙・範囲から、明示的な表（ACAD_TABLE）と罫線表、および明示的な表題欄属性（SXF・ATTRIB）と罫線・文字による表題欄を構造化して抽出する。文書を変更しない。マイナーバージョン 123 から
+type ExtractTablesRequest struct {
+	// メッセージのスキーマのメジャーバージョン。今は 1
+	V *int64 `json:"v,omitempty"`
+
+	// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+	Budget *Budget `json:"budget,omitempty"`
+
+	// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+	Partial *bool `json:"partial,omitempty"`
+
+	// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+	MaxPlaces *int64 `json:"max_places,omitempty"`
+
+	// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+	TimeLimitMs *int64 `json:"time_limit_ms,omitempty"`
+
+	// op の名前
+	Op string `json:"op,omitempty"`
+
+	// 開いた文書の名前
+	Doc *string `json:"doc,omitempty"`
+
+	// 抽出する実寸の空間または用紙の公開 ID（space/0・sheet/0 など）
+	From *string `json:"from,omitempty"`
+
+	// 抽出する範囲 [min_x, min_y, max_x, max_y]。省略すると空間または用紙の全体
+	Region []float64 `json:"region,omitempty"`
+
+	// 罫線の整列・接続・境界判定に使う許容差。空間または用紙の長さの単位で正の値。既定は 0.001。整数格子の間隔はこの 1/4
+	Tolerance *float64 `json:"tolerance,omitempty"`
+
+	// 抽出する対象の種類（tables・title_blocks）。重複なし。省略すると両方を抽出する
+	Include []TableExtractTarget `json:"include,omitempty"`
+
+	// 期待する元の文書のハッシュ。open の元のバイト列のハッシュと照合する
+	ExpectedHash *string `json:"expected_hash,omitempty"`
+
+	// 結果の返し方。省略または json は応答の JSON の配列に返す。arrow または tsv を指定すると tables と title_blocks の配列は空にし、blobs に表一覧・セル一覧・表題欄項目一覧の 3 つの blob を登録して table_blobs に番号を返す
+	Format *TableFormat `json:"format,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m ExtractTablesRequest) MarshalJSON() ([]byte, error) {
+	type plain ExtractTablesRequest
+	m.Op = "extract_tables"
+	return json.Marshal(plain(m))
+}
+
+// TableExtractTarget: extract_tables で抽出する対象の種類。tables は表、title_blocks は表題欄
+//
+// 列挙の値。知らない値も受け取る。
+type TableExtractTarget string
+
+// TableExtractTargetTables は tables。
+const TableExtractTargetTables TableExtractTarget = "tables"
+
+// TableExtractTargetTitleBlocks は title_blocks。
+const TableExtractTargetTitleBlocks TableExtractTarget = "title_blocks"
+
+// ExtractedTableKind: 抽出した表の由来。explicit は ACAD_TABLE などの明示的な表要素、ruled は直交する線分・折れ線と文字から幾何抽出した罫線表
+//
+// 列挙の値。知らない値も受け取る。
+type ExtractedTableKind string
+
+// ExtractedTableKindExplicit は explicit。
+const ExtractedTableKindExplicit ExtractedTableKind = "explicit"
+
+// ExtractedTableKindRuled は ruled。
+const ExtractedTableKindRuled ExtractedTableKind = "ruled"
+
+// ExtractedTitleBlockKind: 抽出した表題欄の由来。sxf_attribute は SXF の図面表題欄属性、symbol_attribute は記号配置の明示的な属性（ATTRIB）、ruled は用紙枠・外枠・罫線格子と文字から幾何抽出した表題欄
+//
+// 列挙の値。知らない値も受け取る。
+type ExtractedTitleBlockKind string
+
+// ExtractedTitleBlockKindSxfAttribute は sxf_attribute。
+const ExtractedTitleBlockKindSxfAttribute ExtractedTitleBlockKind = "sxf_attribute"
+
+// ExtractedTitleBlockKindSymbolAttribute は symbol_attribute。
+const ExtractedTitleBlockKindSymbolAttribute ExtractedTitleBlockKind = "symbol_attribute"
+
+// ExtractedTitleBlockKindRuled は ruled。
+const ExtractedTitleBlockKindRuled ExtractedTitleBlockKind = "ruled"
+
+// TitleBlockAnchor: 罫線表題欄が用紙枠または外枠のどの位置に接しているか
+//
+// 列挙の値。知らない値も受け取る。
+type TitleBlockAnchor string
+
+// TitleBlockAnchorBottomRight は bottom_right。
+const TitleBlockAnchorBottomRight TitleBlockAnchor = "bottom_right"
+
+// TitleBlockAnchorBottomLeft は bottom_left。
+const TitleBlockAnchorBottomLeft TitleBlockAnchor = "bottom_left"
+
+// TitleBlockAnchorTopRight は top_right。
+const TitleBlockAnchorTopRight TitleBlockAnchor = "top_right"
+
+// TitleBlockAnchorTopLeft は top_left。
+const TitleBlockAnchorTopLeft TitleBlockAnchor = "top_left"
+
+// TitleBlockAnchorBottom は bottom。
+const TitleBlockAnchorBottom TitleBlockAnchor = "bottom"
+
+// TitleBlockAnchorRight は right。
+const TitleBlockAnchorRight TitleBlockAnchor = "right"
+
+// TitleBlockAnchorTop は top。
+const TitleBlockAnchorTop TitleBlockAnchor = "top"
+
+// TitleBlockAnchorLeft は left。
+const TitleBlockAnchorLeft TitleBlockAnchor = "left"
+
+// TitleBlockAnchorFrame は frame。
+const TitleBlockAnchorFrame TitleBlockAnchor = "frame"
+
+// ExtractedTableCell: 抽出した表の 1 セル。結合セルは左上の起点セルだけを返す
+type ExtractedTableCell struct {
+	// 0 始まりの行番号（上から下）
+	Row *int64 `json:"row,omitempty"`
+
+	// 0 始まりの列番号（左から右）
+	Column *int64 `json:"column,omitempty"`
+
+	// 結合する行数
+	RowSpan *int64 `json:"row_span,omitempty"`
+
+	// 結合する列数
+	ColSpan *int64 `json:"col_span,omitempty"`
+
+	// セル内の文字。翻訳しない。空欄は空文字列
+	Text *string `json:"text,omitempty"`
+
+	// 明示的な表のセルが記号定義を指すときの記号名
+	Symbol *string `json:"symbol,omitempty"`
+
+	// セルの範囲
+	Bbox *Extent `json:"bbox,omitempty"`
+
+	// セル内の文字の元要素の公開 ID（読む順）
+	TextElementIds []string `json:"text_element_ids,omitempty"`
+
+	// セルを囲む罫線または明示的な表の元要素の公開 ID（決定順）
+	BorderElementIds []string `json:"border_element_ids,omitempty"`
+
+	// このセルを構成する元要素の出所（重複なし・決定順）
+	Sources []Source `json:"sources,omitempty"`
+}
+
+// ExtractedTable: 抽出した 1 つの表
+type ExtractedTable struct {
+	// 表の由来（明示的か罫線抽出か）
+	Kind *ExtractedTableKind `json:"kind,omitempty"`
+
+	// 明示的な表要素の公開 ID。罫線表は持たない
+	Id *string `json:"id,omitempty"`
+
+	// 行数
+	Rows *int64 `json:"rows,omitempty"`
+
+	// 列数
+	Columns *int64 `json:"columns,omitempty"`
+
+	// 表の範囲
+	Bbox *Extent `json:"bbox,omitempty"`
+
+	// セルの一覧（row、column の昇順）
+	Cells []ExtractedTableCell `json:"cells,omitempty"`
+
+	// この表を構成する全元要素の公開 ID（重複なし・決定順）
+	ElementIds []string `json:"element_ids,omitempty"`
+
+	// この表を構成する全元要素の出所（重複なし・決定順）
+	Sources []Source `json:"sources,omitempty"`
+}
+
+// ExtractedTitleBlockItem: 抽出した表題欄の 1 項目
+type ExtractedTitleBlockItem struct {
+	// 形式が明示する共通キー（SXF の表題欄属性のみ）。幾何抽出や ATTRIB から推測しない
+	Key *string `json:"key,omitempty"`
+
+	// 元の項目名・属性タグ・見出しセルの文字。翻訳しない
+	Label *string `json:"label,omitempty"`
+
+	// 記号定義の属性定義が持つプロンプト（symbol_attribute で非空のときのみ）
+	Prompt *string `json:"prompt,omitempty"`
+
+	// 値または幾何抽出の値候補。空欄は空文字列で推測しない
+	Value *string `json:"value,omitempty"`
+
+	// 非表示属性であるか（symbol_attribute で非表示のときのみ true）
+	Hidden *bool `json:"hidden,omitempty"`
+
+	// 項目の位置範囲。SXF の属性など座標を持たない場合は省く
+	Bbox *Extent `json:"bbox,omitempty"`
+
+	// 項目名・タグの元要素の公開 ID
+	LabelElementIds []string `json:"label_element_ids,omitempty"`
+
+	// 値の元要素の公開 ID
+	ValueElementIds []string `json:"value_element_ids,omitempty"`
+
+	// この項目の元要素の出所（重複なし・決定順）
+	Sources []Source `json:"sources,omitempty"`
+}
+
+// ExtractedTitleBlock: 抽出した 1 つの表題欄
+type ExtractedTitleBlock struct {
+	// 表題欄の由来
+	Kind *ExtractedTitleBlockKind `json:"kind,omitempty"`
+
+	// 記号配置の公開 ID（symbol_attribute のみ）
+	Id *string `json:"id,omitempty"`
+
+	// 記号定義の名前（symbol_attribute のみ）
+	SymbolName *string `json:"symbol_name,omitempty"`
+
+	// 罫線表題欄の元になった tables 内の 0 始まり位置
+	TableIndex *int64 `json:"table_index,omitempty"`
+
+	// 用紙枠・外枠に対する表題欄の配置
+	Anchor *TitleBlockAnchor `json:"anchor,omitempty"`
+
+	// 表題欄の範囲。SXF 属性は持たない
+	Bbox *Extent `json:"bbox,omitempty"`
+
+	// 項目の一覧
+	Items []ExtractedTitleBlockItem `json:"items,omitempty"`
+
+	// この表題欄を構成する全元要素の公開 ID（重複なし・決定順）
+	ElementIds []string `json:"element_ids,omitempty"`
+
+	// この表題欄を構成する全元要素の出所（重複なし・決定順）
+	Sources []Source `json:"sources,omitempty"`
+}
+
+// ExtractedTableBlobs: extract_tables で format に arrow または tsv を指定したときの表ごとの blob 番号。tables・cells・title_block_items の順に登録する
+type ExtractedTableBlobs struct {
+	// 抽出した表一覧の blob 番号
+	Tables *int64 `json:"tables,omitempty"`
+
+	// 抽出した全セル一覧の blob 番号
+	Cells *int64 `json:"cells,omitempty"`
+
+	// 抽出した表題欄項目一覧の blob 番号
+	TitleBlockItems *int64 `json:"title_block_items,omitempty"`
+}
+
+// ExtractTablesResult: 抽出した表と表題欄の結果
+type ExtractTablesResult struct {
+	// 元の文書のハッシュ
+	Hash *string `json:"hash,omitempty"`
+
+	// 対象とした空間または用紙の公開 ID
+	From *string `json:"from,omitempty"`
+
+	// 対象空間の長さの単位。用紙なら millimeter
+	Unit *Unit `json:"unit,omitempty"`
+
+	// 使用した許容差
+	Tolerance *float64 `json:"tolerance,omitempty"`
+
+	// 整数格子の間隔（tolerance / 4）
+	GridSpacing *float64 `json:"grid_spacing,omitempty"`
+
+	// 用紙枠または検出した外枠の範囲
+	OuterFrame *Extent `json:"outer_frame,omitempty"`
+
+	// 抽出した表の総数
+	TableCount *int64 `json:"table_count,omitempty"`
+
+	// 抽出した全セルの総数
+	CellCount *int64 `json:"cell_count,omitempty"`
+
+	// 抽出した表題欄の総数
+	TitleBlockCount *int64 `json:"title_block_count,omitempty"`
+
+	// 抽出した表題欄項目の総数
+	TitleBlockItemCount *int64 `json:"title_block_item_count,omitempty"`
+
+	// 抽出した表の一覧。format に arrow または tsv を指定したときは空
+	Tables []ExtractedTable `json:"tables,omitempty"`
+
+	// 抽出した表題欄の一覧。format に arrow または tsv を指定したときは空
+	TitleBlocks []ExtractedTitleBlock `json:"title_blocks,omitempty"`
+
+	// format に arrow または tsv を指定したときの blob 番号。json または省略時は持たない
+	TableBlobs *ExtractedTableBlobs `json:"table_blobs,omitempty"`
 }
 
 // ConstructRequest: 同じ実寸の空間の要素のオフセット・トリム・延長・面取り・フィレットの結果の形を求める。文書を変更しない。結果は apply の remove・replace・add で当てる。形の種類が変わるときは replace でなく remove と add にする。マイナーバージョン 92 から
@@ -10467,3 +10763,6 @@ const OpScene3dExport = "scene3d_export"
 
 // OpDrawingDiff は、op の名前 drawing_diff。
 const OpDrawingDiff = "drawing_diff"
+
+// OpExtractTables は、op の名前 extract_tables。
+const OpExtractTables = "extract_tables"

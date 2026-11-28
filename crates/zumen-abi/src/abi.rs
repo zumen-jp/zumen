@@ -8,7 +8,7 @@ pub const ABI_VERSION: u32 = 1;
 /// メッセージのスキーマのメジャーバージョン。要求と応答の `v`
 pub const SCHEMA_MAJOR: u64 = 1;
 /// メッセージのスキーマのマイナーバージョン。`capabilities` が返す
-pub const SCHEMA_MINOR: u64 = 122;
+pub const SCHEMA_MINOR: u64 = 123;
 
 /// 状態コード。理由は応答の診断で返す
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,6 +138,7 @@ pub const MODULES: &[Module] = &[
             "raster",
             "georeference",
             "drawing_diff",
+            "extract_tables",
         ],
     },
     // IFC と ST-Bridge と建物モデル、EXPRESS・IDS の照合と BCF。IFC4.3 の線形の上の所（決定 0253）
@@ -248,6 +249,7 @@ pub fn has_op(op: &str) -> bool {
                 | "raster"
                 | "georeference"
                 | "drawing_diff"
+                | "extract_tables"
         ))
         || (cfg!(feature = "bim")
             && matches!(

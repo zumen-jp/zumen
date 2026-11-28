@@ -47,6 +47,7 @@ mod space;
 mod style;
 mod symbol;
 mod table;
+pub mod table_extract;
 mod text;
 pub mod transfer;
 pub mod transform;
