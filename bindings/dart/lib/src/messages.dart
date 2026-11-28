@@ -156,6 +156,9 @@ class Request extends Message {
 
   /// op が scene3d_export の形なら、そのビュー。違えば null
   Scene3dExportRequest? get asScene3dExportRequest => taggedView('op', 'scene3d_export', Scene3dExportRequest.fromJson);
+
+  /// op が drawing_diff の形なら、そのビュー。違えば null
+  DrawingDiffRequest? get asDrawingDiffRequest => taggedView('op', 'drawing_diff', DrawingDiffRequest.fromJson);
 }
 
 /// どの op の要求にも置けるフィールド
@@ -12467,6 +12470,331 @@ class DeviationPoint extends Message {
   set rule(String? value) => writeField('rule', value);
 }
 
+/// 同一セッションで開いた 2 つの図面（before・after）を L2 図面モデルで比較し、要素の追加・削除・幾何変更・文字変更・スタイル変更・無変更を決定順に返す。安定キーによる一致（id）と許容差付きの推測照合（inferred）を明示して区別し、比較不能な単位違い・軸違い・未対応要素・曖昧な候補・許容差超過は診断で報告する。マイナーバージョン 120 から
+class DrawingDiffRequest extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  DrawingDiffRequest.fromJson(super.json);
+
+  /// タグのフィールドだけを持つオブジェクトから作る
+  DrawingDiffRequest() : super({'op': 'drawing_diff'});
+
+  /// メッセージのスキーマのメジャーバージョン。今は 1
+  core.int? get v => readField('v', asInt);
+  set v(core.int? value) => writeField('v', value);
+
+  /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+  Budget? get budget => readField('budget', objectOf(Budget.fromJson));
+  set budget(Budget? value) => writeField('budget', value);
+
+  /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+  core.bool? get partial => readField('partial', asBool);
+  set partial(core.bool? value) => writeField('partial', value);
+
+  /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+  core.int? get maxPlaces => readField('max_places', asInt);
+  set maxPlaces(core.int? value) => writeField('max_places', value);
+
+  /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+  core.int? get timeLimitMs => readField('time_limit_ms', asInt);
+  set timeLimitMs(core.int? value) => writeField('time_limit_ms', value);
+
+  /// op の名前
+  String? get op => readField('op', asString);
+  set op(String? value) => writeField('op', value);
+
+  /// 比較元の開いた図面の文書名。open で作ったもの
+  String? get before => readField('before', asString);
+  set before(String? value) => writeField('before', value);
+
+  /// 比較先の開いた図面の文書名。open で作ったもの
+  String? get after => readField('after', asString);
+  set after(String? value) => writeField('after', value);
+
+  /// 比較元の文書に期待する元のバイト列のハッシュ。異なれば失敗する
+  String? get beforeHash => readField('before_hash', asString);
+  set beforeHash(String? value) => writeField('before_hash', value);
+
+  /// 比較先の文書に期待する元のバイト列のハッシュ。異なれば失敗する
+  String? get afterHash => readField('after_hash', asString);
+  set afterHash(String? value) => writeField('after_hash', value);
+
+  /// 比較元で比較する空間・用紙・記号定義の公開 ID。after_place とともに省略すると、すべての実寸の空間と用紙を同じ公開 ID ごとに比較する（記号定義は含めない）
+  String? get beforePlace => readField('before_place', asString);
+  set beforePlace(String? value) => writeField('before_place', value);
+
+  /// 比較先で比較する空間・用紙・記号定義の公開 ID。before_place と異なる ID（例: DXF の space/0 と SXF の sheet/0）を対比できる
+  String? get afterPlace => readField('after_place', asString);
+  set afterPlace(String? value) => writeField('after_place', value);
+
+  /// 要素の対応付けの方針。省略時は auto（安定キー一致の後に未対応要素を許容差付き幾何照合で対応付ける）
+  String? get matching => readField('matching', asString);
+  set matching(String? value) => writeField('matching', value);
+
+  /// 座標・長さ・半径・高さなどの一致判定に使う許容差（0 以上の有限値。空間の単位、用紙は mm）。この値を超える差があると geometry_changed とする。既定は 0.001
+  core.double? get geometryTolerance => readField('geometry_tolerance', asDouble);
+  set geometryTolerance(core.double? value) => writeField('geometry_tolerance', value);
+
+  /// 回転角・円弧角・斜体角などの角度の一致判定に使う許容差（0 以上の有限値、度）。既定は 0.001
+  core.double? get angleTolerance => readField('angle_tolerance', asDouble);
+  set angleTolerance(core.double? value) => writeField('angle_tolerance', value);
+
+  /// キーのない要素や異形式間で移動・変更された要素を幾何照合で対応付ける最大の距離（geometry_tolerance 以上の有限値。空間の単位、用紙は mm）。既定は geometry_tolerance と同じ値
+  core.double? get matchTolerance => readField('match_tolerance', asDouble);
+  set matchTolerance(core.double? value) => writeField('match_tolerance', value);
+
+  /// 返す変更種別の一覧。指定した種別のいずれかを含む項目だけを返す。重複は許さず、空なら項目を返さない。省略時は unchanged 以外の変更がある項目をすべて返す
+  List<String>? get changes => readField('changes', listOf(asString));
+  set changes(List<String>? value) => writeField('changes', value);
+
+  /// changes を省略したときに無変更（unchanged）の項目も返すか。既定は false。changes と同時には指定できない
+  core.bool? get includeUnchanged => readField('include_unchanged', asBool);
+  set includeUnchanged(core.bool? value) => writeField('include_unchanged', value);
+
+  /// 続きの位置を示すカーソル。前の応答の next_cursor を渡す。省略時は先頭から返す
+  String? get cursor => readField('cursor', asString);
+  set cursor(String? value) => writeField('cursor', value);
+
+  /// 返す差分項目の数の上限。省略時は 1000
+  core.int? get limit => readField('limit', asInt);
+  set limit(core.int? value) => writeField('limit', value);
+}
+
+/// 図面の 2 版の要素の対応付けの方針。auto は安定キーによる一致を優先し残りを幾何照合で対応付ける。id_only は安定キーによる一致だけを行い、geometric_only はキーを使わず幾何照合だけで対応付ける
+///
+/// 列挙の値。知らない値も受け取る
+abstract final class DiffMatching {
+  static const auto = 'auto';
+  static const idOnly = 'id_only';
+  static const geometricOnly = 'geometric_only';
+}
+
+/// 図面差分の変更種別。style_changed はレイヤ・色・線種・線幅・透過性・文字スタイル・ハッチングの塗りなどの変更を含む
+///
+/// 列挙の値。知らない値も受け取る
+abstract final class DiffChange {
+  static const added = 'added';
+  static const removed = 'removed';
+  static const geometryChanged = 'geometry_changed';
+  static const textChanged = 'text_changed';
+  static const styleChanged = 'style_changed';
+  static const unchanged = 'unchanged';
+}
+
+/// 図面差分項目の区分
+///
+/// 列挙の値。知らない値も受け取る
+abstract final class DiffStatus {
+  static const added = 'added';
+  static const removed = 'removed';
+  static const modified = 'modified';
+  static const unchanged = 'unchanged';
+}
+
+/// 2 要素の対応付けの根拠。id はハンドルや SXF インスタンス番号などの一意な安定キーによる確定一致、inferred は許容差付きの幾何・文字・レイヤ照合による推測一致を表す
+///
+/// 列挙の値。知らない値も受け取る
+abstract final class DiffMatchKind {
+  static const id = 'id';
+  static const inferred = 'inferred';
+}
+
+/// 比較した空間または用紙の組
+class DiffPlace extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  DiffPlace.fromJson(super.json);
+
+  /// 空のオブジェクトから作る
+  DiffPlace() : super({});
+
+  /// 比較元の空間・用紙・記号定義の公開 ID。比較先だけに存在する場合は持たない
+  String? get beforePlace => readField('before_place', asString);
+  set beforePlace(String? value) => writeField('before_place', value);
+
+  /// 比較先の空間・用紙・記号定義の公開 ID。比較元だけに存在する場合は持たない
+  String? get afterPlace => readField('after_place', asString);
+  set afterPlace(String? value) => writeField('after_place', value);
+
+  /// 比較に用いた長さの単位。用紙は millimeter、単位不明は unknown を保つ
+  String? get unit => readField('unit', asString);
+  set unit(String? value) => writeField('unit', value);
+}
+
+/// 図面差分全体の集計。changes の絞り込みやページ送りによらず全件の件数を返す
+class DiffSummary extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  DiffSummary.fromJson(super.json);
+
+  /// 空のオブジェクトから作る
+  DiffSummary() : super({});
+
+  /// 比較元の対象要素の総数
+  core.int? get beforeElements => readField('before_elements', asInt);
+  set beforeElements(core.int? value) => writeField('before_elements', value);
+
+  /// 比較先の対象要素の総数
+  core.int? get afterElements => readField('after_elements', asInt);
+  set afterElements(core.int? value) => writeField('after_elements', value);
+
+  /// 追加された要素の数
+  core.int? get added => readField('added', asInt);
+  set added(core.int? value) => writeField('added', value);
+
+  /// 削除された要素の数
+  core.int? get removed => readField('removed', asInt);
+  set removed(core.int? value) => writeField('removed', value);
+
+  /// 変更された対応組の数
+  core.int? get modified => readField('modified', asInt);
+  set modified(core.int? value) => writeField('modified', value);
+
+  /// 無変更の対応組の数
+  core.int? get unchanged => readField('unchanged', asInt);
+  set unchanged(core.int? value) => writeField('unchanged', value);
+
+  /// 幾何変更を含む対応組の数
+  core.int? get geometryChanged => readField('geometry_changed', asInt);
+  set geometryChanged(core.int? value) => writeField('geometry_changed', value);
+
+  /// 文字変更を含む対応組の数
+  core.int? get textChanged => readField('text_changed', asInt);
+  set textChanged(core.int? value) => writeField('text_changed', value);
+
+  /// スタイルまたはレイヤ変更を含む対応組の数
+  core.int? get styleChanged => readField('style_changed', asInt);
+  set styleChanged(core.int? value) => writeField('style_changed', value);
+
+  /// 安定キーで確定一致した対応組の数
+  core.int? get matchedById => readField('matched_by_id', asInt);
+  set matchedById(core.int? value) => writeField('matched_by_id', value);
+
+  /// 幾何・文字・レイヤ照合で推測対応付けた組の数
+  core.int? get matchedInferred => readField('matched_inferred', asInt);
+  set matchedInferred(core.int? value) => writeField('matched_inferred', value);
+}
+
+/// 図面差分の片側の要素の識別・ハッシュ・出所・範囲
+class DiffElement extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  DiffElement.fromJson(super.json);
+
+  /// 空のオブジェクトから作る
+  DiffElement() : super({});
+
+  /// 要素の公開 ID（entities と同じ規則）
+  String? get id => readField('id', asString);
+  set id(String? value) => writeField('id', value);
+
+  /// 要素が属する空間・用紙・記号定義の公開 ID
+  String? get place => readField('place', asString);
+  set place(String? value) => writeField('place', value);
+
+  /// 形の種類
+  String? get kind => readField('kind', asString);
+  set kind(String? value) => writeField('kind', value);
+
+  /// レイヤの元の名前。翻訳しない。図面モデルにレイヤがなければ持たない
+  String? get layer => readField('layer', asString);
+  set layer(String? value) => writeField('layer', value);
+
+  /// 要素のレイヤ・スタイル・形のハッシュ（v2: と 32 桁の 16 進）
+  String? get hash => readField('hash', asString);
+  set hash(String? value) => writeField('hash', value);
+
+  /// 元の形式のレコード・バイト範囲・キー
+  Source? get source => readField('source', objectOf(Source.fromJson));
+  set source(Source? value) => writeField('source', value);
+
+  /// 形の定義から求めた範囲。囲む点がなければ持たない
+  Extent? get bbox => readField('bbox', objectOf(Extent.fromJson));
+  set bbox(Extent? value) => writeField('bbox', value);
+}
+
+/// 図面差分の 1 項目。追加は after だけ、削除は before だけ、変更・無変更は before・after・match_kind の両方を持つ
+class DiffItem extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  DiffItem.fromJson(super.json);
+
+  /// 空のオブジェクトから作る
+  DiffItem() : super({});
+
+  /// 差分の区分
+  String? get status => readField('status', asString);
+  set status(String? value) => writeField('status', value);
+
+  /// この項目に該当する変更種別の一覧。複合変更では geometry_changed・text_changed・style_changed の順で複数入る
+  List<String>? get changes => readField('changes', listOf(asString));
+  set changes(List<String>? value) => writeField('changes', value);
+
+  /// 対応付けの根拠。対応付いた項目（modified・unchanged）だけが持ち、added・removed は持たない
+  String? get matchKind => readField('match_kind', asString);
+  set matchKind(String? value) => writeField('match_kind', value);
+
+  /// 比較元の要素。added では持たない
+  DiffElement? get before => readField('before', objectOf(DiffElement.fromJson));
+  set before(DiffElement? value) => writeField('before', value);
+
+  /// 比較先の要素。removed では持たない
+  DiffElement? get after => readField('after', objectOf(DiffElement.fromJson));
+  set after(DiffElement? value) => writeField('after', value);
+
+  /// 対応付いた 2 要素の幾何のずれの大きさ（空間の単位、用紙は mm）。対応付いた要素で計算できるときに返す
+  core.double? get displacement => readField('displacement', asDouble);
+  set displacement(core.double? value) => writeField('displacement', value);
+}
+
+/// 図面の 2 版の要素差分の結果
+class DrawingDiffResult extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  DrawingDiffResult.fromJson(super.json);
+
+  /// 空のオブジェクトから作る
+  DrawingDiffResult() : super({});
+
+  /// 比較元の文書のハッシュ
+  String? get beforeHash => readField('before_hash', asString);
+  set beforeHash(String? value) => writeField('before_hash', value);
+
+  /// 比較先の文書のハッシュ
+  String? get afterHash => readField('after_hash', asString);
+  set afterHash(String? value) => writeField('after_hash', value);
+
+  /// 適用した対応付けの方針
+  String? get matching => readField('matching', asString);
+  set matching(String? value) => writeField('matching', value);
+
+  /// 適用した幾何の一致許容差
+  core.double? get geometryTolerance => readField('geometry_tolerance', asDouble);
+  set geometryTolerance(core.double? value) => writeField('geometry_tolerance', value);
+
+  /// 適用した角度の一致許容差（度）
+  core.double? get angleTolerance => readField('angle_tolerance', asDouble);
+  set angleTolerance(core.double? value) => writeField('angle_tolerance', value);
+
+  /// 適用した幾何照合の最大距離
+  core.double? get matchTolerance => readField('match_tolerance', asDouble);
+  set matchTolerance(core.double? value) => writeField('match_tolerance', value);
+
+  /// 比較した空間または用紙の組。比較した順
+  List<DiffPlace>? get places => readField('places', listOf(objectOf(DiffPlace.fromJson)));
+  set places(List<DiffPlace>? value) => writeField('places', value);
+
+  /// 全体の集計
+  DiffSummary? get summary => readField('summary', objectOf(DiffSummary.fromJson));
+  set summary(DiffSummary? value) => writeField('summary', value);
+
+  /// cursor から limit 個までの差分項目。空間・用紙の順、各空間内では比較元の入力順に続き追加要素の入力順
+  List<DiffItem>? get items => readField('items', listOf(objectOf(DiffItem.fromJson)));
+  set items(List<DiffItem>? value) => writeField('items', value);
+
+  /// 絞り込み後の差分項目の総数
+  core.int? get total => readField('total', asInt);
+  set total(core.int? value) => writeField('total', value);
+
+  /// 続きのページを取得するカーソル。続きがなければ持たない
+  String? get nextCursor => readField('next_cursor', asString);
+  set nextCursor(String? value) => writeField('next_cursor', value);
+}
+
 /// describe に使うカタログのファイル。catalog/<言語>.toml から生成し、zm_push で渡す（決定 0009）
 class Catalog extends Message {
   /// 読んだ JSON のオブジェクトを包む
@@ -12561,4 +12889,5 @@ abstract final class Operations {
   static const raster = 'raster';
   static const georeference = 'georeference';
   static const scene3dExport = 'scene3d_export';
+  static const drawingDiff = 'drawing_diff';
 }

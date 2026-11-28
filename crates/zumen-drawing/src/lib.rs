@@ -31,6 +31,7 @@ pub mod binary;
 mod calibration;
 mod callout;
 mod change;
+pub mod diff;
 mod dimension;
 mod dimension_display;
 mod extension;

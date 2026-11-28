@@ -1,0 +1,632 @@
+{
+  "description": "図面の 2 版の要素差分（#944）。安定キー（ハンドル・SXF インスタンス番号）による確定一致（id）と、キーを持たない形式や異形式間（DXF space/0 と SXF sheet/0）での許容差付き推測一致（inferred）の分離、追加・削除・移動・文字変更・スタイル変更・複合変更・無変更の分類とページ送り（cursor/limit）・絞り込み（changes）、単位違い・曖昧候補・許容差超過の診断、入力検証、予算停止の原子性をネイティブと wasm で一致させる。",
+  "module": "drawing",
+  "steps": [
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing_diff",
+        "before": "missing.dxf",
+        "after": "missing.dxf"
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "call.document.missing",
+        "/diagnostics/0/params/name": "missing.dxf"
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "push": {
+        "name": "v1.dxf",
+        "text": "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1015\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n5\n10\n8\n0\n62\n7\n10\n0.0\n20\n0.0\n11\n100.0\n21\n0.0\n0\nLINE\n5\n11\n8\n0\n62\n7\n10\n0.0\n20\n20.0\n11\n100.0\n21\n20.0\n0\nLINE\n5\n12\n8\n0\n62\n7\n10\n0.0\n20\n40.0\n11\n100.0\n21\n40.0\n0\nTEXT\n5\n13\n8\nTEXT\n62\n7\n10\n10.0\n20\n60.0\n40\n5.0\n1\nREV1\n0\nLINE\n5\n14\n8\n0\n62\n7\n10\n0.0\n20\n80.0\n11\n100.0\n21\n80.0\n0\nTEXT\n5\n15\n8\nTEXT\n62\n7\n10\n10.0\n20\n100.0\n40\n5.0\n1\nNOTE1\n0\nENDSEC\n0\nEOF\n"
+      }
+    },
+    {
+      "push": {
+        "name": "v2.dxf",
+        "text": "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1015\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n5\n10\n8\n0\n62\n7\n10\n0.0\n20\n0.0\n11\n100.0\n21\n0.0\n0\nLINE\n5\n12\n8\n0\n62\n7\n10\n15.0\n20\n40.0\n11\n115.0\n21\n40.0\n0\nTEXT\n5\n13\n8\nTEXT\n62\n7\n10\n10.0\n20\n60.0\n40\n5.0\n1\nREV2\n0\nLINE\n5\n14\n8\nWALL\n62\n1\n10\n0.0\n20\n80.0\n11\n100.0\n21\n80.0\n0\nTEXT\n5\n15\n8\nTEXT\n62\n3\n10\n10.0\n20\n105.0\n40\n5.0\n1\nNOTE2\n0\nCIRCLE\n5\n16\n8\nNEW\n62\n2\n10\n50.0\n20\n140.0\n40\n10.0\n0\nENDSEC\n0\nEOF\n"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "v1.dxf"
+      },
+      "expect": {
+        "/result/format": "dxf"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "v2.dxf"
+      },
+      "expect": {
+        "/result/format": "dxf"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing_diff",
+        "before": "v1.dxf",
+        "after": "v2.dxf",
+        "cursor": "bad"
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "call.value.invalid",
+        "/diagnostics/0/params/pointer": "/cursor"
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing_diff",
+        "before": "v1.dxf",
+        "after": "v2.dxf",
+        "geometry_tolerance": 0.1,
+        "match_tolerance": 0.05
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "call.value.invalid",
+        "/diagnostics/0/params/pointer": "/match_tolerance"
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing_diff",
+        "before": "v1.dxf",
+        "after": "v2.dxf",
+        "changes": [
+          "added"
+        ],
+        "include_unchanged": true
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "call.field.unsupported",
+        "/diagnostics/0/params/pointer": "/include_unchanged"
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing_diff",
+        "before": "v1.dxf",
+        "after": "v2.dxf",
+        "before_hash": "v1:00000000000000000000000000000000"
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "call.value.invalid",
+        "/diagnostics/0/params/pointer": "/before_hash"
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing_diff",
+        "before": "v1.dxf",
+        "after": "v2.dxf"
+      },
+      "expect": {
+        "/result/summary": {
+          "before_elements": 6,
+          "after_elements": 6,
+          "added": 1,
+          "removed": 1,
+          "modified": 4,
+          "unchanged": 1,
+          "geometry_changed": 2,
+          "text_changed": 2,
+          "style_changed": 2,
+          "matched_by_id": 5,
+          "matched_inferred": 0
+        },
+        "/result/total": 6,
+        "/result/items/0/status": "removed",
+        "/result/items/0/changes": [
+          "removed"
+        ],
+        "/result/items/0/before/id": "space/0/h11",
+        "/result/items/1/status": "modified",
+        "/result/items/1/match_kind": "id",
+        "/result/items/1/changes": [
+          "geometry_changed"
+        ],
+        "/result/items/1/before/id": "space/0/h12",
+        "/result/items/1/after/id": "space/0/h12",
+        "/result/items/1/displacement": 15,
+        "/result/items/2/status": "modified",
+        "/result/items/2/match_kind": "id",
+        "/result/items/2/changes": [
+          "text_changed"
+        ],
+        "/result/items/2/before/id": "space/0/h13",
+        "/result/items/3/status": "modified",
+        "/result/items/3/match_kind": "id",
+        "/result/items/3/changes": [
+          "style_changed"
+        ],
+        "/result/items/3/before/id": "space/0/h14",
+        "/result/items/4/status": "modified",
+        "/result/items/4/match_kind": "id",
+        "/result/items/4/changes": [
+          "geometry_changed",
+          "text_changed",
+          "style_changed"
+        ],
+        "/result/items/4/before/id": "space/0/h15",
+        "/result/items/4/displacement": 5,
+        "/result/items/5/status": "added",
+        "/result/items/5/changes": [
+          "added"
+        ],
+        "/result/items/5/after/id": "space/0/h16",
+        "/result/items/5/after/kind": "circle",
+        "/diagnostics": []
+      },
+      "absent": [
+        "/result/next_cursor",
+        "/result/items/0/match_kind",
+        "/result/items/0/after",
+        "/result/items/5/match_kind",
+        "/result/items/5/before"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing_diff",
+        "before": "v1.dxf",
+        "after": "v2.dxf",
+        "include_unchanged": true,
+        "limit": 3
+      },
+      "expect": {
+        "/result/total": 7,
+        "/result/next_cursor": "v1:3",
+        "/result/items/0/status": "unchanged",
+        "/result/items/0/match_kind": "id",
+        "/result/items/0/before/id": "space/0/h10",
+        "/result/items/1/before/id": "space/0/h11",
+        "/result/items/2/before/id": "space/0/h12"
+      },
+      "absent": [
+        "/result/items/3"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing_diff",
+        "before": "v1.dxf",
+        "after": "v2.dxf",
+        "include_unchanged": true,
+        "cursor": "v1:3",
+        "limit": 3
+      },
+      "expect": {
+        "/result/total": 7,
+        "/result/next_cursor": "v1:6",
+        "/result/items/0/before/id": "space/0/h13",
+        "/result/items/1/before/id": "space/0/h14",
+        "/result/items/2/before/id": "space/0/h15"
+      },
+      "absent": [
+        "/result/items/3"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing_diff",
+        "before": "v1.dxf",
+        "after": "v2.dxf",
+        "include_unchanged": true,
+        "cursor": "v1:6",
+        "limit": 3
+      },
+      "expect": {
+        "/result/total": 7,
+        "/result/items/0/after/id": "space/0/h16"
+      },
+      "absent": [
+        "/result/next_cursor",
+        "/result/items/1"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing_diff",
+        "before": "v1.dxf",
+        "after": "v2.dxf",
+        "changes": [
+          "text_changed"
+        ]
+      },
+      "expect": {
+        "/result/total": 2,
+        "/result/summary/modified": 4,
+        "/result/items/0/before/id": "space/0/h13",
+        "/result/items/1/before/id": "space/0/h15"
+      },
+      "absent": [
+        "/result/items/2",
+        "/result/next_cursor"
+      ]
+    },
+    {
+      "push": {
+        "name": "keyless1.dxf",
+        "text": "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1015\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n62\n7\n10\n0.0\n20\n0.0\n11\n100.0\n21\n0.0\n0\nLINE\n8\n0\n62\n7\n10\n0.0\n20\n30.0\n11\n100.0\n21\n30.0\n0\nLINE\n8\n0\n62\n7\n10\n0.0\n20\n60.0\n11\n100.0\n21\n60.0\n0\nTEXT\n8\n0\n62\n7\n10\n10.0\n20\n90.0\n40\n5.0\n1\nOLD\n0\nENDSEC\n0\nEOF\n"
+      }
+    },
+    {
+      "push": {
+        "name": "keyless2.dxf",
+        "text": "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1015\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n62\n7\n10\n0.0\n20\n35.0\n11\n100.0\n21\n35.0\n0\nLINE\n8\n0\n62\n1\n10\n0.0\n20\n60.0\n11\n100.0\n21\n60.0\n0\nTEXT\n8\n0\n62\n7\n10\n10.0\n20\n90.0\n40\n5.0\n1\nNEW\n0\nLINE\n8\n0\n62\n3\n10\n0.0\n20\n200.0\n11\n80.0\n21\n200.0\n0\nENDSEC\n0\nEOF\n"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "keyless1.dxf"
+      },
+      "expect": {
+        "/result/format": "dxf"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "keyless2.dxf"
+      },
+      "expect": {
+        "/result/format": "dxf"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing_diff",
+        "before": "keyless1.dxf",
+        "after": "keyless2.dxf",
+        "match_tolerance": 10
+      },
+      "expect": {
+        "/result/summary/matched_by_id": 0,
+        "/result/summary/matched_inferred": 3,
+        "/result/summary/removed": 1,
+        "/result/summary/added": 1,
+        "/result/summary/geometry_changed": 1,
+        "/result/summary/text_changed": 1,
+        "/result/summary/style_changed": 1,
+        "/result/items/1/match_kind": "inferred",
+        "/result/items/1/changes": [
+          "geometry_changed"
+        ],
+        "/result/items/1/displacement": 5,
+        "/result/items/2/match_kind": "inferred",
+        "/result/items/2/changes": [
+          "style_changed"
+        ],
+        "/result/items/3/match_kind": "inferred",
+        "/result/items/3/changes": [
+          "text_changed"
+        ],
+        "/diagnostics": []
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing_diff",
+        "before": "keyless1.dxf",
+        "after": "keyless2.dxf",
+        "matching": "id_only",
+        "match_tolerance": 10
+      },
+      "expect": {
+        "/result/summary/matched_by_id": 0,
+        "/result/summary/matched_inferred": 0,
+        "/result/summary/removed": 4,
+        "/result/summary/added": 4,
+        "/diagnostics": []
+      }
+    },
+    {
+      "push": {
+        "name": "v1.sfc",
+        "text": "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('SCADEC level2 feature_mode'),'2;1');\nFILE_SCHEMA(('ASSOCIATIVE_DRAUGHTING'));\nENDSEC;\nDATA;\n/*SXF3\n#10 = layer_feature(\\'L1\\','1')\nSXF3*/\n/*SXF3\n#11 = layer_feature(\\'L2\\','1')\nSXF3*/\n/*SXF3\n#20 = line_feature('1','1','1','1','0.0','0.0','100.0','0.0')\nSXF3*/\n/*SXF3\n#21 = line_feature('1','1','1','1','0.0','20.0','100.0','20.0')\nSXF3*/\n/*SXF3\n#22 = line_feature('1','1','1','1','0.0','40.0','100.0','40.0')\nSXF3*/\n/*SXF3\n#23 = line_feature('1','1','1','1','0.0','60.0','100.0','60.0')\nSXF3*/\n/*SXF3\n#24 = text_string_feature('1','1','1',\\'OLD\\','10.0','80.0','5.0','20.0','0.0','0.0','0.0','1','1')\nSXF3*/\n/*SXF3\n#30 = drawing_sheet_feature(\\'S\\','3','1','0','0')\nSXF3*/\nENDSEC;\nEND-ISO-10303-21;\n"
+      }
+    },
+    {
+      "push": {
+        "name": "v2.sfc",
+        "text": "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('SCADEC level2 feature_mode'),'2;1');\nFILE_SCHEMA(('ASSOCIATIVE_DRAUGHTING'));\nENDSEC;\nDATA;\n/*SXF3\n#10 = layer_feature(\\'L1\\','1')\nSXF3*/\n/*SXF3\n#11 = layer_feature(\\'L2\\','1')\nSXF3*/\n/*SXF3\n#20 = line_feature('1','1','1','1','0.0','0.0','100.0','0.0')\nSXF3*/\n/*SXF3\n#22 = line_feature('1','1','1','1','10.0','40.0','110.0','40.0')\nSXF3*/\n/*SXF3\n#23 = line_feature('2','2','1','1','0.0','60.0','100.0','60.0')\nSXF3*/\n/*SXF3\n#24 = text_string_feature('1','1','1',\\'NEW\\','10.0','80.0','5.0','20.0','0.0','0.0','0.0','1','1')\nSXF3*/\n/*SXF3\n#25 = line_feature('2','3','1','1','0.0','120.0','80.0','120.0')\nSXF3*/\n/*SXF3\n#30 = drawing_sheet_feature(\\'S\\','3','1','0','0')\nSXF3*/\nENDSEC;\nEND-ISO-10303-21;\n"
+      }
+    },
+    {
+      "push": {
+        "name": "cross.dxf",
+        "text": "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1015\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n5\n40\n8\nL1\n62\n7\n10\n0.0\n20\n0.0\n11\n100.0\n21\n0.0\n0\nLINE\n5\n41\n8\nL1\n62\n7\n10\n0.0\n20\n40.0\n11\n100.0\n21\n40.0\n0\nTEXT\n5\n42\n8\nL1\n62\n7\n10\n10.0\n20\n80.0\n40\n5.0\n1\nOLD\n0\nENDSEC\n0\nEOF\n"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "v1.sfc"
+      },
+      "expect": {
+        "/result/format": "sxf"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "v2.sfc"
+      },
+      "expect": {
+        "/result/format": "sxf"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "cross.dxf"
+      },
+      "expect": {
+        "/result/format": "dxf"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing_diff",
+        "before": "v1.sfc",
+        "after": "v2.sfc",
+        "include_unchanged": true
+      },
+      "expect": {
+        "/result/summary/matched_by_id": 4,
+        "/result/summary/matched_inferred": 0,
+        "/result/summary/unchanged": 1,
+        "/result/summary/removed": 1,
+        "/result/summary/added": 1,
+        "/result/summary/geometry_changed": 1,
+        "/result/summary/text_changed": 1,
+        "/result/summary/style_changed": 1
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing_diff",
+        "before": "cross.dxf",
+        "after": "v2.sfc",
+        "before_place": "space/0",
+        "after_place": "sheet/0",
+        "match_tolerance": 15
+      },
+      "expect": {
+        "/result/places/0/before_place": "space/0",
+        "/result/places/0/after_place": "sheet/0",
+        "/result/places/0/unit": "millimeter",
+        "/result/summary/matched_by_id": 0,
+        "/result/summary/matched_inferred": 3,
+        "/result/summary/added": 2,
+        "/result/summary/text_changed": 1,
+        "/result/items/2/match_kind": "inferred",
+        "/result/items/2/before/kind": "text",
+        "/result/items/2/after/kind": "formatted_text"
+      }
+    },
+    {
+      "push": {
+        "name": "meter.dxf",
+        "text": "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1015\n9\n$INSUNITS\n70\n6\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0.0\n20\n0.0\n11\n100.0\n21\n0.0\n0\nENDSEC\n0\nEOF\n"
+      }
+    },
+    {
+      "push": {
+        "name": "ambig1.dxf",
+        "text": "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1015\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n62\n7\n10\n0.0\n20\n0.0\n11\n100.0\n21\n0.0\n0\nENDSEC\n0\nEOF\n"
+      }
+    },
+    {
+      "push": {
+        "name": "ambig2.dxf",
+        "text": "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1015\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n62\n7\n10\n0.0\n20\n2.0\n11\n100.0\n21\n2.0\n0\nLINE\n8\n0\n62\n7\n10\n0.0\n20\n-2.0\n11\n100.0\n21\n-2.0\n0\nENDSEC\n0\nEOF\n"
+      }
+    },
+    {
+      "push": {
+        "name": "far.dxf",
+        "text": "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1015\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n62\n7\n10\n0.0\n20\n30.0\n11\n100.0\n21\n30.0\n0\nENDSEC\n0\nEOF\n"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "meter.dxf"
+      },
+      "expect": {
+        "/result/format": "dxf"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "ambig1.dxf"
+      },
+      "expect": {
+        "/result/format": "dxf"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "ambig2.dxf"
+      },
+      "expect": {
+        "/result/format": "dxf"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "far.dxf"
+      },
+      "expect": {
+        "/result/format": "dxf"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing_diff",
+        "before": "v1.dxf",
+        "after": "meter.dxf"
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "drawing.diff-unit.mixed",
+        "/diagnostics/0/params/before": "millimeter",
+        "/diagnostics/0/params/after": "meter"
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing_diff",
+        "before": "ambig1.dxf",
+        "after": "ambig2.dxf",
+        "match_tolerance": 5
+      },
+      "expect": {
+        "/result/summary/matched_inferred": 0,
+        "/result/summary/removed": 1,
+        "/result/summary/added": 2,
+        "/diagnostics/0/code": "drawing.diff-match.failed",
+        "/diagnostics/0/params/reason": "ambiguous"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing_diff",
+        "before": "ambig1.dxf",
+        "after": "far.dxf",
+        "match_tolerance": 10
+      },
+      "expect": {
+        "/result/summary/matched_inferred": 0,
+        "/result/summary/removed": 1,
+        "/result/summary/added": 1,
+        "/diagnostics/0/code": "drawing.diff-match.failed",
+        "/diagnostics/0/params/reason": "tolerance_exceeded"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing_diff",
+        "before": "v1.dxf",
+        "after": "v2.dxf",
+        "budget": {
+          "work": 3
+        }
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "budget.work.exceeded"
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing_diff",
+        "before": "v1.dxf",
+        "after": "v2.dxf",
+        "budget": {
+          "decoded_bytes": 256
+        }
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "budget.decoded-bytes.exceeded"
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing_diff",
+        "before": "v1.dxf",
+        "after": "v2.dxf",
+        "budget": {
+          "elements": 2
+        }
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/0/code": "budget.elements.exceeded"
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing_diff",
+        "before": "v1.dxf",
+        "after": "v2.dxf"
+      },
+      "expect": {
+        "/result/summary/modified": 4,
+        "/result/total": 6,
+        "/diagnostics": []
+      }
+    }
+  ]
+}

@@ -80,6 +80,8 @@ DXF の編集では、[DXF の編集](formats/dxf.md#編集) と [図面モデ�
 
 実寸の 2 要素の交点・接点・重なりは [`intersect` の契約](../schema/README.md#モデル空間の交わり)に従います。計測と同じ経路を `zumen-geom2d::topology` の整数格子へ移して判定し、ABI の処理が公開 ID・空間・出所付きの診断を担います。要素の集合の閉領域は [`regions` の契約](../schema/README.md#モデル空間の閉領域)に従い、同じ格子で `zumen-geom2d::topology` の閉領域の検出と集合演算を使います。オフセット・トリム・延長・面取り・フィレットの形の値は [`construct` の契約](../schema/README.md#モデル空間の作図)に従い、同じ格子で `zumen-geom2d::topology` の作図と編集を使います。値を返すだけで、図面への反映は `apply` が担います。
 
+2 つの版の図面モデル（L2）の要素差分は [`drawing_diff` の契約](../schema/README.md#図面の-2-版の比較)に従います。`zumen-drawing::diff` が空間・用紙ごとに安定キーによる確定一致と許容差付きの幾何・文字・レイヤ照合による推測一致を分けて対応付け、追加・削除・幾何変更・文字変更・スタイル変更を分類します。単位や座標軸の不一致、未対応要素、曖昧な候補、許容差超過を診断で報告し、`libm` と全順序で計算して予算（`work`・`decoded_bytes`・`elements`）と中断の原子性を保ちます。
+
 ### 建物の 3D の形状評価
 
 `zumen-building::evaluation::evaluate` は、所有する形を `zumen-geom3d::ManifoldKernel` で評価し、要素の ID、元の形の項目、メッシュ、配置、許容差を返します。座標と許容差は実寸のメートルです。要素の局所座標で評価し、大きなプロジェクト座標は配置に分けます。通常は `Body` を選び、開口だけは `Body` がなければ `Reference` を使います。写像で同じ項目を使う部品は `Arc<Mesh>` を共有します。

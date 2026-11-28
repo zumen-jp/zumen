@@ -1606,6 +1606,61 @@ pub const DRAWING_CALIBRATION_INVALID: Code = Code::new(
     &["id", "reason"],
 );
 
+/// 図面の 2 版の比較で、対応する空間の座標軸の向きが異なるため比較できなかった
+///
+/// `drawing.diff-axes.mixed`（0.4.0 から）
+pub const DRAWING_DIFF_AXES_MIXED: Code = Code::new(
+    "drawing.diff-axes.mixed",
+    Severity::Error,
+    None,
+    &[
+        Param::new("after", ParamType::Key),
+        Param::new("before", ParamType::Key),
+        Param::new("place", ParamType::Text),
+    ],
+    &["place", "before", "after"],
+);
+
+/// 図面の 2 版の比較で、非有限の数値・異なる空間の長さ・空の形・外部資源のアンダーレイなどのため要素を幾何照合できず、未対応として残した
+///
+/// `drawing.diff-element.unsupported`（0.4.0 から）
+pub const DRAWING_DIFF_ELEMENT_UNSUPPORTED: Code = Code::new(
+    "drawing.diff-element.unsupported",
+    Severity::Warning,
+    None,
+    &[
+        Param::new("kind", ParamType::Key),
+        Param::new("reason", ParamType::Key),
+    ],
+    &["kind", "reason"],
+);
+
+/// 図面の 2 版の比較で、曖昧な複数候補・許容差超過・同一キーでの種類不一致・重複キーのため要素を確定対応付けせず、追加・削除として残した
+///
+/// `drawing.diff-match.failed`（0.4.0 から）
+pub const DRAWING_DIFF_MATCH_FAILED: Code = Code::new(
+    "drawing.diff-match.failed",
+    Severity::Warning,
+    None,
+    &[Param::new("reason", ParamType::Key)],
+    &["reason"],
+);
+
+/// 図面の 2 版の比較で、対応する空間または用紙の長さの単位が異なるため比較できなかった
+///
+/// `drawing.diff-unit.mixed`（0.4.0 から）
+pub const DRAWING_DIFF_UNIT_MIXED: Code = Code::new(
+    "drawing.diff-unit.mixed",
+    Severity::Error,
+    None,
+    &[
+        Param::new("after", ParamType::Key),
+        Param::new("before", ParamType::Key),
+        Param::new("place", ParamType::Text),
+    ],
+    &["place", "before", "after"],
+);
+
 /// モデル空間の要素の作図で、境界の曲線を折れ線へ近似した。tolerance は分割の目標で、切断点の誤差上限ではない
 ///
 /// `drawing.element-construction.approximated`（0.4.0 から）
@@ -6552,6 +6607,10 @@ pub const ALL: &[Code] = &[
     DRAWING_BINARY_VERSION_UNSUPPORTED,
     DRAWING_BINARY_INVALID,
     DRAWING_CALIBRATION_INVALID,
+    DRAWING_DIFF_AXES_MIXED,
+    DRAWING_DIFF_ELEMENT_UNSUPPORTED,
+    DRAWING_DIFF_MATCH_FAILED,
+    DRAWING_DIFF_UNIT_MIXED,
     DRAWING_ELEMENT_CONSTRUCTION_APPROXIMATED,
     DRAWING_ELEMENT_CONSTRUCTION_FAILED,
     DRAWING_ELEMENT_INTERSECTION_APPROXIMATED,

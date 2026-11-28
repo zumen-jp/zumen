@@ -72,6 +72,7 @@ namespace Zumen.Messages
             ["raster"] = typeof(RasterRequest),
             ["georeference"] = typeof(GeoreferenceRequest),
             ["scene3d_export"] = typeof(Scene3dExportRequest),
+            ["drawing_diff"] = typeof(DrawingDiffRequest),
         };
     }
 
@@ -15756,6 +15757,448 @@ namespace Zumen.Messages
     }
 
     /// <summary>
+    /// 同一セッションで開いた 2 つの図面（before・after）を L2 図面モデルで比較し、要素の追加・削除・幾何変更・文字変更・スタイル変更・無変更を決定順に返す。安定キーによる一致（id）と許容差付きの推測照合（inferred）を明示して区別し、比較不能な単位違い・軸違い・未対応要素・曖昧な候補・許容差超過は診断で報告する。マイナーバージョン 120 から
+    /// </summary>
+    public sealed record DrawingDiffRequest
+    {
+        /// <summary>
+        /// メッセージのスキーマのメジャーバージョン。今は 1
+        /// </summary>
+        [JsonPropertyName("v")]
+        public ulong V { get; init; }
+
+        /// <summary>
+        /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+        /// </summary>
+        [JsonPropertyName("budget")]
+        public Budget? Budget { get; init; }
+
+        /// <summary>
+        /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+        /// </summary>
+        [JsonPropertyName("partial")]
+        public bool? Partial { get; init; }
+
+        /// <summary>
+        /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+        /// </summary>
+        [JsonPropertyName("max_places")]
+        public ulong? MaxPlaces { get; init; }
+
+        /// <summary>
+        /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+        /// </summary>
+        [JsonPropertyName("time_limit_ms")]
+        public ulong? TimeLimitMs { get; init; }
+
+        /// <summary>
+        /// op の名前
+        /// </summary>
+        [JsonPropertyName("op")]
+        public string Op { get; init; } = "drawing_diff";
+
+        /// <summary>
+        /// 比較元の開いた図面の文書名。open で作ったもの
+        /// </summary>
+        [JsonPropertyName("before")]
+        public string Before { get; init; } = default!;
+
+        /// <summary>
+        /// 比較先の開いた図面の文書名。open で作ったもの
+        /// </summary>
+        [JsonPropertyName("after")]
+        public string After { get; init; } = default!;
+
+        /// <summary>
+        /// 比較元の文書に期待する元のバイト列のハッシュ。異なれば失敗する
+        /// </summary>
+        [JsonPropertyName("before_hash")]
+        public string? BeforeHash { get; init; }
+
+        /// <summary>
+        /// 比較先の文書に期待する元のバイト列のハッシュ。異なれば失敗する
+        /// </summary>
+        [JsonPropertyName("after_hash")]
+        public string? AfterHash { get; init; }
+
+        /// <summary>
+        /// 比較元で比較する空間・用紙・記号定義の公開 ID。after_place とともに省略すると、すべての実寸の空間と用紙を同じ公開 ID ごとに比較する（記号定義は含めない）
+        /// </summary>
+        [JsonPropertyName("before_place")]
+        public string? BeforePlace { get; init; }
+
+        /// <summary>
+        /// 比較先で比較する空間・用紙・記号定義の公開 ID。before_place と異なる ID（例: DXF の space/0 と SXF の sheet/0）を対比できる
+        /// </summary>
+        [JsonPropertyName("after_place")]
+        public string? AfterPlace { get; init; }
+
+        /// <summary>
+        /// 要素の対応付けの方針。省略時は auto（安定キー一致の後に未対応要素を許容差付き幾何照合で対応付ける）
+        /// </summary>
+        [JsonPropertyName("matching")]
+        public string? Matching { get; init; }
+
+        /// <summary>
+        /// 座標・長さ・半径・高さなどの一致判定に使う許容差（0 以上の有限値。空間の単位、用紙は mm）。この値を超える差があると geometry_changed とする。既定は 0.001
+        /// </summary>
+        [JsonPropertyName("geometry_tolerance")]
+        public double? GeometryTolerance { get; init; }
+
+        /// <summary>
+        /// 回転角・円弧角・斜体角などの角度の一致判定に使う許容差（0 以上の有限値、度）。既定は 0.001
+        /// </summary>
+        [JsonPropertyName("angle_tolerance")]
+        public double? AngleTolerance { get; init; }
+
+        /// <summary>
+        /// キーのない要素や異形式間で移動・変更された要素を幾何照合で対応付ける最大の距離（geometry_tolerance 以上の有限値。空間の単位、用紙は mm）。既定は geometry_tolerance と同じ値
+        /// </summary>
+        [JsonPropertyName("match_tolerance")]
+        public double? MatchTolerance { get; init; }
+
+        /// <summary>
+        /// 返す変更種別の一覧。指定した種別のいずれかを含む項目だけを返す。重複は許さず、空なら項目を返さない。省略時は unchanged 以外の変更がある項目をすべて返す
+        /// </summary>
+        [JsonPropertyName("changes")]
+        public IReadOnlyList<string>? Changes { get; init; }
+
+        /// <summary>
+        /// changes を省略したときに無変更（unchanged）の項目も返すか。既定は false。changes と同時には指定できない
+        /// </summary>
+        [JsonPropertyName("include_unchanged")]
+        public bool? IncludeUnchanged { get; init; }
+
+        /// <summary>
+        /// 続きの位置を示すカーソル。前の応答の next_cursor を渡す。省略時は先頭から返す
+        /// </summary>
+        [JsonPropertyName("cursor")]
+        public string? Cursor { get; init; }
+
+        /// <summary>
+        /// 返す差分項目の数の上限。省略時は 1000
+        /// </summary>
+        [JsonPropertyName("limit")]
+        public uint? Limit { get; init; }
+    }
+
+    /// <summary>
+    /// 図面の 2 版の要素の対応付けの方針。auto は安定キーによる一致を優先し残りを幾何照合で対応付ける。id_only は安定キーによる一致だけを行い、geometric_only はキーを使わず幾何照合だけで対応付ける
+    /// </summary>
+    public static class DiffMatching
+    {
+        /// <summary>auto</summary>
+        public const string Auto = "auto";
+        /// <summary>id_only</summary>
+        public const string IdOnly = "id_only";
+        /// <summary>geometric_only</summary>
+        public const string GeometricOnly = "geometric_only";
+    }
+
+    /// <summary>
+    /// 図面差分の変更種別。style_changed はレイヤ・色・線種・線幅・透過性・文字スタイル・ハッチングの塗りなどの変更を含む
+    /// </summary>
+    public static class DiffChange
+    {
+        /// <summary>added</summary>
+        public const string Added = "added";
+        /// <summary>removed</summary>
+        public const string Removed = "removed";
+        /// <summary>geometry_changed</summary>
+        public const string GeometryChanged = "geometry_changed";
+        /// <summary>text_changed</summary>
+        public const string TextChanged = "text_changed";
+        /// <summary>style_changed</summary>
+        public const string StyleChanged = "style_changed";
+        /// <summary>unchanged</summary>
+        public const string Unchanged = "unchanged";
+    }
+
+    /// <summary>
+    /// 図面差分項目の区分
+    /// </summary>
+    public static class DiffStatus
+    {
+        /// <summary>added</summary>
+        public const string Added = "added";
+        /// <summary>removed</summary>
+        public const string Removed = "removed";
+        /// <summary>modified</summary>
+        public const string Modified = "modified";
+        /// <summary>unchanged</summary>
+        public const string Unchanged = "unchanged";
+    }
+
+    /// <summary>
+    /// 2 要素の対応付けの根拠。id はハンドルや SXF インスタンス番号などの一意な安定キーによる確定一致、inferred は許容差付きの幾何・文字・レイヤ照合による推測一致を表す
+    /// </summary>
+    public static class DiffMatchKind
+    {
+        /// <summary>id</summary>
+        public const string Id = "id";
+        /// <summary>inferred</summary>
+        public const string Inferred = "inferred";
+    }
+
+    /// <summary>
+    /// 比較した空間または用紙の組
+    /// </summary>
+    public sealed record DiffPlace
+    {
+        /// <summary>
+        /// 比較元の空間・用紙・記号定義の公開 ID。比較先だけに存在する場合は持たない
+        /// </summary>
+        [JsonPropertyName("before_place")]
+        public string? BeforePlace { get; init; }
+
+        /// <summary>
+        /// 比較先の空間・用紙・記号定義の公開 ID。比較元だけに存在する場合は持たない
+        /// </summary>
+        [JsonPropertyName("after_place")]
+        public string? AfterPlace { get; init; }
+
+        /// <summary>
+        /// 比較に用いた長さの単位。用紙は millimeter、単位不明は unknown を保つ
+        /// </summary>
+        [JsonPropertyName("unit")]
+        public string Unit { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// 図面差分全体の集計。changes の絞り込みやページ送りによらず全件の件数を返す
+    /// </summary>
+    public sealed record DiffSummary
+    {
+        /// <summary>
+        /// 比較元の対象要素の総数
+        /// </summary>
+        [JsonPropertyName("before_elements")]
+        public ulong BeforeElements { get; init; }
+
+        /// <summary>
+        /// 比較先の対象要素の総数
+        /// </summary>
+        [JsonPropertyName("after_elements")]
+        public ulong AfterElements { get; init; }
+
+        /// <summary>
+        /// 追加された要素の数
+        /// </summary>
+        [JsonPropertyName("added")]
+        public ulong Added { get; init; }
+
+        /// <summary>
+        /// 削除された要素の数
+        /// </summary>
+        [JsonPropertyName("removed")]
+        public ulong Removed { get; init; }
+
+        /// <summary>
+        /// 変更された対応組の数
+        /// </summary>
+        [JsonPropertyName("modified")]
+        public ulong Modified { get; init; }
+
+        /// <summary>
+        /// 無変更の対応組の数
+        /// </summary>
+        [JsonPropertyName("unchanged")]
+        public ulong Unchanged { get; init; }
+
+        /// <summary>
+        /// 幾何変更を含む対応組の数
+        /// </summary>
+        [JsonPropertyName("geometry_changed")]
+        public ulong GeometryChanged { get; init; }
+
+        /// <summary>
+        /// 文字変更を含む対応組の数
+        /// </summary>
+        [JsonPropertyName("text_changed")]
+        public ulong TextChanged { get; init; }
+
+        /// <summary>
+        /// スタイルまたはレイヤ変更を含む対応組の数
+        /// </summary>
+        [JsonPropertyName("style_changed")]
+        public ulong StyleChanged { get; init; }
+
+        /// <summary>
+        /// 安定キーで確定一致した対応組の数
+        /// </summary>
+        [JsonPropertyName("matched_by_id")]
+        public ulong MatchedById { get; init; }
+
+        /// <summary>
+        /// 幾何・文字・レイヤ照合で推測対応付けた組の数
+        /// </summary>
+        [JsonPropertyName("matched_inferred")]
+        public ulong MatchedInferred { get; init; }
+    }
+
+    /// <summary>
+    /// 図面差分の片側の要素の識別・ハッシュ・出所・範囲
+    /// </summary>
+    public sealed record DiffElement
+    {
+        /// <summary>
+        /// 要素の公開 ID（entities と同じ規則）
+        /// </summary>
+        [JsonPropertyName("id")]
+        public string Id { get; init; } = default!;
+
+        /// <summary>
+        /// 要素が属する空間・用紙・記号定義の公開 ID
+        /// </summary>
+        [JsonPropertyName("place")]
+        public string Place { get; init; } = default!;
+
+        /// <summary>
+        /// 形の種類
+        /// </summary>
+        [JsonPropertyName("kind")]
+        public string Kind { get; init; } = default!;
+
+        /// <summary>
+        /// レイヤの元の名前。翻訳しない。図面モデルにレイヤがなければ持たない
+        /// </summary>
+        [JsonPropertyName("layer")]
+        public string? Layer { get; init; }
+
+        /// <summary>
+        /// 要素のレイヤ・スタイル・形のハッシュ（v2: と 32 桁の 16 進）
+        /// </summary>
+        [JsonPropertyName("hash")]
+        public string Hash { get; init; } = default!;
+
+        /// <summary>
+        /// 元の形式のレコード・バイト範囲・キー
+        /// </summary>
+        [JsonPropertyName("source")]
+        public Source Source { get; init; } = default!;
+
+        /// <summary>
+        /// 形の定義から求めた範囲。囲む点がなければ持たない
+        /// </summary>
+        [JsonPropertyName("bbox")]
+        public Extent? Bbox { get; init; }
+    }
+
+    /// <summary>
+    /// 図面差分の 1 項目。追加は after だけ、削除は before だけ、変更・無変更は before・after・match_kind の両方を持つ
+    /// </summary>
+    public sealed record DiffItem
+    {
+        /// <summary>
+        /// 差分の区分
+        /// </summary>
+        [JsonPropertyName("status")]
+        public string Status { get; init; } = default!;
+
+        /// <summary>
+        /// この項目に該当する変更種別の一覧。複合変更では geometry_changed・text_changed・style_changed の順で複数入る
+        /// </summary>
+        [JsonPropertyName("changes")]
+        public IReadOnlyList<string> Changes { get; init; } = default!;
+
+        /// <summary>
+        /// 対応付けの根拠。対応付いた項目（modified・unchanged）だけが持ち、added・removed は持たない
+        /// </summary>
+        [JsonPropertyName("match_kind")]
+        public string? MatchKind { get; init; }
+
+        /// <summary>
+        /// 比較元の要素。added では持たない
+        /// </summary>
+        [JsonPropertyName("before")]
+        public DiffElement? Before { get; init; }
+
+        /// <summary>
+        /// 比較先の要素。removed では持たない
+        /// </summary>
+        [JsonPropertyName("after")]
+        public DiffElement? After { get; init; }
+
+        /// <summary>
+        /// 対応付いた 2 要素の幾何のずれの大きさ（空間の単位、用紙は mm）。対応付いた要素で計算できるときに返す
+        /// </summary>
+        [JsonPropertyName("displacement")]
+        public double? Displacement { get; init; }
+    }
+
+    /// <summary>
+    /// 図面の 2 版の要素差分の結果
+    /// </summary>
+    public sealed record DrawingDiffResult
+    {
+        /// <summary>
+        /// 比較元の文書のハッシュ
+        /// </summary>
+        [JsonPropertyName("before_hash")]
+        public string BeforeHash { get; init; } = default!;
+
+        /// <summary>
+        /// 比較先の文書のハッシュ
+        /// </summary>
+        [JsonPropertyName("after_hash")]
+        public string AfterHash { get; init; } = default!;
+
+        /// <summary>
+        /// 適用した対応付けの方針
+        /// </summary>
+        [JsonPropertyName("matching")]
+        public string Matching { get; init; } = default!;
+
+        /// <summary>
+        /// 適用した幾何の一致許容差
+        /// </summary>
+        [JsonPropertyName("geometry_tolerance")]
+        public double GeometryTolerance { get; init; }
+
+        /// <summary>
+        /// 適用した角度の一致許容差（度）
+        /// </summary>
+        [JsonPropertyName("angle_tolerance")]
+        public double AngleTolerance { get; init; }
+
+        /// <summary>
+        /// 適用した幾何照合の最大距離
+        /// </summary>
+        [JsonPropertyName("match_tolerance")]
+        public double MatchTolerance { get; init; }
+
+        /// <summary>
+        /// 比較した空間または用紙の組。比較した順
+        /// </summary>
+        [JsonPropertyName("places")]
+        public IReadOnlyList<DiffPlace> Places { get; init; } = default!;
+
+        /// <summary>
+        /// 全体の集計
+        /// </summary>
+        [JsonPropertyName("summary")]
+        public DiffSummary Summary { get; init; } = default!;
+
+        /// <summary>
+        /// cursor から limit 個までの差分項目。空間・用紙の順、各空間内では比較元の入力順に続き追加要素の入力順
+        /// </summary>
+        [JsonPropertyName("items")]
+        public IReadOnlyList<DiffItem> Items { get; init; } = default!;
+
+        /// <summary>
+        /// 絞り込み後の差分項目の総数
+        /// </summary>
+        [JsonPropertyName("total")]
+        public ulong Total { get; init; }
+
+        /// <summary>
+        /// 続きのページを取得するカーソル。続きがなければ持たない
+        /// </summary>
+        [JsonPropertyName("next_cursor")]
+        public string? NextCursor { get; init; }
+    }
+
+    /// <summary>
     /// describe に使うカタログのファイル。catalog/&lt;言語&gt;.toml から生成し、zm_push で渡す（決定 0009）
     /// </summary>
     public sealed record Catalog
@@ -15862,6 +16305,7 @@ namespace Zumen.Messages
                 ["raster"] = (typeof(RasterRequest), typeof(RasterResult)),
                 ["georeference"] = (typeof(GeoreferenceRequest), typeof(GeoreferenceResult)),
                 ["scene3d_export"] = (typeof(Scene3dExportRequest), typeof(Scene3dExportResult)),
+                ["drawing_diff"] = (typeof(DrawingDiffRequest), typeof(DrawingDiffResult)),
             };
     }
 }

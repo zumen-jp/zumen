@@ -195,6 +195,15 @@ fn read_drawing(calls: &mut Calls, doc: &str, summary: &Reply, depth: Depth) {
     if depth != Depth::Source {
         return;
     }
+    // 同じ図面どうしの比較を既定設定・ページング付きで通す（#944）
+    calls.call("drawing_diff", |out| {
+        field(out, "before", doc);
+        field(out, "after", doc);
+        out.key("include_unchanged");
+        out.bool(true);
+        out.key("limit");
+        out.uint(8);
+    });
     // 図面モデルのバイナリ（決定 0247）にして、開き直す
     let lifted = calls.call("lift", |out| field(out, "doc", doc));
     if let Some(binary) = lifted.blob("drawing") {
@@ -202,6 +211,12 @@ fn read_drawing(calls: &mut Calls, doc: &str, summary: &Reply, depth: Depth) {
         calls.push(&name, binary);
         if calls.call("open", |out| field(out, "input", &name)).ok {
             read(calls, &name, Depth::Copy);
+            calls.call("drawing_diff", |out| {
+                field(out, "before", doc);
+                field(out, "after", &name);
+                out.key("limit");
+                out.uint(8);
+            });
         }
     }
     // 新しい DXF・P21・JWW に書く（決定 0139・#360）。
@@ -224,6 +239,14 @@ fn read_drawing(calls: &mut Calls, doc: &str, summary: &Reply, depth: Depth) {
             .ok
         {
             read(calls, &to, Depth::Copy);
+            calls.call("drawing_diff", |out| {
+                field(out, "before", doc);
+                field(out, "after", &to);
+                out.key("match_tolerance");
+                out.float(1.0);
+                out.key("limit");
+                out.uint(8);
+            });
         }
     }
 }

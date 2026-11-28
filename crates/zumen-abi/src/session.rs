@@ -10,6 +10,8 @@ mod conversion_ops;
 #[cfg(feature = "drawing")]
 mod creation_ops;
 mod delivery_ops;
+#[cfg(feature = "drawing")]
+mod diff_ops;
 mod drawing_ops;
 #[cfg(feature = "drawing")]
 mod element_set;
@@ -606,6 +608,10 @@ impl Session {
                 .georeference(request, &mut cx)
                 .map(|r| Box::new(r) as _),
             #[cfg(feature = "drawing")]
+            Request::DrawingDiff(request) => self
+                .drawing_diff(request, &mut cx)
+                .map(|r| Box::new(r) as _),
+            #[cfg(feature = "drawing")]
             Request::DeliveryCheck(request) => self
                 .delivery_check(request, &mut cx)
                 .map(|r| Box::new(r) as _),
@@ -912,6 +918,7 @@ fn common(request: &Request) -> &RequestCommon {
         Request::CivilDrawing(request) => &request.request_common,
         Request::Geo(request) => &request.request_common,
         Request::Georeference(request) => &request.request_common,
+        Request::DrawingDiff(request) => &request.request_common,
         Request::DeliveryCheck(request) => &request.request_common,
         Request::DeliveryApply(request) => &request.request_common,
         Request::Photo(request) => &request.request_common,

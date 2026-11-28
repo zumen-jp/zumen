@@ -103,6 +103,8 @@ pub enum Request {
     Georeference(GeoreferenceRequest),
     /// 開いた建物（IFC・ST-Bridge）・地物（CityGML など）・地形（J-LandXML の TIN・GeoTIFF の DEM）の 3D メッシュを、glTF 2.0 バイナリ（GLB）・Wavefront OBJ・バイナリ STL で書き出し、file の blob で返す（#940）。座標はメートルへ換算し、大きな座標では原点移動して origin に記録する。OBJ・STL で表せない色・透明度・要素 ID・メタデータは診断で明示する。予算停止・中断・失敗では blob を残さない。マイナーバージョン 120 から
     Scene3dExport(Scene3dExportRequest),
+    /// 同一セッションで開いた 2 つの図面（before・after）を L2 図面モデルで比較し、要素の追加・削除・幾何変更・文字変更・スタイル変更・無変更を決定順に返す。安定キーによる一致（id）と許容差付きの推測照合（inferred）を明示して区別し、比較不能な単位違い・軸違い・未対応要素・曖昧な候補・許容差超過は診断で報告する。マイナーバージョン 120 から
+    DrawingDiff(DrawingDiffRequest),
 }
 
 impl Request {
@@ -154,6 +156,7 @@ impl Request {
         "raster",
         "georeference",
         "scene3d_export",
+        "drawing_diff",
     ];
 
     /// タグのフィールド（`op`）の値
@@ -205,6 +208,7 @@ impl Request {
             Self::Raster(_) => "raster",
             Self::Georeference(_) => "georeference",
             Self::Scene3dExport(_) => "scene3d_export",
+            Self::DrawingDiff(_) => "drawing_diff",
         }
     }
 }
@@ -277,6 +281,7 @@ impl FromJson for Request {
             "scene3d_export" => {
                 Self::Scene3dExport(Scene3dExportRequest::read_fields(&mut object)?)
             }
+            "drawing_diff" => Self::DrawingDiff(DrawingDiffRequest::read_fields(&mut object)?),
             other => return Err(Invalid::new(Problem::Tag(other.to_string())).in_key("op")),
         };
         object.finish()?;
@@ -333,6 +338,7 @@ impl ToJson for Request {
             Self::Raster(value) => value.to_json(out),
             Self::Georeference(value) => value.to_json(out),
             Self::Scene3dExport(value) => value.to_json(out),
+            Self::DrawingDiff(value) => value.to_json(out),
         }
     }
 }
@@ -28163,6 +28169,785 @@ impl FromJson for DeviationPoint {
 }
 
 impl ToJson for DeviationPoint {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 同一セッションで開いた 2 つの図面（before・after）を L2 図面モデルで比較し、要素の追加・削除・幾何変更・文字変更・スタイル変更・無変更を決定順に返す。安定キーによる一致（id）と許容差付きの推測照合（inferred）を明示して区別し、比較不能な単位違い・軸違い・未対応要素・曖昧な候補・許容差超過は診断で報告する。マイナーバージョン 120 から
+#[derive(Clone, Debug, PartialEq)]
+pub struct DrawingDiffRequest {
+    /// `request_common` のフィールド
+    pub request_common: RequestCommon,
+    /// 比較元の開いた図面の文書名。open で作ったもの
+    pub before: String,
+    /// 比較先の開いた図面の文書名。open で作ったもの
+    pub after: String,
+    /// 比較元の文書に期待する元のバイト列のハッシュ。異なれば失敗する
+    pub before_hash: Option<String>,
+    /// 比較先の文書に期待する元のバイト列のハッシュ。異なれば失敗する
+    pub after_hash: Option<String>,
+    /// 比較元で比較する空間・用紙・記号定義の公開 ID。after_place とともに省略すると、すべての実寸の空間と用紙を同じ公開 ID ごとに比較する（記号定義は含めない）
+    pub before_place: Option<String>,
+    /// 比較先で比較する空間・用紙・記号定義の公開 ID。before_place と異なる ID（例: DXF の space/0 と SXF の sheet/0）を対比できる
+    pub after_place: Option<String>,
+    /// 要素の対応付けの方針。省略時は auto（安定キー一致の後に未対応要素を許容差付き幾何照合で対応付ける）
+    pub matching: Option<DiffMatching>,
+    /// 座標・長さ・半径・高さなどの一致判定に使う許容差（0 以上の有限値。空間の単位、用紙は mm）。この値を超える差があると geometry_changed とする。既定は 0.001
+    pub geometry_tolerance: Option<f64>,
+    /// 回転角・円弧角・斜体角などの角度の一致判定に使う許容差（0 以上の有限値、度）。既定は 0.001
+    pub angle_tolerance: Option<f64>,
+    /// キーのない要素や異形式間で移動・変更された要素を幾何照合で対応付ける最大の距離（geometry_tolerance 以上の有限値。空間の単位、用紙は mm）。既定は geometry_tolerance と同じ値
+    pub match_tolerance: Option<f64>,
+    /// 返す変更種別の一覧。指定した種別のいずれかを含む項目だけを返す。重複は許さず、空なら項目を返さない。省略時は unchanged 以外の変更がある項目をすべて返す
+    pub changes: Option<Vec<DiffChange>>,
+    /// changes を省略したときに無変更（unchanged）の項目も返すか。既定は false。changes と同時には指定できない
+    pub include_unchanged: Option<bool>,
+    /// 続きの位置を示すカーソル。前の応答の next_cursor を渡す。省略時は先頭から返す
+    pub cursor: Option<String>,
+    /// 返す差分項目の数の上限。省略時は 1000
+    pub limit: Option<u64>,
+}
+
+impl DrawingDiffRequest {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let request_common = RequestCommon::read_fields(object)?;
+        object.constant("op", "drawing_diff")?;
+        let before = object.required("before", json::string)?;
+        let after = object.required("after", json::string)?;
+        let before_hash = object.optional("before_hash", json::string)?;
+        let after_hash = object.optional("after_hash", json::string)?;
+        let before_place = object.optional("before_place", json::string)?;
+        let after_place = object.optional("after_place", json::string)?;
+        let matching = object.optional("matching", DiffMatching::from_json)?;
+        let geometry_tolerance = object.optional("geometry_tolerance", json::number)?;
+        let angle_tolerance = object.optional("angle_tolerance", json::number)?;
+        let match_tolerance = object.optional("match_tolerance", json::number)?;
+        let changes =
+            object.optional("changes", |value| json::array(value, DiffChange::from_json))?;
+        let include_unchanged = object.optional("include_unchanged", json::boolean)?;
+        let cursor = object.optional("cursor", json::string)?;
+        let limit = object.optional("limit", |value| json::uint(value, 1, 10000))?;
+        Ok(Self {
+            request_common,
+            before,
+            after,
+            before_hash,
+            after_hash,
+            before_place,
+            after_place,
+            matching,
+            geometry_tolerance,
+            angle_tolerance,
+            match_tolerance,
+            changes,
+            include_unchanged,
+            cursor,
+            limit,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        self.request_common.write_fields(out);
+        out.key("op");
+        out.string("drawing_diff");
+        out.key("before");
+        out.string(&self.before);
+        out.key("after");
+        out.string(&self.after);
+        if let Some(value) = &self.before_hash {
+            out.key("before_hash");
+            out.string(value);
+        }
+        if let Some(value) = &self.after_hash {
+            out.key("after_hash");
+            out.string(value);
+        }
+        if let Some(value) = &self.before_place {
+            out.key("before_place");
+            out.string(value);
+        }
+        if let Some(value) = &self.after_place {
+            out.key("after_place");
+            out.string(value);
+        }
+        if let Some(value) = &self.matching {
+            out.key("matching");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.geometry_tolerance {
+            out.key("geometry_tolerance");
+            out.float(*value);
+        }
+        if let Some(value) = &self.angle_tolerance {
+            out.key("angle_tolerance");
+            out.float(*value);
+        }
+        if let Some(value) = &self.match_tolerance {
+            out.key("match_tolerance");
+            out.float(*value);
+        }
+        if let Some(value) = &self.changes {
+            out.key("changes");
+            out.array(value, |out, item| item.to_json(out));
+        }
+        if let Some(value) = &self.include_unchanged {
+            out.key("include_unchanged");
+            out.bool(*value);
+        }
+        if let Some(value) = &self.cursor {
+            out.key("cursor");
+            out.string(value);
+        }
+        if let Some(value) = &self.limit {
+            out.key("limit");
+            out.uint(*value);
+        }
+    }
+}
+
+impl FromJson for DrawingDiffRequest {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for DrawingDiffRequest {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 図面の 2 版の要素の対応付けの方針。auto は安定キーによる一致を優先し残りを幾何照合で対応付ける。id_only は安定キーによる一致だけを行い、geometric_only はキーを使わず幾何照合だけで対応付ける
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DiffMatching {
+    /// `auto`
+    Auto,
+    /// `id_only`
+    IdOnly,
+    /// `geometric_only`
+    GeometricOnly,
+}
+
+impl DiffMatching {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[Self::Auto, Self::IdOnly, Self::GeometricOnly];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::IdOnly => "id_only",
+            Self::GeometricOnly => "geometric_only",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "auto" => Some(Self::Auto),
+            "id_only" => Some(Self::IdOnly),
+            "geometric_only" => Some(Self::GeometricOnly),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for DiffMatching {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for DiffMatching {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
+    }
+}
+
+/// 図面差分の変更種別。style_changed はレイヤ・色・線種・線幅・透過性・文字スタイル・ハッチングの塗りなどの変更を含む
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DiffChange {
+    /// `added`
+    Added,
+    /// `removed`
+    Removed,
+    /// `geometry_changed`
+    GeometryChanged,
+    /// `text_changed`
+    TextChanged,
+    /// `style_changed`
+    StyleChanged,
+    /// `unchanged`
+    Unchanged,
+}
+
+impl DiffChange {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[
+        Self::Added,
+        Self::Removed,
+        Self::GeometryChanged,
+        Self::TextChanged,
+        Self::StyleChanged,
+        Self::Unchanged,
+    ];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Added => "added",
+            Self::Removed => "removed",
+            Self::GeometryChanged => "geometry_changed",
+            Self::TextChanged => "text_changed",
+            Self::StyleChanged => "style_changed",
+            Self::Unchanged => "unchanged",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "added" => Some(Self::Added),
+            "removed" => Some(Self::Removed),
+            "geometry_changed" => Some(Self::GeometryChanged),
+            "text_changed" => Some(Self::TextChanged),
+            "style_changed" => Some(Self::StyleChanged),
+            "unchanged" => Some(Self::Unchanged),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for DiffChange {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for DiffChange {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
+    }
+}
+
+/// 図面差分項目の区分
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DiffStatus {
+    /// `added`
+    Added,
+    /// `removed`
+    Removed,
+    /// `modified`
+    Modified,
+    /// `unchanged`
+    Unchanged,
+}
+
+impl DiffStatus {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[Self::Added, Self::Removed, Self::Modified, Self::Unchanged];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Added => "added",
+            Self::Removed => "removed",
+            Self::Modified => "modified",
+            Self::Unchanged => "unchanged",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "added" => Some(Self::Added),
+            "removed" => Some(Self::Removed),
+            "modified" => Some(Self::Modified),
+            "unchanged" => Some(Self::Unchanged),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for DiffStatus {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for DiffStatus {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
+    }
+}
+
+/// 2 要素の対応付けの根拠。id はハンドルや SXF インスタンス番号などの一意な安定キーによる確定一致、inferred は許容差付きの幾何・文字・レイヤ照合による推測一致を表す
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DiffMatchKind {
+    /// `id`
+    Id,
+    /// `inferred`
+    Inferred,
+}
+
+impl DiffMatchKind {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[Self::Id, Self::Inferred];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Id => "id",
+            Self::Inferred => "inferred",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "id" => Some(Self::Id),
+            "inferred" => Some(Self::Inferred),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for DiffMatchKind {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for DiffMatchKind {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
+    }
+}
+
+/// 比較した空間または用紙の組
+#[derive(Clone, Debug, PartialEq)]
+pub struct DiffPlace {
+    /// 比較元の空間・用紙・記号定義の公開 ID。比較先だけに存在する場合は持たない
+    pub before_place: Option<String>,
+    /// 比較先の空間・用紙・記号定義の公開 ID。比較元だけに存在する場合は持たない
+    pub after_place: Option<String>,
+    /// 比較に用いた長さの単位。用紙は millimeter、単位不明は unknown を保つ
+    pub unit: Unit,
+}
+
+impl DiffPlace {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let before_place = object.optional("before_place", json::string)?;
+        let after_place = object.optional("after_place", json::string)?;
+        let unit = object.required("unit", Unit::from_json)?;
+        Ok(Self {
+            before_place,
+            after_place,
+            unit,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        if let Some(value) = &self.before_place {
+            out.key("before_place");
+            out.string(value);
+        }
+        if let Some(value) = &self.after_place {
+            out.key("after_place");
+            out.string(value);
+        }
+        out.key("unit");
+        self.unit.to_json(out);
+    }
+}
+
+impl FromJson for DiffPlace {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for DiffPlace {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 図面差分全体の集計。changes の絞り込みやページ送りによらず全件の件数を返す
+#[derive(Clone, Debug, PartialEq)]
+pub struct DiffSummary {
+    /// 比較元の対象要素の総数
+    pub before_elements: u64,
+    /// 比較先の対象要素の総数
+    pub after_elements: u64,
+    /// 追加された要素の数
+    pub added: u64,
+    /// 削除された要素の数
+    pub removed: u64,
+    /// 変更された対応組の数
+    pub modified: u64,
+    /// 無変更の対応組の数
+    pub unchanged: u64,
+    /// 幾何変更を含む対応組の数
+    pub geometry_changed: u64,
+    /// 文字変更を含む対応組の数
+    pub text_changed: u64,
+    /// スタイルまたはレイヤ変更を含む対応組の数
+    pub style_changed: u64,
+    /// 安定キーで確定一致した対応組の数
+    pub matched_by_id: u64,
+    /// 幾何・文字・レイヤ照合で推測対応付けた組の数
+    pub matched_inferred: u64,
+}
+
+impl DiffSummary {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let before_elements = object.required("before_elements", |value| {
+            json::uint(value, 0, 9007199254740991)
+        })?;
+        let after_elements = object.required("after_elements", |value| {
+            json::uint(value, 0, 9007199254740991)
+        })?;
+        let added = object.required("added", |value| json::uint(value, 0, 9007199254740991))?;
+        let removed = object.required("removed", |value| json::uint(value, 0, 9007199254740991))?;
+        let modified =
+            object.required("modified", |value| json::uint(value, 0, 9007199254740991))?;
+        let unchanged =
+            object.required("unchanged", |value| json::uint(value, 0, 9007199254740991))?;
+        let geometry_changed = object.required("geometry_changed", |value| {
+            json::uint(value, 0, 9007199254740991)
+        })?;
+        let text_changed = object.required("text_changed", |value| {
+            json::uint(value, 0, 9007199254740991)
+        })?;
+        let style_changed = object.required("style_changed", |value| {
+            json::uint(value, 0, 9007199254740991)
+        })?;
+        let matched_by_id = object.required("matched_by_id", |value| {
+            json::uint(value, 0, 9007199254740991)
+        })?;
+        let matched_inferred = object.required("matched_inferred", |value| {
+            json::uint(value, 0, 9007199254740991)
+        })?;
+        Ok(Self {
+            before_elements,
+            after_elements,
+            added,
+            removed,
+            modified,
+            unchanged,
+            geometry_changed,
+            text_changed,
+            style_changed,
+            matched_by_id,
+            matched_inferred,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("before_elements");
+        out.uint(self.before_elements);
+        out.key("after_elements");
+        out.uint(self.after_elements);
+        out.key("added");
+        out.uint(self.added);
+        out.key("removed");
+        out.uint(self.removed);
+        out.key("modified");
+        out.uint(self.modified);
+        out.key("unchanged");
+        out.uint(self.unchanged);
+        out.key("geometry_changed");
+        out.uint(self.geometry_changed);
+        out.key("text_changed");
+        out.uint(self.text_changed);
+        out.key("style_changed");
+        out.uint(self.style_changed);
+        out.key("matched_by_id");
+        out.uint(self.matched_by_id);
+        out.key("matched_inferred");
+        out.uint(self.matched_inferred);
+    }
+}
+
+impl FromJson for DiffSummary {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for DiffSummary {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 図面差分の片側の要素の識別・ハッシュ・出所・範囲
+#[derive(Clone, Debug, PartialEq)]
+pub struct DiffElement {
+    /// 要素の公開 ID（entities と同じ規則）
+    pub id: String,
+    /// 要素が属する空間・用紙・記号定義の公開 ID
+    pub place: String,
+    /// 形の種類
+    pub kind: EntityKind,
+    /// レイヤの元の名前。翻訳しない。図面モデルにレイヤがなければ持たない
+    pub layer: Option<String>,
+    /// 要素のレイヤ・スタイル・形のハッシュ（v2: と 32 桁の 16 進）
+    pub hash: String,
+    /// 元の形式のレコード・バイト範囲・キー
+    pub source: Source,
+    /// 形の定義から求めた範囲。囲む点がなければ持たない
+    pub bbox: Option<Extent>,
+}
+
+impl DiffElement {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let id = object.required("id", json::string)?;
+        let place = object.required("place", json::string)?;
+        let kind = object.required("kind", EntityKind::from_json)?;
+        let layer = object.optional("layer", json::string)?;
+        let hash = object.required("hash", json::string)?;
+        let source = object.required("source", Source::from_json)?;
+        let bbox = object.optional("bbox", Extent::from_json)?;
+        Ok(Self {
+            id,
+            place,
+            kind,
+            layer,
+            hash,
+            source,
+            bbox,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("id");
+        out.string(&self.id);
+        out.key("place");
+        out.string(&self.place);
+        out.key("kind");
+        self.kind.to_json(out);
+        if let Some(value) = &self.layer {
+            out.key("layer");
+            out.string(value);
+        }
+        out.key("hash");
+        out.string(&self.hash);
+        out.key("source");
+        self.source.to_json(out);
+        if let Some(value) = &self.bbox {
+            out.key("bbox");
+            value.to_json(out);
+        }
+    }
+}
+
+impl FromJson for DiffElement {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for DiffElement {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 図面差分の 1 項目。追加は after だけ、削除は before だけ、変更・無変更は before・after・match_kind の両方を持つ
+#[derive(Clone, Debug, PartialEq)]
+pub struct DiffItem {
+    /// 差分の区分
+    pub status: DiffStatus,
+    /// この項目に該当する変更種別の一覧。複合変更では geometry_changed・text_changed・style_changed の順で複数入る
+    pub changes: Vec<DiffChange>,
+    /// 対応付けの根拠。対応付いた項目（modified・unchanged）だけが持ち、added・removed は持たない
+    pub match_kind: Option<DiffMatchKind>,
+    /// 比較元の要素。added では持たない
+    pub before: Option<DiffElement>,
+    /// 比較先の要素。removed では持たない
+    pub after: Option<DiffElement>,
+    /// 対応付いた 2 要素の幾何のずれの大きさ（空間の単位、用紙は mm）。対応付いた要素で計算できるときに返す
+    pub displacement: Option<f64>,
+}
+
+impl DiffItem {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let status = object.required("status", DiffStatus::from_json)?;
+        let changes =
+            object.required("changes", |value| json::array(value, DiffChange::from_json))?;
+        let match_kind = object.optional("match_kind", DiffMatchKind::from_json)?;
+        let before = object.optional("before", DiffElement::from_json)?;
+        let after = object.optional("after", DiffElement::from_json)?;
+        let displacement = object.optional("displacement", json::number)?;
+        Ok(Self {
+            status,
+            changes,
+            match_kind,
+            before,
+            after,
+            displacement,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("status");
+        self.status.to_json(out);
+        out.key("changes");
+        out.array(&self.changes, |out, item| item.to_json(out));
+        if let Some(value) = &self.match_kind {
+            out.key("match_kind");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.before {
+            out.key("before");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.after {
+            out.key("after");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.displacement {
+            out.key("displacement");
+            out.float(*value);
+        }
+    }
+}
+
+impl FromJson for DiffItem {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for DiffItem {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 図面の 2 版の要素差分の結果
+#[derive(Clone, Debug, PartialEq)]
+pub struct DrawingDiffResult {
+    /// 比較元の文書のハッシュ
+    pub before_hash: String,
+    /// 比較先の文書のハッシュ
+    pub after_hash: String,
+    /// 適用した対応付けの方針
+    pub matching: DiffMatching,
+    /// 適用した幾何の一致許容差
+    pub geometry_tolerance: f64,
+    /// 適用した角度の一致許容差（度）
+    pub angle_tolerance: f64,
+    /// 適用した幾何照合の最大距離
+    pub match_tolerance: f64,
+    /// 比較した空間または用紙の組。比較した順
+    pub places: Vec<DiffPlace>,
+    /// 全体の集計
+    pub summary: DiffSummary,
+    /// cursor から limit 個までの差分項目。空間・用紙の順、各空間内では比較元の入力順に続き追加要素の入力順
+    pub items: Vec<DiffItem>,
+    /// 絞り込み後の差分項目の総数
+    pub total: u64,
+    /// 続きのページを取得するカーソル。続きがなければ持たない
+    pub next_cursor: Option<String>,
+}
+
+impl DrawingDiffResult {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let before_hash = object.required("before_hash", json::string)?;
+        let after_hash = object.required("after_hash", json::string)?;
+        let matching = object.required("matching", DiffMatching::from_json)?;
+        let geometry_tolerance = object.required("geometry_tolerance", json::number)?;
+        let angle_tolerance = object.required("angle_tolerance", json::number)?;
+        let match_tolerance = object.required("match_tolerance", json::number)?;
+        let places = object.required("places", |value| json::array(value, DiffPlace::from_json))?;
+        let summary = object.required("summary", DiffSummary::from_json)?;
+        let items = object.required("items", |value| json::array(value, DiffItem::from_json))?;
+        let total = object.required("total", |value| json::uint(value, 0, 9007199254740991))?;
+        let next_cursor = object.optional("next_cursor", json::string)?;
+        Ok(Self {
+            before_hash,
+            after_hash,
+            matching,
+            geometry_tolerance,
+            angle_tolerance,
+            match_tolerance,
+            places,
+            summary,
+            items,
+            total,
+            next_cursor,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("before_hash");
+        out.string(&self.before_hash);
+        out.key("after_hash");
+        out.string(&self.after_hash);
+        out.key("matching");
+        self.matching.to_json(out);
+        out.key("geometry_tolerance");
+        out.float(self.geometry_tolerance);
+        out.key("angle_tolerance");
+        out.float(self.angle_tolerance);
+        out.key("match_tolerance");
+        out.float(self.match_tolerance);
+        out.key("places");
+        out.array(&self.places, |out, item| item.to_json(out));
+        out.key("summary");
+        self.summary.to_json(out);
+        out.key("items");
+        out.array(&self.items, |out, item| item.to_json(out));
+        out.key("total");
+        out.uint(self.total);
+        if let Some(value) = &self.next_cursor {
+            out.key("next_cursor");
+            out.string(value);
+        }
+    }
+}
+
+impl FromJson for DrawingDiffResult {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for DrawingDiffResult {
     fn to_json(&self, out: &mut Writer) {
         out.begin_object();
         self.write_fields(out);

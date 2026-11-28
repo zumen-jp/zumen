@@ -52,7 +52,8 @@
         { "$ref": "#/$defs/render_request" },
         { "$ref": "#/$defs/raster_request" },
         { "$ref": "#/$defs/georeference_request" },
-        { "$ref": "#/$defs/scene3d_export_request" }
+        { "$ref": "#/$defs/scene3d_export_request" },
+        { "$ref": "#/$defs/drawing_diff_request" }
       ]
     },
     "request_common": {
@@ -7161,6 +7162,202 @@
         "rule": { "description": "評価した規則の id", "type": "string" }
       },
       "required": ["index", "position", "difference", "rule"],
+      "additionalProperties": false
+    },
+    "drawing_diff_request": {
+      "description": "同一セッションで開いた 2 つの図面（before・after）を L2 図面モデルで比較し、要素の追加・削除・幾何変更・文字変更・スタイル変更・無変更を決定順に返す。安定キーによる一致（id）と許容差付きの推測照合（inferred）を明示して区別し、比較不能な単位違い・軸違い・未対応要素・曖昧な候補・許容差超過は診断で報告する。マイナーバージョン 120 から",
+      "type": "object",
+      "allOf": [{ "$ref": "#/$defs/request_common" }],
+      "properties": {
+        "op": { "description": "op の名前", "const": "drawing_diff" },
+        "before": { "description": "比較元の開いた図面の文書名。open で作ったもの", "type": "string" },
+        "after": { "description": "比較先の開いた図面の文書名。open で作ったもの", "type": "string" },
+        "before_hash": { "description": "比較元の文書に期待する元のバイト列のハッシュ。異なれば失敗する", "type": "string" },
+        "after_hash": { "description": "比較先の文書に期待する元のバイト列のハッシュ。異なれば失敗する", "type": "string" },
+        "before_place": {
+          "description": "比較元で比較する空間・用紙・記号定義の公開 ID。after_place とともに省略すると、すべての実寸の空間と用紙を同じ公開 ID ごとに比較する（記号定義は含めない）",
+          "type": "string"
+        },
+        "after_place": {
+          "description": "比較先で比較する空間・用紙・記号定義の公開 ID。before_place と異なる ID（例: DXF の space/0 と SXF の sheet/0）を対比できる",
+          "type": "string"
+        },
+        "matching": {
+          "description": "要素の対応付けの方針。省略時は auto（安定キー一致の後に未対応要素を許容差付き幾何照合で対応付ける）",
+          "$ref": "#/$defs/diff_matching"
+        },
+        "geometry_tolerance": {
+          "description": "座標・長さ・半径・高さなどの一致判定に使う許容差（0 以上の有限値。空間の単位、用紙は mm）。この値を超える差があると geometry_changed とする。既定は 0.001",
+          "type": "number"
+        },
+        "angle_tolerance": {
+          "description": "回転角・円弧角・斜体角などの角度の一致判定に使う許容差（0 以上の有限値、度）。既定は 0.001",
+          "type": "number"
+        },
+        "match_tolerance": {
+          "description": "キーのない要素や異形式間で移動・変更された要素を幾何照合で対応付ける最大の距離（geometry_tolerance 以上の有限値。空間の単位、用紙は mm）。既定は geometry_tolerance と同じ値",
+          "type": "number"
+        },
+        "changes": {
+          "description": "返す変更種別の一覧。指定した種別のいずれかを含む項目だけを返す。重複は許さず、空なら項目を返さない。省略時は unchanged 以外の変更がある項目をすべて返す",
+          "type": "array",
+          "items": { "$ref": "#/$defs/diff_change" }
+        },
+        "include_unchanged": {
+          "description": "changes を省略したときに無変更（unchanged）の項目も返すか。既定は false。changes と同時には指定できない",
+          "type": "boolean"
+        },
+        "cursor": {
+          "description": "続きの位置を示すカーソル。前の応答の next_cursor を渡す。省略時は先頭から返す",
+          "type": "string"
+        },
+        "limit": {
+          "description": "返す差分項目の数の上限。省略時は 1000",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        }
+      },
+      "required": ["op", "before", "after"],
+      "unevaluatedProperties": false
+    },
+    "diff_matching": {
+      "description": "図面の 2 版の要素の対応付けの方針。auto は安定キーによる一致を優先し残りを幾何照合で対応付ける。id_only は安定キーによる一致だけを行い、geometric_only はキーを使わず幾何照合だけで対応付ける",
+      "type": "string",
+      "enum": ["auto", "id_only", "geometric_only"]
+    },
+    "diff_change": {
+      "description": "図面差分の変更種別。style_changed はレイヤ・色・線種・線幅・透過性・文字スタイル・ハッチングの塗りなどの変更を含む",
+      "type": "string",
+      "enum": ["added", "removed", "geometry_changed", "text_changed", "style_changed", "unchanged"]
+    },
+    "diff_status": {
+      "description": "図面差分項目の区分",
+      "type": "string",
+      "enum": ["added", "removed", "modified", "unchanged"]
+    },
+    "diff_match_kind": {
+      "description": "2 要素の対応付けの根拠。id はハンドルや SXF インスタンス番号などの一意な安定キーによる確定一致、inferred は許容差付きの幾何・文字・レイヤ照合による推測一致を表す",
+      "type": "string",
+      "enum": ["id", "inferred"]
+    },
+    "diff_place": {
+      "description": "比較した空間または用紙の組",
+      "type": "object",
+      "properties": {
+        "before_place": { "description": "比較元の空間・用紙・記号定義の公開 ID。比較先だけに存在する場合は持たない", "type": "string" },
+        "after_place": { "description": "比較先の空間・用紙・記号定義の公開 ID。比較元だけに存在する場合は持たない", "type": "string" },
+        "unit": { "description": "比較に用いた長さの単位。用紙は millimeter、単位不明は unknown を保つ", "$ref": "#/$defs/unit" }
+      },
+      "required": ["unit"],
+      "additionalProperties": false
+    },
+    "diff_summary": {
+      "description": "図面差分全体の集計。changes の絞り込みやページ送りによらず全件の件数を返す",
+      "type": "object",
+      "properties": {
+        "before_elements": { "description": "比較元の対象要素の総数", "type": "integer", "minimum": 0 },
+        "after_elements": { "description": "比較先の対象要素の総数", "type": "integer", "minimum": 0 },
+        "added": { "description": "追加された要素の数", "type": "integer", "minimum": 0 },
+        "removed": { "description": "削除された要素の数", "type": "integer", "minimum": 0 },
+        "modified": { "description": "変更された対応組の数", "type": "integer", "minimum": 0 },
+        "unchanged": { "description": "無変更の対応組の数", "type": "integer", "minimum": 0 },
+        "geometry_changed": { "description": "幾何変更を含む対応組の数", "type": "integer", "minimum": 0 },
+        "text_changed": { "description": "文字変更を含む対応組の数", "type": "integer", "minimum": 0 },
+        "style_changed": { "description": "スタイルまたはレイヤ変更を含む対応組の数", "type": "integer", "minimum": 0 },
+        "matched_by_id": { "description": "安定キーで確定一致した対応組の数", "type": "integer", "minimum": 0 },
+        "matched_inferred": { "description": "幾何・文字・レイヤ照合で推測対応付けた組の数", "type": "integer", "minimum": 0 }
+      },
+      "required": [
+        "before_elements",
+        "after_elements",
+        "added",
+        "removed",
+        "modified",
+        "unchanged",
+        "geometry_changed",
+        "text_changed",
+        "style_changed",
+        "matched_by_id",
+        "matched_inferred"
+      ],
+      "additionalProperties": false
+    },
+    "diff_element": {
+      "description": "図面差分の片側の要素の識別・ハッシュ・出所・範囲",
+      "type": "object",
+      "properties": {
+        "id": { "description": "要素の公開 ID（entities と同じ規則）", "type": "string" },
+        "place": { "description": "要素が属する空間・用紙・記号定義の公開 ID", "type": "string" },
+        "kind": { "description": "形の種類", "$ref": "#/$defs/entity_kind" },
+        "layer": { "description": "レイヤの元の名前。翻訳しない。図面モデルにレイヤがなければ持たない", "type": "string" },
+        "hash": { "description": "要素のレイヤ・スタイル・形のハッシュ（v2: と 32 桁の 16 進）", "type": "string" },
+        "source": { "description": "元の形式のレコード・バイト範囲・キー", "$ref": "#/$defs/source" },
+        "bbox": { "description": "形の定義から求めた範囲。囲む点がなければ持たない", "$ref": "#/$defs/extent" }
+      },
+      "required": ["id", "place", "kind", "hash", "source"],
+      "additionalProperties": false
+    },
+    "diff_item": {
+      "description": "図面差分の 1 項目。追加は after だけ、削除は before だけ、変更・無変更は before・after・match_kind の両方を持つ",
+      "type": "object",
+      "properties": {
+        "status": { "description": "差分の区分", "$ref": "#/$defs/diff_status" },
+        "changes": {
+          "description": "この項目に該当する変更種別の一覧。複合変更では geometry_changed・text_changed・style_changed の順で複数入る",
+          "type": "array",
+          "items": { "$ref": "#/$defs/diff_change" }
+        },
+        "match_kind": {
+          "description": "対応付けの根拠。対応付いた項目（modified・unchanged）だけが持ち、added・removed は持たない",
+          "$ref": "#/$defs/diff_match_kind"
+        },
+        "before": { "description": "比較元の要素。added では持たない", "$ref": "#/$defs/diff_element" },
+        "after": { "description": "比較先の要素。removed では持たない", "$ref": "#/$defs/diff_element" },
+        "displacement": {
+          "description": "対応付いた 2 要素の幾何のずれの大きさ（空間の単位、用紙は mm）。対応付いた要素で計算できるときに返す",
+          "type": "number"
+        }
+      },
+      "required": ["status", "changes"],
+      "additionalProperties": false
+    },
+    "drawing_diff_result": {
+      "description": "図面の 2 版の要素差分の結果",
+      "type": "object",
+      "properties": {
+        "before_hash": { "description": "比較元の文書のハッシュ", "type": "string" },
+        "after_hash": { "description": "比較先の文書のハッシュ", "type": "string" },
+        "matching": { "description": "適用した対応付けの方針", "$ref": "#/$defs/diff_matching" },
+        "geometry_tolerance": { "description": "適用した幾何の一致許容差", "type": "number" },
+        "angle_tolerance": { "description": "適用した角度の一致許容差（度）", "type": "number" },
+        "match_tolerance": { "description": "適用した幾何照合の最大距離", "type": "number" },
+        "places": {
+          "description": "比較した空間または用紙の組。比較した順",
+          "type": "array",
+          "items": { "$ref": "#/$defs/diff_place" }
+        },
+        "summary": { "description": "全体の集計", "$ref": "#/$defs/diff_summary" },
+        "items": {
+          "description": "cursor から limit 個までの差分項目。空間・用紙の順、各空間内では比較元の入力順に続き追加要素の入力順",
+          "type": "array",
+          "items": { "$ref": "#/$defs/diff_item" }
+        },
+        "total": { "description": "絞り込み後の差分項目の総数", "type": "integer", "minimum": 0 },
+        "next_cursor": { "description": "続きのページを取得するカーソル。続きがなければ持たない", "type": "string" }
+      },
+      "required": [
+        "before_hash",
+        "after_hash",
+        "matching",
+        "geometry_tolerance",
+        "angle_tolerance",
+        "match_tolerance",
+        "places",
+        "summary",
+        "items",
+        "total"
+      ],
       "additionalProperties": false
     },
     "catalog": {

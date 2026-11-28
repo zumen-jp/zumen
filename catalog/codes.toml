@@ -4298,3 +4298,35 @@ params = { edit = "uint", row = "uint", column = "uint" }
 group-by = ["edit", "row", "column"]
 since = "0.4.0"
 status = "active"
+
+[codes."drawing.diff-unit.mixed"]
+description = "図面の 2 版の比較で、対応する空間または用紙の長さの単位が異なるため比較できなかった"
+severity = "error"
+params = { place = "text", before = "key", after = "key" }
+group-by = ["place", "before", "after"]
+since = "0.4.0"
+status = "active"
+
+[codes."drawing.diff-axes.mixed"]
+description = "図面の 2 版の比較で、対応する空間の座標軸の向きが異なるため比較できなかった"
+severity = "error"
+params = { place = "text", before = "key", after = "key" }
+group-by = ["place", "before", "after"]
+since = "0.4.0"
+status = "active"
+
+[codes."drawing.diff-element.unsupported"]
+description = "図面の 2 版の比較で、非有限の数値・異なる空間の長さ・空の形・外部資源のアンダーレイなどのため要素を幾何照合できず、未対応として残した"
+severity = "warning"
+params = { kind = "key", reason = "key" }
+group-by = ["kind", "reason"]
+since = "0.4.0"
+status = "active"
+
+[codes."drawing.diff-match.failed"]
+description = "図面の 2 版の比較で、曖昧な複数候補・許容差超過・同一キーでの種類不一致・重複キーのため要素を確定対応付けせず、追加・削除として残した"
+severity = "warning"
+params = { reason = "key" }
+group-by = ["reason"]
+since = "0.4.0"
+status = "active"

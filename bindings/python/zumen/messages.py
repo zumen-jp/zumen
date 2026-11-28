@@ -55,6 +55,7 @@ Request = Union[
     "RasterRequest",
     "GeoreferenceRequest",
     "Scene3dExportRequest",
+    "DrawingDiffRequest",
 ]
 
 
@@ -9841,6 +9842,263 @@ DeviationPoint = TypedDict(
 )
 
 
+# 同一セッションで開いた 2 つの図面（before・after）を L2 図面モデルで比較し、要素の追加・削除・幾何変更・文字変更・スタイル変更・無変更を決定順に返す。安定キーによる一致（id）と許容差付きの推測照合（inferred）を明示して区別し、比較不能な単位違い・軸違い・未対応要素・曖昧な候補・許容差超過は診断で報告する。マイナーバージョン 120 から
+_DrawingDiffRequestRequired = TypedDict(
+    "_DrawingDiffRequestRequired",
+    {
+        # メッセージのスキーマのメジャーバージョン。今は 1
+        "v": int,
+        # op の名前
+        "op": Literal["drawing_diff"],
+        # 比較元の開いた図面の文書名。open で作ったもの
+        "before": str,
+        # 比較先の開いた図面の文書名。open で作ったもの
+        "after": str,
+    },
+)
+_DrawingDiffRequestOptional = TypedDict(
+    "_DrawingDiffRequestOptional",
+    {
+        # 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+        "budget": "Budget",
+        # 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+        "partial": bool,
+        # 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+        "max_places": int,
+        # 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+        "time_limit_ms": int,
+        # 比較元の文書に期待する元のバイト列のハッシュ。異なれば失敗する
+        "before_hash": str,
+        # 比較先の文書に期待する元のバイト列のハッシュ。異なれば失敗する
+        "after_hash": str,
+        # 比較元で比較する空間・用紙・記号定義の公開 ID。after_place とともに省略すると、すべての実寸の空間と用紙を同じ公開 ID ごとに比較する（記号定義は含めない）
+        "before_place": str,
+        # 比較先で比較する空間・用紙・記号定義の公開 ID。before_place と異なる ID（例: DXF の space/0 と SXF の sheet/0）を対比できる
+        "after_place": str,
+        # 要素の対応付けの方針。省略時は auto（安定キー一致の後に未対応要素を許容差付き幾何照合で対応付ける）
+        "matching": "DiffMatching",
+        # 座標・長さ・半径・高さなどの一致判定に使う許容差（0 以上の有限値。空間の単位、用紙は mm）。この値を超える差があると geometry_changed とする。既定は 0.001
+        "geometry_tolerance": float,
+        # 回転角・円弧角・斜体角などの角度の一致判定に使う許容差（0 以上の有限値、度）。既定は 0.001
+        "angle_tolerance": float,
+        # キーのない要素や異形式間で移動・変更された要素を幾何照合で対応付ける最大の距離（geometry_tolerance 以上の有限値。空間の単位、用紙は mm）。既定は geometry_tolerance と同じ値
+        "match_tolerance": float,
+        # 返す変更種別の一覧。指定した種別のいずれかを含む項目だけを返す。重複は許さず、空なら項目を返さない。省略時は unchanged 以外の変更がある項目をすべて返す
+        "changes": List["DiffChange"],
+        # changes を省略したときに無変更（unchanged）の項目も返すか。既定は false。changes と同時には指定できない
+        "include_unchanged": bool,
+        # 続きの位置を示すカーソル。前の応答の next_cursor を渡す。省略時は先頭から返す
+        "cursor": str,
+        # 返す差分項目の数の上限。省略時は 1000
+        "limit": int,
+    },
+    total=False,
+)
+
+
+class DrawingDiffRequest(_DrawingDiffRequestRequired, _DrawingDiffRequestOptional):
+    "同一セッションで開いた 2 つの図面（before・after）を L2 図面モデルで比較し、要素の追加・削除・幾何変更・文字変更・スタイル変更・無変更を決定順に返す。安定キーによる一致（id）と許容差付きの推測照合（inferred）を明示して区別し、比較不能な単位違い・軸違い・未対応要素・曖昧な候補・許容差超過は診断で報告する。マイナーバージョン 120 から"
+
+# 図面の 2 版の要素の対応付けの方針。auto は安定キーによる一致を優先し残りを幾何照合で対応付ける。id_only は安定キーによる一致だけを行い、geometric_only はキーを使わず幾何照合だけで対応付ける
+DiffMatching = Union[
+    Literal[
+        "auto",
+        "id_only",
+        "geometric_only",
+    ],
+    str,
+]
+
+# 図面差分の変更種別。style_changed はレイヤ・色・線種・線幅・透過性・文字スタイル・ハッチングの塗りなどの変更を含む
+DiffChange = Union[
+    Literal[
+        "added",
+        "removed",
+        "geometry_changed",
+        "text_changed",
+        "style_changed",
+        "unchanged",
+    ],
+    str,
+]
+
+# 図面差分項目の区分
+DiffStatus = Union[
+    Literal[
+        "added",
+        "removed",
+        "modified",
+        "unchanged",
+    ],
+    str,
+]
+
+# 2 要素の対応付けの根拠。id はハンドルや SXF インスタンス番号などの一意な安定キーによる確定一致、inferred は許容差付きの幾何・文字・レイヤ照合による推測一致を表す
+DiffMatchKind = Union[
+    Literal[
+        "id",
+        "inferred",
+    ],
+    str,
+]
+
+
+# 比較した空間または用紙の組
+_DiffPlaceRequired = TypedDict(
+    "_DiffPlaceRequired",
+    {
+        # 比較に用いた長さの単位。用紙は millimeter、単位不明は unknown を保つ
+        "unit": "Unit",
+    },
+)
+_DiffPlaceOptional = TypedDict(
+    "_DiffPlaceOptional",
+    {
+        # 比較元の空間・用紙・記号定義の公開 ID。比較先だけに存在する場合は持たない
+        "before_place": str,
+        # 比較先の空間・用紙・記号定義の公開 ID。比較元だけに存在する場合は持たない
+        "after_place": str,
+    },
+    total=False,
+)
+
+
+class DiffPlace(_DiffPlaceRequired, _DiffPlaceOptional):
+    "比較した空間または用紙の組"
+
+
+# 図面差分全体の集計。changes の絞り込みやページ送りによらず全件の件数を返す
+DiffSummary = TypedDict(
+    "DiffSummary",
+    {
+        # 比較元の対象要素の総数
+        "before_elements": int,
+        # 比較先の対象要素の総数
+        "after_elements": int,
+        # 追加された要素の数
+        "added": int,
+        # 削除された要素の数
+        "removed": int,
+        # 変更された対応組の数
+        "modified": int,
+        # 無変更の対応組の数
+        "unchanged": int,
+        # 幾何変更を含む対応組の数
+        "geometry_changed": int,
+        # 文字変更を含む対応組の数
+        "text_changed": int,
+        # スタイルまたはレイヤ変更を含む対応組の数
+        "style_changed": int,
+        # 安定キーで確定一致した対応組の数
+        "matched_by_id": int,
+        # 幾何・文字・レイヤ照合で推測対応付けた組の数
+        "matched_inferred": int,
+    },
+)
+
+
+# 図面差分の片側の要素の識別・ハッシュ・出所・範囲
+_DiffElementRequired = TypedDict(
+    "_DiffElementRequired",
+    {
+        # 要素の公開 ID（entities と同じ規則）
+        "id": str,
+        # 要素が属する空間・用紙・記号定義の公開 ID
+        "place": str,
+        # 形の種類
+        "kind": "EntityKind",
+        # 要素のレイヤ・スタイル・形のハッシュ（v2: と 32 桁の 16 進）
+        "hash": str,
+        # 元の形式のレコード・バイト範囲・キー
+        "source": "Source",
+    },
+)
+_DiffElementOptional = TypedDict(
+    "_DiffElementOptional",
+    {
+        # レイヤの元の名前。翻訳しない。図面モデルにレイヤがなければ持たない
+        "layer": str,
+        # 形の定義から求めた範囲。囲む点がなければ持たない
+        "bbox": "Extent",
+    },
+    total=False,
+)
+
+
+class DiffElement(_DiffElementRequired, _DiffElementOptional):
+    "図面差分の片側の要素の識別・ハッシュ・出所・範囲"
+
+
+# 図面差分の 1 項目。追加は after だけ、削除は before だけ、変更・無変更は before・after・match_kind の両方を持つ
+_DiffItemRequired = TypedDict(
+    "_DiffItemRequired",
+    {
+        # 差分の区分
+        "status": "DiffStatus",
+        # この項目に該当する変更種別の一覧。複合変更では geometry_changed・text_changed・style_changed の順で複数入る
+        "changes": List["DiffChange"],
+    },
+)
+_DiffItemOptional = TypedDict(
+    "_DiffItemOptional",
+    {
+        # 対応付けの根拠。対応付いた項目（modified・unchanged）だけが持ち、added・removed は持たない
+        "match_kind": "DiffMatchKind",
+        # 比較元の要素。added では持たない
+        "before": "DiffElement",
+        # 比較先の要素。removed では持たない
+        "after": "DiffElement",
+        # 対応付いた 2 要素の幾何のずれの大きさ（空間の単位、用紙は mm）。対応付いた要素で計算できるときに返す
+        "displacement": float,
+    },
+    total=False,
+)
+
+
+class DiffItem(_DiffItemRequired, _DiffItemOptional):
+    "図面差分の 1 項目。追加は after だけ、削除は before だけ、変更・無変更は before・after・match_kind の両方を持つ"
+
+
+# 図面の 2 版の要素差分の結果
+_DrawingDiffResultRequired = TypedDict(
+    "_DrawingDiffResultRequired",
+    {
+        # 比較元の文書のハッシュ
+        "before_hash": str,
+        # 比較先の文書のハッシュ
+        "after_hash": str,
+        # 適用した対応付けの方針
+        "matching": "DiffMatching",
+        # 適用した幾何の一致許容差
+        "geometry_tolerance": float,
+        # 適用した角度の一致許容差（度）
+        "angle_tolerance": float,
+        # 適用した幾何照合の最大距離
+        "match_tolerance": float,
+        # 比較した空間または用紙の組。比較した順
+        "places": List["DiffPlace"],
+        # 全体の集計
+        "summary": "DiffSummary",
+        # cursor から limit 個までの差分項目。空間・用紙の順、各空間内では比較元の入力順に続き追加要素の入力順
+        "items": List["DiffItem"],
+        # 絞り込み後の差分項目の総数
+        "total": int,
+    },
+)
+_DrawingDiffResultOptional = TypedDict(
+    "_DrawingDiffResultOptional",
+    {
+        # 続きのページを取得するカーソル。続きがなければ持たない
+        "next_cursor": str,
+    },
+    total=False,
+)
+
+
+class DrawingDiffResult(_DrawingDiffResultRequired, _DrawingDiffResultOptional):
+    "図面の 2 版の要素差分の結果"
+
+
 # describe に使うカタログのファイル。catalog/<言語>.toml から生成し、zm_push で渡す（決定 0009）
 Catalog = TypedDict(
     "Catalog",
@@ -9918,6 +10176,7 @@ Operation = Literal[
     "raster",
     "georeference",
     "scene3d_export",
+    "drawing_diff",
 ]
 
 # op ごとの要求と結果の型の名前。結果は応答の result を typing.cast で読む型
@@ -9968,4 +10227,5 @@ OPERATIONS: Dict[str, Any] = {
     "raster": ("RasterRequest", "RasterResult"),
     "georeference": ("GeoreferenceRequest", "GeoreferenceResult"),
     "scene3d_export": ("Scene3dExportRequest", "Scene3dExportResult"),
+    "drawing_diff": ("DrawingDiffRequest", "DrawingDiffResult"),
 }

@@ -243,6 +243,11 @@ public struct Request: Message {
     public var asScene3dExportRequest: Scene3dExportRequest? {
         taggedView("op", "scene3d_export")
     }
+
+    /// op が drawing_diff の形なら、そのビュー。違えば nil
+    public var asDrawingDiffRequest: DrawingDiffRequest? {
+        taggedView("op", "drawing_diff")
+    }
 }
 
 /// どの op の要求にも置けるフィールド
@@ -19225,6 +19230,489 @@ public struct DeviationPoint: Message {
     }
 }
 
+/// 同一セッションで開いた 2 つの図面（before・after）を L2 図面モデルで比較し、要素の追加・削除・幾何変更・文字変更・スタイル変更・無変更を決定順に返す。安定キーによる一致（id）と許容差付きの推測照合（inferred）を明示して区別し、比較不能な単位違い・軸違い・未対応要素・曖昧な候補・許容差超過は診断で報告する。マイナーバージョン 120 から
+public struct DrawingDiffRequest: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["op": .string("drawing_diff")]
+    }
+
+    /// メッセージのスキーマのメジャーバージョン。今は 1
+    public var v: Int64? {
+        get { readField("v") }
+        set { writeField("v", newValue) }
+    }
+
+    /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+    public var budget: Budget? {
+        get { readField("budget") }
+        set { writeField("budget", newValue) }
+    }
+
+    /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+    public var partial: Bool? {
+        get { readField("partial") }
+        set { writeField("partial", newValue) }
+    }
+
+    /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+    public var maxPlaces: Int64? {
+        get { readField("max_places") }
+        set { writeField("max_places", newValue) }
+    }
+
+    /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+    public var timeLimitMs: Int64? {
+        get { readField("time_limit_ms") }
+        set { writeField("time_limit_ms", newValue) }
+    }
+
+    /// op の名前
+    public var op: String? {
+        get { readField("op") }
+        set { writeField("op", newValue) }
+    }
+
+    /// 比較元の開いた図面の文書名。open で作ったもの
+    public var before: String? {
+        get { readField("before") }
+        set { writeField("before", newValue) }
+    }
+
+    /// 比較先の開いた図面の文書名。open で作ったもの
+    public var after: String? {
+        get { readField("after") }
+        set { writeField("after", newValue) }
+    }
+
+    /// 比較元の文書に期待する元のバイト列のハッシュ。異なれば失敗する
+    public var beforeHash: String? {
+        get { readField("before_hash") }
+        set { writeField("before_hash", newValue) }
+    }
+
+    /// 比較先の文書に期待する元のバイト列のハッシュ。異なれば失敗する
+    public var afterHash: String? {
+        get { readField("after_hash") }
+        set { writeField("after_hash", newValue) }
+    }
+
+    /// 比較元で比較する空間・用紙・記号定義の公開 ID。after_place とともに省略すると、すべての実寸の空間と用紙を同じ公開 ID ごとに比較する（記号定義は含めない）
+    public var beforePlace: String? {
+        get { readField("before_place") }
+        set { writeField("before_place", newValue) }
+    }
+
+    /// 比較先で比較する空間・用紙・記号定義の公開 ID。before_place と異なる ID（例: DXF の space/0 と SXF の sheet/0）を対比できる
+    public var afterPlace: String? {
+        get { readField("after_place") }
+        set { writeField("after_place", newValue) }
+    }
+
+    /// 要素の対応付けの方針。省略時は auto（安定キー一致の後に未対応要素を許容差付き幾何照合で対応付ける）
+    public var matching: String? {
+        get { readField("matching") }
+        set { writeField("matching", newValue) }
+    }
+
+    /// 座標・長さ・半径・高さなどの一致判定に使う許容差（0 以上の有限値。空間の単位、用紙は mm）。この値を超える差があると geometry_changed とする。既定は 0.001
+    public var geometryTolerance: Double? {
+        get { readField("geometry_tolerance") }
+        set { writeField("geometry_tolerance", newValue) }
+    }
+
+    /// 回転角・円弧角・斜体角などの角度の一致判定に使う許容差（0 以上の有限値、度）。既定は 0.001
+    public var angleTolerance: Double? {
+        get { readField("angle_tolerance") }
+        set { writeField("angle_tolerance", newValue) }
+    }
+
+    /// キーのない要素や異形式間で移動・変更された要素を幾何照合で対応付ける最大の距離（geometry_tolerance 以上の有限値。空間の単位、用紙は mm）。既定は geometry_tolerance と同じ値
+    public var matchTolerance: Double? {
+        get { readField("match_tolerance") }
+        set { writeField("match_tolerance", newValue) }
+    }
+
+    /// 返す変更種別の一覧。指定した種別のいずれかを含む項目だけを返す。重複は許さず、空なら項目を返さない。省略時は unchanged 以外の変更がある項目をすべて返す
+    public var changes: [String]? {
+        get { readField("changes") }
+        set { writeField("changes", newValue) }
+    }
+
+    /// changes を省略したときに無変更（unchanged）の項目も返すか。既定は false。changes と同時には指定できない
+    public var includeUnchanged: Bool? {
+        get { readField("include_unchanged") }
+        set { writeField("include_unchanged", newValue) }
+    }
+
+    /// 続きの位置を示すカーソル。前の応答の next_cursor を渡す。省略時は先頭から返す
+    public var cursor: String? {
+        get { readField("cursor") }
+        set { writeField("cursor", newValue) }
+    }
+
+    /// 返す差分項目の数の上限。省略時は 1000
+    public var limit: Int64? {
+        get { readField("limit") }
+        set { writeField("limit", newValue) }
+    }
+}
+
+/// 図面の 2 版の要素の対応付けの方針。auto は安定キーによる一致を優先し残りを幾何照合で対応付ける。id_only は安定キーによる一致だけを行い、geometric_only はキーを使わず幾何照合だけで対応付ける
+///
+/// 列挙の値。知らない値も受け取る
+public enum DiffMatching {
+    public static let auto = "auto"
+    public static let idOnly = "id_only"
+    public static let geometricOnly = "geometric_only"
+}
+
+/// 図面差分の変更種別。style_changed はレイヤ・色・線種・線幅・透過性・文字スタイル・ハッチングの塗りなどの変更を含む
+///
+/// 列挙の値。知らない値も受け取る
+public enum DiffChange {
+    public static let added = "added"
+    public static let removed = "removed"
+    public static let geometryChanged = "geometry_changed"
+    public static let textChanged = "text_changed"
+    public static let styleChanged = "style_changed"
+    public static let unchanged = "unchanged"
+}
+
+/// 図面差分項目の区分
+///
+/// 列挙の値。知らない値も受け取る
+public enum DiffStatus {
+    public static let added = "added"
+    public static let removed = "removed"
+    public static let modified = "modified"
+    public static let unchanged = "unchanged"
+}
+
+/// 2 要素の対応付けの根拠。id はハンドルや SXF インスタンス番号などの一意な安定キーによる確定一致、inferred は許容差付きの幾何・文字・レイヤ照合による推測一致を表す
+///
+/// 列挙の値。知らない値も受け取る
+public enum DiffMatchKind {
+    public static let id = "id"
+    public static let inferred = "inferred"
+}
+
+/// 比較した空間または用紙の組
+public struct DiffPlace: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 比較元の空間・用紙・記号定義の公開 ID。比較先だけに存在する場合は持たない
+    public var beforePlace: String? {
+        get { readField("before_place") }
+        set { writeField("before_place", newValue) }
+    }
+
+    /// 比較先の空間・用紙・記号定義の公開 ID。比較元だけに存在する場合は持たない
+    public var afterPlace: String? {
+        get { readField("after_place") }
+        set { writeField("after_place", newValue) }
+    }
+
+    /// 比較に用いた長さの単位。用紙は millimeter、単位不明は unknown を保つ
+    public var unit: String? {
+        get { readField("unit") }
+        set { writeField("unit", newValue) }
+    }
+}
+
+/// 図面差分全体の集計。changes の絞り込みやページ送りによらず全件の件数を返す
+public struct DiffSummary: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 比較元の対象要素の総数
+    public var beforeElements: Int64? {
+        get { readField("before_elements") }
+        set { writeField("before_elements", newValue) }
+    }
+
+    /// 比較先の対象要素の総数
+    public var afterElements: Int64? {
+        get { readField("after_elements") }
+        set { writeField("after_elements", newValue) }
+    }
+
+    /// 追加された要素の数
+    public var added: Int64? {
+        get { readField("added") }
+        set { writeField("added", newValue) }
+    }
+
+    /// 削除された要素の数
+    public var removed: Int64? {
+        get { readField("removed") }
+        set { writeField("removed", newValue) }
+    }
+
+    /// 変更された対応組の数
+    public var modified: Int64? {
+        get { readField("modified") }
+        set { writeField("modified", newValue) }
+    }
+
+    /// 無変更の対応組の数
+    public var unchanged: Int64? {
+        get { readField("unchanged") }
+        set { writeField("unchanged", newValue) }
+    }
+
+    /// 幾何変更を含む対応組の数
+    public var geometryChanged: Int64? {
+        get { readField("geometry_changed") }
+        set { writeField("geometry_changed", newValue) }
+    }
+
+    /// 文字変更を含む対応組の数
+    public var textChanged: Int64? {
+        get { readField("text_changed") }
+        set { writeField("text_changed", newValue) }
+    }
+
+    /// スタイルまたはレイヤ変更を含む対応組の数
+    public var styleChanged: Int64? {
+        get { readField("style_changed") }
+        set { writeField("style_changed", newValue) }
+    }
+
+    /// 安定キーで確定一致した対応組の数
+    public var matchedById: Int64? {
+        get { readField("matched_by_id") }
+        set { writeField("matched_by_id", newValue) }
+    }
+
+    /// 幾何・文字・レイヤ照合で推測対応付けた組の数
+    public var matchedInferred: Int64? {
+        get { readField("matched_inferred") }
+        set { writeField("matched_inferred", newValue) }
+    }
+}
+
+/// 図面差分の片側の要素の識別・ハッシュ・出所・範囲
+public struct DiffElement: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 要素の公開 ID（entities と同じ規則）
+    public var id: String? {
+        get { readField("id") }
+        set { writeField("id", newValue) }
+    }
+
+    /// 要素が属する空間・用紙・記号定義の公開 ID
+    public var place: String? {
+        get { readField("place") }
+        set { writeField("place", newValue) }
+    }
+
+    /// 形の種類
+    public var kind: String? {
+        get { readField("kind") }
+        set { writeField("kind", newValue) }
+    }
+
+    /// レイヤの元の名前。翻訳しない。図面モデルにレイヤがなければ持たない
+    public var layer: String? {
+        get { readField("layer") }
+        set { writeField("layer", newValue) }
+    }
+
+    /// 要素のレイヤ・スタイル・形のハッシュ（v2: と 32 桁の 16 進）
+    public var hash: String? {
+        get { readField("hash") }
+        set { writeField("hash", newValue) }
+    }
+
+    /// 元の形式のレコード・バイト範囲・キー
+    public var source: Source? {
+        get { readField("source") }
+        set { writeField("source", newValue) }
+    }
+
+    /// 形の定義から求めた範囲。囲む点がなければ持たない
+    public var bbox: Extent? {
+        get { readField("bbox") }
+        set { writeField("bbox", newValue) }
+    }
+}
+
+/// 図面差分の 1 項目。追加は after だけ、削除は before だけ、変更・無変更は before・after・match_kind の両方を持つ
+public struct DiffItem: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 差分の区分
+    public var status: String? {
+        get { readField("status") }
+        set { writeField("status", newValue) }
+    }
+
+    /// この項目に該当する変更種別の一覧。複合変更では geometry_changed・text_changed・style_changed の順で複数入る
+    public var changes: [String]? {
+        get { readField("changes") }
+        set { writeField("changes", newValue) }
+    }
+
+    /// 対応付けの根拠。対応付いた項目（modified・unchanged）だけが持ち、added・removed は持たない
+    public var matchKind: String? {
+        get { readField("match_kind") }
+        set { writeField("match_kind", newValue) }
+    }
+
+    /// 比較元の要素。added では持たない
+    public var before: DiffElement? {
+        get { readField("before") }
+        set { writeField("before", newValue) }
+    }
+
+    /// 比較先の要素。removed では持たない
+    public var after: DiffElement? {
+        get { readField("after") }
+        set { writeField("after", newValue) }
+    }
+
+    /// 対応付いた 2 要素の幾何のずれの大きさ（空間の単位、用紙は mm）。対応付いた要素で計算できるときに返す
+    public var displacement: Double? {
+        get { readField("displacement") }
+        set { writeField("displacement", newValue) }
+    }
+}
+
+/// 図面の 2 版の要素差分の結果
+public struct DrawingDiffResult: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 比較元の文書のハッシュ
+    public var beforeHash: String? {
+        get { readField("before_hash") }
+        set { writeField("before_hash", newValue) }
+    }
+
+    /// 比較先の文書のハッシュ
+    public var afterHash: String? {
+        get { readField("after_hash") }
+        set { writeField("after_hash", newValue) }
+    }
+
+    /// 適用した対応付けの方針
+    public var matching: String? {
+        get { readField("matching") }
+        set { writeField("matching", newValue) }
+    }
+
+    /// 適用した幾何の一致許容差
+    public var geometryTolerance: Double? {
+        get { readField("geometry_tolerance") }
+        set { writeField("geometry_tolerance", newValue) }
+    }
+
+    /// 適用した角度の一致許容差（度）
+    public var angleTolerance: Double? {
+        get { readField("angle_tolerance") }
+        set { writeField("angle_tolerance", newValue) }
+    }
+
+    /// 適用した幾何照合の最大距離
+    public var matchTolerance: Double? {
+        get { readField("match_tolerance") }
+        set { writeField("match_tolerance", newValue) }
+    }
+
+    /// 比較した空間または用紙の組。比較した順
+    public var places: [DiffPlace]? {
+        get { readField("places") }
+        set { writeField("places", newValue) }
+    }
+
+    /// 全体の集計
+    public var summary: DiffSummary? {
+        get { readField("summary") }
+        set { writeField("summary", newValue) }
+    }
+
+    /// cursor から limit 個までの差分項目。空間・用紙の順、各空間内では比較元の入力順に続き追加要素の入力順
+    public var items: [DiffItem]? {
+        get { readField("items") }
+        set { writeField("items", newValue) }
+    }
+
+    /// 絞り込み後の差分項目の総数
+    public var total: Int64? {
+        get { readField("total") }
+        set { writeField("total", newValue) }
+    }
+
+    /// 続きのページを取得するカーソル。続きがなければ持たない
+    public var nextCursor: String? {
+        get { readField("next_cursor") }
+        set { writeField("next_cursor", newValue) }
+    }
+}
+
 /// describe に使うカタログのファイル。catalog/<言語>.toml から生成し、zm_push で渡す（決定 0009）
 public struct Catalog: Message {
     /// 包んでいる JSON のオブジェクト
@@ -19347,4 +19835,5 @@ public enum Operations {
     public static let raster = "raster"
     public static let georeference = "georeference"
     public static let scene3dExport = "scene3d_export"
+    public static let drawingDiff = "drawing_diff"
 }

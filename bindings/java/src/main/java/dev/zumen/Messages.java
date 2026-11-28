@@ -291,6 +291,11 @@ public final class Messages {
         public Scene3dExportRequest asScene3dExportRequest() {
             return "scene3d_export".equals(json.get("op")) ? new Scene3dExportRequest(json) : null;
         }
+
+        /** op が drawing_diff の形なら、そのビュー。違えば null */
+        public DrawingDiffRequest asDrawingDiffRequest() {
+            return "drawing_diff".equals(json.get("op")) ? new DrawingDiffRequest(json) : null;
+        }
     }
 
     /** どの op の要求にも置けるフィールド */
@@ -31250,6 +31255,825 @@ public final class Messages {
         }
     }
 
+    /** 同一セッションで開いた 2 つの図面（before・after）を L2 図面モデルで比較し、要素の追加・削除・幾何変更・文字変更・スタイル変更・無変更を決定順に返す。安定キーによる一致（id）と許容差付きの推測照合（inferred）を明示して区別し、比較不能な単位違い・軸違い・未対応要素・曖昧な候補・許容差超過は診断で報告する。マイナーバージョン 120 から */
+    public static final class DrawingDiffRequest extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public DrawingDiffRequest(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static DrawingDiffRequest of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new DrawingDiffRequest(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public DrawingDiffRequest() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("op", "drawing_diff");
+        }
+
+        /** メッセージのスキーマのメジャーバージョン。今は 1 */
+        public Long getV() {
+            return Json.read(json.get("v"), Json::integer);
+        }
+
+        /** {@link #getV()} を書く。null ならフィールドを除く */
+        public DrawingDiffRequest withV(Long value) {
+            put("v", value);
+            return this;
+        }
+
+        /** 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010） */
+        public Budget getBudget() {
+            return Json.read(json.get("budget"), Budget::of);
+        }
+
+        /** {@link #getBudget()} を書く。null ならフィールドを除く */
+        public DrawingDiffRequest withBudget(Budget value) {
+            put("budget", value);
+            return this;
+        }
+
+        /** 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010） */
+        public Boolean getPartial() {
+            return Json.read(json.get("partial"), Json::bool);
+        }
+
+        /** {@link #getPartial()} を書く。null ならフィールドを除く */
+        public DrawingDiffRequest withPartial(Boolean value) {
+            put("partial", value);
+            return this;
+        }
+
+        /** 診断ごとに返す場所の数。書かなければ 16（決定 0009） */
+        public Long getMaxPlaces() {
+            return Json.read(json.get("max_places"), Json::integer);
+        }
+
+        /** {@link #getMaxPlaces()} を書く。null ならフィールドを除く */
+        public DrawingDiffRequest withMaxPlaces(Long value) {
+            put("max_places", value);
+            return this;
+        }
+
+        /** 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010） */
+        public Long getTimeLimitMs() {
+            return Json.read(json.get("time_limit_ms"), Json::integer);
+        }
+
+        /** {@link #getTimeLimitMs()} を書く。null ならフィールドを除く */
+        public DrawingDiffRequest withTimeLimitMs(Long value) {
+            put("time_limit_ms", value);
+            return this;
+        }
+
+        /** op の名前 */
+        public String getOp() {
+            return Json.read(json.get("op"), Json::string);
+        }
+
+        /** {@link #getOp()} を書く。null ならフィールドを除く */
+        public DrawingDiffRequest withOp(String value) {
+            put("op", value);
+            return this;
+        }
+
+        /** 比較元の開いた図面の文書名。open で作ったもの */
+        public String getBefore() {
+            return Json.read(json.get("before"), Json::string);
+        }
+
+        /** {@link #getBefore()} を書く。null ならフィールドを除く */
+        public DrawingDiffRequest withBefore(String value) {
+            put("before", value);
+            return this;
+        }
+
+        /** 比較先の開いた図面の文書名。open で作ったもの */
+        public String getAfter() {
+            return Json.read(json.get("after"), Json::string);
+        }
+
+        /** {@link #getAfter()} を書く。null ならフィールドを除く */
+        public DrawingDiffRequest withAfter(String value) {
+            put("after", value);
+            return this;
+        }
+
+        /** 比較元の文書に期待する元のバイト列のハッシュ。異なれば失敗する */
+        public String getBeforeHash() {
+            return Json.read(json.get("before_hash"), Json::string);
+        }
+
+        /** {@link #getBeforeHash()} を書く。null ならフィールドを除く */
+        public DrawingDiffRequest withBeforeHash(String value) {
+            put("before_hash", value);
+            return this;
+        }
+
+        /** 比較先の文書に期待する元のバイト列のハッシュ。異なれば失敗する */
+        public String getAfterHash() {
+            return Json.read(json.get("after_hash"), Json::string);
+        }
+
+        /** {@link #getAfterHash()} を書く。null ならフィールドを除く */
+        public DrawingDiffRequest withAfterHash(String value) {
+            put("after_hash", value);
+            return this;
+        }
+
+        /** 比較元で比較する空間・用紙・記号定義の公開 ID。after_place とともに省略すると、すべての実寸の空間と用紙を同じ公開 ID ごとに比較する（記号定義は含めない） */
+        public String getBeforePlace() {
+            return Json.read(json.get("before_place"), Json::string);
+        }
+
+        /** {@link #getBeforePlace()} を書く。null ならフィールドを除く */
+        public DrawingDiffRequest withBeforePlace(String value) {
+            put("before_place", value);
+            return this;
+        }
+
+        /** 比較先で比較する空間・用紙・記号定義の公開 ID。before_place と異なる ID（例: DXF の space/0 と SXF の sheet/0）を対比できる */
+        public String getAfterPlace() {
+            return Json.read(json.get("after_place"), Json::string);
+        }
+
+        /** {@link #getAfterPlace()} を書く。null ならフィールドを除く */
+        public DrawingDiffRequest withAfterPlace(String value) {
+            put("after_place", value);
+            return this;
+        }
+
+        /** 要素の対応付けの方針。省略時は auto（安定キー一致の後に未対応要素を許容差付き幾何照合で対応付ける） */
+        public String getMatching() {
+            return Json.read(json.get("matching"), Json::string);
+        }
+
+        /** {@link #getMatching()} を書く。null ならフィールドを除く */
+        public DrawingDiffRequest withMatching(String value) {
+            put("matching", value);
+            return this;
+        }
+
+        /** 座標・長さ・半径・高さなどの一致判定に使う許容差（0 以上の有限値。空間の単位、用紙は mm）。この値を超える差があると geometry_changed とする。既定は 0.001 */
+        public Double getGeometryTolerance() {
+            return Json.read(json.get("geometry_tolerance"), Json::number);
+        }
+
+        /** {@link #getGeometryTolerance()} を書く。null ならフィールドを除く */
+        public DrawingDiffRequest withGeometryTolerance(Double value) {
+            put("geometry_tolerance", value);
+            return this;
+        }
+
+        /** 回転角・円弧角・斜体角などの角度の一致判定に使う許容差（0 以上の有限値、度）。既定は 0.001 */
+        public Double getAngleTolerance() {
+            return Json.read(json.get("angle_tolerance"), Json::number);
+        }
+
+        /** {@link #getAngleTolerance()} を書く。null ならフィールドを除く */
+        public DrawingDiffRequest withAngleTolerance(Double value) {
+            put("angle_tolerance", value);
+            return this;
+        }
+
+        /** キーのない要素や異形式間で移動・変更された要素を幾何照合で対応付ける最大の距離（geometry_tolerance 以上の有限値。空間の単位、用紙は mm）。既定は geometry_tolerance と同じ値 */
+        public Double getMatchTolerance() {
+            return Json.read(json.get("match_tolerance"), Json::number);
+        }
+
+        /** {@link #getMatchTolerance()} を書く。null ならフィールドを除く */
+        public DrawingDiffRequest withMatchTolerance(Double value) {
+            put("match_tolerance", value);
+            return this;
+        }
+
+        /** 返す変更種別の一覧。指定した種別のいずれかを含む項目だけを返す。重複は許さず、空なら項目を返さない。省略時は unchanged 以外の変更がある項目をすべて返す */
+        public List<String> getChanges() {
+            return Json.read(json.get("changes"), v0 -> Json.list(v0, Json::string));
+        }
+
+        /** {@link #getChanges()} を書く。null ならフィールドを除く */
+        public DrawingDiffRequest withChanges(List<String> value) {
+            put("changes", value);
+            return this;
+        }
+
+        /** changes を省略したときに無変更（unchanged）の項目も返すか。既定は false。changes と同時には指定できない */
+        public Boolean getIncludeUnchanged() {
+            return Json.read(json.get("include_unchanged"), Json::bool);
+        }
+
+        /** {@link #getIncludeUnchanged()} を書く。null ならフィールドを除く */
+        public DrawingDiffRequest withIncludeUnchanged(Boolean value) {
+            put("include_unchanged", value);
+            return this;
+        }
+
+        /** 続きの位置を示すカーソル。前の応答の next_cursor を渡す。省略時は先頭から返す */
+        public String getCursor() {
+            return Json.read(json.get("cursor"), Json::string);
+        }
+
+        /** {@link #getCursor()} を書く。null ならフィールドを除く */
+        public DrawingDiffRequest withCursor(String value) {
+            put("cursor", value);
+            return this;
+        }
+
+        /** 返す差分項目の数の上限。省略時は 1000 */
+        public Long getLimit() {
+            return Json.read(json.get("limit"), Json::integer);
+        }
+
+        /** {@link #getLimit()} を書く。null ならフィールドを除く */
+        public DrawingDiffRequest withLimit(Long value) {
+            put("limit", value);
+            return this;
+        }
+    }
+
+    /**
+     * 図面の 2 版の要素の対応付けの方針。auto は安定キーによる一致を優先し残りを幾何照合で対応付ける。id_only は安定キーによる一致だけを行い、geometric_only はキーを使わず幾何照合だけで対応付ける
+     *
+     * 列挙の値。知らない値も受け取る
+     */
+    public static final class DiffMatching {
+        private DiffMatching() {}
+
+        public static final String AUTO = "auto";
+
+        public static final String ID_ONLY = "id_only";
+
+        public static final String GEOMETRIC_ONLY = "geometric_only";
+    }
+
+    /**
+     * 図面差分の変更種別。style_changed はレイヤ・色・線種・線幅・透過性・文字スタイル・ハッチングの塗りなどの変更を含む
+     *
+     * 列挙の値。知らない値も受け取る
+     */
+    public static final class DiffChange {
+        private DiffChange() {}
+
+        public static final String ADDED = "added";
+
+        public static final String REMOVED = "removed";
+
+        public static final String GEOMETRY_CHANGED = "geometry_changed";
+
+        public static final String TEXT_CHANGED = "text_changed";
+
+        public static final String STYLE_CHANGED = "style_changed";
+
+        public static final String UNCHANGED = "unchanged";
+    }
+
+    /**
+     * 図面差分項目の区分
+     *
+     * 列挙の値。知らない値も受け取る
+     */
+    public static final class DiffStatus {
+        private DiffStatus() {}
+
+        public static final String ADDED = "added";
+
+        public static final String REMOVED = "removed";
+
+        public static final String MODIFIED = "modified";
+
+        public static final String UNCHANGED = "unchanged";
+    }
+
+    /**
+     * 2 要素の対応付けの根拠。id はハンドルや SXF インスタンス番号などの一意な安定キーによる確定一致、inferred は許容差付きの幾何・文字・レイヤ照合による推測一致を表す
+     *
+     * 列挙の値。知らない値も受け取る
+     */
+    public static final class DiffMatchKind {
+        private DiffMatchKind() {}
+
+        public static final String ID = "id";
+
+        public static final String INFERRED = "inferred";
+    }
+
+    /** 比較した空間または用紙の組 */
+    public static final class DiffPlace extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public DiffPlace(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static DiffPlace of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new DiffPlace(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public DiffPlace() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 比較元の空間・用紙・記号定義の公開 ID。比較先だけに存在する場合は持たない */
+        public String getBeforePlace() {
+            return Json.read(json.get("before_place"), Json::string);
+        }
+
+        /** {@link #getBeforePlace()} を書く。null ならフィールドを除く */
+        public DiffPlace withBeforePlace(String value) {
+            put("before_place", value);
+            return this;
+        }
+
+        /** 比較先の空間・用紙・記号定義の公開 ID。比較元だけに存在する場合は持たない */
+        public String getAfterPlace() {
+            return Json.read(json.get("after_place"), Json::string);
+        }
+
+        /** {@link #getAfterPlace()} を書く。null ならフィールドを除く */
+        public DiffPlace withAfterPlace(String value) {
+            put("after_place", value);
+            return this;
+        }
+
+        /** 比較に用いた長さの単位。用紙は millimeter、単位不明は unknown を保つ */
+        public String getUnit() {
+            return Json.read(json.get("unit"), Json::string);
+        }
+
+        /** {@link #getUnit()} を書く。null ならフィールドを除く */
+        public DiffPlace withUnit(String value) {
+            put("unit", value);
+            return this;
+        }
+    }
+
+    /** 図面差分全体の集計。changes の絞り込みやページ送りによらず全件の件数を返す */
+    public static final class DiffSummary extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public DiffSummary(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static DiffSummary of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new DiffSummary(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public DiffSummary() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 比較元の対象要素の総数 */
+        public Long getBeforeElements() {
+            return Json.read(json.get("before_elements"), Json::integer);
+        }
+
+        /** {@link #getBeforeElements()} を書く。null ならフィールドを除く */
+        public DiffSummary withBeforeElements(Long value) {
+            put("before_elements", value);
+            return this;
+        }
+
+        /** 比較先の対象要素の総数 */
+        public Long getAfterElements() {
+            return Json.read(json.get("after_elements"), Json::integer);
+        }
+
+        /** {@link #getAfterElements()} を書く。null ならフィールドを除く */
+        public DiffSummary withAfterElements(Long value) {
+            put("after_elements", value);
+            return this;
+        }
+
+        /** 追加された要素の数 */
+        public Long getAdded() {
+            return Json.read(json.get("added"), Json::integer);
+        }
+
+        /** {@link #getAdded()} を書く。null ならフィールドを除く */
+        public DiffSummary withAdded(Long value) {
+            put("added", value);
+            return this;
+        }
+
+        /** 削除された要素の数 */
+        public Long getRemoved() {
+            return Json.read(json.get("removed"), Json::integer);
+        }
+
+        /** {@link #getRemoved()} を書く。null ならフィールドを除く */
+        public DiffSummary withRemoved(Long value) {
+            put("removed", value);
+            return this;
+        }
+
+        /** 変更された対応組の数 */
+        public Long getModified() {
+            return Json.read(json.get("modified"), Json::integer);
+        }
+
+        /** {@link #getModified()} を書く。null ならフィールドを除く */
+        public DiffSummary withModified(Long value) {
+            put("modified", value);
+            return this;
+        }
+
+        /** 無変更の対応組の数 */
+        public Long getUnchanged() {
+            return Json.read(json.get("unchanged"), Json::integer);
+        }
+
+        /** {@link #getUnchanged()} を書く。null ならフィールドを除く */
+        public DiffSummary withUnchanged(Long value) {
+            put("unchanged", value);
+            return this;
+        }
+
+        /** 幾何変更を含む対応組の数 */
+        public Long getGeometryChanged() {
+            return Json.read(json.get("geometry_changed"), Json::integer);
+        }
+
+        /** {@link #getGeometryChanged()} を書く。null ならフィールドを除く */
+        public DiffSummary withGeometryChanged(Long value) {
+            put("geometry_changed", value);
+            return this;
+        }
+
+        /** 文字変更を含む対応組の数 */
+        public Long getTextChanged() {
+            return Json.read(json.get("text_changed"), Json::integer);
+        }
+
+        /** {@link #getTextChanged()} を書く。null ならフィールドを除く */
+        public DiffSummary withTextChanged(Long value) {
+            put("text_changed", value);
+            return this;
+        }
+
+        /** スタイルまたはレイヤ変更を含む対応組の数 */
+        public Long getStyleChanged() {
+            return Json.read(json.get("style_changed"), Json::integer);
+        }
+
+        /** {@link #getStyleChanged()} を書く。null ならフィールドを除く */
+        public DiffSummary withStyleChanged(Long value) {
+            put("style_changed", value);
+            return this;
+        }
+
+        /** 安定キーで確定一致した対応組の数 */
+        public Long getMatchedById() {
+            return Json.read(json.get("matched_by_id"), Json::integer);
+        }
+
+        /** {@link #getMatchedById()} を書く。null ならフィールドを除く */
+        public DiffSummary withMatchedById(Long value) {
+            put("matched_by_id", value);
+            return this;
+        }
+
+        /** 幾何・文字・レイヤ照合で推測対応付けた組の数 */
+        public Long getMatchedInferred() {
+            return Json.read(json.get("matched_inferred"), Json::integer);
+        }
+
+        /** {@link #getMatchedInferred()} を書く。null ならフィールドを除く */
+        public DiffSummary withMatchedInferred(Long value) {
+            put("matched_inferred", value);
+            return this;
+        }
+    }
+
+    /** 図面差分の片側の要素の識別・ハッシュ・出所・範囲 */
+    public static final class DiffElement extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public DiffElement(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static DiffElement of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new DiffElement(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public DiffElement() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 要素の公開 ID（entities と同じ規則） */
+        public String getId() {
+            return Json.read(json.get("id"), Json::string);
+        }
+
+        /** {@link #getId()} を書く。null ならフィールドを除く */
+        public DiffElement withId(String value) {
+            put("id", value);
+            return this;
+        }
+
+        /** 要素が属する空間・用紙・記号定義の公開 ID */
+        public String getPlace() {
+            return Json.read(json.get("place"), Json::string);
+        }
+
+        /** {@link #getPlace()} を書く。null ならフィールドを除く */
+        public DiffElement withPlace(String value) {
+            put("place", value);
+            return this;
+        }
+
+        /** 形の種類 */
+        public String getKind() {
+            return Json.read(json.get("kind"), Json::string);
+        }
+
+        /** {@link #getKind()} を書く。null ならフィールドを除く */
+        public DiffElement withKind(String value) {
+            put("kind", value);
+            return this;
+        }
+
+        /** レイヤの元の名前。翻訳しない。図面モデルにレイヤがなければ持たない */
+        public String getLayer() {
+            return Json.read(json.get("layer"), Json::string);
+        }
+
+        /** {@link #getLayer()} を書く。null ならフィールドを除く */
+        public DiffElement withLayer(String value) {
+            put("layer", value);
+            return this;
+        }
+
+        /** 要素のレイヤ・スタイル・形のハッシュ（v2: と 32 桁の 16 進） */
+        public String getHash() {
+            return Json.read(json.get("hash"), Json::string);
+        }
+
+        /** {@link #getHash()} を書く。null ならフィールドを除く */
+        public DiffElement withHash(String value) {
+            put("hash", value);
+            return this;
+        }
+
+        /** 元の形式のレコード・バイト範囲・キー */
+        public Source getSource() {
+            return Json.read(json.get("source"), Source::of);
+        }
+
+        /** {@link #getSource()} を書く。null ならフィールドを除く */
+        public DiffElement withSource(Source value) {
+            put("source", value);
+            return this;
+        }
+
+        /** 形の定義から求めた範囲。囲む点がなければ持たない */
+        public Extent getBbox() {
+            return Json.read(json.get("bbox"), Extent::of);
+        }
+
+        /** {@link #getBbox()} を書く。null ならフィールドを除く */
+        public DiffElement withBbox(Extent value) {
+            put("bbox", value);
+            return this;
+        }
+    }
+
+    /** 図面差分の 1 項目。追加は after だけ、削除は before だけ、変更・無変更は before・after・match_kind の両方を持つ */
+    public static final class DiffItem extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public DiffItem(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static DiffItem of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new DiffItem(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public DiffItem() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 差分の区分 */
+        public String getStatus() {
+            return Json.read(json.get("status"), Json::string);
+        }
+
+        /** {@link #getStatus()} を書く。null ならフィールドを除く */
+        public DiffItem withStatus(String value) {
+            put("status", value);
+            return this;
+        }
+
+        /** この項目に該当する変更種別の一覧。複合変更では geometry_changed・text_changed・style_changed の順で複数入る */
+        public List<String> getChanges() {
+            return Json.read(json.get("changes"), v0 -> Json.list(v0, Json::string));
+        }
+
+        /** {@link #getChanges()} を書く。null ならフィールドを除く */
+        public DiffItem withChanges(List<String> value) {
+            put("changes", value);
+            return this;
+        }
+
+        /** 対応付けの根拠。対応付いた項目（modified・unchanged）だけが持ち、added・removed は持たない */
+        public String getMatchKind() {
+            return Json.read(json.get("match_kind"), Json::string);
+        }
+
+        /** {@link #getMatchKind()} を書く。null ならフィールドを除く */
+        public DiffItem withMatchKind(String value) {
+            put("match_kind", value);
+            return this;
+        }
+
+        /** 比較元の要素。added では持たない */
+        public DiffElement getBefore() {
+            return Json.read(json.get("before"), DiffElement::of);
+        }
+
+        /** {@link #getBefore()} を書く。null ならフィールドを除く */
+        public DiffItem withBefore(DiffElement value) {
+            put("before", value);
+            return this;
+        }
+
+        /** 比較先の要素。removed では持たない */
+        public DiffElement getAfter() {
+            return Json.read(json.get("after"), DiffElement::of);
+        }
+
+        /** {@link #getAfter()} を書く。null ならフィールドを除く */
+        public DiffItem withAfter(DiffElement value) {
+            put("after", value);
+            return this;
+        }
+
+        /** 対応付いた 2 要素の幾何のずれの大きさ（空間の単位、用紙は mm）。対応付いた要素で計算できるときに返す */
+        public Double getDisplacement() {
+            return Json.read(json.get("displacement"), Json::number);
+        }
+
+        /** {@link #getDisplacement()} を書く。null ならフィールドを除く */
+        public DiffItem withDisplacement(Double value) {
+            put("displacement", value);
+            return this;
+        }
+    }
+
+    /** 図面の 2 版の要素差分の結果 */
+    public static final class DrawingDiffResult extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public DrawingDiffResult(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static DrawingDiffResult of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new DrawingDiffResult(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public DrawingDiffResult() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 比較元の文書のハッシュ */
+        public String getBeforeHash() {
+            return Json.read(json.get("before_hash"), Json::string);
+        }
+
+        /** {@link #getBeforeHash()} を書く。null ならフィールドを除く */
+        public DrawingDiffResult withBeforeHash(String value) {
+            put("before_hash", value);
+            return this;
+        }
+
+        /** 比較先の文書のハッシュ */
+        public String getAfterHash() {
+            return Json.read(json.get("after_hash"), Json::string);
+        }
+
+        /** {@link #getAfterHash()} を書く。null ならフィールドを除く */
+        public DrawingDiffResult withAfterHash(String value) {
+            put("after_hash", value);
+            return this;
+        }
+
+        /** 適用した対応付けの方針 */
+        public String getMatching() {
+            return Json.read(json.get("matching"), Json::string);
+        }
+
+        /** {@link #getMatching()} を書く。null ならフィールドを除く */
+        public DrawingDiffResult withMatching(String value) {
+            put("matching", value);
+            return this;
+        }
+
+        /** 適用した幾何の一致許容差 */
+        public Double getGeometryTolerance() {
+            return Json.read(json.get("geometry_tolerance"), Json::number);
+        }
+
+        /** {@link #getGeometryTolerance()} を書く。null ならフィールドを除く */
+        public DrawingDiffResult withGeometryTolerance(Double value) {
+            put("geometry_tolerance", value);
+            return this;
+        }
+
+        /** 適用した角度の一致許容差（度） */
+        public Double getAngleTolerance() {
+            return Json.read(json.get("angle_tolerance"), Json::number);
+        }
+
+        /** {@link #getAngleTolerance()} を書く。null ならフィールドを除く */
+        public DrawingDiffResult withAngleTolerance(Double value) {
+            put("angle_tolerance", value);
+            return this;
+        }
+
+        /** 適用した幾何照合の最大距離 */
+        public Double getMatchTolerance() {
+            return Json.read(json.get("match_tolerance"), Json::number);
+        }
+
+        /** {@link #getMatchTolerance()} を書く。null ならフィールドを除く */
+        public DrawingDiffResult withMatchTolerance(Double value) {
+            put("match_tolerance", value);
+            return this;
+        }
+
+        /** 比較した空間または用紙の組。比較した順 */
+        public List<DiffPlace> getPlaces() {
+            return Json.read(json.get("places"), v0 -> Json.list(v0, DiffPlace::of));
+        }
+
+        /** {@link #getPlaces()} を書く。null ならフィールドを除く */
+        public DrawingDiffResult withPlaces(List<DiffPlace> value) {
+            put("places", value);
+            return this;
+        }
+
+        /** 全体の集計 */
+        public DiffSummary getSummary() {
+            return Json.read(json.get("summary"), DiffSummary::of);
+        }
+
+        /** {@link #getSummary()} を書く。null ならフィールドを除く */
+        public DrawingDiffResult withSummary(DiffSummary value) {
+            put("summary", value);
+            return this;
+        }
+
+        /** cursor から limit 個までの差分項目。空間・用紙の順、各空間内では比較元の入力順に続き追加要素の入力順 */
+        public List<DiffItem> getItems() {
+            return Json.read(json.get("items"), v0 -> Json.list(v0, DiffItem::of));
+        }
+
+        /** {@link #getItems()} を書く。null ならフィールドを除く */
+        public DrawingDiffResult withItems(List<DiffItem> value) {
+            put("items", value);
+            return this;
+        }
+
+        /** 絞り込み後の差分項目の総数 */
+        public Long getTotal() {
+            return Json.read(json.get("total"), Json::integer);
+        }
+
+        /** {@link #getTotal()} を書く。null ならフィールドを除く */
+        public DrawingDiffResult withTotal(Long value) {
+            put("total", value);
+            return this;
+        }
+
+        /** 続きのページを取得するカーソル。続きがなければ持たない */
+        public String getNextCursor() {
+            return Json.read(json.get("next_cursor"), Json::string);
+        }
+
+        /** {@link #getNextCursor()} を書く。null ならフィールドを除く */
+        public DrawingDiffResult withNextCursor(String value) {
+            put("next_cursor", value);
+            return this;
+        }
+    }
+
     /** describe に使うカタログのファイル。catalog/&lt;言語&gt;.toml から生成し、zm_push で渡す（決定 0009） */
     public static final class Catalog extends Message {
         /** 読んだ JSON のオブジェクトを包む */
@@ -31460,5 +32284,7 @@ public final class Messages {
         public static final String GEOREFERENCE = "georeference";
 
         public static final String SCENE3D_EXPORT = "scene3d_export";
+
+        public static final String DRAWING_DIFF = "drawing_diff";
     }
 }

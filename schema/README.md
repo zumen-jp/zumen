@@ -13,6 +13,21 @@
 
 VBA7 向けには、`boundary.toml` と `scene.toml` から `bindings/vba/ZumenNative.bas` にネイティブの宣言・ABI の型・バージョン・状態コード・シーンの配置を生成します。メッセージは UTF-8 の JSON のまま受け渡します。所有権と型の対応は [VBA のバインディング](../bindings/vba/README.md) にあります。
 
+## 図面の 2 版の比較
+
+スキーマ 1.121 から、図面のモジュールの `drawing_diff` で、同じセッションで開いた 2 つの図面（`before`・`after`）を L2（`Drawing2D`）で比較できます（#944）。DXF・DWG・JWW・SXF の同形式 2 版だけでなく、キーを持たない形式（JWW）や異形式の図面どうしも比較します。
+
+```json
+{"v":1,"op":"drawing_diff","before":"v1.dxf","after":"v2.dxf","limit":100}
+{"v":1,"op":"drawing_diff","before":"plan.dxf","after":"plan.sfc","before_place":"space/0","after_place":"sheet/0","match_tolerance":5.0}
+```
+
+- **対象と前提条件**: `before` と `after` に開いた文書名を渡します。任意の `before_hash`・`after_hash` で、開いた文書のハッシュが一致することを確かめられます。既定では同じ公開 ID を持つ空間（`space/0` など）と用紙（`sheet/0` など）を順に組み合わせて比較します。DXF の `space/0` と SXF の `sheet/0` のように異なる場所を比べるときは、`before_place`・`after_place` で明示します。比較する組で長さの単位（`unit`）または座標軸の向き（`axes`）が異なれば、`drawing.diff-unit.mixed` または `drawing.diff-axes.mixed` を返して失敗し、単位を推測して換算しません。
+- **対応付けの区別**: 結果の各項目は、確定一致（`match_kind: "id"`、ハンドルや SXF インスタンス番号などの安定キーが双方で一意に一致した組）と、推測一致（`match_kind: "inferred"`、キーがない形式や異形式間で許容差付きの幾何・文字・レイヤ照合により相互に一意最良となった組）を明確に分けて返します。推測した対応を確定一致に混ぜません。`matching`（既定 `"auto"`）で `"id_only"`（安定キー一致のみ）や `"geometric_only"`（許容差付き照合のみ）も選べます。
+- **許容差の既定値**: `geometry_tolerance` の既定値は `0.001`（空間の単位、用紙は mm）、`angle_tolerance` の既定値は `0.001`（度）、`match_tolerance` の既定値は `geometry_tolerance` と同じです（`match_tolerance >= geometry_tolerance`）。移動したキーなし要素を追うときは、`match_tolerance` を明示して渡します。
+- **変更種別とページ送り**: 各要素を `status`（`added`・`removed`・`modified`・`unchanged`）と `changes`（`added`・`removed`・`geometry_changed`・`text_changed`・`style_changed`・`unchanged`、複合変更は固定順の配列）に分類し、双方の公開 ID・場所・種別・レイヤ・要素ハッシュ・出所（`source`）・範囲（`bbox`）と移動量（`displacement`）を返します。既定では無変更を除き、`include_unchanged: true` または `changes` で絞り込めます（両方は同時に指定できません）。並び順は場所の順・`before` の入力順・`after` のみの追加要素の入力順で固定し、`cursor`（`v1:<オフセット>`）と `limit`（既定 1,000、上限 10,000）でページ送りします。`summary` は絞り込みやページ送りにかかわらず全体の集計を返します。
+- **診断と予算**: 非有限座標・空間種別が異なる長さ・空の図形・外部アンダーレイは `drawing.diff-element.unsupported` で報告します。同点の複数候補（`ambiguous`）・許容差超過の候補（`tolerance_exceeded`）・重複キー（`duplicate_key`）・同一キーの種別変更（`kind_mismatch`）は `drawing.diff-match.failed` で報告し、曖昧な候補を推測で対応付けません。計算は `libm` と全順序で行い、予算（`work`・`decoded_bytes`・`elements`）の超過や中断（`zm_cancel`）では部分結果を返さず、開いた文書を変更しません。
+
 ## 表の結果（Arrow・TSV）
 
 スキーマ 1.118 から、`entities`・`tables`・`building_elements`・`pointcloud`・`deviation` の要求に任意の `format`（`"json"`・`"arrow"`・`"tsv"`、省略時は `"json"`）を指定できます（決定 0012・#938）。
