@@ -295,3 +295,68 @@ fn attribute_lookups_count_the_values_and_names() {
     let codes_found: Vec<_> = diag.iter().map(|d| d.code()).collect();
     assert_eq!(codes_found, [codes::BUDGET_WORK_EXCEEDED]);
 }
+
+/// ファイルに未変換のプロパティ種別や材料の分類・組名がないときは不足プロパティ・不一致材料を
+/// `Failed` と判定し、実際に未変換種別・分類名があるときだけ `Unknown` に倒す（#956）。
+#[test]
+fn missing_property_and_material_flags_follow_file_contents() {
+    let ids_xml = "<ids xmlns=\"http://standards.buildingsmart.org/IDS\">\
+        <info><title>missing flags</title></info><specifications>\
+        <specification name=\"missing-prop\" ifcVersion=\"IFC4\">\
+          <applicability maxOccurs=\"unbounded\"><entity><name><simpleValue>IFCWALL</simpleValue></name></entity></applicability>\
+          <requirements><property dataType=\"IFCLABEL\"><propertySet><simpleValue>Pset_WallCommon</simpleValue></propertySet><baseName><simpleValue>FireRating</simpleValue></baseName></property></requirements>\
+        </specification>\
+        <specification name=\"wrong-mat\" ifcVersion=\"IFC4\">\
+          <applicability maxOccurs=\"unbounded\"><entity><name><simpleValue>IFCWALL</simpleValue></name></entity></applicability>\
+          <requirements><material><value><simpleValue>Concrete</simpleValue></value></material></requirements>\
+        </specification>\
+        </specifications></ids>";
+    let ids = with(|cx| Ids::read(ids_xml.as_bytes(), cx)).0.unwrap();
+
+    // 1. 単一プロパティと Category なしの単純材料のみ -> 両方 Failed（Unknown にならない）
+    let plain_ifc = "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\n\
+        FILE_NAME('','',(''),(''),'','','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n\
+        #1=IFCPROJECT('0000000000000000000001',$,'Project',$,$,$,$,$,#10);\n\
+        #10=IFCUNITASSIGNMENT((#11));\n#11=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);\n\
+        #20=IFCWALL('0000000000000000000020',$,'W-1',$,$,$,$,$,.SOLIDWALL.);\n\
+        #30=IFCMATERIAL('Wood',$,$);\n\
+        #31=IFCRELASSOCIATESMATERIAL('0000000000000000000031',$,$,$,(#20),#30);\n\
+        ENDSEC;\nEND-ISO-10303-21;\n";
+    let file = with(|cx| Ifc::read(plain_ifc.as_bytes(), cx)).0.unwrap();
+    let building: Building = with(|cx| file.lift(cx)).0.unwrap();
+    let report = with(|cx| check(&building, &ids, &IdsLookup::new(&file, None), cx))
+        .0
+        .unwrap();
+    assert_eq!(
+        statuses(&report),
+        [
+            ("missing-prop", Status::Failed),
+            ("wrong-mat", Status::Failed)
+        ]
+    );
+
+    // 2. IfcPropertyBoundedValue と IfcMaterial.Category がある -> 両方保守的に Unknown
+    let unlifted_ifc = "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\n\
+        FILE_NAME('','',(''),(''),'','','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n\
+        #1=IFCPROJECT('0000000000000000000001',$,'Project',$,$,$,$,$,#10);\n\
+        #10=IFCUNITASSIGNMENT((#11));\n#11=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);\n\
+        #20=IFCWALL('0000000000000000000020',$,'W-1',$,$,$,$,$,.SOLIDWALL.);\n\
+        #21=IFCPROPERTYBOUNDEDVALUE('Range',$,IFCREAL(1.),IFCREAL(2.),$,$);\n\
+        #22=IFCPROPERTYSET('0000000000000000000022',$,'Pset_WallCommon',$,(#21));\n\
+        #23=IFCRELDEFINESBYPROPERTIES('0000000000000000000023',$,$,$,(#20),#22);\n\
+        #30=IFCMATERIAL('Wood',$,'Timber');\n\
+        #31=IFCRELASSOCIATESMATERIAL('0000000000000000000031',$,$,$,(#20),#30);\n\
+        ENDSEC;\nEND-ISO-10303-21;\n";
+    let file = with(|cx| Ifc::read(unlifted_ifc.as_bytes(), cx)).0.unwrap();
+    let building: Building = with(|cx| file.lift(cx)).0.unwrap();
+    let report = with(|cx| check(&building, &ids, &IdsLookup::new(&file, None), cx))
+        .0
+        .unwrap();
+    assert_eq!(
+        statuses(&report),
+        [
+            ("missing-prop", Status::Unknown),
+            ("wrong-mat", Status::Unknown)
+        ]
+    );
+}

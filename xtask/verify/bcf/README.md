@@ -57,6 +57,21 @@ Windows は CLI を `target/debug/zumen.exe` に替えます。ツールとキ�
 
 ## 範囲の限界と公開サンプルの調査
 
-自作の指摘を元にした照合なので、BCF の読みの段は `synthetic` のままにします。書きの段は、上記の値について外部実装で確かめた `external` です。未知の XML、文書参照、切断面、色、別の文字コード、仕様の全組み合わせ、製品の表示、ネイティブと wasm の一致は未確認です。CAD の実機確認率には加えません。
+自作の指摘を元にした `check.py` の照合に加え、#956 で外部実装（Smino.Bcf.Toolkit 3.2.0）による BCF 2.1・3.0 の新規生成および公開 Apache-2.0 BCF サンプル（`samples/bcf/bcf-toolkit-super21.bcfzip`・`samples/bcf/bcf-toolkit-super30.bcfzip`）の読み取り照合を追加しました（`read_external.py`・`test_read_external.py`）。
 
-2026-11-16 に [buildingSMART/BCF-XML の release_3_0](https://github.com/buildingSMART/BCF-XML/tree/release_3_0) を調べ、根の LICENSE は CC BY-ND 4.0 でした（Git blob `f7f7427d769f961c0b9b83f0bd855261a05d06f0`）。個々の例の別の許諾は未確認のため、例・XSD・生成物を同梱していません。外部実装の使い方は [BcfToolkit の README](https://github.com/bimspot/bcf-toolkit/blob/develop/README.md) と NuGet の公開 API の説明を参照しました。
+```sh
+python -I xtask/verify/bcf/prepare.py --out ../zumen-bcf-tools
+python -I xtask/verify/bcf/read_external.py --cli target/debug/zumen --tools ../zumen-bcf-tools --out ../zumen-bcf-read-external
+python -I xtask/verify/bcf/test_read_external.py
+```
+
+`external/Program.cs` の `generate` サブコマンドで Smino.Bcf.Toolkit 3.2.0 に BCF 2.1・3.0 を新規生成させ、以下 14 ケースを照合します。
+
+- 公開 Apache-2.0 BCF 2.1・3.0（`super21`・`super30`）: `bcf_read` の全項目（独自 `status_label`・優先度・ラベル・担当・期限・変更履歴・関連・コメント・カメラ・選択・可視性例外・色・切断面）が Smino.Bcf.Toolkit 3.2.0 と一致。公開サンプル内の存在しない参照（コメントの視点 GUID・関連トピック GUID）は `zumen-review` 再読時に `review.reference.missing` で検知され、参照整合後に題を編集して `bcf_write` すると `DocumentReference`/`DocumentReferences`・`documents/ref_document.png`・`documents.xml`・`extensions.xml`・`project.bcfp`・`BimSnippet` を保持して Smino.Bcf.Toolkit で再読できる。
+- Smino.Bcf.Toolkit 新規生成 BCF 2.1・3.0: 切断面（`ClippingPlanes`）・6 桁および 8 桁 ARGB 色（`Coloring`）・可視性例外（`DefaultVisibility=false/true` + `Exceptions`）・`IfcGuid` のない `Component` の除外・文書参照（2.1 `DocumentReference` / 3.0 `DocumentReferences`）・独自 `TopicStatus`・日本語の題/コメント/ラベルを `bcf_read` で照合し完全一致。
+- 未知 XML 注入（2.1・3.0）: `Markup`/`Topic`/`VisualizationInfo` に未知の要素と属性を追加しても `bcf_read` は診断 0 件で一致し、題の編集書き戻し後も未知 XML・文書参照・`BimSnippet`・`Stage` が保持され Smino.Bcf.Toolkit で再読できる。
+- 文字コード変種（2.1・3.0 × UTF-8 BOM / UTF-16LE BOM / UTF-16BE BOM / Shift_JIS の 8 ケース）: すべて `bcf_read` で日本語を含め UTF-8 と完全一致（診断 0 件）。未変更の `bcf_write` は原本保持で成功し、題を編集したときの `bcf_write` は UTF-8 BOM のみ成功、UTF-16LE・UTF-16BE・Shift_JIS は `bcf.encoding.unsupported` で拒否される。
+
+2026-11-28 に Windows x64・.NET SDK 10.0.404／ランタイム 10.0.15・Smino.Bcf.Toolkit 3.2.0 で全 14 ケースと `test_read_external.py` 5 テストが通りました。BIM 製品 GUI での表示・製品から書き出した BCF の再読、ネイティブと wasm の一致は未確認です。
+
+2026-11-16 に [buildingSMART/BCF-XML の release_3_0](https://github.com/buildingSMART/BCF-XML/tree/release_3_0) を調べ、根の LICENSE は CC BY-ND 4.0 でした（Git blob `f7f7427d769f961c0b9b83f0bd855261a05d06f0`）。個々の例の別の許諾は未確認のため、buildingSMART の例・XSD・生成物は同梱していません。外部実装の使い方は [BcfToolkit の README](https://github.com/bimspot/bcf-toolkit/blob/develop/README.md) と NuGet の公開 API の説明を参照しました。

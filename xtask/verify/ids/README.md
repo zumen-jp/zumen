@@ -66,3 +66,27 @@ python -I xtask/verify/ids/cost.py --ids ../input.ids --cli target/debug/zumen -
 - **参考入力の判定**。メモリ上で IDS の要素名に IDS 1.0、restriction と enumeration に XML Schema、schemaLocation に XML Schema Instance の名前空間を割り当てます。IfcTester の XSD でこの入力を検証し、同じ入力を両実装に渡します。各仕様の ObjectType と IFCREAL のプロパティで対象を選び、3 つの必須 IFCTEXT を調べます。単純値に加え、2・3 番目の仕様には文字列の列挙があります。列挙は先頭の候補を適合例に使います。
 - **対象と不適合**。各仕様で適合、最後の必須値が欠ける要素、ObjectType が異なる要素を 1 つずつ作ります。まとめた IFC で 3 仕様は順に GlobalId の末尾（22 桁の 0 埋め）が 100・200、400・500、700・800 の要素を対象にし、それぞれ 200、500、800 に不適合が 1 件ずつありました。単体の 9 モデルでも各要素の該当・不該当を確認しました。対象数・不適合数・不適合の GlobalId は IfcTester と一致し、未対応の要件は 0 件でした。
 - **環境間の一致**。10 モデルそれぞれについて、IFC を開く要求、原本の照合、参考入力の照合を同じ順で流しました。30 応答の状態と UTF-8 バイト列の SHA-256 がネイティブ CLI と Node.js の wasm で一致しました。
+
+## 全 6 facet・3 版と公開 MIT IDS の照合（#956）
+
+`facets.py`（補助 `facets_external.py`・反例試験 `test_facets.py`）は、上記の名前専用キット（`check.py`）に加えて、IDS 1.0 の全 6 facet（`entity`・`attribute`・`classification`・`property`・`material`・`partOf`）、各種制限（`simpleValue`・`enumeration`・`pattern`・`minInclusive`/`maxInclusive`/`minExclusive`/`maxExclusive`・`length`/`minLength`/`maxLength`）、`cardinality`（`required`/`optional`/`prohibited`）、`minOccurs`/`maxOccurs` を IFC2X3・IFC4・IFC4X3_ADD2 の 3 版で IfcTester 0.9.0（IfcOpenShell 0.9.0.post1）と照合します。あわせて、MIT で公開される第三者の IDS サンプル 3 点（`samples/ids/`）を公開 IFC4・IFC4X3 サンプルと組み合わせて照合します。
+
+```sh
+python -I xtask/verify/ids/facets.py --cli target/debug/zumen --out ../zumen-ids-facets
+python -I xtask/verify/ids/test_facets.py
+```
+
+EXPRESS スキーマは [EXPRESS の照合キット](../express/README.md) と同じく実行時に buildingSMART の固定コミットからハッシュ照合付きで取得します（`--express-dir` で作業外のキャッシュも指定可）。2026-11-28 に Windows x64・Python 3.13.17・IfcTester 0.9.0・IfcOpenShell 0.9.0.post1 で全 10 ケース（204 仕様: 完全一致 174 仕様、要素単位で照合済みの既知差・保守的 `unknown` 30 仕様）と `test_facets.py` の 6 テストが通りました。
+
+- **公開 MIT IDS × 公開 IFC サンプル（全件 100% 一致・未対応 0 件）**:
+  - `samples/ids/ifc-ids-mcp-wall-fire-rating.ids` × `samples/ifc/gni/model_9.ifc`（IFC4、壁 20 要素→不適合 20）
+  - `samples/ids/ifc-ids-mcp-wall-fire-rating.ids` × `samples/ifc/gni/model_125.ifc`（IFC4、壁 78 要素→不適合 78）
+  - `samples/ids/bsdd-fruitvegs.ids` × `samples/ifc/rinya/wood-office-architecture.ifc`（IFC4X3_ADD2、6 仕様・317 要素→不適合 317、5 仕様は該当 0）
+  - `samples/ids/ids-audit-partof-voids-fills.ids` × `samples/ifc/gni/model_9.ifc`（IFC4）および天窓・屋根の該当/合格合成 IFC4（2 要素→合格 1・不適合 1）
+- **IDS 1.0 仕様と IfcTester 0.9.0 の実装差（要素単位で明示照合）**:
+  - `attribute` の長さ寸法: IDS 1.0 `units.md` に従い `zumen` は 2,100 mm を SI 2.1 m に換算して照合するのに対し、IfcTester 0.9.0 はプロジェクト単位の生値（2100.0）と比較します（メートル単位モデルでは双方一致）。
+  - `IFCMASSMEASURE`（`Qto` 質量）: IDS 1.0 `units.md` の SI 基準 kg に従い `zumen` は `KILO GRAM` の 500 を 500 kg として照合するのに対し、IfcTester 0.9.0 は g 基準で 1,000 倍（500000）します。
+  - `attribute` の `cardinality="optional"`: 未設定（`$`）について IDS 1.0 仕様どおり `zumen` は合格にしますが、IfcTester 0.9.0 は `None` を不適合にします。
+  - `maxOccurs="0"`（禁止仕様）に該当要素があるとき: 双方とも `status = failed`・同一の `applicable` 集合になりますが、IfcTester 0.9.0 は `failed_entities=[]`、zumen は各要素に `ids.applicability.exists` を返します。
+- **建物モデルの未保持項目による保守的 `unknown`**:
+  - 分類体系一致＋コード不一致（親 `IfcClassificationReference` 階層を保持しないため）、およびファイル内に `IfcMaterial.Category` や `LayerSetName` などの未保持名がある場合の材料不一致は保守的に `unknown` とします。未変換プロパティ種別・未保持材料名を含まないファイルでは `IdsLookup` / `LiveIdsLookup` が不足プロパティ・不一致材料を確定 `failed` として返します。

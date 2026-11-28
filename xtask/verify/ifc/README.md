@@ -120,3 +120,14 @@ python -I xtask/verify/ifc/author.py observe target/debug/zumen.exe ../ifc-autho
 ```
 
 各版のフォルダー（`ifc2x3/`・`ifc4/`・`ifc4x3/`）に、作成直後の `built.ifc` と変更後の `changed.ifc`、要素・配置・3D シーン件数の記録、`report.md` と `manifest.json` を出力します。
+
+### 新規作成・変換・IFC4X3 の IfcOpenShell・FreeCAD 実機照合（#956）
+
+`external/author_convert_check.py`（補助 `external/freecad_check.py`・比較器試験 `external/test_author_convert_check.py`）は、`author.py` の 3 版（IFC2X3・IFC4・IFC4X3_ADD2）の新規作成・変更済み 2 階建て（および `W2000` へのプロパティ・数量追加 3 件、計 9 件）と、`convert` で変換した 3 版 10 件（新規作成 IFC4→3 版、GNI `model_9.ifc`→IFC2X3/IFC4X3、Text2BIM→IFC4/IFC4X3、ST-Bridge `hoaryfox-sample-building.stb`→3 版）を IfcOpenShell 0.9.0.post1（`validate(..., express_rules=True)`・配置・材料・プロパティ・数量・OCCT 体積）で照合します。`--freecad` に `freecadcmd.exe` を渡すと、FreeCAD 1.1.4（Native IFC・同梱 IfcOpenShell 0.8.4）でも全 16 件を開き、階層・GlobalId・OCCT 立体数・外形寸法・総体積・版間一致と、新規作成 6 件の再保存→`author.py observe` 往復（差 0 件）まで照合します。
+
+```powershell
+python -X utf8 -I xtask/verify/ifc/external/author_convert_check.py --cli target/debug/zumen.exe --out ../ifc-author-convert-check --freecad "C:\Program Files\FreeCAD 1.1\bin\freecadcmd.exe"
+python -X utf8 -I xtask/verify/ifc/external/test_author_convert_check.py
+```
+
+2026-11-28 に Windows x64・Python 3.13.17・IfcOpenShell 0.9.0.post1・pytest 9.2.0・FreeCAD 1.1.4（同梱 IfcOpenShell 0.8.4）で、新規作成 9 件・変換 10 件・FreeCAD 16 件・再保存往復 6 件と比較器 5 テストがすべて通りました。FZKViewer・Revit・Archicad の GUI 表示での新規作成・変換・IFC4X3 の目視確認は未導入のため未実施です。

@@ -461,9 +461,8 @@ impl Checker<'_> {
         let Some(predefined) = predefined else {
             return Ok(named);
         };
-        let effective = self.predefined(element);
-        let literal = class.predefined.as_deref();
-        let typed = match (effective.as_deref(), literal) {
+        let (effective, literal) = self.predefined(element);
+        let typed = match (effective, literal) {
             (None, None) => Tri::No,
             (effective, literal) => {
                 let by_effective = match effective {
@@ -480,22 +479,34 @@ impl Checker<'_> {
         Ok(named.and(typed))
     }
 
-    /// 型が決める種類を先に、なければ要素の種類。`USERDEFINED` なら利用者の付けた種類
-    fn predefined(&self, element: ElementRef) -> Option<String> {
-        let effective = |element: ElementRef| {
-            let class = self.building.components.class.get(element)?;
+    /// 型が決める種類を先に、型が未定義（`None` または `NOTDEFINED`）なら要素の種類を使う。
+    /// `(実効の種類, 元の列挙値)` を返す（`USERDEFINED` または `PredefinedType` なしの `ObjectType` なら
+    /// 元の列挙値も `"USERDEFINED"` として扱う）。
+    fn predefined(&self, element: ElementRef) -> (Option<&str>, Option<&str>) {
+        let pair = |target: ElementRef| -> Option<(Option<&str>, Option<&str>)> {
+            let class = self.building.components.class.get(target)?;
             match class.predefined.as_deref() {
-                Some("USERDEFINED") => class.user_defined.clone(),
-                Some(other) => Some(other.to_owned()),
-                None => None,
+                Some("USERDEFINED") => Some((class.user_defined.as_deref(), Some("USERDEFINED"))),
+                Some(other) => Some((Some(other), Some(other))),
+                None => class
+                    .user_defined
+                    .as_deref()
+                    .map(|ud| (Some(ud), Some("USERDEFINED"))),
             }
         };
-        self.building
+        let from_type = self
+            .building
             .components
             .r#type
             .get(element)
-            .and_then(|t| effective(t.target))
-            .or_else(|| effective(element))
+            .and_then(|t| pair(t.target));
+        let from_element = pair(element);
+        match (from_type, from_element) {
+            (Some((_, Some("NOTDEFINED"))), Some(elem)) => elem,
+            (Some(ty), _) => ty,
+            (None, Some(elem)) => elem,
+            (None, None) => (None, None),
+        }
     }
 
     // attribute
@@ -746,6 +757,8 @@ impl Checker<'_> {
         let dropped = self.source.missing(Missing::PropertyKinds);
         let mut state = State::Absent;
         let mut set_matched = false;
+        let mut any_found = false;
+        let mut missing_in_matched_set = false;
         for group in &sets.groups {
             let set_named = text_matches(set, group.name, cx)?;
             if set_named == Tri::No {
@@ -759,6 +772,7 @@ impl Checker<'_> {
                     continue;
                 }
                 found = true;
+                any_found = true;
                 let this = item.state(data_type, value, cx)?;
                 state = combine(
                     state,
@@ -771,19 +785,20 @@ impl Checker<'_> {
             }
             if !found {
                 // セットはあるが、プロパティがない
-                state = combine(
-                    state,
-                    if dropped {
-                        State::Unknown
-                    } else {
-                        State::Present(Tri::No)
-                    },
-                );
+                if dropped {
+                    state = combine(state, State::Unknown);
+                } else {
+                    missing_in_matched_set = true;
+                }
             }
         }
         if !set_matched && dropped {
             // 単一の値でないプロパティだけのセットは、建物モデルにない
             return Ok(State::Unknown);
+        }
+        if any_found && missing_in_matched_set {
+            // 複数の一致セットのうち一部にプロパティがない
+            state = combine(state, State::Present(Tri::No));
         }
         Ok(state)
     }

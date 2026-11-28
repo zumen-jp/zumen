@@ -1000,3 +1000,148 @@ fn counts_the_work_of_long_names() {
     let (short, long) = (system("N"), system(&"N".repeat(160_000)));
     assert!(long - short >= 2 * 10_000, "{short} {long}");
 }
+
+/// 型の PredefinedType が NOTDEFINED なら要素の PredefinedType へフォールバックし、
+/// 型の PredefinedType が USERDEFINED なら ElementType と literal "USERDEFINED" の両方に一致する（#956）。
+#[test]
+fn predefined_type_handles_type_notdefined_fallback_and_type_userdefined_literal() {
+    let mut model = building().unwrap();
+    let wall = ElementRef(0);
+    let wall_type = ElementRef(4);
+
+    // Case 1: 型が NOTDEFINED、要素が PARTITIONING -> 要素の PARTITIONING にフォールバックする
+    model
+        .components
+        .class
+        .insert(wall, class("IfcWall", Some("PARTITIONING")));
+    model
+        .components
+        .class
+        .insert(wall_type, class("IfcWallType", Some("NOTDEFINED")));
+    let xml = ids(&[
+        spec(
+            "型NOTDEFINED→要素PARTITIONING",
+            "<entity><name><simpleValue>IFCWALL</simpleValue></name><predefinedType><simpleValue>PARTITIONING</simpleValue></predefinedType></entity>",
+            "<attribute><name><simpleValue>Name</simpleValue></name></attribute>",
+        ),
+        spec(
+            "型NOTDEFINEDには一致しない",
+            "<entity><name><simpleValue>IFCWALL</simpleValue></name><predefinedType><simpleValue>NOTDEFINED</simpleValue></predefinedType></entity>",
+            "<attribute><name><simpleValue>Name</simpleValue></name></attribute>",
+        ),
+    ]
+    .concat());
+    let parsed = with(|cx| Ids::read(xml.as_bytes(), cx)).0.unwrap();
+    let report = with(|cx| check(&model, &parsed, &model, cx)).0.unwrap();
+    assert_eq!(report.specifications[0].applicable, 1);
+    assert_eq!(report.specifications[0].status, Status::Passed);
+    assert_eq!(report.specifications[1].applicable, 0);
+
+    // Case 2: 型が USERDEFINED + ElementType="CustomWall"、要素が SOLIDWALL ->
+    // CustomWall と USERDEFINED のどちらにも一致し、要素側の SOLIDWALL には一致しない
+    model
+        .components
+        .class
+        .insert(wall, class("IfcWall", Some("SOLIDWALL")));
+    model.components.class.insert(
+        wall_type,
+        Class {
+            name: "IfcWallType".to_owned(),
+            predefined: Some("USERDEFINED".to_owned()),
+            user_defined: Some("CustomWall".to_owned()),
+            original: "IfcWallType".to_owned(),
+        },
+    );
+    let xml = ids(&[
+        spec(
+            "型の独自名",
+            "<entity><name><simpleValue>IFCWALL</simpleValue></name><predefinedType><simpleValue>CustomWall</simpleValue></predefinedType></entity>",
+            "<attribute><name><simpleValue>Name</simpleValue></name></attribute>",
+        ),
+        spec(
+            "型のUSERDEFINED文字",
+            "<entity><name><simpleValue>IFCWALL</simpleValue></name><predefinedType><simpleValue>USERDEFINED</simpleValue></predefinedType></entity>",
+            "<attribute><name><simpleValue>Name</simpleValue></name></attribute>",
+        ),
+        spec(
+            "要素のSOLIDWALLは上書き",
+            "<entity><name><simpleValue>IFCWALL</simpleValue></name><predefinedType><simpleValue>SOLIDWALL</simpleValue></predefinedType></entity>",
+            "<attribute><name><simpleValue>Name</simpleValue></name></attribute>",
+        ),
+    ]
+    .concat());
+    let parsed = with(|cx| Ids::read(xml.as_bytes(), cx)).0.unwrap();
+    let report = with(|cx| check(&model, &parsed, &model, cx)).0.unwrap();
+    assert_eq!(report.specifications[0].applicable, 1);
+    assert_eq!(report.specifications[0].status, Status::Passed);
+    assert_eq!(report.specifications[1].applicable, 1);
+    assert_eq!(report.specifications[1].status, Status::Passed);
+    assert_eq!(report.specifications[2].applicable, 0);
+
+    // Case 3: PredefinedType が None（IFC2X3 や IFC4 の `$`）で ObjectType があるときは
+    // ObjectType と literal "USERDEFINED" の両方に一致する
+    model.components.r#type.remove(wall);
+    model.components.class.insert(
+        wall,
+        Class {
+            name: "IfcWall".to_owned(),
+            predefined: None,
+            user_defined: Some("Partition".to_owned()),
+            original: "IfcWall".to_owned(),
+        },
+    );
+    let xml = ids(&[
+        spec(
+            "ObjectType一致",
+            "<entity><name><simpleValue>IFCWALL</simpleValue></name><predefinedType><simpleValue>Partition</simpleValue></predefinedType></entity>",
+            "<attribute><name><simpleValue>Name</simpleValue></name></attribute>",
+        ),
+        spec(
+            "ObjectTypeでUSERDEFINED一致",
+            "<entity><name><simpleValue>IFCWALL</simpleValue></name><predefinedType><simpleValue>USERDEFINED</simpleValue></predefinedType></entity>",
+            "<attribute><name><simpleValue>Name</simpleValue></name></attribute>",
+        ),
+    ]
+    .concat());
+    let parsed = with(|cx| Ids::read(xml.as_bytes(), cx)).0.unwrap();
+    let report = with(|cx| check(&model, &parsed, &model, cx)).0.unwrap();
+    assert_eq!(report.specifications[0].applicable, 1);
+    assert_eq!(report.specifications[0].status, Status::Passed);
+    assert_eq!(report.specifications[1].applicable, 1);
+    assert_eq!(report.specifications[1].status, Status::Passed);
+}
+
+/// 対象のプロパティセットが存在しても求めるプロパティが無いとき、optional は合格・required は不合格になる（#956）。
+#[test]
+fn optional_property_absent_in_existing_pset_passes() {
+    let model = building().unwrap();
+    let wall = entity("IFCWALL");
+    let xml = ids(&[
+        spec(
+            "任意プロパティ不在",
+            &wall,
+            "<property cardinality=\"optional\" dataType=\"IFCLABEL\">\
+             <propertySet><simpleValue>Pset_WallCommon</simpleValue></propertySet>\
+             <baseName><simpleValue>AcousticRating</simpleValue></baseName>\
+             <value><simpleValue>Rw50</simpleValue></value></property>",
+        ),
+        spec(
+            "必須プロパティ不在",
+            &wall,
+            "<property cardinality=\"required\" dataType=\"IFCLABEL\">\
+             <propertySet><simpleValue>Pset_WallCommon</simpleValue></propertySet>\
+             <baseName><simpleValue>AcousticRating</simpleValue></baseName>\
+             <value><simpleValue>Rw50</simpleValue></value></property>",
+        ),
+    ]
+    .concat());
+    let parsed = with(|cx| Ids::read(xml.as_bytes(), cx)).0.unwrap();
+    let report = with(|cx| check(&model, &parsed, &model, cx)).0.unwrap();
+    assert_eq!(
+        statuses(&report),
+        [
+            ("任意プロパティ不在", Status::Passed),
+            ("必須プロパティ不在", Status::Failed),
+        ]
+    );
+}

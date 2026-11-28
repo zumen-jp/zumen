@@ -126,3 +126,8 @@ for id in $(gh cache list --key fuzz-corpus- --limit 100 --json id --jq '.[].id'
 - `text2bim/` の GlobalId はバージョン 1 の UUID で、作った機械の識別子（MAC アドレスと推定）を含みます。氏名・住所・連絡先ではなく、元のファイルも公開されているので、データのセクションを変えずに残しました。
 - `nakano/` の形は点群から作った Brep で、要素はすべて `IfcBuildingElementProxy` です。`rinya/` と `gni/` は、公開元が書き出した後に保存し直しています。どちらも、書き出したソフトがそのまま書いたファイルとしては扱いません。
 - `crates/zumen-ifc/tests/samples.rs` が、すべてを読み、建物モデルに写した要約を `samples.txt` と比べます。毎晩の CI は、写した値を IfcOpenShell で読んだ値と照らします（`crates/zumen-ifc/tests/ifcopenshell/samples.py`）。
+
+## IDS・BCF
+
+- `ids/` は、MIT で公開される第三者の IDS 1.0 ファイル 3 点です（#956）。`ids/ifc-ids-mcp-wall-fire-rating.ids`（`vinnividivicci/ifc-ids-mcp`、IFC4 の壁の `Pset_WallCommon.FireRating`）、`ids/bsdd-fruitvegs.ids`（`BIM-Tools/bSDD_dictionary_to_IDS`、IFC4X3_ADD2 の `entity` 列挙・`classification`・`property`）、`ids/ids-audit-partof-voids-fills.ids`（`buildingSMART/IDS-Audit-tool`、IFC4 の `partOf` `IFCRELVOIDSELEMENT IFCRELFILLSELEMENT`）を取得したままのバイト列で置き、`xtask/verify/ids/facets.py` で IfcTester と照らします。
+- `bcf/` は、`bimspot/bcf-toolkit` が Apache-2.0 で公開する試験用 BCF 2.1（`bcf/bcf-toolkit-super21.bcfzip`）と BCF 3.0（`bcf/bcf-toolkit-super30.bcfzip`）です（#956）。文書参照・切断面・色・表示例外・カメラ・ラベル・スナップショットを含み、個人の氏名・連絡先を含みません。取得したままのバイト列で置き、`xtask/verify/bcf/read_external.py` で Smino.Bcf.Toolkit と読み取りを照らします。

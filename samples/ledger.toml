@@ -754,3 +754,63 @@ retrieved = "2026-11-21"
 license = "BSD-3-Clause"
 license-url = "https://github.com/PDAL/PDAL/blob/a3499cd22d9c7609dfc162a8d7f32e17dedab102/LICENSE.txt"
 attribution = "Copyright (c) 2017, Hobu, Inc. ライセンスの全文と著作権表示は licenses/pdal-2017.txt。取得したバイト列を保持した。"
+
+[[samples]]
+path = "ids/ifc-ids-mcp-wall-fire-rating.ids"
+sha256 = "c4fdbd6abd02b626b3f0f3ce87f9db5d3b302bb72993be1eff8baa6247f38def"
+bytes = 1419
+title = "ifc-ids-mcp の公開サンプル IDS（IFC4・IFCWALL の FireRating プロパティ要件）"
+publisher = "Vincent Cadoret（vinnividivicci/ifc-ids-mcp）"
+url = "https://raw.githubusercontent.com/vinnividivicci/ifc-ids-mcp/4408ab88ffccb148048cc48c17efd4dd4b398391/samples/wall_fire_rating.ids"
+retrieved = "2026-11-28"
+license = "MIT"
+license-url = "https://github.com/vinnividivicci/ifc-ids-mcp/blob/4408ab88ffccb148048cc48c17efd4dd4b398391/LICENSE"
+attribution = "Copyright (c) 2025 Vincent Cadoret. MIT License の本文は licenses/ifc-ids-mcp-MIT.txt。取得したバイト列を保持した。"
+
+[[samples]]
+path = "ids/bsdd-fruitvegs.ids"
+sha256 = "dfe8cd597800c7268c4a17c799ae067517bd0682c65554016e31389e134e955a"
+bytes = 12494
+title = "bSDD_dictionary_to_IDS の公開サンプル IDS（IFC4X3_ADD2・entity 列挙・classification・property）"
+publisher = "BIM-Tools（bSDD_dictionary_to_IDS）"
+url = "https://raw.githubusercontent.com/BIM-Tools/bSDD_dictionary_to_IDS/04640210f386d1f2fb43830204d50174c44ad7ad/example/fruitvegs.ids"
+retrieved = "2026-11-28"
+license = "MIT"
+license-url = "https://github.com/BIM-Tools/bSDD_dictionary_to_IDS/blob/04640210f386d1f2fb43830204d50174c44ad7ad/LICENSE"
+attribution = "Copyright (c) 2024 BIM-Tools. MIT License の本文は licenses/bsdd-dictionary-to-ids-MIT.txt。取得したバイト列を保持した。"
+
+[[samples]]
+path = "ids/ids-audit-partof-voids-fills.ids"
+sha256 = "31a9c92aa3a2741974e55c73b71d209212fe0ca336d12b73e8696742c1059146"
+bytes = 1398
+title = "buildingSMART IDS-Audit-tool の公開試験 IDS（IFC4・partOf IFCRELVOIDSELEMENT IFCRELFILLSELEMENT）"
+publisher = "buildingSMART International Ltd.（IDS-Audit-tool）"
+url = "https://raw.githubusercontent.com/buildingSMART/IDS-Audit-tool/fdfc562f62c87dc8dce47a296b882e986f8e4443/testing.shared/IssueFiles/Issue%2055%20-%20RelationConstraintOk.ids"
+retrieved = "2026-11-28"
+license = "MIT"
+license-url = "https://github.com/buildingSMART/IDS-Audit-tool/blob/fdfc562f62c87dc8dce47a296b882e986f8e4443/LICENSE"
+attribution = "Copyright (c) buildingSMART International Ltd. MIT License の本文は licenses/ids-audit-tool-MIT.txt。取得したバイト列を保持した。"
+
+[[samples]]
+path = "bcf/bcf-toolkit-super21.bcfzip"
+sha256 = "9c41ea9ade2f7844d1cc0c231c849abcb4ca57bd8a49d0782519bc475e30ceb8"
+bytes = 2848
+title = "bimspot bcf-toolkit の公開試験 BCF 2.1（文書参照・切断面・色・カメラ・ラベル・スナップショット）"
+publisher = "bimspot（bimspot/bcf-toolkit）"
+url = "https://raw.githubusercontent.com/bimspot/bcf-toolkit/073b86b40007fcb4bd1c7aee824acf219eb6d407/src/tests/Resources/Bcf/v2.1/super21.bcfzip"
+retrieved = "2026-11-28"
+license = "Apache-2.0"
+license-url = "https://github.com/bimspot/bcf-toolkit/blob/073b86b40007fcb4bd1c7aee824acf219eb6d407/LICENSE"
+attribution = "bimspot/bcf-toolkit の Apache-2.0 公開試験ファイル。Apache License 2.0 の本文は licenses/bcf-toolkit-Apache-2.0.txt。取得したバイト列を保持した。"
+
+[[samples]]
+path = "bcf/bcf-toolkit-super30.bcfzip"
+sha256 = "9a7bb8d500defea2d538da1c654d11ffed203b63baaa9e09e7d2c0d5da1cb4be"
+bytes = 3148
+title = "bimspot bcf-toolkit の公開試験 BCF 3.0（文書参照・extensions.xml・切断面・色・カメラ・線・スナップショット）"
+publisher = "bimspot（bimspot/bcf-toolkit）"
+url = "https://raw.githubusercontent.com/bimspot/bcf-toolkit/073b86b40007fcb4bd1c7aee824acf219eb6d407/src/tests/Resources/Bcf/v3.0/super30.bcfzip"
+retrieved = "2026-11-28"
+license = "Apache-2.0"
+license-url = "https://github.com/bimspot/bcf-toolkit/blob/073b86b40007fcb4bd1c7aee824acf219eb6d407/LICENSE"
+attribution = "bimspot/bcf-toolkit の Apache-2.0 公開試験ファイル。Apache License 2.0 の本文は licenses/bcf-toolkit-Apache-2.0.txt。取得したバイト列を保持した。"

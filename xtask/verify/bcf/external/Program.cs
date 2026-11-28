@@ -23,6 +23,35 @@ try
         }));
         return 0;
     }
+    if (args.Length == 4 && args[0] == "generate" && args[1] is ("2.1" or "3.0"))
+    {
+        if (File.Exists(args[3]))
+            throw new IOException();
+        stage = "generate";
+        var specJson = await File.ReadAllTextAsync(args[2]);
+        IConverter genConverter;
+        IBcf genBcf;
+        BcfVersionEnum genVersion;
+        if (args[1] == "2.1")
+        {
+            genConverter = new BcfToolkit.Converter.Bcf21.Converter();
+            genBcf = JsonConvert.DeserializeObject<BcfToolkit.Model.Bcf21.Bcf>(specJson)
+                ?? throw new InvalidDataException();
+            genVersion = BcfVersionEnum.Bcf21;
+        }
+        else
+        {
+            genConverter = new BcfToolkit.Converter.Bcf30.Converter();
+            genBcf = JsonConvert.DeserializeObject<BcfToolkit.Model.Bcf30.Bcf>(specJson)
+                ?? throw new InvalidDataException();
+            genVersion = BcfVersionEnum.Bcf30;
+        }
+        using var outData = new MemoryStream();
+        genConverter.ToBcf(genBcf, genVersion, outData);
+        await File.WriteAllBytesAsync(args[3], outData.ToArray());
+        Console.WriteLine("{\"complete\":true}");
+        return 0;
+    }
     if (args.Length is not (3 or 4) || args[0] is not ("2.1" or "3.0"))
         throw new ArgumentException();
     if (File.Exists(args[2]) || (args.Length == 4 && File.Exists(args[3])))

@@ -13,15 +13,15 @@ BCF（BIM Collaboration Format）の bcfzip を [レビューの文書](review.m
 
 ## 確かめた度合い
 
-自作の UTF-16LE・UTF-16BE と Shift_JIS の markup で、未変更の topic のバイト保持と、題を変えたときの保存拒否を検査します。UTF-8 の未知の要素・属性の保持も既存の回帰テストで確かめます。文字コードを変えた BCF の外部照合はしていません。
+自作の UTF-16LE・UTF-16BE と Shift_JIS の markup で、未変更の topic のバイト保持と、題を変えたときの保存拒否を検査します。UTF-8 の未知の要素・属性の保持も既存の回帰テストで確かめます。外部ツール生成の BCF を基にした文字コード変種と未知 XML の読み取り・保持照合は下の `#956` の記録にあります。
 
 | 形式 | 向き | 段 |
 | --- | --- | --- |
-| `bcf` | 読み | `synthetic` |
+| `bcf` | 読み | `external` |
 | `bcf` | 書き | `external` |
 
 段の意味は[形式台帳の書き方](../../formats/README.md#確かめた度合い)に、根拠は[形式と権利の一覧](README.md#format-bcf)にあります。自作 BCF 2.1 の編集出力と 2.1・3.0 の新規出力を Smino.Bcf.Toolkit 3.2.0 で読み、指摘・コメント・視点の GUID と参照・値、透視と平行のカメラ、選択要素、可視性、画像を固定期待値と照らしました。3 ファイル・12 指摘の範囲と、比較器の反例は[検証キット](../../xtask/verify/bcf/README.md)に記録しています（#522）。
 
-- 外部実装が再保存した 3 ファイルも読み、同じ期待値と照らした。元が自作の指摘なので、読みの段は `synthetic` を維持する。未知の XML・文書参照・切断面・色・文字コードの変種の外部照合と、製品の表示は未確認。
-- 2026-11-16 に buildingSMART/BCF-XML の `release_3_0` を調べた。根の LICENSE は CC BY-ND 4.0 で、個々の例の別の許諾は未確認のため、公開 BCF の例は収録していない。参照先とライセンスの指紋は検証キットの説明に記録した。
+- 2026-11-28（#956）に、Smino.Bcf.Toolkit 3.2.0 で新規生成した BCF 2.1・3.0 および Apache-2.0 の公開第三者 BCF サンプル 2 点（`samples/bcf/bcf-toolkit-super21.bcfzip`・`samples/bcf/bcf-toolkit-super30.bcfzip`）の読み取りを `xtask/verify/bcf/read_external.py` で照合した（全 14 ケース・比較器 5 テスト PASS）。切断面（`ClippingPlanes`）、6 桁・8 桁 ARGB 色（`Coloring`）、可視性例外（`DefaultVisibility` + `Exceptions`）、文書参照（2.1 `DocumentReference` / 3.0 `DocumentReferences`）、独自 `TopicStatus`（`status_label`）、未知 XML 要素・属性の読み取りと編集後の保持、文字コード変種（UTF-8 BOM・UTF-16LE BOM・UTF-16BE BOM・Shift_JIS）の読み取り一致と非 UTF-8 編集拒否（`bcf.encoding.unsupported`）を確認した。BIM 製品の表示と製品から書き出した BCF の再読は未確認。
+- 2026-11-16 に buildingSMART/BCF-XML の `release_3_0` を調べた。根の LICENSE は CC BY-ND 4.0 で、個々の例の別の許諾は未確認のため、buildingSMART の公開 BCF の例は収録していない。代わりに Apache-2.0 の `bimspot/bcf-toolkit` 試験アーカイブ 2 点を `samples/bcf/` に収録した（本文は `licenses/bcf-toolkit-Apache-2.0.txt`）。
 - Autodesk Build の取り込み・書き出しには、[オフラインの検証キット](../../xtask/verify/acc/README.md)を使う（#686・#787）。公開 IFC の要素に合う BCF 2.1 を作り、題・状態・コメントを書き戻して、選択要素・カメラ・画像の保持を zumen で読み直す。Autodesk Build は合成した 4 件すべてを取り込んだ。題・説明は一致し、コメントには作者の表記が加わった。状態は Open・Resolved が未完了、Closed が完了になった。4 件とも元の画像が添付とサムネイルになった。検証 01 と 04 は壁のピンを確認した。製品から書き出した BCF の再読は #686 で追う。[4 件の取り込み結果](https://github.com/zumen-jp/zumen/issues/686#issuecomment-6943687042)。

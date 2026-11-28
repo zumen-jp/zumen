@@ -28,8 +28,14 @@ buildingSMART Japan の令和 7 年度用（202510_01）「共同溝・プレキ
 
 | 形式 | 向き | 段 |
 | --- | --- | --- |
-| `ids` | 読み | `synthetic` |
+| `ids` | 読み | `external` |
 
-段の意味は[形式台帳の書き方](../../formats/README.md#確かめた度合い)に、根拠は[形式と権利の一覧](README.md#format-ids)にあります。読みの段は `synthetic` です。判定まで照合できた入力は、自作の名前の要件と、公開原本に名前空間を補った参考入力です。IFC4/4.3、分類・材料・部分の関係、実機での表示は未確認です。
+段の意味は[形式台帳の書き方](../../formats/README.md#確かめた度合い)に、根拠は[形式と権利の一覧](README.md#format-ids)にあります。
 
-- 公開 IDS は #522 で調査を続ける。2026-11-16 に buildingSMART/IDS の `development/LICENSE` が CC BY-ND 4.0 であることを確認した。個々の例の別の許諾は未確認なので、例と XSD は同梱していない。調べた場所と固定したライセンスのハッシュは検証キットの説明に記録した。
+2026-11-28（#956）に検証を全 6 facet・3 版（IFC2X3・IFC4・IFC4X3_ADD2）と公開 MIT IDS サンプル 3 点へ広げ、`xtask/verify/ids/facets.py`（IfcTester 0.9.0・IfcOpenShell 0.9.0.post1）で全 10 ケース・204 仕様を照合しました。
+
+- **公開第三者 MIT IDS サンプル（`samples/ids/`）**: `ifc-ids-mcp-wall-fire-rating.ids` × GNI `model_9.ifc`/`model_125.ifc`（IFC4）、`bsdd-fruitvegs.ids` × 林野庁 `wood-office-architecture.ifc`（IFC4X3_ADD2）、`ids-audit-partof-voids-fills.ids` × `model_9.ifc` および該当合成 IFC4 の全仕様で IfcTester 0.9.0 と 100% 一致（未対応 0 件）しました。
+- **全 6 facet・全制限・3 版**: `entity`（`predefinedType`・`USERDEFINED`・型の `NOTDEFINED` フォールバック・IFC2X3/IFC4 の `ObjectType`）・`attribute`（EXPRESS 解決含む非 Name 属性）・`classification`・`property`（Pset/Qto/型継承/List/Enumerated/SI 換算）・`material`（単一・層・構成要素）・`partOf`（`CONTAINEDINSPATIALSTRUCTURE`/`AGGREGATES`/`ASSIGNSTOGROUP`/`NESTS`/`VOIDSELEMENT FILLSELEMENT`/無指定）、`enumeration`/`pattern`/`bounds`/`length`、各 `cardinality` と `minOccurs`/`maxOccurs` を照合しました。照合で見つかった不具合（型 `NOTDEFINED` フォールバック・型 `USERDEFINED` リテラル・`ObjectType` 解決・既存セット内不在プロパティの `optional` 誤不適合・`IdsLookup`/`LiveIdsLookup` の無条件 `Missing::PropertyKinds`/`Missing::MaterialNames`）を修正し回帰テストを追加しました。
+- **仕様上の解釈差・未保持項目と残件**: IDS 1.0 仕様と IfcTester 0.9.0 の実装差（`attribute` 長さ寸法の SI 換算、`IFCMASSMEASURE` の kg 基準、`optional` 属性の `$` 許容、`maxOccurs="0"` の不適合一覧形式）と、建物モデルの未保持項目による保守的 `unknown`（分類の親参照階層、未保持 `Category`/`LayerSetName` ありファイルの材料不一致）をキット内で要素単位に明示照合しています。実機 BIM ソフトでの IDS 実行・表示は未確認です。
+
+- 2026-11-16 に buildingSMART/IDS の `development/LICENSE` が CC BY-ND 4.0 であることを確認した。個々の例の別の許諾は未確認なので、buildingSMART/IDS の例と XSD は同梱していない。代わりに MIT で再配布可能な公開 IDS 3 点を `samples/ids/` に収録した（著作権表示と本文は `licenses/` と `samples/ledger.toml`）。

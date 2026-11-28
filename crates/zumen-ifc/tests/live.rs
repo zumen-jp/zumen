@@ -688,6 +688,13 @@ fn live_ids_lookup_matches_file_ids_lookup_before_after_edit_and_undo() {
 
         assert_eq!(live_attrs, file_attrs);
         assert_eq!(live_budget.used(Kind::Work), file_budget.used(Kind::Work));
+        for missing in [
+            zumen_ids::Missing::Classification,
+            zumen_ids::Missing::MaterialNames,
+            zumen_ids::Missing::PropertyKinds,
+        ] {
+            assert_eq!(live_lookup.missing(missing), file_lookup.missing(missing));
+        }
     };
 
     compare_lookup(&live);

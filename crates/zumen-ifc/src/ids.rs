@@ -1,6 +1,6 @@
 //! IDS の照合に、建物モデルにない IFC の属性を、渡した EXPRESS の名前で L1 から引いて渡す（決定 0217）。
 
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 
 use zumen_base::Kind;
 use zumen_building::{Building, ElementRef, Literal, Measured, Unit};
@@ -11,10 +11,90 @@ use crate::building::MEASURES;
 use crate::express::{Base, Layouts};
 use crate::{Express, IfcFile, Value};
 
+/// 建物モデルに写さないプロパティ・数量・既定プロパティセットと、材料の分類・組の名前の有無。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct MissingFlags {
+    pub property_kinds: bool,
+    pub material_names: bool,
+}
+
+/// ファイル内に建物モデルへ写さないプロパティ種別や材料の分類・組の名前があるかを調べる。
+pub(crate) fn scan_missing(file: &IfcFile) -> MissingFlags {
+    let mut flags = MissingFlags::default();
+    for record in file.records() {
+        if record.id().is_none() {
+            continue;
+        }
+        let kind = file.kind(record);
+        if !flags.property_kinds && is_unlifted_property_kind(kind) {
+            flags.property_kinds = true;
+        }
+        if !flags.material_names && has_unlifted_material_name(kind, record) {
+            flags.material_names = true;
+        }
+        if flags.property_kinds && flags.material_names {
+            break;
+        }
+    }
+    flags
+}
+
+fn is_unlifted_property_kind(kind: &[u8]) -> bool {
+    const UNLIFTED: &[&[u8]] = &[
+        b"IFCPROPERTYBOUNDEDVALUE",
+        b"IFCPROPERTYTABLEVALUE",
+        b"IFCPROPERTYREFERENCEVALUE",
+        b"IFCCOMPLEXPROPERTY",
+        b"IFCPHYSICALCOMPLEXQUANTITY",
+        b"IFCQUANTITYNUMBER",
+        b"IFCPERMEABLECOVERINGPROPERTIES",
+        b"IFCREINFORCEMENTDEFINITIONPROPERTIES",
+        b"IFCELECTRICALBASEPROPERTIES",
+        b"IFCENERGYPROPERTIES",
+        b"IFCFLUIDFLOWPROPERTIES",
+        b"IFCSERVICELIFEFACTOR",
+        b"IFCSOUNDPROPERTIES",
+        b"IFCSOUNDVALUE",
+        b"IFCSPACETHERMALLOADPROPERTIES",
+    ];
+    UNLIFTED.iter().any(|u| kind.eq_ignore_ascii_case(u))
+}
+
+fn has_unlifted_material_name(kind: &[u8], record: &crate::Record) -> bool {
+    let [part] = record.parts() else {
+        return false;
+    };
+    let non_null = |index: usize| {
+        part.args()
+            .get(index)
+            .is_some_and(|v| !matches!(v, Value::Null | Value::Derived))
+    };
+    if kind.eq_ignore_ascii_case(b"IFCMATERIAL") {
+        non_null(2) // Category (IFC4/4.3)
+    } else if kind.eq_ignore_ascii_case(b"IFCMATERIALLAYERSET") {
+        non_null(1) // LayerSetName
+    } else if kind.eq_ignore_ascii_case(b"IFCMATERIALLAYER") {
+        non_null(5) // Category (IFC4/4.3)
+    } else if kind.eq_ignore_ascii_case(b"IFCMATERIALCONSTITUENTSET") {
+        non_null(0) // Name
+    } else if kind.eq_ignore_ascii_case(b"IFCMATERIALCONSTITUENT") {
+        non_null(4) // Category
+    } else if kind.eq_ignore_ascii_case(b"IFCMATERIALPROFILESET") {
+        non_null(0) // Name
+    } else if kind.eq_ignore_ascii_case(b"IFCMATERIALPROFILE") {
+        non_null(5) // Category
+    } else {
+        kind.eq_ignore_ascii_case(b"IFCMATERIALLAYERWITHOFFSETS")
+            || kind.eq_ignore_ascii_case(b"IFCMATERIALPROFILEWITHOFFSETS")
+            || kind.eq_ignore_ascii_case(b"IFCMATERIALPROFILESETUSAGE")
+            || kind.eq_ignore_ascii_case(b"IFCMATERIALPROFILESETUSAGETAPERING")
+    }
+}
+
 /// IFC から作った建物モデルを IDS で照合するときの、[`Lookup`]。
 ///
-/// IFC からの変換が建物モデルに写さない値（材料の分類と組の名前、単一の値でないプロパティ。決定 0215）を
-/// 持たないと示す。EXPRESS を渡せば、要素のインスタンスのすべての明示の属性を、EXPRESS の属性の名前で返す。
+/// IFC からの変換が建物モデルに写さない値（材料の分類と組の名前、単一・列・列挙でないプロパティ。決定 0215）が
+/// ファイル内にあるときだけ持たないと示す。EXPRESS を渡せば、要素のインスタンスのすべての明示の属性を、EXPRESS の属性の名前で返す。
 ///
 /// 実体の属性の並びは、初めて使うときに作って覚え、要素ごとに作り直さない。覚えるのは、属性の数の合う要素があった
 /// 実体の並びだけにする。並びを作る手順と、属性を引くたびの手間は、照合の予算の work で数える（#672）。
@@ -23,6 +103,8 @@ pub struct IdsLookup<'a> {
     file: &'a IfcFile,
     /// EXPRESS の実体ごとの属性の数と並び。照合は `&self` で呼ばれるので、内側で覚える
     layouts: Option<RefCell<Layouts<'a>>>,
+    /// ファイル内に未変換のプロパティ種別・材料名があるか（初回参照時に走査して覚える）
+    missing: Cell<Option<MissingFlags>>,
 }
 
 impl<'a> IdsLookup<'a> {
@@ -31,6 +113,7 @@ impl<'a> IdsLookup<'a> {
         Self {
             file,
             layouts: schema.map(|schema| RefCell::new(Layouts::new(schema))),
+            missing: Cell::new(None),
         }
     }
 }
@@ -224,7 +307,16 @@ fn unit(building: &Building, kind: &str, cx: &mut Cx) -> Result<Option<Unit>, St
 
 impl Lookup for IdsLookup<'_> {
     fn missing(&self, what: Missing) -> bool {
-        matches!(what, Missing::MaterialNames | Missing::PropertyKinds)
+        let flags = self.missing.get().unwrap_or_else(|| {
+            let scanned = scan_missing(self.file);
+            self.missing.set(Some(scanned));
+            scanned
+        });
+        match what {
+            Missing::PropertyKinds => flags.property_kinds,
+            Missing::MaterialNames => flags.material_names,
+            _ => false,
+        }
     }
 
     fn attributes(

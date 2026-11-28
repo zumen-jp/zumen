@@ -13,7 +13,7 @@
 
 | キー | 名前 | 系統 | 領域 | 権利 | 置き場所 | 読み | 書き |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [bcf](#format-bcf) | BCF | bcf | review | `public` | `core` | `synthetic` | `external` |
+| [bcf](#format-bcf) | BCF | bcf | review | `public` | `core` | `external` | `external` |
 | [bebridge](#format-bebridge) | BE-Bridge | bebridge | building | `unknown` | `none` |  |  |
 | [boring](#format-boring) | ボーリング交換用データ（BED） | boring | delivery | `public` | `core` | `external` |  |
 | [cedxm](#format-cedxm) | CEDXM | cedxm | building | `permission` | `none` |  |  |
@@ -27,7 +27,7 @@
 | [extdm](#format-extdm) | 拡張 DM（公共測量標準図式数値地形図データファイル） | extdm | geo | `public` | `core` | `synthetic` |  |
 | [fgd](#format-fgd) | 基盤地図情報（GML） | fgd | geo | `public` | `core` | `synthetic` |  |
 | [geojson](#format-geojson) | GeoJSON | geojson | geo | `public` | `core` | `synthetic` | `external` |
-| [ids](#format-ids) | IDS（Information Delivery Specification） | ids | building | `public` | `core` | `synthetic` |  |
+| [ids](#format-ids) | IDS（Information Delivery Specification） | ids | building | `public` | `core` | `external` |  |
 | [ifc](#format-ifc) | IFC | ifc | building・civil | `public` | `core` | `external` | `application` |
 | [isg](#format-isg) | ISG 形式（ジオイド高と基準面補正量の格子） | isg | geo | `public` | `core` | `external` |  |
 | [jpeg](#format-jpeg) | 工事写真（JPEG と Exif・XMP） | jpeg | delivery | `public` | `core` | `external` |  |
@@ -591,13 +591,17 @@
 - 仕様: [bcf\_xml\_2\_1](#spec-bcf_xml_2_1)、[bcf\_xml\_3\_0](#spec-bcf_xml_3_0)、[bcf\_api\_3\_0](#spec-bcf_api_3_0)
 - 実装の根拠: spec
 - 権利の根拠にした文書: [IFC4 ADD2 TC1 の文書の著作権の注記（商標の注記を含む）](https://standards.buildingsmart.org/IFC/RELEASE/IFC4/ADD2_TC1/HTML/copyright.htm)（確認日: 2026-10-31）
-- 読みの確かめた度合い: `synthetic`（確認日: 2026-11-16）
-- 読みの確かめた範囲: 自作の BCF 2.1・3.0 を Smino.Bcf.Toolkit 3.2.0 で再保存し、指摘・コメント・視点の GUID と参照・値、カメラ・選択要素を入力の期待値と照らした（xtask/verify/bcf、#522）。元が自作なので synthetic を維持する。再配布できる公開 BCF は未収録。文字コードの変種・未知の XML の外部照合と製品の表示は未確認
-- 書きの確かめた度合い: `external`（確認日: 2026-11-16）
-- 書きの確かめた範囲: 自作 BCF 2.1 の編集出力と 2.1・3.0 の新規出力の 3 ファイルを Smino.Bcf.Toolkit で読み、12 指摘の GUID・参照・題・状態・コメント・透視と平行のカメラ・選択要素・可視性と、2.1 の画像 4 枚を固定期待値と照らした（xtask/verify/bcf、#522）。未知の XML・文書参照・切断面・色・別の文字コードと製品の表示は未確認
+- サンプルの出どころ: 公開 Apache-2.0 BCF サンプル 2 点（samples/bcf/、出所とライセンスは samples/ledger.toml）
+- 読みの確かめた度合い: `external`（確認日: 2026-11-28）
+- 読みの確かめた範囲: 公開 Apache-2.0 BCF サンプル 2 点（samples/bcf/bcf-toolkit-super21.bcfzip・super30.bcfzip）と Smino.Bcf.Toolkit 3.2.0 で新規生成した BCF 2.1・3.0 を zumen で読み、指摘・コメント・視点の GUID と参照・値、透視と平行のカメラ、切断面（ClippingPlanes）、6/8 桁 ARGB 色（Coloring）、選択要素、可視性例外（DefaultVisibility + Exceptions）、文書参照（DocumentReference(s)）、独自 TopicStatus、未知 XML 要素・属性、4 文字コード変種（UTF-8 BOM・UTF-16LE BOM・UTF-16BE BOM・Shift\_JIS）を Smino.Bcf.Toolkit の出力と照合した（xtask/verify/bcf/read\_external.py、全 14 ケース、#956。既存の自作往復 3 ケースは check.py、#522）。BIM 製品の表示と製品書き出し BCF の再読は未確認
+- 読みで使った公開サンプル: [samples/bcf/](../../samples/bcf/)
+- 読みで照らした外部の実装: Smino.Bcf.Toolkit 3.2.0
+- 書きの確かめた度合い: `external`（確認日: 2026-11-28）
+- 書きの確かめた範囲: 自作 BCF 2.1 の編集出力と 2.1・3.0 の新規出力 3 ファイル（12 指摘・画像 4 枚、check.py、#522）に加え、公開 Apache-2.0 サンプル 2 点と Toolkit 生成 BCF 2.1・3.0 からの編集書き戻しを Smino.Bcf.Toolkit 3.2.0 で再読し、未知 XML 要素・属性・DocumentReference(s)・添付文書・documents.xml・extensions.xml・project.bcfp・BimSnippet の保持、宙ぶらりん参照の review.reference.missing 拒否、および非 UTF-8 topic 編集時の bcf.encoding.unsupported 拒否（未変更時は原本保持）を確認した（xtask/verify/bcf/read\_external.py、#956）。BIM 製品の表示は未確認（Autodesk Build 取り込み 4 件は #686）
 - 書きで照らした外部の実装: Smino.Bcf.Toolkit 3.2.0
 - issue: [zumen-jp/zumen#429](https://github.com/zumen-jp/zumen/issues/429)
 - issue: [zumen-jp/zumen#454](https://github.com/zumen-jp/zumen/issues/454)
+- issue: [zumen-jp/zumen#956](https://github.com/zumen-jp/zumen/issues/956)
 - 形式の文書: [docs/formats/bcf.md](../../docs/formats/bcf.md)
 
 ### format-bebridge
@@ -814,9 +818,13 @@
 - 仕様: [ids\_1\_0](#spec-ids_1_0)
 - 実装の根拠: spec
 - 権利の根拠にした文書: [IDS のリポジトリのライセンス（LICENSE）](https://github.com/buildingSMART/IDS/blob/development/LICENSE)（確認日: 2026-10-31）
-- 読みの確かめた度合い: `synthetic`（確認日: 2026-11-16）
-- 読みの確かめた範囲: IDS 1.0 の文書と自作 IDS で確かめた。公開 IFC2X3 と自作の名前の要件 6 仕様を UTF-8・UTF-16LE・UTF-16BE で判定し、IfcTester 0.9.0 の対象・不適合 ID と一致した（xtask/verify/ids）。自作の要件なので読みは synthetic のまま。公開 IDS の別許諾、ほかの facet・IFC4/4.3・実機は未確認（#522）
+- サンプルの出どころ: 公開 MIT IDS サンプル 3 点（samples/ids/、出所とライセンスは samples/ledger.toml）
+- 読みの確かめた度合い: `external`（確認日: 2026-11-28）
+- 読みの確かめた範囲: 公開第三者 MIT IDS 3 点（samples/ids/）と公開 IFC4・IFC4X3（GNI model\_9/model\_125、林野庁 wood-office-architecture）および該当合成 IFC4 の全仕様で IfcTester 0.9.0・IfcOpenShell 0.9.0.post1 と 100% 一致（未対応 0 件）。全 6 facet（entity・attribute・classification・property・material・partOf）・全制限（enumeration・pattern・bounds・length）・cardinality・minOccurs/maxOccurs を IFC2X3・IFC4・IFC4X3\_ADD2 で照合し（xtask/verify/ids/facets.py、全 10 ケース 204 仕様、#956）、IDS 1.0 仕様と IfcTester 0.9.0 の実装差 4 件（attribute SI 換算・IFCMASSMEASURE kg 基準・optional attribute の $ 許容・maxOccurs=0 の不適合一覧）と未保持項目による保守 unknown 2 件（分類親参照・Category/LayerSetName あり時の材料不一致）を要素単位で明示検証した。UTF-8・UTF-16LE・UTF-16BE の公開 IFC2X3 名前要件 6 仕様も一致（xtask/verify/ids/check.py、#522）。BIM 製品 GUI での IDS 実行・表示は未確認
+- 読みで使った公開サンプル: [samples/ids/](../../samples/ids/)
+- 読みで照らした外部の実装: IfcTester 0.9.0・IfcOpenShell 0.9.0.post1
 - issue: [zumen-jp/zumen#411](https://github.com/zumen-jp/zumen/issues/411)
+- issue: [zumen-jp/zumen#956](https://github.com/zumen-jp/zumen/issues/956)
 - 形式の文書: [docs/formats/ids.md](../../docs/formats/ids.md)
 
 ### format-ifc
@@ -837,8 +845,8 @@
 - 読みの確かめた範囲: 公開サンプルの IFC 12 件（samples/ifc）を建物モデルに写し、毎晩の CI で IfcOpenShell が同じファイルから読んだ値と照らす。照らすのは、実体のクラス・GlobalId・名前・所属の先と型・プロジェクトの空間への変換・開口・プロパティと数量の値（crates/zumen-ifc/tests/ifcopenshell/samples.py、#412・#512）。手元の照合では、12 件とも食い違いは 0。必要時の曲線の getter は、合成の IFC2X3 の 9 曲線・IFC4 と IFC4X3 の各 10 曲線、公開サンプル gni/model\_9 の 1 曲線で、元の属性の座標・方向の比・半径・ベクトルの大きさ・添字・区間の向き・切る位置を IfcOpenShell と照らし、食い違いは 0（crates/zumen-ifc/tests/ifcopenshell/curves.py、#419）。公開サンプルの IndexedPolyCurve 1 件を読みの external とし、自作した 29 件は synthetic の範囲で外部の実装とも照合したものとする。単位・診断・予算・幾何の評価は、この外部の曲線の照合には含めない。要素から形状表現・共有写像元をたどる L1 の getter は、合成 3 版の各 9 項目と補助レコード各 8 件、公開サンプルの柱の 6 項目と補助レコード 16 件で、参照と元の配置・写像の属性、曲線の点を IfcOpenShell と照らした（product\_shapes.py、#419）。公開の表現と写像は external、合成は synthetic の範囲で外部の実装とも照合したものとする。配置・写像・単位の適用と立体・断面の型への変換はしていない。既存の形の葉から押し出し・閉じた断面・外輪を取得する経路は、合成各版 2 件と公開の柱 1 件、計 7 件で、未適用の深さ・方向・配置と断面の名前・参照・外輪、SI 単位の名前・接頭辞を IfcOpenShell と照らし、食い違いは 0（extrusions.py、#419）。公開 1 件は external、合成 6 件は synthetic とする。配置・写像・単位の適用や自己交差・面積・形の評価、ほかの立体・断面の対応を検証した結果ではない。形の項目に直接付く面の表示は、合成各版 2 件と公開の柱 1 件、計 7 件で、色・透明度・Rendering の全属性と出所の参照を IfcOpenShell と照らし、食い違いは 0（styles.py、#419）。公開 1 件は external、合成 6 件は synthetic とする。表示・材質・レイヤ・写像による継承と反射の式は評価しない。診断と全 Kind の予算使用量はネイティブと WASI のバイト列を比較する。Building の Style 成分と形の意味値の Hash は未実装。通り芯から U/V/W 軸と曲線を取得する経路は、合成 3 Grid の 20 軸・26 曲線と公開 1 Grid の 21 軸・21 曲線で、配置と表現の参照・レイアウト・所属と順序・タグ・SameSense・曲線の元属性と共有を IfcOpenShell と照らし、食い違いは 0（grids.py、#419）。公開 1 Grid は external、合成 3 Grid は synthetic とする。単位・補助レコード・診断・予算と、配置・反転・幾何の評価は外部照合に含めない。各軸の CurveGraph 内の共有と複数軸間の同一出所を区別し、Building/Hash は未統合。別の複合 Grid の全 Part とローカル属性の所属確認、未知の属性配置の拒否、追加 Part の予算と停止位置は、合成の 3 版で native/WASI の記録を照合する synthetic の範囲。判定・インスタンスのグラフ・壊れた所の扱いと、上に記した属性以外の値は、外部の実装と照らしていない。公開サンプル 12 件は、自前のテストでも L1 で読み、変えずに書くと元のバイト列に戻ることと、写さない値の診断の code・実体のクラス・件数を確かめる（crates/zumen-ifc/tests/samples.rs）。壊れた所の扱いと ifcZIP は、仕様とテストの中で作った IFC-SPF と ifcZIP（crates/zumen-ifc/tests）だけで確かめた。許諾の要る国内の BIM ソフトの書き出しは #513 で足す
 - 読みで使った公開サンプル: [samples/ifc/](../../samples/ifc/)
 - 読みで照らした外部の実装: IfcOpenShell 0.9.0.post1
-- 書きの確かめた度合い: `application`（確認日: 2026-11-19）
-- 書きの確かめた範囲: building\_apply でプロパティ・名前・説明を変えて書いた IFC4 と IFC2X3 を IfcOpenShell で開き、変更が見え、スキーマと EXPRESS の規則の検査の誤りが増えないことを、毎晩の CI で確かめる（#482、決定 0244）。空間・通り芯・型・要素・関係を足し・除き・置き直した IFC（#897）、変更だけで作った 2 階建てとそれを直した IFC（#898）、create のひな形と合成および公開サンプルから convert した IFC（#395）の 3 版は、IfcOpenShell 0.9.0.post1 の検査（スキーマと EXPRESS の規則、buildingSMART の validate が呼ぶスキーマ検査と同じ）と GlobalId・空間の親子・配置・所属・単位・型・関係・層・開口を引いた体積の照合（crates/zumen-ifc/tests/ifcopenshell/author.py）、buildingSMART の validate が使う ifc-gherkin-rules の規則（gherkin.py）にかけ、毎晩の CI で誤りがないことを確かめる。ifc-gherkin-rules の警告は、試験の入力に座標参照系がないことの GRF003 だけを許す。公開サンプル 12 件から 3 版へ convert した 36 件も手元の IfcOpenShell 0.9.0.post1 で調べ、元の nakano 5 件が持つ IfcPositiveRatioMeasure(0.) の規則違反のほかにスキーマ・規則の誤りが 0 件なことを確かめた。公開モデル各 1 件の名前・説明・プロパティの編集は、FreeCAD 1.1.4 で IFC4 と IFC2X3 の値・形・配置・対象外の壁を照らした。同じ視点の表示は一致し、読み込み時の誤りと警告は増えず、再保存をキットで読み直した差は両版とも 0 件。IFC4 は FZKViewer でも確認した。新規作成と IFC4X3 の書きは外部実装との照合まで（#526）
+- 書きの確かめた度合い: `application`（確認日: 2026-11-28）
+- 書きの確かめた範囲: building\_apply でプロパティ・名前・説明を変えて書いた IFC4 と IFC2X3 を IfcOpenShell で開き、変更が見え、スキーマと EXPRESS の規則の検査の誤りが増えないことを、毎晩の CI で確かめる（#482、決定 0244）。空間・通り芯・型・要素・関係を足し・除き・置き直した IFC（#897）、変更だけで作った 2 階建てとそれを直した IFC（#898）、create のひな形と合成および公開サンプルから convert した IFC（#395）の 3 版は、IfcOpenShell 0.9.0.post1 の検査（スキーマと EXPRESS の規則、buildingSMART の validate が呼ぶスキーマ検査と同じ）と GlobalId・空間の親子・配置・所属・単位・型・関係・層・開口を引いた体積の照合（crates/zumen-ifc/tests/ifcopenshell/author.py）、buildingSMART の validate が使う ifc-gherkin-rules の規則（gherkin.py）にかけ、毎晩の CI で誤りがないことを確かめる。ifc-gherkin-rules の警告は、試験の入力に座標参照系がないことの GRF003 だけを許す。公開サンプル 12 件から 3 版へ convert した 36 件も手元の IfcOpenShell 0.9.0.post1 で調べ、元の nakano 5 件が持つ IfcPositiveRatioMeasure(0.) の規則違反のほかにスキーマ・規則の誤りが 0 件なことを確かめた。公開モデル各 1 件の名前・説明・プロパティの編集は、FreeCAD 1.1.4 で IFC4 と IFC2X3 の値・形・配置・対象外の壁を照らした。同じ視点の表示は一致し、読み込み時の誤りと警告は増えず、再保存をキットで読み直した差は両版とも 0 件。IFC4 は FZKViewer でも確認した（#526）。さらに新規作成（create + building\_apply）の 2 階建て 3 版（IFC2X3・IFC4・IFC4X3\_ADD2、計 9 件）と convert 出力 10 件（新規作成 IFC4・GNI model\_9・Text2BIM・ST-Bridge hoaryfox-sample-building からの 3 版変換）を IfcOpenShell 0.9.0.post1（express\_rules=True、全 19 件で誤り 0・警告 0、形状・配置・材料・プロパティ・数量・決定性一致）と FreeCAD 1.1.4（Native IFC・同梱 IfcOpenShell 0.8.4、新規作成 6 件＋変換 10 件の階層・OCCT 立体数・体積・外形寸法・版間一致および新規作成 6 件の FreeCAD 再保存→author.py observe 往復差 0 件）で照合した（xtask/verify/ifc/external/author\_convert\_check.py、#956）。FZKViewer・Revit・Archicad の GUI での新規作成・変換・IFC4X3 表示は未導入のため残件
 - 書きで照らした外部の実装: IfcOpenShell 0.9.0.post1・ifc-gherkin-rules 893f8275049b8960c3ce0c7379b4b57aefeaa8f9（IfcOpenShell 0.8.5 で動かす。buildingSMART/validate 5ceadbca687667601d687c2a5ff686ed263f2917 と同じスキーマ・規則検査）
 - 書きで開いたソフト: FreeCAD 1.1.4・FZKViewer 6.5.1 Build 2587
 - 形式の文書: [docs/formats/ifc.md](../../docs/formats/ifc.md)

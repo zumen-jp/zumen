@@ -38,7 +38,7 @@ use crate::edit::{
 #[cfg(feature = "ids")]
 use crate::express::{Express, Layouts};
 #[cfg(feature = "ids")]
-use crate::ids::attributes_from_record_slice;
+use crate::ids::{MissingFlags, attributes_from_record_slice, scan_missing};
 use crate::{
     DIALECT, Ifc, IfcFile, IfcZip, IfcZipFile, Record, TextEncoding, Value, at_bytes, stopped,
 };
@@ -397,6 +397,9 @@ pub struct IfcLive {
     /// 開いたときに、エスケープの 8 ビット値を CP932 として読んだか。セットとプロパティの名前を、
     /// 今までの経路（[`crate::apply`]）と同じ読み方で比べるのに使う
     shift_jis: bool,
+    /// IDS 照合で使う未変換プロパティ種別・材料名の有無
+    #[cfg(feature = "ids")]
+    missing_ids: MissingFlags,
 
     /// 書き直したインスタンスおよび追加したインスタンス
     changed: BTreeMap<u64, Stmt>,
@@ -543,6 +546,8 @@ impl IfcLive {
             file.instance(id)
                 .is_some_and(|rec| file.kind(rec).eq_ignore_ascii_case(b"IFCPROJECT"))
         });
+        #[cfg(feature = "ids")]
+        let missing_ids = scan_missing(&file);
 
         let mut data_endsec_idx = None;
         let mut in_data = false;
@@ -622,6 +627,8 @@ impl IfcLive {
             clean_zip_bytes,
             text_encoding,
             shift_jis,
+            #[cfg(feature = "ids")]
+            missing_ids,
             changed: BTreeMap::new(),
             parsed_changed: BTreeMap::new(),
             added: Vec::new(),
@@ -3165,7 +3172,11 @@ impl<'a> LiveIdsLookup<'a> {
 #[cfg(feature = "ids")]
 impl Lookup for LiveIdsLookup<'_> {
     fn missing(&self, what: Missing) -> bool {
-        matches!(what, Missing::MaterialNames | Missing::PropertyKinds)
+        match what {
+            Missing::PropertyKinds => self.live.missing_ids.property_kinds,
+            Missing::MaterialNames => self.live.missing_ids.material_names,
+            _ => false,
+        }
     }
 
     fn attributes(
