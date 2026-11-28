@@ -42,7 +42,7 @@ def target_for(rid):
 
 def write_archive(path, files, executable):
     """端末の時刻・利用者の名前を圧縮ファイルに入れない。"""
-    if path.suffix == ".zip":
+    if path.suffix in (".zip", ".aar"):
         with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
             for name, content in sorted(files.items()):
                 info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
@@ -60,7 +60,7 @@ def write_archive(path, files, executable):
 
 
 def read_archive(path):
-    if path.suffix == ".zip":
+    if path.suffix in (".zip", ".aar"):
         with zipfile.ZipFile(path) as archive:
             require(len(archive.namelist()) == len(set(archive.namelist())), "zip 内の名前が重複している")
             return {name: archive.read(name) for name in archive.namelist()}
@@ -164,10 +164,18 @@ def package_native(rid, built, licenses, output):
                     "--sbom", str(native / abi_name)], check=True)
     wheel = wheels / f"zumen-{VERSION}-py3-none-{target['wheel']}.whl"
     verify_wheel(wheel, target, library, abi_notice, abi_info["license_expression"], abi_bom)
+    import c_package
+
+    implib = None
+    if rid.startswith("win-"):
+        implib_path = built / (target["library"] + ".lib")
+        require(implib_path.is_file(), f"{implib_path.name} がビルド出力にない")
+        implib = implib_path.read_bytes()
+    c_package.package_c_from_native(rid, library, abi_notice, abi_bom, output, implib=implib)
     if rid == "win-x64":
         package_vba(output, native_files, target["library"])
         print("win-x64: VBA の ZIP の DLL、モジュール、ライセンス、SBOM を確認した")
-    print(f"{rid}: native・CLI の圧縮・wheel の本文、バイナリ、メタデータを確認した")
+    print(f"{rid}: native・CLI・C/C++ の圧縮・wheel の本文、バイナリ、メタデータを確認した")
 
 
 def verify_nuget(path, expected, expression):

@@ -23,6 +23,8 @@ MODULES = ("default", "drawing", "bim", "civil", "pointcloud")
 SWIFT_SLICES = {"macos-arm64": "aarch64-apple-darwin", "ios-arm64": "aarch64-apple-ios",
                 "ios-arm64-simulator": "aarch64-apple-ios-sim"}
 SWIFT_LIBRARY = "libzumen_abi1.a"
+ANDROID_SLICES = {"arm64-v8a": "aarch64-linux-android", "x86_64": "x86_64-linux-android"}
+ANDROID_LIBRARY = "libzumen_abi1.so"
 
 
 def feature_args(module, package):
@@ -155,6 +157,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--cargo-about", default=shutil.which("cargo-about"))
+    parser.add_argument("--android", action="store_true", help="Android（arm64-v8a・x86_64）用のライセンス本文も生成する")
     args = parser.parse_args()
     if not args.cargo_about or run_about([args.cargo_about, "--version"]).stdout.strip() != ABOUT_VERSION:
         parser.error("cargo-about 0.9.2 を入れ、PATH か --cargo-about で指定する")
@@ -169,6 +172,9 @@ def main():
             generate(args.cargo_about, kind, target["target"], output / "licenses" / "native" / target["rid"] / kind)
     for identifier, triple in SWIFT_SLICES.items():
         generate(args.cargo_about, "abi", triple, output / "licenses" / "swift" / identifier)
+    if args.android:
+        for abi, triple in ANDROID_SLICES.items():
+            generate(args.cargo_about, "abi", triple, output / "licenses" / "android" / abi)
 
 
 if __name__ == "__main__":

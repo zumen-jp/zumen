@@ -13,8 +13,10 @@
 //! 実行ファイルの `zumen` は [`run`] を呼ぶだけ。
 
 mod host;
+#[cfg(feature = "http")]
 mod http;
 mod live;
+#[cfg(feature = "mcp")]
 mod mcp;
 mod rpc;
 mod scene;
@@ -31,26 +33,41 @@ use zumen_json::{Value, Writer};
 
 use crate::host::{Host, blobs, str_field};
 
-const USAGE: &str = "\
-使い方:
-  zumen call [--input 名前=ファイル]... [--options 設定の JSON] [--blobs フォルダー] <要求の JSON のファイル | ->
-  zumen <op> [ファイル] [--フィールド 値]... [--blobs フォルダー]
-  zumen serve --stdio
-  zumen live --stdio
-  zumen serve --http [--listen アドレス:ポート]
-  zumen mcp [--stdio] [--root フォルダー]
-  zumen mcp --http [--listen アドレス:ポート] [--root フォルダー]
-  zumen scene-info <シーンの blob のファイル | ->
-  zumen --version
-
-live --stdio はバイナリの文書 IPC、それ以外は応答の JSON を標準出力に書く。
-終了コードは API の状態（0 ok・1 failed・2 invalid・3 busy・4 panicked）で、
-引数とファイルの誤りは 64。
-<op> の短い形は、ファイルを入力にして open し、その文書を doc に入れて op を呼ぶ。open と capabilities は
-それだけを呼ぶ。--フィールド の値は JSON として読み、読めなければ文字列にする。v は 1 にする。
---blobs を書くと、応答の blobs を <フォルダー>/<id>.<kind> に書き出す。
-serve --http は既定で 127.0.0.1:24180、mcp --http は 127.0.0.1:24181 で待ち受け、アドレスを 1 行目に書く。
-scene-info は、scene の op が返すシーンの blob の、セクションごとの行の数を JSON で書く。";
+fn usage() -> String {
+    let mut text = String::from(
+        "使い方:\n\
+  zumen call [--input 名前=ファイル]... [--options 設定の JSON] [--blobs フォルダー] <要求の JSON のファイル | ->\n\
+  zumen <op> [ファイル] [--フィールド 値]... [--blobs フォルダー]\n\
+  zumen serve --stdio\n\
+  zumen live --stdio\n",
+    );
+    #[cfg(feature = "http")]
+    text.push_str("  zumen serve --http [--listen アドレス:ポート]\n");
+    #[cfg(feature = "mcp")]
+    text.push_str("  zumen mcp [--stdio] [--root フォルダー]\n");
+    #[cfg(all(feature = "mcp", feature = "http"))]
+    text.push_str("  zumen mcp --http [--listen アドレス:ポート] [--root フォルダー]\n");
+    text.push_str(
+        "  zumen scene-info <シーンの blob のファイル | ->\n\
+  zumen --version\n\n\
+live --stdio はバイナリの文書 IPC、それ以外は応答の JSON を標準出力に書く。\n\
+終了コードは API の状態（0 ok・1 failed・2 invalid・3 busy・4 panicked）で、\n\
+引数とファイルの誤りは 64。\n\
+<op> の短い形は、ファイルを入力にして open し、その文書を doc に入れて op を呼ぶ。open と capabilities は\n\
+それだけを呼ぶ。--フィールド の値は JSON として読み、読めなければ文字列にする。v は 1 にする。\n\
+--blobs を書くと、応答の blobs を <フォルダー>/<id>.<kind> に書き出す。\n",
+    );
+    #[cfg(all(feature = "http", feature = "mcp"))]
+    text.push_str(
+        "serve --http は既定で 127.0.0.1:24180、mcp --http は 127.0.0.1:24181 で待ち受け、アドレスを 1 行目に書く。\n",
+    );
+    #[cfg(all(feature = "http", not(feature = "mcp")))]
+    text.push_str("serve --http は既定で 127.0.0.1:24180 で待ち受け、アドレスを 1 行目に書く。\n");
+    text.push_str(
+        "scene-info は、scene の op が返すシーンの blob の、セクションごとの行の数を JSON で書く。",
+    );
+    text
+}
 
 /// 引数とファイルの誤り
 const USAGE_ERROR: u8 = 64;
@@ -72,7 +89,7 @@ pub fn run() -> ExitCode {
 
 fn dispatch(args: &[String]) -> Result<u8, String> {
     let Some((command, rest)) = args.split_first() else {
-        return Err(USAGE.to_string());
+        return Err(usage());
     };
     match command.as_str() {
         "--version" | "version" => {
@@ -80,7 +97,7 @@ fn dispatch(args: &[String]) -> Result<u8, String> {
             Ok(0)
         }
         "--help" | "help" | "-h" => {
-            write_out(format!("{USAGE}\n").as_bytes())?;
+            write_out(format!("{}\n", usage()).as_bytes())?;
             Ok(0)
         }
         "serve" => match rest {
@@ -88,23 +105,31 @@ fn dispatch(args: &[String]) -> Result<u8, String> {
                 rpc::serve(serve::Serve::new());
                 Ok(0)
             }
+            #[cfg(feature = "http")]
             [flag] if flag == "--http" => {
                 http::serve(http::DEFAULT_LISTEN, http::Limits::default())?;
                 Ok(0)
             }
+            #[cfg(feature = "http")]
             [flag, listen, address] if flag == "--http" && listen == "--listen" => {
                 http::serve(address, http::Limits::default())?;
                 Ok(0)
             }
-            _ => Err(USAGE.to_string()),
+            #[cfg(not(feature = "http"))]
+            [flag, ..] if flag == "--http" => Err(
+                "この実行ファイルは http 機能なしでビルドされているため、serve --http は使えない"
+                    .to_string(),
+            ),
+            _ => Err(usage()),
         },
         "live" => match rest {
             [flag] if flag == "--stdio" => {
                 live::serve()?;
                 Ok(0)
             }
-            _ => Err(USAGE.to_string()),
+            _ => Err(usage()),
         },
+        #[cfg(feature = "mcp")]
         "mcp" => {
             let parsed = parse_mcp_args(rest)?;
             let root = match parsed.root {
@@ -113,12 +138,24 @@ fn dispatch(args: &[String]) -> Result<u8, String> {
                 }
                 None => None,
             };
+            #[cfg(feature = "http")]
             if let Some(listen) = parsed.http_listen {
                 mcp::http::serve(&listen, root, http::Limits::default())?;
-            } else {
-                rpc::serve(mcp::Mcp::new(root, mcp::Limits::default()));
+                return Ok(0);
             }
+            #[cfg(not(feature = "http"))]
+            if parsed.http_listen.is_some() {
+                return Err(
+                    "この実行ファイルは http 機能なしでビルドされているため、mcp --http は使えない"
+                        .to_string(),
+                );
+            }
+            rpc::serve(mcp::Mcp::new(root, mcp::Limits::default()));
             Ok(0)
+        }
+        #[cfg(not(feature = "mcp"))]
+        "mcp" => {
+            Err("この実行ファイルは mcp 機能なしでビルドされているため、mcp は使えない".to_string())
         }
         "call" => call(rest),
         "scene-info" => match rest {
@@ -128,20 +165,27 @@ fn dispatch(args: &[String]) -> Result<u8, String> {
                 write_out(&summary)?;
                 Ok(0)
             }
-            _ => Err(USAGE.to_string()),
+            _ => Err(usage()),
         },
         op if !op.starts_with('-') => short(op, rest),
-        _ => Err(USAGE.to_string()),
+        _ => Err(usage()),
     }
 }
 
+#[cfg(feature = "mcp")]
 #[derive(Debug, PartialEq, Eq)]
 struct McpArgs {
     http_listen: Option<String>,
     root: Option<String>,
 }
 
+#[cfg(feature = "mcp")]
 fn parse_mcp_args(args: &[String]) -> Result<McpArgs, String> {
+    #[cfg(feature = "http")]
+    const DEFAULT_MCP_HTTP_LISTEN: &str = mcp::http::DEFAULT_LISTEN;
+    #[cfg(not(feature = "http"))]
+    const DEFAULT_MCP_HTTP_LISTEN: &str = "127.0.0.1:24181";
+
     let mut stdio = false;
     let mut http = false;
     let mut listen: Option<String> = None;
@@ -151,36 +195,36 @@ fn parse_mcp_args(args: &[String]) -> Result<McpArgs, String> {
         match arg.as_str() {
             "--stdio" => {
                 if stdio || http {
-                    return Err(USAGE.to_string());
+                    return Err(usage());
                 }
                 stdio = true;
             }
             "--http" => {
                 if http || stdio {
-                    return Err(USAGE.to_string());
+                    return Err(usage());
                 }
                 http = true;
             }
             "--listen" => {
                 if listen.is_some() {
-                    return Err(USAGE.to_string());
+                    return Err(usage());
                 }
                 listen = Some(flag_value(&mut iter, arg)?.clone());
             }
             "--root" => {
                 if root.is_some() {
-                    return Err(USAGE.to_string());
+                    return Err(usage());
                 }
                 root = Some(flag_value(&mut iter, arg)?.clone());
             }
-            _ => return Err(USAGE.to_string()),
+            _ => return Err(usage()),
         }
     }
     if !http && listen.is_some() {
-        return Err(USAGE.to_string());
+        return Err(usage());
     }
     Ok(McpArgs {
-        http_listen: http.then(|| listen.unwrap_or_else(|| mcp::http::DEFAULT_LISTEN.to_string())),
+        http_listen: http.then(|| listen.unwrap_or_else(|| DEFAULT_MCP_HTTP_LISTEN.to_string())),
         root,
     })
 }
@@ -197,7 +241,8 @@ fn flag_value<'a>(
     args: &mut impl Iterator<Item = &'a String>,
     flag: &str,
 ) -> Result<&'a String, String> {
-    args.next().ok_or(format!("{flag} の値がない\n\n{USAGE}"))
+    args.next()
+        .ok_or(format!("{flag} の値がない\n\n{}", usage()))
 }
 
 fn read_file(path: &str) -> Result<Vec<u8>, String> {
@@ -266,10 +311,10 @@ fn call(args: &[String]) -> Result<u8, String> {
             path if request.is_none() && (path == "-" || !path.starts_with('-')) => {
                 request = Some(path.to_string());
             }
-            _ => return Err(USAGE.to_string()),
+            _ => return Err(usage()),
         }
     }
-    let request = read_file(&request.ok_or(USAGE.to_string())?)?;
+    let request = read_file(&request.ok_or_else(usage)?)?;
     let mut host = match Host::new(&options) {
         Ok(host) => host,
         Err(status) => return Err(format!("--options を使えない（{}）", status.name())),
@@ -320,7 +365,7 @@ fn short(op: &str, args: &[String]) -> Result<u8, String> {
         } else if file.is_none() {
             file = Some(arg.clone());
         } else {
-            return Err(USAGE.to_string());
+            return Err(usage());
         }
     }
     let fields: Vec<(&str, Value)> = fields
@@ -398,6 +443,7 @@ mod tests {
         assert_eq!(compact(&flag_json(r#"["bbox"]"#)), br#"["bbox"]"#);
     }
 
+    #[cfg(feature = "mcp")]
     #[test]
     fn parses_mcp_flags() {
         let s =
@@ -419,7 +465,7 @@ mod tests {
         assert_eq!(
             parse_mcp_args(&s(&["--http"])),
             Ok(McpArgs {
-                http_listen: Some(mcp::http::DEFAULT_LISTEN.to_string()),
+                http_listen: Some("127.0.0.1:24181".to_string()),
                 root: None,
             })
         );
@@ -433,5 +479,33 @@ mod tests {
         assert!(parse_mcp_args(&s(&["--stdio", "--http"])).is_err());
         assert!(parse_mcp_args(&s(&["--listen", "127.0.0.1:0"])).is_err());
         assert!(parse_mcp_args(&s(&["--unknown"])).is_err());
+    }
+
+    #[test]
+    fn usage_and_disabled_subcommands_match_features() {
+        let help = usage();
+        assert!(help.contains("zumen serve --stdio"));
+        assert_eq!(help.contains("zumen serve --http"), cfg!(feature = "http"));
+        assert_eq!(help.contains("zumen mcp [--stdio]"), cfg!(feature = "mcp"));
+        assert_eq!(
+            help.contains("zumen mcp --http"),
+            cfg!(all(feature = "mcp", feature = "http"))
+        );
+
+        #[cfg(not(feature = "http"))]
+        {
+            let err = dispatch(&["serve".to_string(), "--http".to_string()]).unwrap_err();
+            assert!(err.contains("http"), "{err}");
+        }
+        #[cfg(not(feature = "mcp"))]
+        {
+            let err = dispatch(&["mcp".to_string()]).unwrap_err();
+            assert!(err.contains("mcp"), "{err}");
+        }
+        #[cfg(all(feature = "mcp", not(feature = "http")))]
+        {
+            let err = dispatch(&["mcp".to_string(), "--http".to_string()]).unwrap_err();
+            assert!(err.contains("http"), "{err}");
+        }
     }
 }

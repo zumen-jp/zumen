@@ -14,7 +14,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote, unquote
 
-from licenses import MANIFESTS, MODULES, ROOT, SWIFT_LIBRARY, SWIFT_SLICES, TARGETS, WASM, feature_args, read_info, wasm_name
+from licenses import (
+    ANDROID_LIBRARY, ANDROID_SLICES, MANIFESTS, MODULES, ROOT, SWIFT_LIBRARY, SWIFT_SLICES,
+    TARGETS, WASM, feature_args, read_info, wasm_name,
+)
 
 DRAFT = "cargo.cdx.json"
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
@@ -217,7 +220,7 @@ def copy_workspace(stage):
             shutil.copyfile(source, destination)
 
 
-def generate(output, tool):
+def generate(output, tool, *, include_android=False):
     check(raw_command([tool, "cyclonedx", "--version"], ROOT).decode().strip() == f"cargo-cyclonedx-cyclonedx {CDX_VERSION}",
           "cargo-cyclonedx の版が違う")
     revision = source_revision()
@@ -237,6 +240,9 @@ def generate(output, tool):
                             output / "licenses" / "wasm" / ("abi" if module == "default" else module)))
         for identifier, triple in SWIFT_SLICES.items():
             configs.append(("abi", triple, "default", SWIFT_LIBRARY, output / "licenses" / "swift" / identifier))
+        if include_android:
+            for abi, triple in ANDROID_SLICES.items():
+                configs.append(("abi", triple, "default", ANDROID_LIBRARY, output / "licenses" / "android" / abi))
         for kind, target, module, artifact, directory in configs:
             manifest = MANIFESTS[kind]
             package = "zumen-" + kind
@@ -353,5 +359,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--cargo-cyclonedx", default="cargo-cyclonedx")
+    parser.add_argument("--android", action="store_true", help="Android（arm64-v8a・x86_64）用の SBOM も生成する")
     args = parser.parse_args()
-    generate(args.output.resolve(), args.cargo_cyclonedx)
+    generate(args.output.resolve(), args.cargo_cyclonedx, include_android=args.android)

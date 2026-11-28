@@ -9,16 +9,23 @@
 // テストのツールの関数の中でも、テストと同じく unwrap・panic・添字を使う
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
-use std::io::{BufRead, BufReader, Read, Write};
+#[cfg(feature = "http")]
+use std::io::Read;
+use std::io::{BufRead, BufReader, Write};
+#[cfg(feature = "http")]
 use std::net::TcpStream;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+#[cfg(feature = "http")]
 use std::rc::Rc;
 
 use zumen_abi1::Status;
-use zumen_conformance::{Case, Engine, Report, cases, differences, read_hashes, run};
+#[cfg(feature = "mcp")]
+use zumen_conformance::Case;
+use zumen_conformance::{Engine, Report, cases, differences, read_hashes, run};
 use zumen_json::{Value, Writer};
 
 /// MCP のツールの結果の `_meta` の、API の状態のキー
+#[cfg(feature = "mcp")]
 const STATUS_KEY: &str = "io.github.zumen-jp~1status";
 
 /// 配布物の検査では、梱包したものと同じ CLI を指定できる。
@@ -194,11 +201,13 @@ impl Engine for Serve {
 }
 
 /// `zumen mcp` のツールを、API の 1 つの形態として使う
+#[cfg(feature = "mcp")]
 struct Mcp {
     child: Child2,
     session: Option<String>,
 }
 
+#[cfg(feature = "mcp")]
 impl Mcp {
     fn new() -> Self {
         let mut mcp = Self {
@@ -232,6 +241,7 @@ impl Mcp {
     }
 }
 
+#[cfg(feature = "mcp")]
 impl Engine for Mcp {
     fn session_new(&mut self, options: &[u8]) -> i32 {
         if let Some(session) = self.session.take() {
@@ -299,6 +309,7 @@ impl Engine for Mcp {
     }
 }
 
+#[cfg(feature = "mcp")]
 fn extract_taken_blob(result: &Value) -> Option<Vec<u8>> {
     match text(result, "/content/1/type").as_deref() {
         Some("image") => {
@@ -314,11 +325,13 @@ fn extract_taken_blob(result: &Value) -> Option<Vec<u8>> {
 }
 
 /// `zumen serve --http` を待ち受けのアドレスで起こしたもの
+#[cfg(feature = "http")]
 struct HttpServer {
     child: Child,
     address: String,
 }
 
+#[cfg(feature = "http")]
 impl HttpServer {
     fn spawn() -> Self {
         let mut child = Command::new(cli_path())
@@ -377,6 +390,7 @@ impl HttpServer {
     }
 }
 
+#[cfg(feature = "http")]
 impl Drop for HttpServer {
     fn drop(&mut self) {
         let _ = self.child.kill();
@@ -385,6 +399,7 @@ impl Drop for HttpServer {
 }
 
 /// `%XX` にする。`/` と英数字などはそのまま
+#[cfg(feature = "http")]
 fn percent(bytes: &[u8]) -> String {
     bytes
         .iter()
@@ -399,11 +414,13 @@ fn percent(bytes: &[u8]) -> String {
 }
 
 /// `zumen serve --http` を、API の 1 つの形態として使う
+#[cfg(feature = "http")]
 struct Http {
     server: Rc<HttpServer>,
     session: Option<String>,
 }
 
+#[cfg(feature = "http")]
 impl Http {
     fn close(&mut self) {
         if let Some(session) = self.session.take() {
@@ -413,12 +430,14 @@ impl Http {
     }
 }
 
+#[cfg(feature = "http")]
 impl Drop for Http {
     fn drop(&mut self) {
         self.close();
     }
 }
 
+#[cfg(feature = "http")]
 impl Engine for Http {
     fn session_new(&mut self, options: &[u8]) -> i32 {
         self.close();
@@ -546,6 +565,7 @@ impl Engine for Process {
 }
 
 /// 組が MCP のツールで表せるか
+#[cfg(feature = "mcp")]
 fn fits_mcp(case: &Case, ops: &[String]) -> bool {
     let Some(Value::Array(steps)) = case.value.pointer("/steps") else {
         return false;
@@ -597,6 +617,7 @@ fn through_the_process_engine() {
     check(&report, &read_hashes().unwrap());
 }
 
+#[cfg(feature = "http")]
 #[test]
 fn through_serve_http() {
     let server = Rc::new(HttpServer::spawn());
@@ -609,6 +630,7 @@ fn through_serve_http() {
     check(&report, &read_hashes().unwrap());
 }
 
+#[cfg(feature = "http")]
 #[test]
 fn http_refuses_browsers_and_other_hosts() {
     let server = HttpServer::spawn();
@@ -625,6 +647,7 @@ fn http_refuses_browsers_and_other_hosts() {
     assert_eq!(code, 404);
 }
 
+#[cfg(feature = "mcp")]
 fn mcp_cases_and_hashes() -> (Vec<Case>, Vec<String>) {
     let tools = zumen_json::parse(include_bytes!("../src/tools.json")).unwrap();
     let Value::Array(tools) = tools else {
@@ -653,6 +676,7 @@ fn mcp_cases_and_hashes() -> (Vec<Case>, Vec<String>) {
     (cases, expected)
 }
 
+#[cfg(feature = "mcp")]
 #[test]
 fn through_mcp_tools() {
     let (cases, expected) = mcp_cases_and_hashes();
@@ -661,11 +685,13 @@ fn through_mcp_tools() {
 }
 
 /// `zumen mcp --http` を待ち受けのアドレスで起こしたもの
+#[cfg(all(feature = "mcp", feature = "http"))]
 struct McpHttpServer {
     child: Child,
     address: String,
 }
 
+#[cfg(all(feature = "mcp", feature = "http"))]
 impl McpHttpServer {
     fn spawn() -> Self {
         let mut child = Command::new(cli_path())
@@ -744,6 +770,7 @@ impl McpHttpServer {
     }
 }
 
+#[cfg(all(feature = "mcp", feature = "http"))]
 impl Drop for McpHttpServer {
     fn drop(&mut self) {
         let _ = self.child.kill();
@@ -751,11 +778,13 @@ impl Drop for McpHttpServer {
     }
 }
 
+#[cfg(all(feature = "mcp", feature = "http"))]
 struct McpHttp {
     server: Rc<McpHttpServer>,
     session: Option<String>,
 }
 
+#[cfg(all(feature = "mcp", feature = "http"))]
 impl McpHttp {
     fn new(server: Rc<McpHttpServer>) -> Self {
         let mut client = Self {
@@ -788,12 +817,14 @@ impl McpHttp {
     }
 }
 
+#[cfg(all(feature = "mcp", feature = "http"))]
 impl Drop for McpHttp {
     fn drop(&mut self) {
         self.close();
     }
 }
 
+#[cfg(all(feature = "mcp", feature = "http"))]
 impl Engine for McpHttp {
     fn session_new(&mut self, options: &[u8]) -> i32 {
         self.close();
@@ -859,6 +890,7 @@ impl Engine for McpHttp {
     }
 }
 
+#[cfg(all(feature = "mcp", feature = "http"))]
 #[test]
 fn through_mcp_http() {
     let (cases, expected) = mcp_cases_and_hashes();
@@ -869,6 +901,7 @@ fn through_mcp_http() {
     check(&report, &expected);
 }
 
+#[cfg(all(feature = "mcp", feature = "http"))]
 #[test]
 fn mcp_http_streamable_protocol() {
     let server = McpHttpServer::spawn();
@@ -988,4 +1021,48 @@ fn mcp_http_streamable_protocol() {
     )
     .unwrap();
     server.tool_2026("session_close", &params(&[("session", &session)]));
+}
+
+#[test]
+fn minimal_subcommands_and_disabled_features() {
+    let version = Command::new(cli_path()).arg("--version").output().unwrap();
+    assert!(version.status.success());
+    assert!(
+        String::from_utf8_lossy(&version.stdout).starts_with("zumen "),
+        "{}",
+        String::from_utf8_lossy(&version.stdout)
+    );
+
+    let caps = Command::new(cli_path())
+        .arg("capabilities")
+        .output()
+        .unwrap();
+    assert!(caps.status.success());
+    let parsed = zumen_json::parse(&caps.stdout).unwrap();
+    assert_eq!(parsed.pointer("/v").map(compact), Some(b"1".to_vec()));
+
+    #[cfg(not(feature = "http"))]
+    {
+        let out = Command::new(cli_path())
+            .args(["serve", "--http"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(64));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("http"));
+    }
+    #[cfg(not(feature = "mcp"))]
+    {
+        let out = Command::new(cli_path()).arg("mcp").output().unwrap();
+        assert_eq!(out.status.code(), Some(64));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("mcp"));
+    }
+    #[cfg(all(feature = "mcp", not(feature = "http")))]
+    {
+        let out = Command::new(cli_path())
+            .args(["mcp", "--http"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(64));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("http"));
+    }
 }

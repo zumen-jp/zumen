@@ -121,6 +121,10 @@ def build(kind, target, module, filename, shipped, output):
     output.mkdir(parents=True, exist_ok=True)
     # CLI を同じファイルから実行して検査するため、実行の権限も保つ。時刻はコピーしない。
     shutil.copy(source, output / shipped)
+    if kind == "abi" and target.endswith("-windows-msvc"):
+        implib = source.parent / (source.name + ".lib")
+        check(implib.is_file(), f"Windows のインポートライブラリが見つからない: {implib.name}")
+        shutil.copy(implib, output / (shipped + ".lib"))
     receipt = {"package": package, "target": target, "features": module, "enabled": sorted(enabled),
                "artifact": shipped, "sha256": digest((output / shipped).read_bytes()), "commit": revision, "lock": lock_hash,
                **graph}

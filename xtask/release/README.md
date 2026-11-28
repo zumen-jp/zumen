@@ -38,7 +38,13 @@ python xtask/release/build.py --rid win-x64 --out target/release-built/win-x64
 python xtask/release/package.py native --rid win-x64 --built target/release-built/win-x64 --licenses target/release-licenses --out target/release-packages
 ```
 
-`out` の下に、ライセンス本文と SBOM を添えた `native/{rid}/`、CLI の zip か tar.gz、`wheels/*.whl` ができます。依存の区分や辺、ビルド時の記録、梱包後のバイナリや本文が違えば止まります。wheel は `.dist-info/sboms/` と `RECORD`、`License-File` も確かめます。
+`out` の下に、ライセンス本文と SBOM を添えた `native/{rid}/`、CLI の zip か tar.gz、C・C++ 向けの `zumen-c-<バージョン>-{rid}` アーカイブ、`wheels/*.whl` ができます。依存の区分や辺、ビルド時の記録、梱包後のバイナリや本文が違えば止まります。wheel は `.dist-info/sboms/` と `RECORD`、`License-File` も確かめます。
+
+C・C++ のアーカイブ（`c_package.py`）には、`bindings/c/include/` のヘッダー、`ZumenConfig.cmake`・`ZumenConfigVersion.cmake`・`zumen.pc`、共有ライブラリ（Windows は `bin/zumen_abi1.dll` に加えて `lib/zumen_abi1.dll.lib` と `lib/zumen_abi1.def`）、ライセンス本文と SBOM を同梱します。外部 CMake プロジェクト（`bindings/c/tests/cmake`）での C11・C++17 リンクと実行は次で確かめます。
+
+```bash
+python xtask/release/c_package.py verify-cmake target/release-packages/zumen-c-<バージョン>-<rid>.tar.gz
+```
 
 `win-x64` では [VBA 用](../../bindings/vba/README.md)の `zumen-vba-<版>-win-x64.zip` も作ります。VBE に取り込む 6 ファイルを ASCII・CRLF で収録し、同じビルドの DLL、ABI 用のライセンス本文・SBOM、導入手順を同梱します。ZIP を読み戻して中身と DLL の依存情報を照合します。タグ公開時はこの ZIP も GitHub Release の添付に含まれます。
 
@@ -134,6 +140,55 @@ python xtask/release/package.py nuget --artifacts artifacts --out target/release
 ```
 
 元の C# プロジェクトは変更せず、一時ディレクトリに写して包みます。パッケージの 5 target の本文とライブラリ、リポジトリ自身の本文、アセンブリとメタデータを確かめます。
+
+## CLI コンテナーを作る
+
+`bindings/cli/Containerfile` は、非 root（`USER 65532:65532`）の最小イメージ（`gcr.io/distroless/cc-debian12:nonroot` を digest で固定）の上で `zumen serve --http --listen 0.0.0.0:24180` を動かします。`manylinux_2_34` でビルド・SBOM 照合した Linux 版 CLI（`linux-x64`・`linux-arm64`）とライセンス本文・CycloneDX SBOM を、そのままコンテナーへ収めます。
+
+```bash
+python xtask/release/container.py lint
+python xtask/release/container.py stage --artifacts target/release-packages --out target/container-context
+docker buildx build --platform linux/amd64,linux/arm64 \
+  -f target/container-context/Containerfile target/container-context
+python xtask/release/container.py verify-image ghcr.io/zumen-jp/zumen:local
+```
+
+`verify-image` は非 root の数値 UID・GID であること、`--read-only`・`--cap-drop=ALL` で起動すること、HTTP JSON-RPC のセッション作成・図面読み込み・シーン取得とブラウザー由来 `Origin` の拒否を確認します。GHCR（`ghcr.io/zumen-jp/zumen`）への公開ジョブ追加（`packages: write`・attestation 付与）は、[利用者に頼むこと](../../docs/work.md#利用者に頼むこと)に従い利用者の承認後に `release.yml` へ反映します。
+
+## Homebrew Formula と winget マニフェストを作る
+
+GitHub Release の CLI アーカイブ（または SHA-256 の JSON）から、Homebrew tap（`zumen-jp/homebrew-tap` の `Formula/zumen.rb`）と winget（`manifests/z/zumen-jp/zumen/<バージョン>/`）の定義を決定的に生成し、構文とハッシュを照合します。
+
+```bash
+python xtask/release/homebrew.py generate --tag v<バージョン> --assets target/release-packages --out target/homebrew-tap
+python xtask/release/homebrew.py verify target/homebrew-tap/Formula/zumen.rb --tag v<バージョン>
+
+python xtask/release/winget.py generate --tag v<バージョン> --assets target/release-packages --out target/winget-pkgs
+python xtask/release/winget.py verify target/winget-pkgs/manifests/z/zumen-jp/zumen/<バージョン> --tag v<バージョン>
+```
+
+Homebrew は macOS arm64・Linux x64・Linux arm64 の 3 対象、winget は Windows x64・ARM64 の 2 対象（`InstallerType: zip`・`NestedInstallerType: portable`・下限 `10.0.20348.0`）を生成します。`zumen-jp/homebrew-tap` リポジトリの作成・push と `microsoft/winget-pkgs` への上流 PR 提出は、[利用者に頼むこと](../../docs/work.md#利用者に頼むこと)に従い利用者の確認を経て行います。
+
+## Android AAR を作る
+
+Android 12（API 31）向けの 2 ABI（`arm64-v8a`・`x86_64`）の `libzumen_abi1.so` と `classes.jar`、`bindings/java/android/AndroidManifest.xml`・`consumer-rules.pro`、ライセンス本文・CycloneDX SBOM を `zumen-android-<バージョン>.aar` にまとめます。
+
+```bash
+python xtask/release/licenses.py --output target/release-licenses --android
+python xtask/release/sbom.py --output target/release-licenses --android
+python xtask/release/android_aar.py package \
+  --classes-jar target/zumen-classes.jar \
+  --jni target/android-jni \
+  --licenses target/release-licenses \
+  --out target/release-packages
+python xtask/release/android_aar.py verify target/release-packages/zumen-android-<バージョン>.aar
+```
+
+`verify` は ELF64 のアーキテクチャ一致と GLIBC 非混入、`AndroidManifest.xml` の `minSdkVersion="31"`、`classes.jar` のクラス集合、ライセンス本文と SBOM のハッシュ・依存グラフを照合します。エミュレーターでの実機検証は `sh bindings/java/android/run-aar.sh <AAR>` を使います。
+
+## 子プロセス用軽量 CLI の扱い
+
+`bindings/cli/Cargo.toml` では `default = ["http", "mcp"]` を定義し、`cargo build --release -p zumen-cli --no-default-features` で HTTP と MCP を外した `serve --stdio` 中心の軽量 CLI を作れます。公式の GitHub Release では引き続き 1 本の標準 CLI（`http`・`mcp` を含む）を配布し、別バイナリ配布を増やす必要がある場合は利用者の判断で確認します。
 
 ## 公開せずに検査する
 

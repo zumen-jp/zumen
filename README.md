@@ -127,6 +127,8 @@ try {
 
 Dart は `dart pub add zumen` で導入できます。Java と Dart のラッパーには、対象環境に合う同じ版の C ABI ライブラリが必要です。SwiftPM は XCFramework を取得し、Go モジュールは wasm、VBA 用 ZIP は DLL を同梱します。
 
+`main` では、C・C++ の CMake・`pkg-config` 同梱アーカイブ（[C・C++](bindings/c/README.md#cmake-と-pkg-config-でリンクする)）、非 root の CLI コンテナーと `--no-default-features` の子プロセス用軽量 CLI（[CLI・MCP](bindings/cli/README.md#cargo-feature-と子プロセス用の軽量-cli)）、Android AAR 梱包（[Java・Android](bindings/java/README.md#android-向けの-aar-梱包)）、Homebrew tap・winget マニフェストの生成・検証（[配布物の検査](xtask/release/README.md)）も整備しています。
+
 v0.4.0 のデスクトップ向け配布物は Windows 11・Windows Server 2022 以降（x64・ARM64）、macOS 14 以降（Apple Silicon）、GNU Linux（x64・arm64、カーネル 5.14・glibc 2.34 以降）に対応します。Python の GNU Linux wheel は `manylinux_2_34` です。[対応する環境](docs/support.md)・[v0.3.0 からの移行](docs/releases/0.4.0.md)
 
 `main` をソースから試すには、Rust を [rustup](https://rustup.rs/) で入れ（バージョンは `rust-toolchain.toml` で決めてあります）、CLI をビルドして、公開サンプルを開きます。

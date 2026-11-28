@@ -58,6 +58,30 @@ python xtask/release/sign_java.py zumen-maven-0.4.0.zip signed.zip --key 署名�
 
 公開ジョブを再実行するときは、前回のジョブのサマリーにある公開 ID を Central Portal で確認します。通信が切れて ID を受け取れなかったときは、`zumen-v<版>` の受付を調べます。受付や公開の状態が確かめられるまでは再送を保留します。再実行は同名の受付の一覧を調べ、処理中なら同じ ID の完了を待ちます。公開済みなら、配布先から取った各 JAR と POM がタグの配布物と一致することを確かめます。[Central Publisher API](https://central.sonatype.com/api-doc)
 
+## Android 向けの AAR 梱包
+
+Android 12（API 31）以降の 64 bit ABI（`arm64-v8a`・`x86_64`）向けに、`AndroidManifest.xml`・`classes.jar`・`proguard.txt`（JNA のリフレクション保持規則）・`jni/{arm64-v8a,x86_64}/libzumen_abi1.so`・ライセンス本文・CycloneDX SBOM を 1 つにまとめた AAR（`zumen-android-<バージョン>.aar`）を組み立てて検証できます。
+
+- マニフェストは `bindings/java/android/AndroidManifest.xml`（`package="dev.zumen"`、`android:minSdkVersion="31"`）、R8・ProGuard 規則は `bindings/java/android/consumer-rules.pro` に置きます。
+- JNA のネイティブ読み込みには `net.java.dev.jna:jna:5.19.1@aar` を併用します（対応する POM も同時に生成します）。
+
+```bash
+python xtask/release/licenses.py --output target/release-licenses --android
+python xtask/release/sbom.py --output target/release-licenses --android
+python xtask/release/android_aar.py package \
+  --classes-jar target/zumen-classes.jar \
+  --jni target/android-jni \
+  --licenses target/release-licenses \
+  --out target/release-packages
+python xtask/release/android_aar.py verify target/release-packages/zumen-android-<バージョン>.aar
+```
+
+組み立てた AAR を使って Android エミュレーター（API 31、x86_64）で適合テストを流すには、次を実行します。
+
+```bash
+sh bindings/java/android/run-aar.sh target/release-packages/zumen-android-<バージョン>.aar
+```
+
 ## テスト
 
 ```bash

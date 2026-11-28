@@ -59,6 +59,30 @@ target/debug/zumen call --input a.dxf=samples/dxf/text_alignments.dxf request.js
 
 ネイティブのライブラリは、セッションの設定を `{"v":1,"engine":"process"}` にすると、この CLI を `serve --stdio` で子プロセスとして起こし、同じメッセージを送ります。実行ファイルは `process_path` で渡すか、ライブラリと同じフォルダーに置きます。子プロセスのメモリには 8 GiB の上限を付けます（Linux と Windows。macOS では付けられません）。
 
+### Cargo feature と子プロセス用の軽量 CLI
+
+`zumen-cli` の既定の feature は `default = ["http", "mcp"]` です。HTTP サーバー（`serve --http`・`mcp --http`）は `http`、MCP サーバー（`mcp`）は `mcp` で切り替えます。`engine: "process"` の子プロセス用途で HTTP と MCP を外したいときは、`--no-default-features` でビルドします。内蔵の MCP ツール定義やカタログの埋め込みを除き、`serve --stdio`・`live --stdio`・`call`・短縮形の op・`scene-info` のみを含む実行ファイルを作れます。
+
+```bash
+cargo build --release -p zumen-cli --no-default-features
+cargo test -p zumen-cli --no-default-features
+```
+
+無効にしたサブコマンド（`serve --http` や `mcp`）を呼ぶと、不足している feature を標準エラーに示して終了コード 64 で終了します。配布物では、既定の全部入り CLI（GitHub Release・crates.io）を標準とし、子プロセス専用の軽量バイナリが必要な利用者は上の feature 指定でソースから組み立てられます。
+
+## コンテナーイメージ
+
+`zumen serve --http` を非 root の最小イメージで動かすための定義を `bindings/cli/Containerfile` に置いています。ベースイメージは `gcr.io/distroless/cc-debian12:nonroot` を digest で固定し、数値の UID・GID（`65532:65532`）で実行します。`serve --http` はファイルシステムへ書き込まないため、`--read-only` と `--cap-drop=ALL` を付けて動かせます。
+
+コンテナーのビルドコンテキストには、`manylinux_2_34`（glibc 2.34）でビルドして SBOM と照合した Linux 版 CLI・ライセンス本文・CycloneDX SBOM を `xtask/release/container.py stage` で配置します。外部からつなぐときは、認証のある HTTPS の前段の後ろに置いてください。
+
+```bash
+docker run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+  -p 127.0.0.1:24180:24180 ghcr.io/zumen-jp/zumen:<バージョン>
+```
+
+GHCR への公開と Homebrew tap（`zumen-jp/tap/zumen`）・winget（`zumen-jp.zumen`）の生成・検証手順は[配布の手順](../../xtask/release/README.md)にあります。
+
 ## MCP
 
 Claude Code・Codex などへの導入手順と図面の編集例は[プラグインの使い方](../../plugins/zumen/README.md)を参照してください。

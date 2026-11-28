@@ -110,6 +110,8 @@ class PackageTests(unittest.TestCase):
                 built.mkdir()
                 library = elf_fixture() if rid == "linux-x64" else b"synthetic library for packaging tests"
                 (built / target["library"]).write_bytes(library)
+                if rid.startswith("win-"):
+                    (built / (target["library"] + ".lib")).write_bytes(b"synthetic import library")
                 executable = elf_fixture(executable=True) if rid == "linux-x64" else b"synthetic CLI for packaging tests"
                 (built / target["exe"]).write_bytes(executable)
                 notices = root / "licenses" / "native" / rid
@@ -135,6 +137,13 @@ class PackageTests(unittest.TestCase):
                 extension = ".zip" if rid == "win-x64" else ".tar.gz"
                 archive = output / f"zumen-{package.VERSION}-{rid}{extension}"
                 self.assertEqual(package.read_archive(archive)[f"zumen-{package.VERSION}-{rid}/THIRD_PARTY_LICENSES"], cli)
+                c_archive = output / f"zumen-c-{package.VERSION}-{rid}{extension}"
+                c_entries = package.read_archive(c_archive)
+                c_stem = f"zumen-c-{package.VERSION}-{rid}"
+                self.assertIn(f"{c_stem}/lib/cmake/Zumen/ZumenConfig.cmake", c_entries)
+                self.assertIn(f"{c_stem}/lib/cmake/Zumen/ZumenConfigVersion.cmake", c_entries)
+                self.assertIn(f"{c_stem}/lib/pkgconfig/zumen.pc", c_entries)
+                self.assertEqual(c_entries[f"{c_stem}/THIRD_PARTY_LICENSES"], abi)
                 wheel = next((output / "wheels").glob("*.whl"))
                 with zipfile.ZipFile(wheel) as source:
                     entries = {name: source.read(name) for name in source.namelist()}

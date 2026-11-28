@@ -13,6 +13,7 @@
 //! - プロンプト（`prompts/list`・`prompts/get`）で、確認・編集・DXF 変換・プロファイル照合・IFC チェックの定石を案内する
 //! - 要求の `_meta` に `progressToken` があれば、ツールが終わるまで進み具合の通知を決まった間隔で送る（決定 0200）
 
+#[cfg(feature = "http")]
 pub mod http;
 mod prompts;
 mod workflow;
@@ -40,6 +41,7 @@ pub const MODERN_VERSIONS: &[&str] = &["2026-07-28"];
 /// 初期化（`initialize`）で受ける前のバージョン。新しい順
 pub const LEGACY_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26"];
 /// ヘッダーと本文の値が合わないときの誤りの番号（2026-07-28 の HeaderMismatchError）
+#[cfg(feature = "http")]
 pub(crate) const HEADER_MISMATCH: i64 = -32020;
 /// バージョンが合わないときの誤りの番号（2026-07-28 の UnsupportedProtocolVersionError）
 pub(crate) const UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;

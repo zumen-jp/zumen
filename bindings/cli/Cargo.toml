@@ -12,6 +12,13 @@ publish = true
 name = "zumen"
 path = "src/main.rs"
 
+# 既定では HTTP と MCP のサーバーを含む。子プロセス（engine = "process"）用の軽量 CLI は
+# --no-default-features で serve --stdio と最小サブコマンドだけで作る（決定 0013・0014）
+[features]
+default = ["http", "mcp"]
+http = []
+mcp = []
+
 [dependencies]
 zumen-abi = { version = "0.4.0", path = "../../crates/zumen-abi" }
 zumen-acad = { version = "0.4.0", path = "../../crates/zumen-acad" }

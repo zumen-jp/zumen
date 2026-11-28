@@ -1,0 +1,33 @@
+# zumen CLI（zumen serve --http）の最小・非 root コンテナーイメージ（#958・決定 0013・0014）。
+# GNU Linux の manylinux_2_34（glibc 2.34）でビルド・SBOM 照合済みの実行ファイルを、
+# xtask/release/container.py stage で用意したビルドコンテキストから収める。
+ARG BASE_IMAGE=gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
+FROM ${BASE_IMAGE}
+
+ARG TARGETARCH
+ARG ZUMEN_VERSION=0.0.0
+ARG ZUMEN_REVISION=unknown
+ARG ZUMEN_CREATED=1970-01-01T00:00:00Z
+
+LABEL org.opencontainers.image.title="zumen" \
+      org.opencontainers.image.description="zumen CAD, BIM, civil, and point-cloud HTTP/CLI server" \
+      org.opencontainers.image.url="https://zumen.dev" \
+      org.opencontainers.image.source="https://github.com/zumen-jp/zumen" \
+      org.opencontainers.image.version="${ZUMEN_VERSION}" \
+      org.opencontainers.image.revision="${ZUMEN_REVISION}" \
+      org.opencontainers.image.created="${ZUMEN_CREATED}" \
+      org.opencontainers.image.licenses="MIT OR Apache-2.0"
+
+COPY --chown=0:0 --chmod=0755 linux/${TARGETARCH}/zumen /usr/local/bin/zumen
+COPY --chown=0:0 --chmod=0644 linux/${TARGETARCH}/zumen.cdx.json /usr/share/licenses/zumen/zumen.cdx.json
+COPY --chown=0:0 --chmod=0644 linux/${TARGETARCH}/THIRD_PARTY_LICENSES /usr/share/licenses/zumen/THIRD_PARTY_LICENSES
+COPY --chown=0:0 --chmod=0644 linux/${TARGETARCH}/LICENSE-MIT /usr/share/licenses/zumen/LICENSE-MIT
+COPY --chown=0:0 --chmod=0644 linux/${TARGETARCH}/LICENSE-APACHE /usr/share/licenses/zumen/LICENSE-APACHE
+
+# 非 root の数値 UID:GID（distroless nonroot）。readOnlyRootFilesystem: true でも動作する。
+USER 65532:65532
+WORKDIR /
+EXPOSE 24180
+
+ENTRYPOINT ["/usr/local/bin/zumen"]
+CMD ["serve", "--http", "--listen", "0.0.0.0:24180"]

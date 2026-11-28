@@ -49,6 +49,42 @@ zumen::Column<float> xy = scene.column<float>(ZM_SCENE_SECTION_LINE_XY);
 
 シーンのリーダーは、知らないセクションを読み飛ばし、ないセクションを空の列にし、メジャーバージョンが違えば `zumen::SceneError` を投げます。列の値は、環境のバイト順によらず、リトルエンディアンから直して返します。
 
+## CMake と pkg-config でリンクする
+
+C・C++ の配布アーカイブ（`zumen-c-<バージョン>-<rid>.tar.gz` または `.zip`）には、ヘッダー（`include/`）、共有ライブラリ（Unix は `lib/`、Windows は `bin/` とインポートライブラリの `lib/zumen_abi1.dll.lib`・`lib/zumen_abi1.def`）、CMake 設定（`lib/cmake/Zumen/ZumenConfig.cmake`・`ZumenConfigVersion.cmake`）、`pkg-config` 設定（`lib/pkgconfig/zumen.pc`）、ライセンス本文と CycloneDX SBOM を同梱します。すべて相対パスで参照するため、任意のフォルダーへ展開して使えます。
+
+CMake では、`CMAKE_PREFIX_PATH` に展開先のフォルダーを渡して `find_package(Zumen REQUIRED)` で取り込みます。C11 は `Zumen::zumen`、C++17 ラッパーを使うときは `Zumen::cpp`（または `Zumen::zumen`）にリンクします。
+
+```cmake
+cmake_minimum_required(VERSION 3.20)
+project(example LANGUAGES C CXX)
+
+find_package(Zumen REQUIRED)
+
+add_executable(app main.c)
+target_link_libraries(app PRIVATE Zumen::zumen)
+
+add_executable(app_cpp main.cpp)
+target_link_libraries(app_cpp PRIVATE Zumen::cpp)
+```
+
+```bash
+cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/zumen-c-<バージョン>-<rid>
+cmake --build build --config Release
+```
+
+`pkg-config` では、`PKG_CONFIG_PATH` に `lib/pkgconfig` を加えてフラグを取得します。
+
+```bash
+PKG_CONFIG_PATH=/path/to/zumen-c-<バージョン>-<rid>/lib/pkgconfig pkg-config --cflags --libs zumen
+```
+
+外部プロジェクトからの実リンクと実行は、`bindings/c/tests/cmake` を使って次のコマンドで確かめられます。
+
+```bash
+python xtask/release/c_package.py verify-cmake path/to/zumen-c-<バージョン>-<rid>.tar.gz
+```
+
 ## テスト
 
 この Cargo のパッケージ（`zumen-c`）はテストのためだけのもので、成果物には入りません。テストの C と C++ を、ヘッダーとラッパーで、警告を失敗にして組み立てます。
