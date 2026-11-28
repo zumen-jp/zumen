@@ -819,3 +819,26 @@ fn stopped_at(cx: &mut Cx, stop: zumen_base::Stop, place: Ref) -> Error {
     cx.report(stop.to_diagnostic().at(place));
     Error::Stopped(stop)
 }
+
+/// 楕円の離心角（パラメーター角、ラジアン）を、長軸からの極角（幾何角、ラジアン）に直す。
+/// HATCH の楕円弧の辺（72 = 3）は DWG が離心角（ラジアン）、DXF が極角（度）を持つ。
+/// 短軸比 `ratio`（0 より大きい有限値）に対し、象限と周回数を保つ連続な写像として計算する。
+fn elliptic_param_to_polar(param: f64, ratio: f64) -> f64 {
+    if !param.is_finite() || !ratio.is_finite() || ratio <= 0.0 {
+        return param;
+    }
+    let s = libm::sin(param);
+    let c = libm::cos(param);
+    param + libm::atan2((ratio - 1.0) * s * c, c * c + ratio * s * s)
+}
+
+/// 楕円の長軸からの極角（幾何角、ラジアン）を、離心角（パラメーター角、ラジアン）に直す。
+/// [`elliptic_param_to_polar`] の逆写像。
+fn elliptic_polar_to_param(polar: f64, ratio: f64) -> f64 {
+    if !polar.is_finite() || !ratio.is_finite() || ratio <= 0.0 {
+        return polar;
+    }
+    let s = libm::sin(polar);
+    let c = libm::cos(polar);
+    polar + libm::atan2((1.0 - ratio) * s * c, ratio * c * c + s * s)
+}

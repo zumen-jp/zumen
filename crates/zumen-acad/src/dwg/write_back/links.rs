@@ -143,7 +143,7 @@ impl NewEntity<'_> {
             .ok()?);
         let mut fields = if object.kind == b"HATCH" {
             let mut fields = BitWriter::default();
-            new_hatch(&mut fields, object, r2004)?;
+            new_hatch(&mut fields, object, release)?;
             fields
         } else if object.kind == b"ACAD_TABLE" {
             new_table::fields(object)?
@@ -259,7 +259,7 @@ impl NewEntity<'_> {
         match object.kind.as_slice() {
             b"ACAD_TABLE" => new_table::modern(&mut fields, object, release)?,
             b"HATCH" => {
-                new_hatch(&mut fields, object, true)?;
+                new_hatch(&mut fields, object, release)?;
             }
             b"ATTRIB" => r2010_attribute(&mut fields, None, object, &[], [0, 0], release)?,
             b"MTEXT" => r2010_mtext(&mut fields, None, object, &[], 0, 0, release)?,
@@ -330,16 +330,15 @@ impl NewEntity<'_> {
 
 /// ODS 5.4.1 の HATCH。R2004 からの勾配の前置きは、非勾配・色なし・名前なしで書く。
 /// 新しい境界への参照のハンドルは作らないので、連動と参照を持つものは拒む。
-fn new_hatch(fields: &mut BitWriter, object: &Object, gradient_header: bool) -> Option<()> {
+fn new_hatch(fields: &mut BitWriter, object: &Object, release: Release) -> Option<()> {
     if small(object, 71)? != Some(0)
-        || object
-            .values
-            .iter()
-            .any(|value| value.code == 97 && value.data != Data::Int(0))
+        || hatch_source_counts(object, release)?
+            .into_iter()
+            .any(|count| count != 0)
     {
         return None;
     }
-    if gradient_header {
+    if release >= Release::R2004 {
         fields.bl(0);
         fields.bl(0);
         fields.bd(0.0);
@@ -349,7 +348,7 @@ fn new_hatch(fields: &mut BitWriter, object: &Object, gradient_header: bool) -> 
         fields.bl(0);
         fields.text(&[0])?;
     }
-    hatch(fields, object, object)
+    hatch(fields, object, object, release)
 }
 
 /// BLOCK の基点（10・20・30）。どれもなければ原点。一部だけなら `None`

@@ -85,7 +85,7 @@ pub(super) fn encode(
         hatch_gradient(&mut bits)?;
         let mut fields = BitWriter::default();
         fields.copy(data, start..bits.pos())?;
-        hatch(&mut fields, old, new)?;
+        hatch(&mut fields, old, new, release)?;
         fields
     } else if release == Release::R2004 && type_code == kinds::MINSERT {
         r2004_minsert_fields(
@@ -1190,7 +1190,7 @@ pub(super) fn r2010_own_fields(
         bits.seek(end);
         let units = usize::try_from(bits.bs()?).ok()?;
         fields.copy_strings(data, end..bits.pos() + units * 16)?;
-        hatch(&mut fields, old, new)?;
+        hatch(&mut fields, old, new, release)?;
         Some(fields)
     } else if new.kind == b"SPLINE" {
         let mut fields = BitWriter::with_strings();

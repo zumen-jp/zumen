@@ -557,8 +557,9 @@ pub(super) fn mesh(bits: &mut Bits) -> Option<Vec<Value>> {
 }
 
 /// HATCH のフィールド（ODS 5.4.1 の 20.4.75、R2000）。DXF と同じく、標高を 30 に置き、10・20 は 0 とする。
-/// 角度は度に直す。境界の図形のハンドル（330）は、ハンドルのストリームから読んで輪ごとの数（97）の後に置く
-pub(super) fn hatch(bits: &mut Bits) -> Option<Vec<Value>> {
+/// 角度は度に直し、楕円弧の辺（72 = 3）は DWG の離心角から DXF の極角に換算する。
+/// 境界の図形の数（97）の位置を `source_positions` に返し、呼ぶ側がハンドルのストリームから 330 を挿む
+pub(super) fn hatch(bits: &mut Bits, source_positions: &mut Vec<usize>) -> Option<Vec<Value>> {
     // R2004 からは、先頭にグラデーションのフィールドが来る。DXF と同じく、グラデーションのときだけ置く
     let gradient = if bits.release() >= Release::R2004 {
         hatch_gradient(bits)?
@@ -602,7 +603,12 @@ pub(super) fn hatch(bits: &mut Bits) -> Option<Vec<Value>> {
                 }
             }
         }
-        values.push(int(97, i64::from(bits.bl()?)));
+        let sources = bits.bl()?;
+        if sources < 0 || usize::try_from(sources).ok()? > bits.size() {
+            return None;
+        }
+        source_positions.push(values.len());
+        values.push(int(97, i64::from(sources)));
     }
     values.push(int(75, i64::from(bits.bs()?)));
     values.push(int(76, i64::from(bits.bs()?)));
@@ -692,9 +698,17 @@ pub(super) fn hatch_edge(bits: &mut Bits, values: &mut Vec<Value>) -> Option<()>
         3 => {
             values.extend(point2(bits, 10)?);
             values.extend(point2(bits, 11)?);
-            values.push(real(40, bits.bd()?));
-            values.push(real(50, bits.bd()?.to_degrees()));
-            values.push(real(51, bits.bd()?.to_degrees()));
+            let ratio = bits.bd()?;
+            values.push(real(40, ratio));
+            // DWG は離心角（ラジアン）、DXF は長軸からの極角（度）を持つ（AutoCAD 2027 の R2000〜R2018 で確かめた）
+            values.push(real(
+                50,
+                crate::dwg::elliptic_param_to_polar(bits.bd()?, ratio).to_degrees(),
+            ));
+            values.push(real(
+                51,
+                crate::dwg::elliptic_param_to_polar(bits.bd()?, ratio).to_degrees(),
+            ));
             values.push(int(73, i64::from(bits.bit()?)));
         }
         4 => {
@@ -702,10 +716,16 @@ pub(super) fn hatch_edge(bits: &mut Bits, values: &mut Vec<Value>) -> Option<()>
             let rational = bits.bit()?;
             values.push(int(73, i64::from(rational)));
             values.push(int(74, i64::from(bits.bit()?)));
-            let knots = bits.bl()?;
-            let controls = bits.bl()?;
-            values.push(int(95, i64::from(knots)));
-            values.push(int(96, i64::from(controls)));
+            let knots = usize::try_from(bits.bl()?).ok()?;
+            let controls = usize::try_from(bits.bl()?).ok()?;
+            // 1 つのノットは少なくとも 2 ビット（BD）、1 つの制御点は 2RD で 16 バイト要る
+            if knots.checked_mul(2)? > bits.size().checked_mul(8)?
+                || controls.checked_mul(16)? > bits.size()
+            {
+                return None;
+            }
+            values.push(int(95, i64::try_from(knots).ok()?));
+            values.push(int(96, i64::try_from(controls).ok()?));
             for _ in 0..knots {
                 values.push(real(40, bits.bd()?));
             }
@@ -714,6 +734,23 @@ pub(super) fn hatch_edge(bits: &mut Bits, values: &mut Vec<Value>) -> Option<()>
                 // DXF は重みを 42 に書く
                 if rational {
                     values.push(real(42, bits.bd()?));
+                }
+            }
+            // R2010 からは、フィット点の数（BL）・フィット点（2RD）と、フィット点があれば始めと終わりの接線（2RD × 2）が続く
+            // （ODS 5.4.1 の 20.4.75、AutoCAD 2027 の R2007・R2010・R2013・R2018 で確かめた）
+            if bits.release() >= Release::R2010 {
+                let fits = usize::try_from(bits.bl()?).ok()?;
+                // 1 つのフィット点は 2RD で 16 バイト要る
+                if fits.checked_mul(16)? > bits.size() {
+                    return None;
+                }
+                values.push(int(97, i64::try_from(fits).ok()?));
+                for _ in 0..fits {
+                    values.extend(point2(bits, 11)?);
+                }
+                if fits > 0 {
+                    values.extend(point2(bits, 12)?);
+                    values.extend(point2(bits, 13)?);
                 }
             }
         }

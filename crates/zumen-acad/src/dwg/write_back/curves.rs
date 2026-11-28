@@ -555,19 +555,118 @@ fn added_chord_spline_sets_both_fit_flags() {
     }
 }
 
-/// HATCH のフィールド（R2000）。境界の辺では同じグループ・コードが何度も出るので、表の値を読む側が置く順に
-/// 先頭から読み進めて書く。順が合わないか、境界の図形の数（97）が変わったら `None`。10・20 は 0 で
-/// なければならず、押し出しの向きがなければ (0, 0, 1) を書く。角度は度からラジアンに直す
-pub(super) fn hatch(fields: &mut BitWriter, old: &Object, new: &Object) -> Option<()> {
-    let sources = |object: &Object| -> Vec<_> {
+/// HATCH の輪ごとの境界の図形の数（97）を、R2010 以降の SPLINE 辺のフィット点数（97）と区別して集める
+pub(super) fn hatch_source_counts(object: &Object, release: Release) -> Option<Vec<i32>> {
+    let mut values = Cursor(
         object
             .values
             .iter()
-            .filter(|value| value.code == 97)
-            .cloned()
-            .collect()
+            .filter(|value| HATCH.contains(&value.code))
+            .collect::<Vec<_>>()
+            .into_iter()
+            .peekable(),
+    );
+    for code in [10, 20, 30] {
+        values.real(code)?;
+    }
+    if values.next_is(210) {
+        for code in [210, 220, 230] {
+            values.real(code)?;
+        }
+    }
+    let Data::Text(_) = values.next(2)? else {
+        return None;
     };
-    if sources(old) != sources(new) {
+    values.bit(70)?;
+    values.bit(71)?;
+    let paths = values.int(91)?;
+    let mut counts = Vec::with_capacity(usize::try_from(paths).ok()?.min(object.values.len()));
+    for _ in 0..paths {
+        let flags = values.int(92)?;
+        if flags & 2 == 0 {
+            let edges = values.int(93)?;
+            for _ in 0..edges {
+                match values.int(72)? {
+                    1 => {
+                        for code in [10, 20, 11, 21] {
+                            values.real(code)?;
+                        }
+                    }
+                    2 => {
+                        for code in [10, 20, 40, 50, 51] {
+                            values.real(code)?;
+                        }
+                        values.bit(73)?;
+                    }
+                    3 => {
+                        for code in [10, 20, 11, 21, 40, 50, 51] {
+                            values.real(code)?;
+                        }
+                        values.bit(73)?;
+                    }
+                    4 => {
+                        values.int(94)?;
+                        let rational = values.bit(73)?;
+                        values.bit(74)?;
+                        let knots = values.int(95)?;
+                        let controls = values.int(96)?;
+                        for _ in 0..knots {
+                            values.real(40)?;
+                        }
+                        for _ in 0..controls {
+                            values.real(10)?;
+                            values.real(20)?;
+                            if rational {
+                                values.real(42)?;
+                            }
+                        }
+                        if release >= Release::R2010 {
+                            let fits = values.int(97)?;
+                            for _ in 0..fits {
+                                values.real(11)?;
+                                values.real(21)?;
+                            }
+                            if fits > 0 {
+                                for code in [12, 13] {
+                                    if values.next_is(code) {
+                                        values.real(code)?;
+                                        values.real(code + 10)?;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => return None,
+                }
+            }
+        } else {
+            let bulges = values.bit(72)?;
+            values.bit(73)?;
+            let count = values.int(93)?;
+            for _ in 0..count {
+                values.real(10)?;
+                values.real(20)?;
+                if bulges {
+                    values.real(42)?;
+                }
+            }
+        }
+        counts.push(values.int(97)?);
+    }
+    Some(counts)
+}
+
+/// HATCH のフィールド（R2000〜R2018）。境界の辺では同じグループ・コードが何度も出るので、表の値を読む側が置く順に
+/// 先頭から読み進めて書く。順が合わないか、輪ごとの境界の図形の数（97）が変わったら `None`。10・20 は 0 で
+/// なければならず、押し出しの向きがなければ (0, 0, 1) を書く。角度は度からラジアンに直し、楕円弧の辺（72 = 3）は
+/// DXF の極角から DWG の離心角に換算する
+pub(super) fn hatch(
+    fields: &mut BitWriter,
+    old: &Object,
+    new: &Object,
+    release: Release,
+) -> Option<()> {
+    if hatch_source_counts(old, release)? != hatch_source_counts(new, release)? {
         return None;
     }
     let mut values = Cursor(
@@ -610,7 +709,7 @@ pub(super) fn hatch(fields: &mut BitWriter, old: &Object, new: &Object) -> Optio
             let edges = values.int(93)?;
             fields.bl(edges);
             for _ in 0..edges {
-                hatch_edge(fields, &mut values)?;
+                hatch_edge(fields, &mut values, release)?;
             }
         } else {
             let bulges = values.bit(72)?;
@@ -662,7 +761,11 @@ pub(super) fn hatch(fields: &mut BitWriter, old: &Object, new: &Object) -> Optio
 }
 
 /// HATCH の境界の 1 つの辺。種類（72）が 1 なら線分、2 なら円弧、3 なら楕円弧、4 なら SPLINE
-pub(super) fn hatch_edge(fields: &mut BitWriter, values: &mut Cursor<'_>) -> Option<()> {
+pub(super) fn hatch_edge(
+    fields: &mut BitWriter,
+    values: &mut Cursor<'_>,
+    release: Release,
+) -> Option<()> {
     let kind = u8::try_from(values.int(72)?).ok()?;
     fields.rc(kind);
     let point = |fields: &mut BitWriter, values: &mut Cursor<'_>, code| -> Option<()> {
@@ -675,14 +778,24 @@ pub(super) fn hatch_edge(fields: &mut BitWriter, values: &mut Cursor<'_>) -> Opt
             point(fields, values, 10)?;
             point(fields, values, 11)?;
         }
-        2 | 3 => {
+        2 => {
             point(fields, values, 10)?;
-            if kind == 3 {
-                point(fields, values, 11)?;
-            }
             fields.bd(values.real(40)?);
             for code in [50, 51] {
                 fields.bd(values.real(code)?.to_radians());
+            }
+            fields.bit(values.bit(73)?);
+        }
+        3 => {
+            point(fields, values, 10)?;
+            point(fields, values, 11)?;
+            let ratio = values.real(40)?;
+            fields.bd(ratio);
+            for code in [50, 51] {
+                fields.bd(crate::dwg::elliptic_polar_to_param(
+                    values.real(code)?.to_radians(),
+                    ratio,
+                ));
             }
             fields.bit(values.bit(73)?);
         }
@@ -702,6 +815,24 @@ pub(super) fn hatch_edge(fields: &mut BitWriter, values: &mut Cursor<'_>) -> Opt
                 point(fields, values, 10)?;
                 if rational {
                     fields.bd(values.real(42)?);
+                }
+            }
+            if release >= Release::R2010 {
+                let fits = values.int(97)?;
+                fields.bl(fits);
+                for _ in 0..fits {
+                    point(fields, values, 11)?;
+                }
+                if fits > 0 {
+                    // R2010 以降の DWG はフィット点が 1 つ以上あれば始めと終わりの接線（2RD × 2）を必ず持つ
+                    for code in [12, 13] {
+                        if values.next_is(code) {
+                            point(fields, values, code)?;
+                        } else {
+                            fields.rd(0.0);
+                            fields.rd(0.0);
+                        }
+                    }
                 }
             }
         }

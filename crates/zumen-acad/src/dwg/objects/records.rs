@@ -164,7 +164,8 @@ pub(super) fn table_record(
         UCS => {
             values.push(int(70, xdep));
             values.extend(ucs(bits)?);
-            handles.extend([346, 0]);
+            // 外部参照ブロックの後に未知のハンドルと基準の UCS（346）が続く（AutoCAD 2027 の R2000〜R2018 で確かめた）
+            handles.extend([0, 346]);
         }
         VPORT => {
             values.push(int(70, xdep));
@@ -254,7 +255,7 @@ pub(super) fn view_mode(bits: &mut Bits) -> Option<i64> {
 /// VIEW のフィールド（ODS 5.4.1 の VIEW の節、R2000）。高さ（40）・中心（10）・幅（41）・向き（11）・
 /// 注視点（12）・レンズ（42）・切り取り（43・44）・ねじれ（50、度に直す）・見え方のフラグ（71）・
 /// 描き方（281）と、UCS を伴うフラグ（72）を置く。UCS を伴うときは、UCS の原点と軸（110〜112）・
-/// 正投影の種類（79）・高さ（146）も置き、ハンドルの並びでは基準の UCS（346）と名前の UCS（345）が続く。
+/// 正投影の種類（79）・高さ（146）も置き、ハンドルの並びでは名前の UCS（345）と基準の UCS（346）が続く。
 /// 紙空間のフラグは、70 の 1 とする
 pub(in crate::dwg) fn view(
     bits: &mut Bits,
@@ -306,7 +307,8 @@ pub(in crate::dwg) fn view(
         let elevation = bits.bd()?;
         values.push(int(79, i64::from(bits.bs()?)));
         values.push(real(146, elevation));
-        handles.extend([346, 345]);
+        // 名前の UCS（345）と基準の UCS（346）の順（AutoCAD 2027 の R2000〜R2018 で確かめた）
+        handles.extend([345, 346]);
     }
     Some(values)
 }

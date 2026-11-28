@@ -201,7 +201,7 @@ pub(super) fn own_fields(
         b"MTEXT" => mtext(&mut fields, new, data, start)?,
         b"LWPOLYLINE" => lwpolyline(&mut fields, new, data, start)?,
         b"SPLINE" => spline(&mut fields, new, data, start, Release::R2000)?,
-        b"HATCH" => hatch(&mut fields, old, new)?,
+        b"HATCH" => hatch(&mut fields, old, new, Release::R2000)?,
         b"ARC_DIMENSION" => {
             arc_dimension::write(&mut fields, old, new, data, start, Release::R2000)?
         }

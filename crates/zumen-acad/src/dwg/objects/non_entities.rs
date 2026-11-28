@@ -464,8 +464,8 @@ pub(super) fn layout(
     if release >= Release::R2007 {
         handles.push(0);
     }
-    // 紙空間のブロックのレコード・最後に使ったビューポート・基準の UCS・名前の UCS
-    handles.extend([330, 331, 346, 345]);
+    // 紙空間のブロックのレコード・最後に使ったビューポート・名前の UCS・基準の UCS（AutoCAD 2027 の R2000〜R2018 で確かめた）
+    handles.extend([330, 331, 345, 346]);
     let mut values = vec![
         text_value(1, &bits.text()?),
         text_value(2, &bits.text()?),
@@ -501,10 +501,12 @@ pub(super) fn layout(
     values.push(text_value(1, &bits.text()?));
     values.push(int(71, i64::from(bits.bs()?)));
     values.push(int(70, i64::from(bits.bs()?)));
-    values.extend(point3(bits, 13)?);
+    // ODS 5.4.1 は UCS origin（13）と Insertion base point（12）が入れ替わっている。
+    // AutoCAD 2027 の R2000〜R2018 で、範囲の前が挿入基点（12）、UCS 軸の前が UCS 原点（13）と確かめた
+    values.extend(point3(bits, 12)?);
     values.extend(point2(bits, 10)?);
     values.extend(point2(bits, 11)?);
-    values.extend(point3(bits, 12)?);
+    values.extend(point3(bits, 13)?);
     values.extend(point3(bits, 16)?);
     values.extend(point3(bits, 17)?);
     values.push(real(146, bits.bd()?));
@@ -720,14 +722,14 @@ mod tests {
         let (size, count) = at_the_limit(layout_fields);
         let (values, handles) = read_layout(&layout_fields(count + 1));
         assert_eq!(values, None);
-        assert_eq!(handles, [0, 330, 331, 346, 345]);
+        assert_eq!(handles, [0, 330, 331, 345, 346]);
         let (values, handles) = read_layout(&layout_fields(count));
         assert!(values.is_some());
         assert_eq!(handles.len(), 5 + size);
         assert!(handles[5..].iter().all(|code| *code == 0));
         let (values, handles) = read_layout(&layout_fields(-1));
         assert!(values.is_some());
-        assert_eq!(handles, [0, 330, 331, 346, 345]);
+        assert_eq!(handles, [0, 330, 331, 345, 346]);
     }
 
     /// GROUP の図形の数も、LAYOUT と同じくデータのバイト数で抑える（#501）

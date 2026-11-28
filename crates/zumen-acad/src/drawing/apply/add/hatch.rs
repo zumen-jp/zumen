@@ -62,7 +62,7 @@ impl Born {
                     {
                         return (format!("{at}/boundary/closed"), "false".into());
                     }
-                    let fit_data = self.target == super::Target::Dxf && self.since(b"AC1024");
+                    let fit_data = self.since(b"AC1024");
                     for (edge_index, edge) in edges.iter().enumerate() {
                         match edge {
                             Edge::Clothoid { .. } => {
@@ -217,7 +217,7 @@ impl Born {
                             _ => {}
                         }
                     }
-                    let fit_data = self.target == super::Target::Dxf && self.since(b"AC1024");
+                    let fit_data = self.since(b"AC1024");
                     values.extend([
                         int(92, flags),
                         int(93, i32::try_from(edges.len()).ok()?.into()),

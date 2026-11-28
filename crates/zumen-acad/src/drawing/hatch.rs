@@ -2,7 +2,7 @@
 
 use super::finite;
 use super::{Lifted, Lifter, Values, check_spline, invalid, non_planar, source};
-use crate::db::{AcadDb, Data, Object, Origin};
+use crate::db::{AcadDb, Data, Object};
 use zumen_drawing::{
     Boundary, Edge, Fill, Gradient, Hatch, HatchLoop, Islands, Length, Pattern, PatternLine,
     PatternOrigin, Spline, Vertex,
@@ -21,8 +21,8 @@ impl Lifter<'_> {
         point: &impl Fn(f64, f64) -> P,
         length: &impl Fn(f64) -> Length,
     ) -> Lifted<Hatch<P>> {
-        // DWG のリーダーは、SPLINE の辺のフィット点を置かない
-        let fit_data = self.fit_data && !matches!(object.origin, Origin::Dwg { .. });
+        // R2010 以降は DXF・DWG とも SPLINE 辺のフィット点数（97）を置く
+        let fit_data = self.fit_data;
         let kind = object.kind.as_slice();
         if self.real(object, 30, Some(0.0))? != 0.0 {
             return Err(non_planar(kind));

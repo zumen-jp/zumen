@@ -3778,8 +3778,8 @@ fn views_ucss_vports_and_dimstyles_have_their_fields() {
     view.extend([
         (79, Data::Int(3)),
         (146, Data::Real(2.0)),
-        (346, Data::Handle(0x60)),
-        (345, Data::Handle(0x61)),
+        (345, Data::Handle(0x60)),
+        (346, Data::Handle(0x61)),
     ]);
     assert_eq!(values(0x10), view);
 
@@ -3790,7 +3790,7 @@ fn views_ucss_vports_and_dimstyles_have_their_fields() {
     ucs.extend([
         (79, Data::Int(1)),
         (146, Data::Real(5.0)),
-        (346, Data::Handle(0x62)),
+        (346, Data::Handle(0x63)),
     ]);
     assert_eq!(values(0x11), ucs);
 

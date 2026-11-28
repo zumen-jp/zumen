@@ -1891,11 +1891,12 @@ fn encode_table_record_data(
         (associated || !object.values.iter().any(|value| ucs.contains(&value.code)))
             .then_some(())?;
         if associated {
-            for code in [346, 345] {
+            // 名前の UCS（345）と基準の UCS（346）の順（AutoCAD 2027 の R2000〜R2018 で確かめた）
+            for code in [345, 346] {
                 handles.handle(5, ucs_handle(db, object, code)?);
             }
         } else {
-            (ucs_handle(db, object, 346)? == 0 && ucs_handle(db, object, 345)? == 0)
+            (ucs_handle(db, object, 345)? == 0 && ucs_handle(db, object, 346)? == 0)
                 .then_some(())?;
         }
         if r2010 {

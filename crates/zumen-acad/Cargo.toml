@@ -21,7 +21,8 @@ zumen-crs = { version = "0.4.0", path = "../zumen-crs", optional = true }
 zumen-geom2d = { version = "0.4.0", path = "../zumen-geom2d", optional = true }
 # 対話の編集（文書エンジン、#878）の形式非依存の基盤（ページ配列・塊ごとの版・差分表示・LZ4 原本）
 zumen-live = { version = "0.4.0", path = "../zumen-live", optional = true }
-libm = { version = "0.2.16", default-features = false, optional = true }
+# 三角関数は環境によらない libm で求める（決定 0007。DWG の HATCH 楕円弧の離心角と極角の換算でも使う）
+libm = { version = "0.2.16", default-features = false }
 # 2007 より前のバージョンの Shift_JIS（ANSI_932）の文字を戻し、書くときも同じ表で符号化する（新しい DXF のひな形の
 # 部品の名前など）。WHATWG の Shift_JIS で、環境によらない（決定 0175・0192、#509）。ANSI_936・ANSI_949・ANSI_950・ANSI_1361 も
 # WHATWG の GBK・EUC-KR・Big5 から Microsoft の表にして戻す（#327）
@@ -32,10 +33,9 @@ default = ["drawing"]
 # R2004 の同系統の再符号化では、L1 だけでも CP932 と 2 バイトの Windows のコード・ページの名前を照合できる
 cp932 = ["dep:encoding_rs"]
 # DXF から図面モデル（L2）への変換。L1 だけを使うなら外せる
-drawing = ["dep:zumen-drawing", "dep:zumen-crs", "dep:zumen-geom2d", "dep:zumen-live", "dep:libm", "cp932"]
+drawing = ["dep:zumen-drawing", "dep:zumen-crs", "dep:zumen-geom2d", "dep:zumen-live", "cp932"]
 
 [dev-dependencies]
-libm = { version = "0.2.16", default-features = false }
 # 土木の図面（平面図のビューポートと、焼き込む縦断図）を新しい DXF に書く試験
 zumen-civil = { path = "../zumen-civil" }
 zumen-civil-drawing = { path = "../zumen-civil-drawing" }

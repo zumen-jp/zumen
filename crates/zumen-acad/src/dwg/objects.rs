@@ -1439,6 +1439,7 @@ pub(super) fn read_into_scratch(
     let common = entity_data_into(&mut bits, &mut scratch.values)?;
     let mut frozen = 0;
     let mut slots = 0;
+    let mut hatch_sources = Vec::new();
     if bits.pos() <= handles_at {
         match entry.type_code {
             TEXT => text_into(
@@ -1498,7 +1499,14 @@ pub(super) fn read_into_scratch(
             _ if kind == b"ARC_DIMENSION" => {
                 scratch.values.extend(dimension(&mut bits, ARC_DIMENSION)?)
             }
-            _ if kind == b"HATCH" => scratch.values.extend(hatch(&mut bits)?),
+            _ if kind == b"HATCH" => {
+                let base = scratch.values.len();
+                let own = hatch(&mut bits, &mut hatch_sources)?;
+                for pos in &mut hatch_sources {
+                    *pos += base;
+                }
+                scratch.values.extend(own);
+            }
             _ if kind == b"IMAGE" => scratch.values.extend(image(&mut bits, release)?),
             _ if kind == b"MULTILEADER" => scratch
                 .values
@@ -1619,21 +1627,8 @@ pub(super) fn read_into_scratch(
         }
     }
     if kind == b"HATCH" {
-        let mut placed = Vec::with_capacity(scratch.values.len());
-        for value in scratch.values.drain(..) {
-            let count = match (value.code, &value.data) {
-                (97, Data::Int(count)) => *count,
-                _ => 0,
-            };
-            placed.push(value);
-            for _ in 0..count {
-                placed.push(Value {
-                    code: 330,
-                    data: Data::Handle(bits.handle()?.resolve(entry.handle)?),
-                });
-            }
-        }
-        scratch.values = placed;
+        let drained = core::mem::take(&mut scratch.values);
+        scratch.values = place_hatch_sources(drained, &hatch_sources, &mut bits, entry.handle)?;
     }
     for _ in 0..frozen {
         scratch.values.push(Value {
@@ -1719,6 +1714,7 @@ pub(super) fn read(
         let mut frozen = 0;
         // データの中で、ハンドルのストリームから読むハンドルの数（MULTILEADER）
         let mut slots = 0;
+        let mut hatch_sources = Vec::new();
         let own = if bits.pos() <= handles_at {
             match entry.type_code {
                 TEXT => text(&mut bits)?,
@@ -1758,7 +1754,7 @@ pub(super) fn read(
                 // ARC_DIMENSION は型が固定でなく、クラスで決まる
                 _ if kind == b"ARC_DIMENSION" => dimension(&mut bits, ARC_DIMENSION)?,
                 // HATCH は型が固定でなく、クラスで決まる
-                _ if kind == b"HATCH" => hatch(&mut bits)?,
+                _ if kind == b"HATCH" => hatch(&mut bits, &mut hatch_sources)?,
                 _ if kind == b"IMAGE" => image(&mut bits, release)?,
                 _ if kind == b"MULTILEADER" => multileader(&mut bits, release, &mut slots, None)?,
                 _ if kind == b"ACAD_TABLE" && release < Release::R2010 => {
@@ -1801,6 +1797,10 @@ pub(super) fn read(
         };
         let layer = bits.handle()?.resolve(entry.handle)?;
         let mut records = Vec::new();
+        let base = common.values.len();
+        for pos in &mut hatch_sources {
+            *pos += base;
+        }
         let mut values = common.values;
         values.extend(own);
         // 用紙空間の図形は、DXF と同じく 67 = 1 を置く
@@ -1883,21 +1883,7 @@ pub(super) fn read(
         }
         // HATCH は、輪ごとの境界の図形の数（97）だけ、境界の図形のハンドル（330）を持つ。数の後に置く
         if kind == b"HATCH" {
-            let mut placed = Vec::with_capacity(values.len());
-            for value in values {
-                let count = match (value.code, &value.data) {
-                    (97, Data::Int(count)) => *count,
-                    _ => 0,
-                };
-                placed.push(value);
-                for _ in 0..count {
-                    placed.push(Value {
-                        code: 330,
-                        data: Data::Handle(bits.handle()?.resolve(entry.handle)?),
-                    });
-                }
-            }
-            values = placed;
+            values = place_hatch_sources(values, &hatch_sources, &mut bits, entry.handle)?;
         }
         // VIEWPORT は、型ごとのハンドルの初めに、ビューポートで凍結した画層（341）を持つ
         for _ in 0..frozen {
@@ -2343,6 +2329,37 @@ fn entity_data_into(bits: &mut Bits, values: &mut Vec<Value>) -> Option<CommonMe
         ltype_flags,
         plotstyle_handle: plotstyle_flags == 3,
     })
+}
+
+/// HATCH の輪ごとの境界の図形の数（97、`source_positions` の位置）の直後に、ハンドルのストリームから 330 を挿む。
+/// R2010 以降の SPLINE 辺のフィット点数（97）と混同しないよう、輪の末尾の位置だけを対象にする
+fn place_hatch_sources(
+    values: Vec<Value>,
+    source_positions: &[usize],
+    bits: &mut Bits,
+    owner_handle: u64,
+) -> Option<Vec<Value>> {
+    let mut placed = Vec::with_capacity(values.len());
+    let mut next_pos = source_positions.iter().copied().peekable();
+    for (index, value) in values.into_iter().enumerate() {
+        let count = if next_pos.peek() == Some(&index) {
+            next_pos.next();
+            match &value.data {
+                Data::Int(count) => usize::try_from(*count).ok()?,
+                _ => return None,
+            }
+        } else {
+            0
+        };
+        placed.push(value);
+        for _ in 0..count {
+            placed.push(Value {
+                code: 330,
+                data: Data::Handle(bits.handle()?.resolve(owner_handle)?),
+            });
+        }
+    }
+    Some(placed)
 }
 
 /// 押し出しの向きが既定の (0, 0, 1) か

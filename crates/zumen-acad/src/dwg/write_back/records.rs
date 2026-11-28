@@ -744,8 +744,16 @@ pub(super) fn xrecord(
             }
         }
     }
-    if bits.pos() != end || values.next().is_some() {
+    if bits.pos() != end {
         return None;
+    }
+    let tail = values.as_slice();
+    if !tail.is_empty() {
+        // 元の拡張データ（1001 から）はそのまま写すので、変更されていない場合だけ許す
+        let tail_start = new.values.len().checked_sub(tail.len())?;
+        if tail.first().map(|v| v.code) != Some(1001) || old.values.get(tail_start..)? != tail {
+            return None;
+        }
     }
     bits.bs()?;
     fields.bl(i32::try_from(items.len() / 8).ok()?);
