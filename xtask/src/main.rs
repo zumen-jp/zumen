@@ -4,6 +4,7 @@
 //!   の型と定数、CLI の MCP のツールの一覧、カタログとプロファイルの JSON を生成する
 //! - `codegen --check`: 権利の台帳と依存・カタログ・スキーマ・プロファイル・公開サンプルの台帳と、ラッパーのバージョンと、
 //!   登録した形式の fuzz の target を確かめ、生成したファイルが最新かを確かめる
+//! - `compat-check [--base <参照>] [--allowlist <ファイル>]`: 前のリリースと現在の契約ファイルを比べ、後方互換を壊す変更がないかを確かめる（決定 0015・#961）
 //! - `fuzz-seeds`: fuzz の種の入力を `fuzz/corpus` に書く（fuzz/README.md）
 //! - `geoid points`・`geoid compare`: ジオイドの格子の補間を、国土地理院のジオイド高計算サービスか内挿計算プログラムと
 //!   照らす（`xtask/verify/geoid/README.md`）
@@ -12,6 +13,7 @@
 mod boundary;
 mod catalog;
 mod cli;
+mod compat;
 mod dart;
 mod datum;
 mod dotnet;
@@ -40,7 +42,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
-const USAGE: &str = "使い方: cargo xtask codegen [--check] | cargo xtask fuzz-seeds | cargo xtask geoid points <フォルダー> <ISG>... | cargo xtask geoid compare <フォルダー> <ISG> <結果> [--column <列>] | cargo xtask datum points <フォルダー> <PAR> [--outside <緯度> <経度>] | cargo xtask datum plane <フォルダー> <TKY2JGD> <PatchJGD> <系> [--revision-after <JGD2000 用の PatchJGD>]";
+const USAGE: &str = "使い方: cargo xtask codegen [--check] | cargo xtask compat-check [--base <参照>] [--allowlist <ファイル>] | cargo xtask fuzz-seeds | cargo xtask geoid points <フォルダー> <ISG>... | cargo xtask geoid compare <フォルダー> <ISG> <結果> [--column <列>] | cargo xtask datum points <フォルダー> <PAR> [--outside <緯度> <経度>] | cargo xtask datum plane <フォルダー> <TKY2JGD> <PatchJGD> <系> [--revision-after <JGD2000 用の PatchJGD>]";
 
 /// 生成するファイルの置き場所（リポジトリの根からの相対パス）
 const CODES_RS: &str = "crates/zumen-base/src/codes.rs";
@@ -93,6 +95,7 @@ fn main() -> ExitCode {
     let result = match args.as_slice() {
         ["codegen"] => codegen(Mode::Write),
         ["codegen", "--check"] => codegen(Mode::Check),
+        ["compat-check", rest @ ..] => run_compat_check(rest),
         ["fuzz-seeds"] => fuzz::seeds(&root()),
         ["datum", "points", folder, grid] => datum::points(folder, grid, None),
         ["datum", "plane", folder, tky, patch, zone] => {
@@ -137,6 +140,38 @@ fn root() -> PathBuf {
         .parent()
         .map(Path::to_path_buf)
         .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn run_compat_check(args: &[&str]) -> Result<(), String> {
+    let mut base: Option<&str> = None;
+    let mut allowlist: Option<&Path> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index] {
+            "--base" => {
+                if base.is_some() {
+                    return Err("--base は 1 回だけ指定できる".to_string());
+                }
+                let Some(&value) = args.get(index + 1) else {
+                    return Err("--base の後ろに基準タグまたは参照を指定する".to_string());
+                };
+                base = Some(value);
+                index += 2;
+            }
+            "--allowlist" => {
+                if allowlist.is_some() {
+                    return Err("--allowlist は 1 回だけ指定できる".to_string());
+                }
+                let Some(&value) = args.get(index + 1) else {
+                    return Err("--allowlist の後ろに例外ファイルのパスを指定する".to_string());
+                };
+                allowlist = Some(Path::new(value));
+                index += 2;
+            }
+            _ => return Err(USAGE.to_string()),
+        }
+    }
+    compat::run(&root(), base, allowlist)
 }
 
 fn codegen(mode: Mode) -> Result<(), String> {

@@ -120,6 +120,11 @@ jobs:
       - name: 台帳と生成物の更新漏れを確かめる
         if: contains(fromJSON(needs.checks.outputs.plan).checks, 'codegen')
         run: cargo xtask codegen --check
+      - name: 前のリリースとのスキーマ・ABI の後方互換を確かめる（決定 0015・#961）
+        if: contains(fromJSON(needs.checks.outputs.plan).checks, 'codegen')
+        run: |
+          git fetch --no-recurse-submodules --depth=1 --force origin 'refs/tags/v*:refs/tags/v*'
+          cargo xtask compat-check
       - name: BCF のオフライン検証キットに使う Python を入れる
         if: contains(fromJSON(needs.checks.outputs.plan).checks, 'acc')
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

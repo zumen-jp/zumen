@@ -59,11 +59,11 @@ Cargo の外で動き、成果物に何も残さないツールはライセン�
 | Rust の `tests/` のテストだけ | `cargo test -p <crate> --test <テスト名>`。共通の入力を変えたときは、その入力を使うテストも実行 |
 | Rust の実装 | `cargo fmt --all --check`、`cargo clippy -p <crate> --all-targets -- -D warnings`、`cargo test -p <crate>`。呼び出す側に影響すればそのテストも実行 |
 | ワークスペース全体に及ぶ変更 | `cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` |
-| スキーマ・台帳・生成器・生成物 | 元を更新して `cargo xtask codegen`、続けて `cargo xtask codegen --check`。元と生成物を一緒にコミット |
+| スキーマ・台帳・生成器・生成物 | 元を更新して `cargo xtask codegen`、続けて `cargo xtask codegen --check` と `cargo xtask compat-check`。元と生成物を一緒にコミット |
 | API・バインディング | 対象言語のテスト。[適合テスト](bindings/conformance/README.md#流し方)で応答を照合。`zumen-abi` を変えたら wasm32 の clippy と適合テストも実行 |
 | サイト・表示部品・CLI | 変えたパッケージのビルドと、その操作を通るテスト |
 
-文書でもコード生成・ビルド・配布に使うものは、その処理を確かめます。応答が変わったら `cargo run -p zumen-conformance -- --write` でハッシュを更新し、理由を残します。
+文書でもコード生成・ビルド・配布に使うものは、その処理を確かめます。応答が変わったら `cargo run -p zumen-conformance -- --write` でハッシュを更新し、理由を残します。スキーマ・バイナリ配置・診断の台帳を変更したときは、`cargo xtask compat-check`（基準タグを明示するときは `--base <タグ>`）で前の公開リリースとの後方互換を確かめます。0.x のマイナーバージョンで意図的に後方互換を壊すときの例外の書き方と、1.0.0 以降の原則禁止の規則は[後方互換の自動検査](schema/README.md#後方互換の自動検査)にあります。
 
 [通常の CI](.github/workflows/ci.yml) は push・PR の[変更パスから検査を選びます](.github/ci/checks.py)。形式の文書は台帳と照合し、サイトの入力はビルドとブラウザーテストでも確かめます。
 
@@ -71,6 +71,6 @@ push では、検査を選ぶ Python だけの変更はその単体テストで�
 
 `crates/` の実装を変えたときは、Linux でその crate と、それを直接・間接に使う crate を lint し、テストします。利用側は `Cargo.lock` の開発用・任意の依存も含めて選びます。テストや例だけの変更は原則としてその crate で確かめます。たとえば JWW のテストだけを変えた push では、`zumen-jww` を既定の機能と領域モデルなしの両方で検査します。
 
-ABI に変更が及ぶ push とすべての PR では、[対応する環境](docs/support.md)の Linux x64・Windows x64・macOS arm64 と wasm で適合テストを実行します。PR ごとに台帳・生成物・依存も検査します。週に 1 回と CI の手動実行では、3 環境でワークスペース全体をテストし、wasm の圧縮後のサイズも記録します。
+ABI に変更が及ぶ push とすべての PR では、[対応する環境](docs/support.md)の Linux x64・Windows x64・macOS arm64 と wasm で適合テストを実行します。PR ごとに台帳・生成物・前のリリースとの後方互換（`cargo xtask compat-check`）・依存も検査します。週に 1 回と CI の手動実行では、3 環境でワークスペース全体をテストし、wasm の圧縮後のサイズも記録します。
 
 変更に [fuzz](fuzz/README.md#動かし方) や [配布物の検査](xtask/release/README.md#公開せずに検査する) が必要なら、対応する対象を手元で実行するか、PR のワークフローを使います。ドラフトをレビュー可能にすると、該当する検査が始まります。その後は PR の更新時に実行します。

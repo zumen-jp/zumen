@@ -9,7 +9,7 @@
 | `scene.toml` | シーンの blob の配置（セクションと値の組） | `crates/zumen-scene/src/layout.rs`、`bindings/c/include/zumen_scene.h`、`bindings/js/src/constants.js`・`constants.d.ts`、`bindings/python/zumen/constants.py`、`bindings/dotnet/Zumen/Constants.g.cs` |
 | `drawing.toml` | 図面モデル（L2）のバイナリの型の契約（型ごとのフィールドと値の並びと、バージョン）。生成器が図面モデルの型から書き足す | `crates/zumen-drawing/src/binary/generated.rs`、`crates/zumen-drawing/src/model_size/generated.rs` |
 
-生成したファイルもコミットします。CI の `cargo xtask codegen --check` が、元と合わないものを見つけます。
+生成したファイルもコミットします。CI の `cargo xtask codegen --check` が、元と合わないものを見つけます。前の公開リリースとの後方互換は `cargo xtask compat-check` で確かめます（[後方互換の自動検査](#後方互換の自動検査)）。
 
 VBA7 向けには、`boundary.toml` と `scene.toml` から `bindings/vba/ZumenNative.bas` にネイティブの宣言・ABI の型・バージョン・状態コード・シーンの配置を生成します。メッセージは UTF-8 の JSON のまま受け渡します。所有権と型の対応は [VBA のバインディング](../bindings/vba/README.md) にあります。
 
@@ -137,6 +137,30 @@ DXF のバージョン・既定の表・空間と用紙は、[新規作成の規
 - 関数・状態コード・op・フィールド・列挙の値は、足すだけにします。消さず、名前と意味を変えません。パッケージの 1.0 より前は、壊したことをリリースノートに書いたうえで、マイナーバージョンで壊すことがあります。
 
 要求に足すフィールドは、省略すれば従来の動きになるようにします。意味を変えるには新しい名前を足し、廃止した名前も動かし続けます。ラッパーは未知の応答フィールドを無視し、未知の列挙値も受け取ります。新しい op を古いコアで使う前に `capabilities` を確認します。追加で表せずメジャーバージョンを上げる場合、要求の `v` で以前のメジャーバージョンも受け付け、いつまで受け付けるかをこの節に明記します。パッケージが 1.0 より前の破壊的変更では、上の例外に従い、理由・移行方法・バージョンをリリースノートと、コミットまたは PR に残します。
+
+### 後方互換の自動検査
+
+前の公開リリース（最新の `v*` タグ）との後方互換は、`cargo xtask compat-check` で自動検査します（決定 0015・#961）。`--base <参照>` で比較の基準を明示でき、通常の CI でも `codegen` の検査と合わせて実行します。
+
+| 契約ファイル | 破壊的変更として検出するもの |
+| --- | --- |
+| `schema/boundary.toml` | ABI・スキーマのメジャーバージョンの変更や引き下げ、状態コードの削除・値変更・値再利用、関数の削除・戻り値・引数・対象の削除や変更、モジュールおよびその形式・op の削除、形式判定の削除 |
+| `schema/messages.json` | op や `$defs` の削除、形の変更、フィールドの削除・型変更・必須と任意の切り替え、要求や共有オブジェクトへの必須フィールド追加、列挙値・共用体の形・スカラー共用体の削除、範囲の狭小化（要求）や拡大（応答） |
+| `schema/scene.toml`・`schema/scene3d.toml` | バージョンの変更や引き下げ、既存セクションの削除・番号の移動（追加は末尾のみ）・型や `width` の変更、値の組や項目の削除・値変更・値再利用 |
+| `schema/drawing.toml` | バージョンの変更や引き下げ、型・型引数・`since`・形の変更、フィールドや列挙の削除・並び替え・型変更、タプル要素の変更、追加項目の `since` の不整合 |
+| `catalog/codes.toml` | 出来事の語の削除、診断 code の削除（`status = "retired"` による廃止のみ許容）、`retired` の再利用、`severity`・`fidelity`・`since`・既存 `params` の型・`group-by` の変更 |
+
+パッケージのバージョンが 0.x の期間に、マイナーバージョンを上げて意図的に後方互換を壊す場合だけ、`schema/compat-allow.toml`（または `--allowlist <ファイル>`）で例外を宣言できます。各項目には、基準タグ（`base`）・エラー出力に表示される違反キー（`key`）・理由（`reason`）・移行手順やリリースノートへの参照（`migration`）をすべて書きます。
+
+```toml
+[[allow]]
+base = "v0.4.0"
+key = "messages:op.removed:example"
+reason = "対象外の機能をコアから外すため"
+migration = "docs/releases/0.5.0.md"
+```
+
+0.x のパッチバージョン（例: `0.4.0` から `0.4.1`）では例外を認めません。また、基準タグが変わって不要になった例外が残っている場合も失敗にします。パッケージのバージョンが 1.0.0 以降は原則として破壊的変更を認めず、`schema/compat-allow.toml` による例外は使えません。
 
 ## ID と編集の前提条件
 

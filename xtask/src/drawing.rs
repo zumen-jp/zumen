@@ -767,40 +767,40 @@ fn check_handwritten(defs: &BTreeMap<String, Def>) -> Result<(), String> {
 /// 型の契約（`schema/drawing.toml`）
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Contract {
-    versions: Versions,
+pub(crate) struct Contract {
+    pub(crate) versions: Versions,
     #[serde(default)]
-    types: Vec<Entry>,
+    pub(crate) types: Vec<Entry>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Versions {
-    major: u16,
-    minor: u16,
+pub(crate) struct Versions {
+    pub(crate) major: u16,
+    pub(crate) minor: u16,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Entry {
-    name: String,
+pub(crate) struct Entry {
+    pub(crate) name: String,
     #[serde(default)]
-    params: Vec<String>,
+    pub(crate) params: Vec<String>,
     #[serde(default)]
-    since: u16,
-    fields: Option<Vec<String>>,
-    tuple: Option<Vec<String>>,
-    variants: Option<Vec<VariantEntry>>,
+    pub(crate) since: u16,
+    pub(crate) fields: Option<Vec<String>>,
+    pub(crate) tuple: Option<Vec<String>>,
+    pub(crate) variants: Option<Vec<VariantEntry>>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct VariantEntry {
-    name: String,
+pub(crate) struct VariantEntry {
+    pub(crate) name: String,
     #[serde(default)]
-    since: u16,
-    fields: Option<Vec<String>>,
-    tuple: Option<Vec<String>>,
+    pub(crate) since: u16,
+    pub(crate) fields: Option<Vec<String>>,
+    pub(crate) tuple: Option<Vec<String>>,
 }
 
 /// 契約に書く型
@@ -886,7 +886,7 @@ fn new_type(name: &str, def: &Def, since: u16) -> Type {
 }
 
 /// 契約のフィールドの行（`名前: 型` か `名前: 型 @マイナーバージョン`）を読む
-fn parse_field(line: &str) -> Result<(&str, &str, u16), String> {
+pub(crate) fn parse_field(line: &str) -> Result<(&str, &str, u16), String> {
     let (name, rest) = line
         .split_once(": ")
         .ok_or_else(|| format!("フィールド `{line}` が `名前: 型` の形でない"))?;
