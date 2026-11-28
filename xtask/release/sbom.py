@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import quote, unquote
 
 from licenses import (
-    ANDROID_LIBRARY, ANDROID_SLICES, MANIFESTS, MODULES, ROOT, SWIFT_LIBRARY, SWIFT_SLICES,
+    ANDROID_LIBRARY, ANDROID_SLICES, MANIFESTS, MODULES, ROOT, SCOPES, SWIFT_LIBRARY, SWIFT_SLICES,
     TARGETS, WASM, feature_args, read_info, wasm_name,
 )
 
@@ -220,7 +220,33 @@ def copy_workspace(stage):
             shutil.copyfile(source, destination)
 
 
-def generate(output, tool, *, include_android=False):
+def planned_configs(output, *, only="all", include_android=False):
+    """SBOM 生成対象 (kind, target, module, artifact, directory) の一覧を返す。"""
+    if only == "android":
+        return [("abi", triple, "default", ANDROID_LIBRARY, output / "licenses" / "android" / abi)
+                for abi, triple in ANDROID_SLICES.items()]
+    if only == "linux-x64-cli":
+        t = next(item for item in TARGETS if item["rid"] == "linux-x64")
+        return [("cli", t["target"], "default", t["exe"], output / "licenses" / "native" / "linux-x64" / "cli")]
+    check(only == "all", f"未対応の生成対象: {only}")
+
+    configs = []
+    for t in TARGETS:
+        for kind in MANIFESTS:
+            configs.append((kind, t["target"], "default", t["library" if kind == "abi" else "exe"],
+                            output / "licenses" / "native" / t["rid"] / kind))
+    for module in MODULES:
+        configs.append(("abi", WASM, module, wasm_name(module),
+                        output / "licenses" / "wasm" / ("abi" if module == "default" else module)))
+    for identifier, triple in SWIFT_SLICES.items():
+        configs.append(("abi", triple, "default", SWIFT_LIBRARY, output / "licenses" / "swift" / identifier))
+    if include_android:
+        for abi, triple in ANDROID_SLICES.items():
+            configs.append(("abi", triple, "default", ANDROID_LIBRARY, output / "licenses" / "android" / abi))
+    return configs
+
+
+def generate(output, tool, *, include_android=False, only="all"):
     check(raw_command([tool, "cyclonedx", "--version"], ROOT).decode().strip() == f"cargo-cyclonedx-cyclonedx {CDX_VERSION}",
           "cargo-cyclonedx の版が違う")
     revision = source_revision()
@@ -230,19 +256,7 @@ def generate(output, tool, *, include_android=False):
         copy_workspace(stage)
         lock = (ROOT / "Cargo.lock").read_bytes()
         env = {**os.environ, "SOURCE_DATE_EPOCH": epoch, "CARGO_NET_OFFLINE": "true"}
-        configs = []
-        for t in TARGETS:
-            for kind in MANIFESTS:
-                configs.append((kind, t["target"], "default", t["library" if kind == "abi" else "exe"],
-                                output / "licenses" / "native" / t["rid"] / kind))
-        for module in MODULES:
-            configs.append(("abi", WASM, module, wasm_name(module),
-                            output / "licenses" / "wasm" / ("abi" if module == "default" else module)))
-        for identifier, triple in SWIFT_SLICES.items():
-            configs.append(("abi", triple, "default", SWIFT_LIBRARY, output / "licenses" / "swift" / identifier))
-        if include_android:
-            for abi, triple in ANDROID_SLICES.items():
-                configs.append(("abi", triple, "default", ANDROID_LIBRARY, output / "licenses" / "android" / abi))
+        configs = planned_configs(output, only=only, include_android=include_android)
         for kind, target, module, artifact, directory in configs:
             manifest = MANIFESTS[kind]
             package = "zumen-" + kind
@@ -360,5 +374,6 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--cargo-cyclonedx", default="cargo-cyclonedx")
     parser.add_argument("--android", action="store_true", help="Android（arm64-v8a・x86_64）用の SBOM も生成する")
+    parser.add_argument("--only", choices=SCOPES, default="all", help="一部の検証対象だけを生成する")
     args = parser.parse_args()
-    generate(args.output.resolve(), args.cargo_cyclonedx, include_android=args.android)
+    generate(args.output.resolve(), args.cargo_cyclonedx, include_android=args.android, only=args.only)

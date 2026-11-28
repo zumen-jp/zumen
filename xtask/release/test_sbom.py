@@ -125,3 +125,22 @@ class SbomTests(unittest.TestCase):
                 with patch("sbom.raw_command", return_value=sbom.encode({"format": 1, "packages": mutated})):
                     with self.assertRaises(ValueError):
                         sbom.verify(binary, shipped, shipped)
+
+    def test_scoped_license_and_sbom_plans_match(self):
+        import licenses
+
+        root = Path("/tmp/out")
+        android_lic = licenses.planned_targets(root, only="android")
+        android_sbom = sbom.planned_configs(root, only="android")
+        self.assertEqual(len(android_lic), 2)
+        self.assertEqual([(k, t, m, d) for k, t, m, _, d in android_sbom], android_lic)
+
+        cli_lic = licenses.planned_targets(root, only="linux-x64-cli")
+        cli_sbom = sbom.planned_configs(root, only="linux-x64-cli")
+        self.assertEqual(len(cli_lic), 1)
+        self.assertEqual(cli_lic[0][:3], ("cli", "x86_64-unknown-linux-gnu", "default"))
+        self.assertEqual([(k, t, m, d) for k, t, m, _, d in cli_sbom], cli_lic)
+
+        all_lic = licenses.planned_targets(root, only="all", include_android=True)
+        all_sbom = sbom.planned_configs(root, only="all", include_android=True)
+        self.assertEqual({(k, t, m, d) for k, t, m, _, d in all_sbom}, set(all_lic))

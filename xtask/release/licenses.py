@@ -153,28 +153,49 @@ def read_info(directory, package=None, target=None, module="default"):
     return info, content
 
 
+SCOPES = ("all", "android", "linux-x64-cli")
+
+
+def planned_targets(output, *, only="all", include_android=False):
+    """生成対象 (kind, target, module, directory) の一覧を返す。"""
+    if only == "android":
+        return [("abi", triple, "default", output / "licenses" / "android" / abi) for abi, triple in ANDROID_SLICES.items()]
+    if only == "linux-x64-cli":
+        target = next(t for t in TARGETS if t["rid"] == "linux-x64")
+        return [("cli", target["target"], "default", output / "licenses" / "native" / "linux-x64" / "cli")]
+    if only != "all":
+        raise ValueError(f"未対応の生成対象: {only}")
+
+    plan = []
+    wasm = output / "licenses" / "wasm" / "abi"
+    for module in MODULES:
+        directory = wasm if module == "default" else wasm.parent / module
+        plan.append(("abi", WASM, module, directory))
+    for target in TARGETS:
+        for kind in MANIFESTS:
+            plan.append((kind, target["target"], "default", output / "licenses" / "native" / target["rid"] / kind))
+    for identifier, triple in SWIFT_SLICES.items():
+        plan.append(("abi", triple, "default", output / "licenses" / "swift" / identifier))
+    if include_android:
+        for abi, triple in ANDROID_SLICES.items():
+            plan.append(("abi", triple, "default", output / "licenses" / "android" / abi))
+    return plan
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--cargo-about", default=shutil.which("cargo-about"))
     parser.add_argument("--android", action="store_true", help="Android（arm64-v8a・x86_64）用のライセンス本文も生成する")
+    parser.add_argument("--only", choices=SCOPES, default="all", help="一部の検証対象だけを生成する")
     args = parser.parse_args()
     if not args.cargo_about or run_about([args.cargo_about, "--version"]).stdout.strip() != ABOUT_VERSION:
         parser.error("cargo-about 0.9.2 を入れ、PATH か --cargo-about で指定する")
     output = args.output.resolve()
-    wasm = output / "licenses" / "wasm" / "abi"
-    for module in MODULES:
-        directory = wasm if module == "default" else wasm.parent / module
-        generate(args.cargo_about, "abi", WASM, directory, module)
-    shutil.copyfile(wasm / "THIRD_PARTY_LICENSES", output / "THIRD_PARTY_LICENSES")
-    for target in TARGETS:
-        for kind in MANIFESTS:
-            generate(args.cargo_about, kind, target["target"], output / "licenses" / "native" / target["rid"] / kind)
-    for identifier, triple in SWIFT_SLICES.items():
-        generate(args.cargo_about, "abi", triple, output / "licenses" / "swift" / identifier)
-    if args.android:
-        for abi, triple in ANDROID_SLICES.items():
-            generate(args.cargo_about, "abi", triple, output / "licenses" / "android" / abi)
+    for kind, target, module, directory in planned_targets(output, only=args.only, include_android=args.android):
+        generate(args.cargo_about, kind, target, directory, module)
+    if args.only == "all":
+        shutil.copyfile(output / "licenses" / "wasm" / "abi" / "THIRD_PARTY_LICENSES", output / "THIRD_PARTY_LICENSES")
 
 
 if __name__ == "__main__":

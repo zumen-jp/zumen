@@ -143,5 +143,39 @@ class CPackageTests(unittest.TestCase):
                 c_package.verify_c_archive(archive, target, package.VERSION, library, abi_notice, abi_bom)
 
 
+    def test_pack_local_c_archive_generates_cmake_layout_without_sbom(self):
+        for rid in ("linux-x64", "osx-arm64", "win-x64"):
+            target = package.target_for(rid)
+            with self.subTest(rid=rid), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                lib_path = root / target["library"]
+                lib_path.write_bytes(b"synthetic abi binary")
+                implib_path = None
+                if rid.startswith("win-"):
+                    implib_path = root / (target["library"] + ".lib")
+                    implib_path.write_bytes(b"synthetic implib")
+                archive = c_package.pack_local_c_archive(rid, lib_path, root / "out", implib_path=implib_path)
+                entries = package.read_archive(archive)
+                stem = f"zumen-c-{package.VERSION}-{rid}"
+                for header in c_package.HEADERS:
+                    self.assertIn(f"{stem}/include/{header}", entries)
+                self.assertIn(f"{stem}/lib/cmake/Zumen/ZumenConfig.cmake", entries)
+                self.assertIn(f"{stem}/lib/cmake/Zumen/ZumenConfigVersion.cmake", entries)
+                self.assertIn(f"{stem}/lib/pkgconfig/zumen.pc", entries)
+                if rid.startswith("win-"):
+                    self.assertIn(f"{stem}/bin/{target['library']}", entries)
+                    self.assertIn(f"{stem}/lib/{target['library']}.lib", entries)
+                    self.assertIn(f"{stem}/lib/zumen_abi1.def", entries)
+                else:
+                    self.assertIn(f"{stem}/lib/{target['library']}", entries)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            lib_path = root / "zumen_abi1.dll"
+            lib_path.write_bytes(b"synthetic dll")
+            with self.assertRaisesRegex(ValueError, "インポートライブラリ"):
+                c_package.pack_local_c_archive("win-x64", lib_path, root / "out")
+
+
 if __name__ == "__main__":
     unittest.main()

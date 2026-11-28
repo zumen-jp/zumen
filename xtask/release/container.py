@@ -6,17 +6,21 @@ import http.client
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
+import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
 import sbom
-from licenses import ROOT
+from build import read_receipt
+from licenses import ROOT, read_info
 from linux_abi import verify_linux
-from package import OWN_LICENSES, VERSION, read_archive, require, target_for
+from package import OWN_LICENSES, VERSION, read_archive, require, target_for, write_archive
 
 CONTAINERFILE = ROOT / "bindings/cli/Containerfile"
 ARCH_TO_RID = {"amd64": "linux-x64", "arm64": "linux-arm64"}
@@ -239,7 +243,58 @@ def check_http_endpoint(base_url):
         rpc("session_close", {"session": session})
 
 
-def verify_image(image, *, runtime="docker", port=24189):
+def package_cli_archive(rid, built, licenses_dir, output, *, version=VERSION, source_root=ROOT):
+    """単一対象（linux-x64 など）の CLI バイナリ・ライセンス・SBOM を検証して CLI アーカイブを作る。"""
+    target = target_for(rid)
+    notice_root = Path(licenses_dir) / "licenses" / "native" / rid / "cli"
+    cli_info, cli_notice = read_info(notice_root, "zumen-cli", target["target"])
+    executable = (Path(built) / target["exe"]).read_bytes()
+    verify_linux(executable, target)
+    read_receipt(Path(built), notice_root, cli_info, target["exe"], executable)
+    cli_name = target["exe"] + ".cdx.json"
+    cli_bom = sbom.bind(notice_root, cli_info, target["exe"], executable)
+    own = {name: (source_root / name).read_bytes() for name in OWN_LICENSES}
+    stem = f"zumen-{version}-{rid}"
+    files = {f"{stem}/{filename}": content for filename, content in {
+        **own,
+        "README.md": (source_root / "README.md").read_bytes(),
+        target["exe"]: executable,
+        "THIRD_PARTY_LICENSES": cli_notice,
+        cli_name: cli_bom,
+    }.items()}
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+    archive = output / (stem + (".zip" if rid.startswith("win-") else ".tar.gz"))
+    write_archive(archive, files, f"{stem}/{target['exe']}")
+    packed = read_archive(archive)
+    require(packed == files, "CLI のアーカイブの中身が元のファイルと違う")
+    sbom.verify(packed[f"{stem}/{target['exe']}"], packed[f"{stem}/{cli_name}"], cli_bom)
+    return archive
+
+
+def run_http_conformance(base_url, *, node=None, source_root=ROOT):
+    """起動済みの HTTP サーバーに対し bindings/conformance/cli.mjs http を流して全ハッシュを照合する。"""
+    parsed = urlparse(base_url)
+    require(parsed.scheme == "http" and parsed.hostname is not None, f"http:// の URL を指定する: {base_url}")
+    require(os.name != "nt", "起動済みコンテナーへの HTTP 適合テスト中継は POSIX 環境で実行する")
+    node_exe = node or shutil.which("node")
+    require(node_exe is not None, "node が見つからない")
+    cli_mjs = Path(source_root) / "bindings/conformance/cli.mjs"
+    require(cli_mjs.is_file(), f"適合テストのスクリプトが見つからない: {cli_mjs}")
+    with tempfile.TemporaryDirectory(prefix="zumen-http-conformance-") as temporary:
+        shim = Path(temporary) / "zumen-http-shim.sh"
+        py_cmd = shlex.quote(sys.executable)
+        url_arg = shlex.quote(base_url)
+        shim.write_text(
+            "#!/bin/sh\n"
+            f"exec {py_cmd} -c 'import sys, time; print(sys.argv[1], flush=True); time.sleep(3600)' {url_arg}\n",
+            encoding="utf-8",
+        )
+        shim.chmod(0o755)
+        subprocess.run([node_exe, str(cli_mjs), "http", str(shim)], cwd=source_root, check=True)
+
+
+def verify_image(image, *, runtime="docker", port=24189, conformance=False, node=None, source_root=ROOT):
     exe = shutil.which(runtime)
     require(exe is not None, f"コンテナーランタイムが見つからない: {runtime}")
     user = subprocess.check_output(
@@ -257,14 +312,22 @@ def verify_image(image, *, runtime="docker", port=24189):
         base_url = f"http://127.0.0.1:{port}"
         deadline = time.monotonic() + 15.0
         last_error = None
+        ready = False
         while time.monotonic() < deadline:
             try:
                 check_http_endpoint(base_url)
-                return
+                ready = True
+                break
             except Exception as exc:
                 last_error = exc
                 time.sleep(0.25)
-        raise ValueError(f"コンテナーの HTTP 疎通確認に失敗した: {last_error}")
+        if not ready:
+            logs = subprocess.run([exe, "logs", container_id], capture_output=True, text=True, check=False)
+            detail = (logs.stdout + logs.stderr).strip()
+            suffix = f"\nコンテナーログ:\n{detail}" if detail else ""
+            raise ValueError(f"コンテナーの HTTP 疎通確認に失敗した: {last_error}{suffix}")
+        if conformance:
+            run_http_conformance(base_url, node=node, source_root=source_root)
     finally:
         subprocess.run([exe, "rm", "-f", container_id], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
@@ -274,6 +337,13 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     lint_cmd = commands.add_parser("lint")
     lint_cmd.add_argument("--containerfile", type=Path, default=CONTAINERFILE)
+
+    pack_cli_cmd = commands.add_parser("package-cli")
+    pack_cli_cmd.add_argument("--rid", choices=tuple(ARCH_TO_RID.values()), required=True)
+    pack_cli_cmd.add_argument("--built", type=Path, required=True)
+    pack_cli_cmd.add_argument("--licenses", type=Path, required=True)
+    pack_cli_cmd.add_argument("--out", type=Path, required=True)
+    pack_cli_cmd.add_argument("--version", default=VERSION)
 
     stage_cmd = commands.add_parser("stage")
     stage_cmd.add_argument("--artifacts", type=Path, required=True)
@@ -288,11 +358,19 @@ def main():
     img_cmd.add_argument("image")
     img_cmd.add_argument("--runtime", default="docker")
     img_cmd.add_argument("--port", type=int, default=24189)
+    img_cmd.add_argument("--conformance", action="store_true",
+                         help="起動中のコンテナーに対し bindings/conformance/cli.mjs http も流す")
+    img_cmd.add_argument("--node")
 
     args = parser.parse_args()
     if args.command == "lint":
         info = lint_containerfile(args.containerfile)
         print(f"Containerfile を確認した（USER {info['user']}、COPY {info['copies']} 件）")
+    elif args.command == "package-cli":
+        archive = package_cli_archive(
+            args.rid, args.built.resolve(), args.licenses.resolve(), args.out.resolve(), version=args.version
+        )
+        print(f"{args.rid}: {archive.name} を梱包・検証した")
     elif args.command == "stage":
         arches = tuple(args.arch) if args.arch else tuple(ARCH_TO_RID)
         summary = stage_context(args.artifacts.resolve(), args.out.resolve(), arches=arches, version=args.version)
@@ -301,8 +379,10 @@ def main():
         check_http_endpoint(args.url)
         print(f"{args.url}: HTTP JSON-RPC の疎通と Origin 拒否を確認した")
     else:
-        verify_image(args.image, runtime=args.runtime, port=args.port)
-        print(f"{args.image}: 非 root 実行・read-only ルート・HTTP 疎通を確認した")
+        verify_image(args.image, runtime=args.runtime, port=args.port,
+                     conformance=args.conformance, node=args.node)
+        suffix = "・HTTP 適合テスト" if args.conformance else ""
+        print(f"{args.image}: 非 root 実行・read-only ルート・HTTP 疎通{suffix}を確認した")
 
 
 if __name__ == "__main__":

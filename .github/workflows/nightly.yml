@@ -716,15 +716,18 @@ jobs:
           java -cp "target/java${{ matrix.separator }}target/jna/jna.jar" dev.zumen.Conformance "target/debug/${{ matrix.library }}"
 
   android:
-    name: Java のラッパーで適合テスト（Android のエミュレーター、API 31）
-    # Kotlin（Android）は、Java のラッパーを使う。下限の Android 12（API 31）で流す（docs/support.md、決定 0224）
+    name: Java のラッパーと Android AAR の適合テスト（Android のエミュレーター、API 31）
+    # Kotlin（Android）は、Java のラッパーと Android AAR を使う。下限の Android 12（API 31）で流す（docs/support.md、決定 0224、#958）
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: rust-toolchain.toml のバージョンの Rust と、エミュレーターの target を入れる
+      - name: rust-toolchain.toml のバージョンの Rust と、Android 2 ABI の target を入れる
         run: |
           rustup toolchain install
-          rustup target add x86_64-linux-android
+          rustup target add aarch64-linux-android x86_64-linux-android
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
       - name: Java 21 を入れる
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
@@ -735,26 +738,42 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: ネイティブのライブラリを、NDK で API 31 に向けて作る
+      - name: 依存の埋込・ライセンス・SBOM の検証ツールを入れる
+        run: |
+          cargo install --locked cargo-auditable@0.7.7 rust-audit-info@0.5.4
+          cargo install --locked cargo-about@0.9.2 --features cli
+          cargo install --locked cargo-cyclonedx@0.5.9
+      - name: ネイティブのライブラリを、NDK で API 31（arm64-v8a・x86_64）に向けて作る
         run: |
           bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android31-clang"
+          export CC_aarch64_linux_android="$bin/aarch64-linux-android31-clang"
+          export AR_aarch64_linux_android="$bin/llvm-ar"
           export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$bin/x86_64-linux-android31-clang"
           export CC_x86_64_linux_android="$bin/x86_64-linux-android31-clang"
           export AR_x86_64_linux_android="$bin/llvm-ar"
-          cargo build --package zumen-abi --locked --release --target x86_64-linux-android
+          cargo auditable build --manifest-path crates/zumen-abi/Cargo.toml --locked --release --target aarch64-linux-android
+          cargo auditable build --manifest-path crates/zumen-abi/Cargo.toml --locked --release --target x86_64-linux-android
       - name: JNA を Maven Central から取り、SHA-256 を確かめる
         run: sh bindings/java/fetch-jna.sh target/jna
-      - name: ラッパーとテストをクラスにし、d8 で JNA の aar のクラスと一緒に dex にする
+      - name: classes.jar・ライセンス・SBOM をまとめ、Android AAR を組み立てて検証する（#958）
         run: |
-          mkdir -p target/android target/java
-          javac --release 17 -encoding UTF-8 -cp target/jna/jna.jar -d target/java bindings/java/src/main/java/dev/zumen/*.java bindings/java/src/test/java/dev/zumen/*.java
-          (cd target/java && jar cf ../zumen.jar dev)
-          unzip -p target/jna/jna.aar classes.jar > target/jna/jna-android.jar
-          unzip -p target/jna/jna.aar jni/x86_64/libjnidispatch.so > target/android/libjnidispatch.so
-          cp target/x86_64-linux-android/release/libzumen_abi1.so target/android/
-          d8="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)d8"
-          "$d8" --release --min-api 31 --output target/android/classes.zip target/zumen.jar target/jna/jna-android.jar
-      - name: エミュレーターの中でラッパーを通しても、ネイティブと同じハッシュの一覧になることを確かめる（決定 0224）
+          mkdir -p target/android-classes target/android-jni/arm64-v8a target/android-jni/x86_64
+          javac --release 17 -encoding UTF-8 -cp target/jna/jna.jar -d target/android-classes bindings/java/src/main/java/dev/zumen/*.java
+          (cd target/android-classes && jar cf ../zumen-classes.jar dev)
+          cp target/aarch64-linux-android/release/libzumen_abi1.so target/android-jni/arm64-v8a/libzumen_abi1.so
+          cp target/x86_64-linux-android/release/libzumen_abi1.so target/android-jni/x86_64/libzumen_abi1.so
+          python xtask/release/licenses.py --output "$RUNNER_TEMP/android-licenses" --only android
+          python xtask/release/sbom.py --output "$RUNNER_TEMP/android-licenses" --only android
+          python xtask/release/android_aar.py package \
+            --classes-jar target/zumen-classes.jar \
+            --jni target/android-jni \
+            --licenses "$RUNNER_TEMP/android-licenses" \
+            --out target/android-aar
+          set -- target/android-aar/zumen-android-*.aar
+          test "$#" -eq 1
+          python xtask/release/android_aar.py verify "$1"
+      - name: エミュレーターの中で AAR のラッパーとネイティブを通しても、同じハッシュの一覧になることを確かめる（決定 0224・#958）
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 31
@@ -762,7 +781,202 @@ jobs:
           target: default
           disable-animations: true
           emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect
-          script: sh bindings/java/android/run.sh target/android
+          script: |
+            set -eu
+            set -- target/android-aar/zumen-android-*.aar
+            test "$#" -eq 1
+            sh bindings/java/android/run-aar.sh "$1"
+
+  container-cli:
+    name: CLI コンテナー用の Linux x64 バイナリを作る
+    # manylinux_2_34（glibc 2.34）で cargo-auditable の CLI を作り、distroless 実行と SBOM 照合へ渡す（#958・決定 0014・0269）
+    runs-on: ubuntu-24.04
+    container: quay.io/pypa/manylinux_2_34_x86_64@sha256:eaf34dc7cfdff5db7109a92c87b4f797b8bbd1f9ed8da48c02c4025b6ea76650
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: linux-tools
+        name: manylinux の Python と、固定した Rust のバージョンを選ぶ
+        run: |
+          taskGitConfigCount=${GIT_CONFIG_COUNT:-0}
+          echo "GIT_CONFIG_KEY_$taskGitConfigCount=safe.directory" >> "$GITHUB_ENV"
+          echo "GIT_CONFIG_VALUE_$taskGitConfigCount=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          echo "GIT_CONFIG_COUNT=$((taskGitConfigCount + 1))" >> "$GITHUB_ENV"
+          echo /opt/python/cp314-cp314/bin >> "$GITHUB_PATH"
+          /opt/python/cp314-cp314/bin/python -c 'import tomllib; print("toolchain=" + tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])' >> "$GITHUB_OUTPUT"
+      - name: manylinux の Git が作業フォルダーを読めることを確かめる
+        run: |
+          git --version
+          test "$(git rev-parse --show-toplevel)" = "$GITHUB_WORKSPACE"
+          git --no-optional-locks status --porcelain --untracked-files=no
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: ${{ steps.linux-tools.outputs.toolchain }}
+          targets: x86_64-unknown-linux-gnu
+      - name: 依存を埋め込むツールを入れる
+        run: cargo install --locked cargo-auditable@0.7.7
+      - name: glibc 2.34 でリリース用の CLI をビルドし、下限と依存グラフを記録する
+        run: python xtask/release/build.py --rid linux-x64 --only cli --out built
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-container-cli
+          path: built
+          retention-days: 1
+          if-no-files-found: error
+
+  container:
+    name: CLI コンテナーと軽量 CLI の適合テスト
+    # Containerfile のビルド・非 root read-only 実行・serve --http 全適合テストと、軽量 CLI の serve --stdio を確かめる（#958）
+    needs: container-cli
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: rust-toolchain.toml のバージョンの Rust を入れる
+        run: rustup toolchain install
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nightly-container-cli
+          path: ${{ runner.temp }}/built
+      - name: HTTP と MCP を外した軽量 CLI をビルドし、serve --stdio の適合テストと機能除外を確かめる
+        run: |
+          cargo build --release --locked -p zumen-cli --no-default-features
+          node bindings/conformance/cli.mjs stdio target/release/zumen
+          set +e
+          target/release/zumen serve --http >/dev/null 2>&1
+          http_rc=$?
+          target/release/zumen mcp >/dev/null 2>&1
+          mcp_rc=$?
+          set -e
+          test "$http_rc" -eq 64
+          test "$mcp_rc" -eq 64
+      - name: Linux x64 の CLI 用ライセンス本文・SBOM を作り、CLI アーカイブとコンテナー定義を検証する
+        run: |
+          cargo install --locked cargo-about@0.9.2 --features cli
+          cargo install --locked cargo-cyclonedx@0.5.9
+          cargo install --locked rust-audit-info@0.5.4
+          python xtask/release/licenses.py --output "$RUNNER_TEMP/licenses" --only linux-x64-cli
+          python xtask/release/sbom.py --output "$RUNNER_TEMP/licenses" --only linux-x64-cli
+          python xtask/release/container.py package-cli \
+            --rid linux-x64 \
+            --built "$RUNNER_TEMP/built" \
+            --licenses "$RUNNER_TEMP/licenses" \
+            --out "$RUNNER_TEMP/artifacts"
+          python xtask/release/container.py lint
+          python xtask/release/container.py stage \
+            --artifacts "$RUNNER_TEMP/artifacts" \
+            --out "$RUNNER_TEMP/container-context" \
+            --arch amd64
+      - name: 最小コンテナーをビルドし、非 root・read-only・serve --http の全適合テストを通す
+        env:
+          DOCKER_BUILDKIT: '1'
+        run: |
+          version=$(python -c 'import sys; sys.path.insert(0, "xtask/release"); import package; print(package.VERSION)')
+          epoch=$(git show -s --format=%ct HEAD)
+          created=$(date -u -d "@$epoch" +%Y-%m-%dT%H:%M:%SZ)
+          docker build --platform linux/amd64 \
+            --build-arg "TARGETARCH=amd64" \
+            --build-arg "ZUMEN_VERSION=$version" \
+            --build-arg "ZUMEN_REVISION=$GITHUB_SHA" \
+            --build-arg "ZUMEN_CREATED=$created" \
+            --build-arg "SOURCE_DATE_EPOCH=$epoch" \
+            -f "$RUNNER_TEMP/container-context/Containerfile" \
+            -t zumen-ci:local \
+            "$RUNNER_TEMP/container-context"
+          python xtask/release/container.py verify-image zumen-ci:local --conformance
+
+  cmake-recipes:
+    name: CMake と配布レシピの検証（${{ matrix.name }}）
+    # C/C++ CMake 外部プロジェクトと vcpkg・Conan・conda-forge・Pyodide レシピの動作を確かめる（#958・#959）
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x64
+            os: ubuntu-latest
+            rid: linux-x64
+            library: libzumen_abi1.so
+            implib: ''
+          - name: macOS arm64
+            os: macos-latest
+            rid: osx-arm64
+            library: libzumen_abi1.dylib
+            implib: ''
+          - name: Windows x64
+            os: windows-latest
+            rid: win-x64
+            library: zumen_abi1.dll
+            implib: zumen_abi1.dll.lib
+    runs-on: ${{ matrix.os }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: rust-toolchain.toml のバージョンの Rust を入れる
+        run: rustup toolchain install
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: runner.os == 'Linux'
+        with:
+          node-version: 24
+      - name: C ABI 共有ライブラリをリリース構成でビルドする
+        run: cargo build --release --locked -p zumen-abi
+      - name: C/C++ アーカイブの CMake 外部プロジェクト（C11・C++17 リンクと適合ハッシュ）を確かめる
+        run: |
+          implib_args=()
+          if [ -n "${{ matrix.implib }}" ]; then
+            implib_args=(--implib "target/release/${{ matrix.implib }}")
+          fi
+          python xtask/release/c_package.py pack-local \
+            --rid "${{ matrix.rid }}" \
+            --library "target/release/${{ matrix.library }}" \
+            ${implib_args[@]+"${implib_args[@]}"} \
+            --out "$RUNNER_TEMP/c-package"
+          archive=$(python -c 'import pathlib, sys; items = sorted(pathlib.Path(sys.argv[1]).glob("zumen-c-*")); assert len(items) == 1, items; sys.stdout.buffer.write(items[0].as_posix().encode("utf-8"))' "$RUNNER_TEMP/c-package")
+          python xtask/release/c_package.py verify-cmake "$archive"
+      - name: vcpkg・Conan・conda-forge の配布レシピを生成し、CMake リンクと適合テストを通す
+        run: |
+          implib_args=()
+          if [ -n "${{ matrix.implib }}" ]; then
+            implib_args=(--implib "target/release/${{ matrix.implib }}")
+          fi
+          git archive --format=tar.gz -o "$RUNNER_TEMP/source.tar.gz" HEAD
+
+          python xtask/release/vcpkg.py generate --source-archive "$RUNNER_TEMP/source.tar.gz" --out "$RUNNER_TEMP/vcpkg"
+          python xtask/release/vcpkg.py verify "$RUNNER_TEMP/vcpkg/ports/zumen"
+          python xtask/release/vcpkg.py verify-cmake "$RUNNER_TEMP/vcpkg/ports/zumen" \
+            --rid "${{ matrix.rid }}" --library "target/release/${{ matrix.library }}" ${implib_args[@]+"${implib_args[@]}"}
+
+          python xtask/release/conan.py generate --source-archive "$RUNNER_TEMP/source.tar.gz" --out "$RUNNER_TEMP/conan"
+          python xtask/release/conan.py verify "$RUNNER_TEMP/conan/recipes/zumen"
+          python xtask/release/conan.py verify-cmake "$RUNNER_TEMP/conan/recipes/zumen" \
+            --rid "${{ matrix.rid }}" --library "target/release/${{ matrix.library }}" ${implib_args[@]+"${implib_args[@]}"}
+
+          python xtask/release/conda_forge.py generate --source-archive "$RUNNER_TEMP/source.tar.gz" --format all --out "$RUNNER_TEMP/conda-forge"
+          python xtask/release/conda_forge.py verify "$RUNNER_TEMP/conda-forge/rattler/recipes/zumen"
+          python xtask/release/conda_forge.py verify "$RUNNER_TEMP/conda-forge/conda-build/recipes/zumen"
+          python xtask/release/conda_forge.py verify-local "$RUNNER_TEMP/conda-forge/rattler/recipes/zumen" \
+            --prebuilt-library "target/release/${{ matrix.library }}" --conformance
+          python xtask/release/conda_forge.py verify-local "$RUNNER_TEMP/conda-forge/conda-build/recipes/zumen" \
+            --prebuilt-library "target/release/${{ matrix.library }}" --conformance
+      - name: Pyodide 用の純 Python wheel と wasm 橋渡しの適合ハッシュを確かめる
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --package zumen-abi --target wasm32-unknown-unknown --release --locked
+          python xtask/release/pyodide.py build-wheel --out "$RUNNER_TEMP/pyodide-wheels"
+          wheel=$(python -c 'import pathlib, sys; items = sorted(pathlib.Path(sys.argv[1]).glob("zumen_pyodide-*.whl")); assert len(items) == 1, items; sys.stdout.buffer.write(items[0].as_posix().encode("utf-8"))' "$RUNNER_TEMP/pyodide-wheels")
+          python xtask/release/pyodide.py verify-wheel "$wheel"
+          python xtask/release/pyodide.py verify-wasm target/wasm32-unknown-unknown/release/zumen_abi1.wasm
+
   swift:
     name: Swift のラッパーで適合テスト（macOS と iOS のシミュレーター）
     # 決定 0225。下限は iOS 17・macOS 14（docs/support.md）

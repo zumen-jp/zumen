@@ -153,5 +153,63 @@ class ContainerTests(unittest.TestCase):
             server.server_close()
 
 
+    def test_package_cli_archive_produces_stageable_linux_archive(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            target = package.target_for("linux-x64")
+            binary = elf_fixture(("GLIBC_2.34",), 62, executable=True)
+            built = root / "built"
+            built.mkdir()
+            (built / target["exe"]).write_bytes(binary)
+            notice_dir = root / "licenses" / "native" / "linux-x64" / "cli"
+            notice(notice_dir, "cli", target["target"])
+            ref = sbom.bom_ref("local", "zumen-cli", package.VERSION)
+            receipt = {
+                "package": "zumen-cli",
+                "target": target["target"],
+                "features": "default",
+                "artifact": target["exe"],
+                "sha256": sbom.digest(binary),
+                "commit": "fixture",
+                "lock": "fixture",
+                "compiled": [ref],
+                "root": ref,
+                "tree": {ref: ["runtime", []]},
+            }
+            (built / (target["exe"] + ".build.json")).write_bytes(sbom.encode(receipt))
+            with patch("sbom.extracted_graph", return_value=(ref, {ref: ("runtime", set())})):
+                archive = container.package_cli_archive("linux-x64", built, root, root / "artifacts")
+                self.assertEqual(archive.name, f"zumen-{package.VERSION}-linux-x64.tar.gz")
+                summary = container.stage_context(root / "artifacts", root / "context", arches=("amd64",))
+            self.assertEqual(set(summary), {"amd64"})
+            self.assertTrue((root / "context" / "linux" / "amd64" / "zumen").is_file())
+
+    def test_verify_image_runs_conformance_when_requested_and_cleans_up(self):
+        calls = []
+
+        def fake_check_output(cmd, **kwargs):
+            calls.append(cmd)
+            if "inspect" in cmd:
+                return "65532:65532\n"
+            if "run" in cmd:
+                return "cid-123\n"
+            raise AssertionError(cmd)
+
+        def fake_run(cmd, **kwargs):
+            calls.append(cmd)
+            return None
+
+        with patch("shutil.which", return_value="/usr/bin/docker"), \
+                patch("subprocess.check_output", side_effect=fake_check_output), \
+                patch("subprocess.run", side_effect=fake_run), \
+                patch("container.check_http_endpoint") as mock_http, \
+                patch("container.run_http_conformance") as mock_conf:
+            container.verify_image("zumen-ci:local", port=24190, conformance=True)
+
+        mock_http.assert_called_once_with("http://127.0.0.1:24190")
+        mock_conf.assert_called_once_with("http://127.0.0.1:24190", node=None, source_root=licenses.ROOT)
+        self.assertTrue(any(cmd[-2:] == ["-f", "cid-123"] for cmd in calls))
+
+
 if __name__ == "__main__":
     unittest.main()

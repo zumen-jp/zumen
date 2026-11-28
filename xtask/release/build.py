@@ -136,12 +136,18 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rid", choices=["wasm", *(t["rid"] for t in TARGETS)], required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--only", choices=("all", "abi", "cli"), default="all")
     args = parser.parse_args()
     if args.rid == "wasm":
+        if args.only == "cli":
+            parser.error("wasm に --only cli は指定できない")
         for module in MODULES:
             build("abi", WASM, module, "zumen_abi1.wasm", wasm_name(module), args.out)
     else:
         target = next(t for t in TARGETS if t["rid"] == args.rid)
         verify_environment(target)
-        for kind, filename in (("abi", target["library"]), ("cli", target["exe"])):
+        kinds = (("abi", target["library"]), ("cli", target["exe"]))
+        if args.only != "all":
+            kinds = tuple(item for item in kinds if item[0] == args.only)
+        for kind, filename in kinds:
             build(kind, target["target"], "default", filename, filename, args.out)

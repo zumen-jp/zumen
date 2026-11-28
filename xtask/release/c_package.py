@@ -285,6 +285,47 @@ def package_c(rid, built, licenses, output, *, version=VERSION, source_root=ROOT
                                  source_root=source_root)
 
 
+def pack_local_c_archive(rid, library_path, output, *, implib_path=None, version=VERSION, source_root=ROOT):
+    """非公開のローカル・CI 検証向けに、ビルド済み共有ライブラリから C/C++ アーカイブを組む。
+
+    リリース用の `package_c` と同じ CMake 設定・pkg-config・ヘッダー配置を生成し、`verify-cmake` へ渡せる。
+    """
+    target = target_for(rid)
+    library = Path(library_path).read_bytes()
+    c_dir = source_root / "bindings/c"
+    include_dir = c_dir / "include"
+    inner = {name: (source_root / name).read_bytes() for name in OWN_LICENSES}
+    inner["README.md"] = (c_dir / "README.md").read_bytes()
+    for header in HEADERS:
+        inner[f"include/{header}"] = (include_dir / header).read_bytes()
+    lib_name = target["library"]
+    if rid.startswith("win-"):
+        require(implib_path is not None and Path(implib_path).is_file(),
+                "Windows の C/C++ 検証アーカイブにはインポートライブラリ（.dll.lib）が必要")
+        inner[f"bin/{lib_name}"] = library
+        inner[f"lib/{lib_name}.lib"] = Path(implib_path).read_bytes()
+        inner["lib/zumen_abi1.def"] = render_def(lib_name, exported_symbols(inner["include/zumen.h"]))
+    else:
+        inner[f"lib/{lib_name}"] = library
+    inner["lib/cmake/Zumen/ZumenConfig.cmake"] = render_cmake_config(target, version)
+    inner["lib/cmake/Zumen/ZumenConfigVersion.cmake"] = render_cmake_config_version(version)
+    inner["lib/pkgconfig/zumen.pc"] = render_pkgconfig(target, version)
+
+    stem = f"zumen-c-{version}-{rid}"
+    contents = {f"{stem}/{name}": content for name, content in inner.items()}
+    output.mkdir(parents=True, exist_ok=True)
+    archive = output / (stem + (".zip" if rid.startswith("win-") else ".tar.gz"))
+    write_archive(archive, contents, None)
+    packed = read_archive(archive)
+    require(packed == contents, "ローカル検証用 C/C++ アーカイブの中身が予定と違う")
+    config_text = packed[f"{stem}/lib/cmake/Zumen/ZumenConfig.cmake"].decode("utf-8")
+    require("Zumen::zumen" in config_text and "Zumen::cpp" in config_text, "ZumenConfig.cmake のターゲット定義が不足している")
+    require("CMAKE_CURRENT_LIST_DIR" in config_text, "ZumenConfig.cmake が相対配置でない")
+    pc_text = packed[f"{stem}/lib/pkgconfig/zumen.pc"].decode("utf-8")
+    require("${pcfiledir}/../.." in pc_text and f"Version: {version}" in pc_text, "zumen.pc の内容が不正")
+    return archive
+
+
 def find_built_executable(build_dir, name):
     suffix = ".exe" if os.name == "nt" else ""
     candidates = [
@@ -323,6 +364,41 @@ def verify_cmake_consumer(archive_path, *, expected_version=VERSION, cmake=None,
         for binary in ("zumen_c_consumer", "zumen_cpp_consumer"):
             exe = find_built_executable(build_dir, binary)
             subprocess.run([str(exe)], check=True)
+
+        # 代表操作・適合ハッシュ照合（find_package(Zumen CONFIG REQUIRED) 経由）
+        import conan
+
+        conf_src = stage / "conformance-check"
+        (conf_src / "src").mkdir(parents=True)
+        (conf_src / "CMakeLists.txt").write_text(conan.render_test_package_cmake(), encoding="utf-8")
+        (conf_src / "src" / "example.c").write_text(conan.render_test_package_example_c(), encoding="utf-8")
+        (conf_src / "src" / "example.cpp").write_text(
+            conan.render_test_package_example_cpp(source_root=source_root), encoding="utf-8"
+        )
+        conf_build = stage / "build-conformance"
+        subprocess.run(
+            [cmake_exe, "-S", str(conf_src), "-B", str(conf_build), f"-DCMAKE_PREFIX_PATH={prefix}"],
+            check=True,
+        )
+        subprocess.run([cmake_exe, "--build", str(conf_build), "--config", "Release"], check=True)
+        for binary in ("example_c", "example"):
+            exe = find_built_executable(conf_build, binary)
+            subprocess.run([str(exe)], check=True)
+
+        if os.name != "nt" and shutil.which("pkg-config"):
+            pc_env = {**os.environ, "PKG_CONFIG_PATH": str(prefix / "lib" / "pkgconfig")}
+            subprocess.run(
+                ["pkg-config", f"--exact-version={expected_version}", "zumen"],
+                env=pc_env,
+                check=True,
+            )
+            pc_flags = subprocess.check_output(
+                ["pkg-config", "--cflags", "--libs", "zumen"],
+                env=pc_env,
+                text=True,
+            )
+            require("-lzumen_abi1" in pc_flags and "include" in pc_flags, f"pkg-config の出力が不正: {pc_flags!r}")
+
         bad_build = stage / "build-wrong-version"
         wrong = subprocess.run(
             [cmake_exe, "-S", str(consumer_src), "-B", str(bad_build),
@@ -330,7 +406,7 @@ def verify_cmake_consumer(archive_path, *, expected_version=VERSION, cmake=None,
             capture_output=True, text=True, check=False,
         )
         require(wrong.returncode != 0, "互換のないバージョン要求を ZumenConfigVersion.cmake が拒まなかった")
-    print(f"{archive_path.name}: CMake find_package(Zumen {expected_version}) の C11・C++17 リンクと実行を確認した")
+    print(f"{archive_path.name}: CMake find_package(Zumen {expected_version}) の C11・C++17 リンク・適合ハッシュと実行を確認した")
 
 
 def main():
@@ -341,6 +417,12 @@ def main():
     pack.add_argument("--built", type=Path, required=True)
     pack.add_argument("--licenses", type=Path, required=True)
     pack.add_argument("--out", type=Path, required=True)
+    local_pack = commands.add_parser("pack-local")
+    local_pack.add_argument("--rid", required=True)
+    local_pack.add_argument("--library", type=Path, required=True)
+    local_pack.add_argument("--implib", type=Path)
+    local_pack.add_argument("--out", type=Path, required=True)
+    local_pack.add_argument("--version", default=VERSION)
     verify = commands.add_parser("verify-cmake")
     verify.add_argument("archive", type=Path)
     verify.add_argument("--version", default=VERSION)
@@ -349,6 +431,15 @@ def main():
     if args.command == "package":
         archive = package_c(args.rid, args.built.resolve(), args.licenses.resolve(), args.out.resolve())
         print(f"{args.rid}: {archive.name} を梱包・検証した")
+    elif args.command == "pack-local":
+        archive = pack_local_c_archive(
+            args.rid,
+            args.library.resolve(),
+            args.out.resolve(),
+            implib_path=args.implib.resolve() if args.implib else None,
+            version=args.version,
+        )
+        print(f"{args.rid}: {archive.name} をローカル検証用に組んだ")
     else:
         verify_cmake_consumer(args.archive.resolve(), expected_version=args.version, cmake=args.cmake)
 
