@@ -179,6 +179,7 @@ fn report_decode_error(error: Error, cx: &mut Cx<'_>) -> Error {
 pub(crate) type DwgSourceSpans = BTreeMap<u64, Range<usize>>;
 
 /// 保存と出所の位置計算へ渡す、1 回分の変更。
+#[cfg(any(feature = "drawing", test))]
 pub(crate) struct DwgFastStep<'a> {
     pub updated: &'a [UpdatedDwgRecord],
     pub removed: &'a BTreeSet<u64>,
@@ -191,6 +192,7 @@ pub(crate) struct DwgFastStep<'a> {
     pub point_size: Option<f64>,
 }
 
+#[cfg(any(feature = "drawing", test))]
 struct DwgMutation {
     changes: BTreeMap<usize, Vec<u8>>,
     removed: BTreeSet<usize>,
@@ -199,6 +201,7 @@ struct DwgMutation {
     values: header::Values,
 }
 
+#[cfg(any(feature = "drawing", test))]
 trait FastStepTarget {
     fn prepare_step(&self, _: &DwgFastStep<'_>, _: &mut Cx<'_>) -> Result<(), Error> {
         Ok(())
@@ -228,6 +231,7 @@ trait FastStepTarget {
     }
 }
 
+#[cfg(any(feature = "drawing", test))]
 impl FastStepTarget for DwgFile {
     fn entries(&self) -> &[Entry] {
         &self.entries
@@ -1492,6 +1496,7 @@ impl DwgSingle {
         Ok(true)
     }
 
+    #[cfg(any(feature = "drawing", test))]
     fn decode_record_in<E>(
         &self,
         file: &DwgFile,
@@ -2333,6 +2338,7 @@ impl DwgSingle {
     }
 
     /// 1 回の `apply` に相当する差分を `file` に確定させる（全体を書く保存で変更列を順に再現するのに使う）
+    #[cfg(any(feature = "drawing", test))]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn apply_fast_step(
         &self,
@@ -2356,6 +2362,7 @@ impl DwgSingle {
         self.apply_step_to(layout, step, tables, cx)
     }
 
+    #[cfg(any(feature = "drawing", test))]
     fn apply_step_to(
         &self,
         file: &mut impl FastStepTarget,

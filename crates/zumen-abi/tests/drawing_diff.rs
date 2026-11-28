@@ -1,4 +1,5 @@
 //! `drawing_diff` op の ABI 統合テスト（DXF・DWG・JWW・SXF 同形式・異形式、ページング、診断、予算・中断の原子性、#944）。
+#![cfg(feature = "drawing")]
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 use std::borrow::Cow;

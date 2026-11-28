@@ -1,10 +1,12 @@
 //! `tiles3d_export`（OGC 3D Tiles 1.1 タイルセット書き出し）の ABI 契約・全 5 種ソース・座標系検査・原子性の試験。
+#![cfg(any(feature = "bim", feature = "civil", feature = "pointcloud"))]
 #![allow(
+    dead_code,
     clippy::unwrap_used,
     clippy::panic,
     clippy::indexing_slicing,
     clippy::string_slice,
-    reason = "合成入力と公開サンプルの固定した期待値の検証"
+    reason = "合成入力と公開サンプルの固定した期待値の検証（分割モジュールの feature ごとに使う補助関数が異なる）"
 )]
 
 use zumen_abi1::{Session, Status};

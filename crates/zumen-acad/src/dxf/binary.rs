@@ -15,8 +15,12 @@ use core::ops::Range;
 use zumen_base::{Cx, Diagnostic, Kind, Ref, codes};
 use zumen_sdk::Error;
 
-use super::{BINARY_SENTINEL, Record, Tag, format_real, parse_hex, parse_real, stopped_at};
-use crate::db::{Data, DataType, Value, caret, uncaret};
+#[cfg(feature = "drawing")]
+use super::parse_hex;
+use super::{BINARY_SENTINEL, Record, Tag, format_real, parse_real, stopped_at};
+#[cfg(feature = "drawing")]
+use crate::db::{Data, Value};
+use crate::db::{DataType, caret, uncaret};
 
 /// 先頭の `0 SECTION` の位置からグループ・コードが 2 バイト幅（R13 以降）かを判定する（推定。docs/formats/dxf.md）
 pub(crate) fn is_wide(src: &[u8]) -> bool {
@@ -61,6 +65,7 @@ impl<'a> BinaryRawValue<'a> {
     }
 
     /// `DxfFile::table` と同じ規則で [`Value`] に変換する
+    #[cfg(feature = "drawing")]
     pub(crate) fn to_db_value(self, kind: &[u8], code: i16) -> Value {
         let data = match self {
             Self::Bytes(raw) => {
@@ -85,6 +90,7 @@ impl<'a> BinaryRawValue<'a> {
 }
 
 /// バイナリ DXF の `pos` から 1 タグを `(code, value, next_pos)` として読む
+#[cfg(feature = "drawing")]
 pub(crate) fn next_binary_raw(
     src: &[u8],
     pos: usize,

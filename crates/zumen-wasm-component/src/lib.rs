@@ -4,6 +4,14 @@
 //! メッセージ・状態コード・決定性契約を WIT の `zumen:abi/boundary@1.0.0` インターフェースへ写す。
 //! WASI などの外部 import を一切持たない。
 
+#![cfg_attr(
+    not(target_arch = "wasm32"),
+    allow(
+        dead_code,
+        reason = "WIT のエクスポートは wasm32 向けのみ生成し、ネイティブの cdylib リンカーへ非 ASCII 記号を含む wasm シンボル名を出さない"
+    )
+)]
+
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError, TryLockError};
@@ -168,6 +176,7 @@ impl Guest for Component {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
 mod export_bridge {
     #![allow(
         unsafe_code,
