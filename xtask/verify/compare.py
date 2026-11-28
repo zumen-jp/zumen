@@ -93,13 +93,15 @@ TYPES = {
     "callout": {"MULTILEADER", "MLEADER"},
     "table": {"ACAD_TABLE"},
     "hatch": {"HATCH", "SOLID", "TRACE"},
-}
-# DXF・DWG の要素の種類 → 出所の図形。entities が geometry を持たない要素も kind を返す。
-KINDS = {
-    **{k: TYPES[k] for k in ("line", "circle", "polyline", "point", "text", "formatted_text", "symbol", "dimension", "leader", "callout", "table")},
-    "curve": TYPES["arc"] | TYPES["ellipse"] | TYPES["spline"],
-    "hatch": {"HATCH", "SOLID", "TRACE"},
     "underlay": {"IMAGE", "PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY"},
+}
+# DXF・DWG の要素の種類 → 出所の図形。geometry を求めない読みの要素も kind を返す。
+KINDS = {
+    **{
+        k: TYPES[k]
+        for k in ("line", "circle", "polyline", "point", "text", "formatted_text", "symbol", "dimension", "leader", "callout", "table", "hatch", "underlay")
+    },
+    "curve": TYPES["arc"] | TYPES["ellipse"] | TYPES["spline"],
 }
 # DXF・DWG: 形を比べる種類。モデル空間のこの種類の図形には、zumen の要素の形がある
 COMPARABLE = {"LINE", "CIRCLE", "ARC", "ELLIPSE", "LWPOLYLINE", "POINT", "TEXT", "MTEXT", "INSERT"}

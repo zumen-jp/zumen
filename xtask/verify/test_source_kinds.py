@@ -52,7 +52,7 @@ def check_hidden_text(folder):
 
 
 def check_text_and_image(folder):
-    """JWW の文字（レコード 4）と ^@BM の画像の範囲（レコード 7）は、どちらも TEXT で形を返さない。種類を取り違えた読みを
+    """JWW の文字（レコード 4）と ^@BM の画像の範囲（レコード 7）は、どちらも TEXT で、ezjww の読みからは形の値を比べない。種類を取り違えた読みを
     食い違いにする"""
     entry, original = kit_case(folder, "input/made-classes.jww")
     for changes in [{4: "underlay"}, {7: "text"}, {4: "underlay", 7: "text"}]:

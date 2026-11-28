@@ -10,7 +10,7 @@ JWW のファイルごとに、次を確かめる。
   一覧の i 番目（0 から）を i + 1 とする（決定 0133）。zumen が描かずに拡張に持つ文字（(0, -1000) の設定と、
   `^@BM` でない `^@` で始まる文字。docs/formats/jww.md）は数えず、要素の出所にあれば食い違いにする。キットの座標を
   NaN にした JWW で、診断とレコードを結ぶ枝も通す（#548）。描かない文字は、合成の入力（make.py の classes_jww）で通す。
-- zumen の要素の出所の図形の種類・レイヤと、線と点と、扁平率 1 で反時計回りの円・円弧では形の値が同じ（#702）。形を返さない要素も種類を比べ、出所が TEXT の要素は、
+- zumen の要素の出所の図形の種類・レイヤと、線と点と、扁平率 1 で反時計回りの円・円弧では形の値が同じ（#702）。形の値を比べない要素も種類を比べ、出所が TEXT の要素は、
   `^@BM` で始まるときだけ画像の範囲とする（docs/formats/jww.md）。
   形のフィールドは両向きに比べ、線と点の要素は形を持つ。ezjww の座標は用紙の mm なので、図形のレイヤグループの縮尺の
   分母を掛けて、zumen の実寸の座標と比べる（docs/formats/jww.md）。
@@ -40,14 +40,13 @@ TYPES = {
     "text": {"TEXT"},
     "symbol": {"BLOCK"},
     "dimension": {"DIMENSION"},
-    "hatch": {"SOLID", "CIRCLE_SOLID"},
-}
-# CDataSolid は塗り、画像を指す CDataMoji は画像の範囲になる（docs/formats/jww.md）。
-KINDS = {
-    **{k: TYPES[k] for k in ("line", "circle", "point", "text", "symbol", "dimension")},
-    "curve": TYPES["arc"] | TYPES["ellipse"],
+    # CDataSolid は塗り、画像を指す CDataMoji は画像の範囲になる（docs/formats/jww.md）。
     "hatch": {"SOLID", "CIRCLE_SOLID"},
     "underlay": {"TEXT"},
+}
+KINDS = {
+    **{k: TYPES[k] for k in ("line", "circle", "point", "text", "symbol", "dimension", "hatch", "underlay")},
+    "curve": TYPES["arc"] | TYPES["ellipse"],
 }
 # 既知の食い違い: (ファイルの道筋の初め, 食い違いの文の初め, issue, 当たるファイルの数)。直ったら消す
 KNOWN = []
@@ -155,7 +154,7 @@ def check_file(folder, entry, reading, baseline, counts):
         if wrong := source_type_error(element, e["type"], KINDS, TYPES):
             failures.append(wrong)
             continue
-        # 文字と画像の範囲は、どちらも TEXT で、形を返さない。画像の範囲になるのは ^@BM で始まる文字だけ
+        # 文字と画像の範囲は、どちらも TEXT で、ezjww の読みからは形を比べない。画像の範囲になるのは ^@BM で始まる文字だけ
         image = e["type"] == "TEXT" and e["content"].startswith("^@BM")
         if e["type"] == "TEXT" and (element.get("kind") == "underlay") != image:
             expected = "underlay" if image else "text"

@@ -1293,7 +1293,7 @@ def dropped_dxf():
 
 
 def shapeless_dxf():
-    """zumen の entities の応答が形を返さない要素になる図形と、表（ACAD_TABLE）を持つ DXF（R2010）。HATCH・SOLID・TRACE は
+    """外部の実装の読みから形の値を比べない要素になる図形と、表（ACAD_TABLE）を持つ DXF（R2010）。HATCH・SOLID・TRACE は
     ハッチング、IMAGE・PDFUNDERLAY は画像の範囲、ACAD_TABLE は表の要素になる。ACAD_TABLE は AC1018 から、PDFUNDERLAY と
     PDFDEFINITION は AC1024 からの図形とオブジェクトなので、$ACADVER を AC1024 にする。要素の種類を出所の図形の種類と比べる照合（compare.py の KINDS）を、
     毎晩のキットで通す（#558）。画像と PDF の定義は OBJECTS 節の辞書に置く（DXF Reference「IMAGEDEF」
@@ -2200,9 +2200,9 @@ def main():
             if layers != {"0", "日本語"} or [e.get("layer") for e in reading["entities"]] != ["日本語"]:
                 broken.append(f"{path}: 日本語の画層とその上の線を読めない。文字コードによる照合を確かめられない")
         if path == "input/made-shapeless.dxf":
-            shapeless = Counter(e["kind"] for e in reading["entities"] if "geometry" not in e)
+            # どの要素も形を返す（スキーマ 1.125、#943）。外部の実装の読みからは形を比べない種類で、種類の照合を通す
             shaped = [e["kind"] for e in reading["entities"] if "geometry" in e]
-            if shapeless != {"underlay": 2} or shaped != ["hatch", "hatch", "hatch", "table"] or len(reading["entities"]) != 6:
+            if shaped != ["hatch", "hatch", "hatch", "underlay", "underlay", "table"] or len(reading["entities"]) != 6:
                 broken.append(f"{path}: ハッチング・画像の範囲・表の要素を読めない。要素の種類の照合を確かめられない")
         if path in CHECKS:
             continue

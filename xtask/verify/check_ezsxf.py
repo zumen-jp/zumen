@@ -78,12 +78,14 @@ SHAPES = {
     "ellipse": {"ellipse_feature", "ellipse_arc_feature"},
     "polyline": {"polyline_feature"},
     "spline": {"spline_feature"},
+    "clothoid": {"clothoid_feature"},
     "point": {"point_marker_feature"},
     "formatted_text": {"text_string_feature"},
     "symbol": {"sfig_locate_feature"},
     "dimension": FEATURES["dimension"],
     "callout": FEATURES["callout"],
     "hatch": FEATURES["hatch"],
+    "underlay": FEATURES["underlay"],
 }
 # 要素にならない、表と表題欄のフィーチャ（crates/zumen-sxf/src/drawing.rs の Lifter::run）
 TABLES = {
@@ -107,8 +109,8 @@ SOURCES = {
     "callout": {"DRAUGHTING_CALLOUT"},
 }
 # P21 の曲線の実体 → 要素の種類と形（crates/zumen-sxf/src/p21.rs の curve。トリムした曲線は基の曲線で決まり、
-# クロソイドは形を持たない）
-TRIMMED = [("LINE", "line", "line"), ("CIRCLE", "curve", "arc"), ("ELLIPSE", "curve", "ellipse"), ("CLOTHOID", "curve", None)]
+# クロソイドもスキーマ 1.125 から形を返す。キットにクロソイドの P21 はまだない）
+TRIMMED = [("LINE", "line", "line"), ("CIRCLE", "curve", "arc"), ("ELLIPSE", "curve", "ellipse"), ("CLOTHOID", "curve", "clothoid")]
 UNTRIMMED = [("POLYLINE", "polyline", "polyline"), ("CIRCLE", "circle", "circle"), ("ELLIPSE", "curve", "ellipse"), ("BEZIER_CURVE", "curve", "spline")]
 # 複合のインスタンスの型にしない部分（どの表記の実体も持つ上位の型）
 GENERIC = {"ANNOTATION_OCCURRENCE", "DRAUGHTING_ANNOTATION_OCCURRENCE"}
