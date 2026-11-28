@@ -17,11 +17,14 @@ on:
       - 'crates/zumen-base/src/**'
       - 'crates/zumen-building/src/measure/**'
       - 'crates/zumen-crs/src/**'
+      - 'crates/zumen-drawing/src/**'
       - 'crates/zumen-geom2d/src/**'
+      - 'crates/zumen-ifc/src/**'
       - 'crates/zumen-json/src/**'
       - 'crates/zumen-jww/src/**'
       - 'crates/zumen-las/src/laz/**'
       - 'crates/zumen-live/src/**'
+      - 'crates/zumen-sxf/src/**'
       - 'crates/zumen-tiff/src/**'
       - 'crates/zumen-zip/src/**'
       - 'bindings/cli/src/live/**'
@@ -145,9 +148,17 @@ jobs:
           rustup toolchain install
           npm install -g "@informalsystems/quint@$QUINT_VERSION"
           quint --version
-      - name: 3 仕様の型検査・単体テスト・シミュレーションと Apalache 検証を実行する
+      - name: 8 仕様の型検査・単体テスト・シミュレーションと Apalache 検証を実行する
         run: |
-          for spec in specs/live_ipc.qnt specs/live_txn.qnt specs/resident_replay.qnt; do
+          for spec in \
+            specs/live_ipc.qnt \
+            specs/live_txn.qnt \
+            specs/resident_replay.qnt \
+            specs/l1_transact.qnt \
+            specs/jww_index_edit.qnt \
+            specs/acad_edit.qnt \
+            specs/ifc_graph_edit.qnt \
+            specs/sxf_refs_edit.qnt; do
             quint typecheck "$spec"
             quint test "$spec"
             quint run --max-samples=2000 --max-steps=40 --invariant=inv_all "$spec"
@@ -158,7 +169,12 @@ jobs:
           (cd "$apalache_dir" && quint verify --max-steps=6 --invariant=inv_all "$root/specs/live_ipc.qnt")
           (cd "$apalache_dir" && quint verify --max-steps=4 --invariant=inv_all "$root/specs/live_txn.qnt")
           (cd "$apalache_dir" && quint verify --max-steps=6 --invariant=inv_all "$root/specs/resident_replay.qnt")
-      - name: CLI をビルドし quint-connect で 3 仕様のトレースを実装へリプレイする
+          (cd "$apalache_dir" && quint verify --max-steps=5 --invariant=inv_all "$root/specs/l1_transact.qnt")
+          (cd "$apalache_dir" && quint verify --max-steps=4 --invariant=inv_all "$root/specs/jww_index_edit.qnt")
+          (cd "$apalache_dir" && quint verify --max-steps=4 --invariant=inv_all "$root/specs/acad_edit.qnt")
+          (cd "$apalache_dir" && quint verify --max-steps=4 --invariant=inv_all "$root/specs/ifc_graph_edit.qnt")
+          (cd "$apalache_dir" && quint verify --max-steps=4 --invariant=inv_all "$root/specs/sxf_refs_edit.qnt")
+      - name: CLI をビルドし quint-connect で 8 仕様のトレースを実装へリプレイする
         run: |
           cargo build --locked -p zumen-cli
           ZUMEN_BIN="$PWD/target/debug/zumen" cargo test --manifest-path specs/mbt/Cargo.toml
