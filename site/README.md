@@ -41,7 +41,7 @@ npm run dev
 - 以前の簡易ビューアー（`/viewer/`）は廃止し、`public/_redirects` で <https://editor.zumen.dev/> へ 301 転送します。
 - `npm run preview` は `_headers` や `_redirects` を再現しません。CSP と転送の検査では、検証用のサーバーで同じヘッダーと転送を付けてブラウザーを動かし、公開後には実際のレスポンスでも確認します。
 
-ビルド後に `npx playwright install chromium` と `npm run test:browser` を流すと、ヘッダーと転送を付けたローカルのサーバー（24189）で全案内ページ・404・CSP による通信の拒否・`/_astro/` のキャッシュの指定を確かめます。Windows の Edge なら、`npm run test:browser -- msedge` でも確かめられます。公開後は `npm run test:browser -- msedge https://zumen.dev` のように URL を渡せます。URL を渡すと、CSS が圧縮されて返ることも確かめます。予期しない通信は送信前に止め、検査の失敗として数えます。
+ビルド後に `npx playwright install chromium` と `npm run test:browser` を流すと、ヘッダーと転送を付けたローカルのサーバー（24189）で全案内ページ・404・CSP による通信の拒否・`/_astro/` のキャッシュの指定・狭い画面のメニューの開け閉めを確かめます。Windows の Edge なら、`npm run test:browser -- msedge` でも確かめられます。公開後は `npm run test:browser -- msedge https://zumen.dev` のように URL を渡せます。URL を渡すと、CSS が圧縮されて返ることも確かめます。予期しない通信は送信前に止め、検査の失敗として数えます。
 
 サイトの検査は `site/package.json` の Playwright 1.65.0 を使い、CI では Chromium、毎晩は Firefox・WebKit で流します。JS・React・View2D の `bindings/js/test/browser` の検査環境とは分けています。
 

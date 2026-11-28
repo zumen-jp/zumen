@@ -189,10 +189,17 @@ try {
   staticPage.on("websocket", () => errors.push("websocket"));
 
   const staticPaths = [...files.keys()].filter((path) => path.endsWith("/"));
+  // /go/ は go-import を返すだけのページで、ヘッダーを持たない。
+  const bare = new Set(["/go/"]);
   for (const path of [...staticPaths, missingPath]) {
     const result = await staticPage.goto(origin + path);
     assert.equal(result.status(), path === missingPath ? 404 : 200);
     assert.equal(await staticPage.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute("content"), staticCsp);
+    if (!bare.has(path)) {
+      // 広い画面ではナビをヘッダーに並べ、「メニュー」のボタンは出さない。
+      assert.ok(await staticPage.locator(".gnav").isVisible(), `広い画面で ${path} のナビをヘッダーに並べる`);
+      assert.ok(await staticPage.locator(".mnav summary").isHidden(), `広い画面で ${path} に「メニュー」を出さない`);
+    }
     if (path !== missingPath) {
       assert.equal(await staticPage.locator("script").count(), 0, "通常の案内ページに script が注入されていない");
       assert.deepEqual(await staticPage.evaluate(() => window.staticCspFailures), []);
@@ -238,6 +245,56 @@ try {
     assert.equal(await staticPage.evaluate(() => window.staticScriptRan), undefined);
   }
 
+  // 狭い画面のナビは「メニュー」にまとめる。スクリプトを拒否したまま、details の開け閉めだけで出す。
+  const checkMenu = async (path) => {
+    const summary = staticPage.locator(".mnav summary");
+    const panel = staticPage.locator(".mnav-panel");
+    assert.ok(await staticPage.locator(".gnav").isHidden(), `狭い画面で ${path} の横並びのナビを出さない`);
+    assert.ok(await panel.isHidden(), `狭い画面で ${path} のメニューは閉じて始まる`);
+    assert.equal((await summary.innerText()).trim(), "メニュー");
+    const button = await summary.boundingBox();
+    assert.ok(button.width >= 44 && button.height >= 44, `狭い画面で ${path} の「メニュー」は 44px 以上`);
+
+    // トップではキーボードで、ほかのページでは押して開く。
+    if (path === "/") {
+      await summary.focus();
+      await staticPage.keyboard.press("Enter");
+    } else {
+      await summary.click();
+    }
+    await panel.waitFor({ state: "visible" });
+    assert.equal((await summary.innerText()).trim(), "閉じる");
+    const menu = await staticPage.evaluate(() => {
+      const links = (selector) =>
+        [...document.querySelectorAll(selector + " a")].map((a) => ({
+          href: a.getAttribute("href"),
+          label: a.textContent.trim(),
+          current: a.getAttribute("aria-current"),
+        }));
+      const box = document.querySelector(".mnav-panel").getBoundingClientRect();
+      return {
+        wide: links(".gnav"),
+        narrow: links(".mnav-panel"),
+        inView:
+          document.documentElement.scrollWidth <= innerWidth && box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+        low: [...document.querySelectorAll(".mnav-panel a")].filter((a) => a.getBoundingClientRect().height < 44).length,
+      };
+    });
+    assert.ok(menu.narrow.length > 0, `狭い画面で ${path} のメニューに行き先が並ぶ`);
+    assert.deepEqual(menu.narrow, menu.wide, `狭い画面で ${path} のメニューは、広い画面のナビと同じ行き先と印を出す`);
+    assert.deepEqual(
+      menu.narrow.filter(({ href, current }) => (href.startsWith("/") && path.startsWith(href)) !== (current === "page")),
+      [],
+      `狭い画面で ${path} のメニューは、今いるページだけに印を付ける`,
+    );
+    assert.ok(menu.inView, `狭い画面で ${path} のメニューが画面に収まる`);
+    assert.equal(menu.low, 0, `狭い画面で ${path} のメニューの行き先は 44px 以上`);
+
+    await summary.click();
+    await panel.waitFor({ state: "hidden" });
+    assert.equal((await summary.innerText()).trim(), "メニュー");
+  };
+
   // 狭い画面での横はみ出し確認
   await staticPage.setViewportSize({ width: 390, height: 900 });
   for (const path of staticPaths) {
@@ -256,6 +313,7 @@ try {
         ).length,
     );
     assert.equal(unreachable, 0, `狭い画面で ${path} の横に流れる表にキーボードで届く`);
+    if (!bare.has(path)) await checkMenu(path);
     if (path === "/formats/") {
       // 記号だけの欄は、読み上げに意味を渡す。
       assert.ok((await staticPage.getByRole("img", { name: "使える", exact: true }).count()) > 0);
@@ -271,7 +329,7 @@ try {
     product +
       ": 案内 " +
       staticPaths.length +
-      " ページ・404・editor.zumen.dev リンク・スクリプトと解析 POST の CSP による拒否・同一オリジンの資産への GET のみを確認（全要求 " +
+      " ページ・404・editor.zumen.dev リンク・狭い画面のメニュー・スクリプトと解析 POST の CSP による拒否・同一オリジンの資産への GET のみを確認（全要求 " +
       requests.length +
       " 件）",
   );
