@@ -143,3 +143,150 @@ fn detail_selection_requires_a_unique_alignment() {
     expected(&value, "/result/details/alignment/id", r#""another""#);
     expected(&value, "/result/details/alignment/cant", "[]");
 }
+
+#[test]
+fn roadways_detail_values_and_sima_conversion_roundtrip() {
+    let src = r#"<LandXML xmlns="http://www.landxml.org/schema/LandXML-1.2" version="1.2">
+  <CoordinateSystem horizontalDatum="JGD2024" verticalDatum="local" horizontalCoordinateSystemName="9(X,Y)">
+    <Feature><Property label="differTP" value="-1.25"/></Feature>
+  </CoordinateSystem>
+  <CgPoints name="ControlPnts" desc="合成の基準点">
+    <CgPoint name="survey-a" desc="高さあり" featureRef="class-a">123 456 42.5</CgPoint>
+    <CgPoint name="survey-b">124 457</CgPoint>
+    <Feature name="class-a"><Property label="class" value="3級基準点"/></Feature>
+  </CgPoints>
+  <Alignments>
+    <Alignment name="road" staStart="1000" length="100">
+      <CoordGeom><Line><Start>123 456</Start><End>223 456</End></Line></CoordGeom>
+      <AlignPIs>
+        <AlignPI><PI name="begin">123 456</PI></AlignPI>
+        <AlignPI><PI name="ip-a" desc="交点">180 470</PI></AlignPI>
+        <AlignPI><PI name="end">223 456</PI></AlignPI>
+      </AlignPIs>
+      <Profile>
+        <ProfSurf name="ground-a"><PntList2D>1000 39 1100 59</PntList2D></ProfSurf>
+      </Profile>
+    </Alignment>
+    <Alignment name="ramp" staStart="0" length="50">
+      <CoordGeom><Line><Start>223 456</Start><End>273 456</End></Line></CoordGeom>
+    </Alignment>
+  </Alignments>
+  <Roadways>
+    <Roadway name="設計条件" alignmentRefs="road ramp" staStart="1000" staEnd="1100" desc="本線とランプ">
+      <Speeds>
+        <DesignSpeed staStart="1000" staEnd="1060" speed="60" desc="一般区間"/>
+        <DesignSpeed staStart="1060" staEnd="1100" speed="40"/>
+      </Speeds>
+    </Roadway>
+  </Roadways>
+</LandXML>
+"#;
+    let mut session = Session::new(b"").unwrap();
+    session.push(b"roadways.xml", src.as_bytes()).unwrap();
+    call(
+        &mut session,
+        r#"{"v":1,"op":"open","input":"roadways.xml"}"#,
+        Status::Ok,
+    );
+    let value = call(
+        &mut session,
+        r#"{"v":1,"op":"civil","doc":"roadways.xml","id":"road","details":true,"distances":[50]}"#,
+        Status::Ok,
+    );
+    for (pointer, json) in [
+        ("/result/details/roadways/0/name", r#""設計条件""#),
+        (
+            "/result/details/roadways/0/description",
+            r#""本線とランプ""#,
+        ),
+        (
+            "/result/details/roadways/0/alignment_refs",
+            r#"["road","ramp"]"#,
+        ),
+        ("/result/details/roadways/0/start_station", "1000"),
+        ("/result/details/roadways/0/end_station", "1100"),
+        ("/result/details/roadways/0/design_speeds/0/speed", "60"),
+        (
+            "/result/details/roadways/0/design_speeds/0/description",
+            r#""一般区間""#,
+        ),
+        ("/result/details/roadways/0/design_speeds/1/speed", "40"),
+    ] {
+        expected(&value, pointer, json);
+    }
+    assert!(
+        value
+            .pointer("/result/details/roadways/0/source/bytes")
+            .is_some()
+    );
+    assert!(
+        value
+            .pointer("/result/details/roadways/0/design_speeds/0/source/bytes")
+            .is_some()
+    );
+
+    // 予算停止後も文書がそのまま使えること
+    call(
+        &mut session,
+        r#"{"v":1,"op":"civil","doc":"roadways.xml","id":"road","details":true,"budget":{"work":1}}"#,
+        Status::Failed,
+    );
+    assert_eq!(
+        call(
+            &mut session,
+            r#"{"v":1,"op":"civil","doc":"roadways.xml","id":"road","details":true,"distances":[50]}"#,
+            Status::Ok,
+        ),
+        value
+    );
+
+    // SIMA へ変換して座標点セット・IP 座標の書き出しと未対応項目の civil.value.dropped を検証する
+    let converted = call(
+        &mut session,
+        r#"{"v":1,"op":"convert","doc":"roadways.xml","format":"sima","to":"out.sim"}"#,
+        Status::Ok,
+    );
+    expected(&converted, "/result/format", r#""sima""#);
+    let reopened = call(
+        &mut session,
+        r#"{"v":1,"op":"civil","doc":"out.sim","id":"alignment/road","details":true}"#,
+        Status::Ok,
+    );
+    expected(&reopened, "/result/crs", "6677");
+    expected(
+        &reopened,
+        "/result/details/point_sets/0/points/0/name",
+        r#""survey-a""#,
+    );
+    expected(
+        &reopened,
+        "/result/details/point_sets/0/points/0/height",
+        "42.5",
+    );
+    expected(
+        &reopened,
+        "/result/details/point_sets/0/points/1/name",
+        r#""survey-b""#,
+    );
+    assert!(
+        reopened
+            .pointer("/result/details/point_sets/0/points/1/height")
+            .is_none()
+    );
+    expected(
+        &reopened,
+        "/result/details/point_sets/0/points/3/name",
+        r#""ip-a""#,
+    );
+    expected(
+        &reopened,
+        "/result/details/point_sets/0/points/3/northing",
+        "180",
+    );
+    expected(
+        &reopened,
+        "/result/details/point_sets/0/points/3/easting",
+        "470",
+    );
+    assert!(reopened.pointer("/result/details/roadways").is_none());
+}

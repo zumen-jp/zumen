@@ -25425,6 +25425,187 @@ public final class Messages {
             put("height_reference", value);
             return this;
         }
+
+        /** 文書の道路構成情報（Roadways の Roadway）。なければ書かない。マイナーバージョン 118 から */
+        public List<CivilRoadway> getRoadways() {
+            return Json.read(json.get("roadways"), v0 -> Json.list(v0, CivilRoadway::of));
+        }
+
+        /** {@link #getRoadways()} を書く。null ならフィールドを除く */
+        public CivilDetails withRoadways(List<CivilRoadway> value) {
+            put("roadways", value);
+            return this;
+        }
+    }
+
+    /** 道路の構成情報。マイナーバージョン 118 から */
+    public static final class CivilRoadway extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public CivilRoadway(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static CivilRoadway of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new CivilRoadway(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public CivilRoadway() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 元の名前 */
+        public String getName() {
+            return Json.read(json.get("name"), Json::string);
+        }
+
+        /** {@link #getName()} を書く。null ならフィールドを除く */
+        public CivilRoadway withName(String value) {
+            put("name", value);
+            return this;
+        }
+
+        /** 注記 */
+        public String getDescription() {
+            return Json.read(json.get("description"), Json::string);
+        }
+
+        /** {@link #getDescription()} を書く。null ならフィールドを除く */
+        public CivilRoadway withDescription(String value) {
+            put("description", value);
+            return this;
+        }
+
+        /** 参照する線形の ID。元の順序を保つ */
+        public List<String> getAlignmentRefs() {
+            return Json.read(json.get("alignment_refs"), v0 -> Json.list(v0, Json::string));
+        }
+
+        /** {@link #getAlignmentRefs()} を書く。null ならフィールドを除く */
+        public CivilRoadway withAlignmentRefs(List<String> value) {
+            put("alignment_refs", value);
+            return this;
+        }
+
+        /** 開始測点（メートル、元の測点の値） */
+        public Double getStartStation() {
+            return Json.read(json.get("start_station"), Json::number);
+        }
+
+        /** {@link #getStartStation()} を書く。null ならフィールドを除く */
+        public CivilRoadway withStartStation(Double value) {
+            put("start_station", value);
+            return this;
+        }
+
+        /** 終了測点（メートル、元の測点の値） */
+        public Double getEndStation() {
+            return Json.read(json.get("end_station"), Json::number);
+        }
+
+        /** {@link #getEndStation()} を書く。null ならフィールドを除く */
+        public CivilRoadway withEndStation(Double value) {
+            put("end_station", value);
+            return this;
+        }
+
+        /** 設計速度の区間 */
+        public List<CivilDesignSpeed> getDesignSpeeds() {
+            return Json.read(json.get("design_speeds"), v0 -> Json.list(v0, CivilDesignSpeed::of));
+        }
+
+        /** {@link #getDesignSpeeds()} を書く。null ならフィールドを除く */
+        public CivilRoadway withDesignSpeeds(List<CivilDesignSpeed> value) {
+            put("design_speeds", value);
+            return this;
+        }
+
+        /** 元の位置 */
+        public Source getSource() {
+            return Json.read(json.get("source"), Source::of);
+        }
+
+        /** {@link #getSource()} を書く。null ならフィールドを除く */
+        public CivilRoadway withSource(Source value) {
+            put("source", value);
+            return this;
+        }
+    }
+
+    /** 道路の設計速度区間。マイナーバージョン 118 から */
+    public static final class CivilDesignSpeed extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public CivilDesignSpeed(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static CivilDesignSpeed of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new CivilDesignSpeed(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public CivilDesignSpeed() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 開始測点（メートル、元の測点の値） */
+        public Double getStartStation() {
+            return Json.read(json.get("start_station"), Json::number);
+        }
+
+        /** {@link #getStartStation()} を書く。null ならフィールドを除く */
+        public CivilDesignSpeed withStartStation(Double value) {
+            put("start_station", value);
+            return this;
+        }
+
+        /** 終了測点（メートル、元の測点の値） */
+        public Double getEndStation() {
+            return Json.read(json.get("end_station"), Json::number);
+        }
+
+        /** {@link #getEndStation()} を書く。null ならフィールドを除く */
+        public CivilDesignSpeed withEndStation(Double value) {
+            put("end_station", value);
+            return this;
+        }
+
+        /** 設計速度（km/h） */
+        public Double getSpeed() {
+            return Json.read(json.get("speed"), Json::number);
+        }
+
+        /** {@link #getSpeed()} を書く。null ならフィールドを除く */
+        public CivilDesignSpeed withSpeed(Double value) {
+            put("speed", value);
+            return this;
+        }
+
+        /** 注記 */
+        public String getDescription() {
+            return Json.read(json.get("description"), Json::string);
+        }
+
+        /** {@link #getDescription()} を書く。null ならフィールドを除く */
+        public CivilDesignSpeed withDescription(String value) {
+            put("description", value);
+            return this;
+        }
+
+        /** 元の位置 */
+        public Source getSource() {
+            return Json.read(json.get("source"), Source::of);
+        }
+
+        /** {@link #getSource()} を書く。null ならフィールドを除く */
+        public CivilDesignSpeed withSource(Source value) {
+            put("source", value);
+            return this;
+        }
     }
 
     /** 元の高さの基準 */

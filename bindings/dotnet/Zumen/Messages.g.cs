@@ -12805,6 +12805,96 @@ namespace Zumen.Messages
         /// </summary>
         [JsonPropertyName("height_reference")]
         public CivilHeightReference? HeightReference { get; init; }
+
+        /// <summary>
+        /// 文書の道路構成情報（Roadways の Roadway）。なければ書かない。マイナーバージョン 118 から
+        /// </summary>
+        [JsonPropertyName("roadways")]
+        public IReadOnlyList<CivilRoadway>? Roadways { get; init; }
+    }
+
+    /// <summary>
+    /// 道路の構成情報。マイナーバージョン 118 から
+    /// </summary>
+    public sealed record CivilRoadway
+    {
+        /// <summary>
+        /// 元の名前
+        /// </summary>
+        [JsonPropertyName("name")]
+        public string? Name { get; init; }
+
+        /// <summary>
+        /// 注記
+        /// </summary>
+        [JsonPropertyName("description")]
+        public string? Description { get; init; }
+
+        /// <summary>
+        /// 参照する線形の ID。元の順序を保つ
+        /// </summary>
+        [JsonPropertyName("alignment_refs")]
+        public IReadOnlyList<string> AlignmentRefs { get; init; } = default!;
+
+        /// <summary>
+        /// 開始測点（メートル、元の測点の値）
+        /// </summary>
+        [JsonPropertyName("start_station")]
+        public double? StartStation { get; init; }
+
+        /// <summary>
+        /// 終了測点（メートル、元の測点の値）
+        /// </summary>
+        [JsonPropertyName("end_station")]
+        public double? EndStation { get; init; }
+
+        /// <summary>
+        /// 設計速度の区間
+        /// </summary>
+        [JsonPropertyName("design_speeds")]
+        public IReadOnlyList<CivilDesignSpeed> DesignSpeeds { get; init; } = default!;
+
+        /// <summary>
+        /// 元の位置
+        /// </summary>
+        [JsonPropertyName("source")]
+        public Source Source { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// 道路の設計速度区間。マイナーバージョン 118 から
+    /// </summary>
+    public sealed record CivilDesignSpeed
+    {
+        /// <summary>
+        /// 開始測点（メートル、元の測点の値）
+        /// </summary>
+        [JsonPropertyName("start_station")]
+        public double? StartStation { get; init; }
+
+        /// <summary>
+        /// 終了測点（メートル、元の測点の値）
+        /// </summary>
+        [JsonPropertyName("end_station")]
+        public double? EndStation { get; init; }
+
+        /// <summary>
+        /// 設計速度（km/h）
+        /// </summary>
+        [JsonPropertyName("speed")]
+        public double Speed { get; init; }
+
+        /// <summary>
+        /// 注記
+        /// </summary>
+        [JsonPropertyName("description")]
+        public string? Description { get; init; }
+
+        /// <summary>
+        /// 元の位置
+        /// </summary>
+        [JsonPropertyName("source")]
+        public Source Source { get; init; } = default!;
     }
 
     /// <summary>

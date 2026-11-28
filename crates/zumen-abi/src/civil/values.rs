@@ -83,12 +83,52 @@ pub(super) fn details(
             })
         })
         .transpose()?;
+    let roadways = if model.roadways.is_empty() {
+        None
+    } else {
+        reserve(cx, model.roadways.len())?;
+        let mut items = Vec::with_capacity(model.roadways.len());
+        for value in &model.roadways {
+            reserve(
+                cx,
+                value
+                    .alignment_refs
+                    .len()
+                    .saturating_add(value.design_speeds.len()),
+            )?;
+            let mut alignment_refs = Vec::with_capacity(value.alignment_refs.len());
+            for id in &value.alignment_refs {
+                alignment_refs.push(text(id, cx)?);
+            }
+            let mut design_speeds = Vec::with_capacity(value.design_speeds.len());
+            for speed in &value.design_speeds {
+                design_speeds.push(m::CivilDesignSpeed {
+                    start_station: speed.start_station,
+                    end_station: speed.end_station,
+                    speed: speed.speed,
+                    description: optional(&speed.description, cx)?,
+                    source: source(&speed.source),
+                });
+            }
+            items.push(m::CivilRoadway {
+                name: optional(&value.name, cx)?,
+                description: optional(&value.description, cx)?,
+                alignment_refs,
+                start_station: value.start_station,
+                end_station: value.end_station,
+                design_speeds,
+                source: source(&value.source),
+            });
+        }
+        Some(items)
+    };
     Ok(m::CivilDetails {
         alignment: alignment
             .map(|value| alignment_values(value, cx))
             .transpose()?,
         point_sets: sets,
         height_reference,
+        roadways,
     })
 }
 

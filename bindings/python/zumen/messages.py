@@ -7954,6 +7954,8 @@ _CivilDetailsOptional = TypedDict(
         "alignment": "CivilAlignmentValues",
         # 文書の高さの基準。値は自動で T.P. に直さない
         "height_reference": "CivilHeightReference",
+        # 文書の道路構成情報（Roadways の Roadway）。なければ書かない。マイナーバージョン 118 から
+        "roadways": List["CivilRoadway"],
     },
     total=False,
 )
@@ -7961,6 +7963,66 @@ _CivilDetailsOptional = TypedDict(
 
 class CivilDetails(_CivilDetailsRequired, _CivilDetailsOptional):
     "土木モデルの保持値。スキーマ 1.87 から"
+
+
+# 道路の構成情報。マイナーバージョン 118 から
+_CivilRoadwayRequired = TypedDict(
+    "_CivilRoadwayRequired",
+    {
+        # 参照する線形の ID。元の順序を保つ
+        "alignment_refs": List[str],
+        # 設計速度の区間
+        "design_speeds": List["CivilDesignSpeed"],
+        # 元の位置
+        "source": "Source",
+    },
+)
+_CivilRoadwayOptional = TypedDict(
+    "_CivilRoadwayOptional",
+    {
+        # 元の名前
+        "name": str,
+        # 注記
+        "description": str,
+        # 開始測点（メートル、元の測点の値）
+        "start_station": float,
+        # 終了測点（メートル、元の測点の値）
+        "end_station": float,
+    },
+    total=False,
+)
+
+
+class CivilRoadway(_CivilRoadwayRequired, _CivilRoadwayOptional):
+    "道路の構成情報。マイナーバージョン 118 から"
+
+
+# 道路の設計速度区間。マイナーバージョン 118 から
+_CivilDesignSpeedRequired = TypedDict(
+    "_CivilDesignSpeedRequired",
+    {
+        # 設計速度（km/h）
+        "speed": float,
+        # 元の位置
+        "source": "Source",
+    },
+)
+_CivilDesignSpeedOptional = TypedDict(
+    "_CivilDesignSpeedOptional",
+    {
+        # 開始測点（メートル、元の測点の値）
+        "start_station": float,
+        # 終了測点（メートル、元の測点の値）
+        "end_station": float,
+        # 注記
+        "description": str,
+    },
+    total=False,
+)
+
+
+class CivilDesignSpeed(_CivilDesignSpeedRequired, _CivilDesignSpeedOptional):
+    "道路の設計速度区間。マイナーバージョン 118 から"
 
 
 # 元の高さの基準

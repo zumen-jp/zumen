@@ -67,6 +67,17 @@ Ver.1.8 の 4-3-9・10・22・23 に従う。
 - `CrossSectSurf` は、`PntList2D` ごとに横断の線にし、`ExistingGround` を現況の線、ほか（`SoilLine-n` など）を元の名前の役割にする。
 - `desc`（`道路面` などの面の種類）・`side` を元の文字のまま保持する。`side` で点の離れの符号を変えない。幅員中心・数量など、それ以外の `Feature` は未対応として診断する。
 
+## 道路
+
+Ver.1.8 の 4-3-44〜47 に従う。
+
+- `Roadways` の `Roadway` を `CivilModel.roadways` に移し、名前（`name`）・注記（`desc`）・開始と終了の測点（`staStart`・`staEnd`、元の測点の値）・元の位置を保持する。
+- `alignmentRefs` は空白区切りの参照名として、文書内のすべての `Alignment` を読んだあとで一意な `Alignment.name` から `Alignment.id` へ解決する。XML の子の順序には依存しない。参照の省略・空文字・未定義・同名による曖昧な参照は推測せず、`landxml.value.invalid` で知らせて参照一覧に含めない。
+- 開始・終了の測点の読めない値や逆転した範囲（`staEnd < staStart`）は `landxml.value.invalid` で知らせ、逆転した範囲は両方とも `None` にする。
+- `Speeds` の `DesignSpeed` を `Roadway.design_speeds` に入力順で移し、正の有限な設計速度（`speed`、km/h）・任意の開始と終了の測点（`staStart`・`staEnd`）・注記（`desc`）・元の位置を保持する。不正な速度・測点・逆転した範囲の区間は `landxml.value.invalid` で知らせて除く。
+- `Roadways`・`Roadway`・`Speeds`・`DesignSpeed` のそれ以外の子要素（`Intersections`・`Lanes`・`Feature` など）は移さず、`landxml.element.unsupported` で元の場所と要素名を知らせる。
+- 値は `LandXmlFile::lift` の `CivilModel.roadways` と、共通 API の `civil` に `details: true` を渡した `result.details.roadways`（要素がない場合は省略）で取得する。
+
 ## 地表面
 
 - `Surfaces` の `Surface` を TIN にする。ID は `name` で作る。`desc` の `ExistingGround` を現況、`FinishedGrade` を計画、ほかを元の値の役割にする。
@@ -76,13 +87,13 @@ Ver.1.8 の 4-3-9・10・22・23 に従う。
 
 ## 移さない要素
 
-- `Roadways` は、まだ移さず、`landxml.element.unsupported` を返す。
 - 単位（`Units`）は、交換標準がメートルと決めているので読まない。方向角の属性は交換標準にないので、角の単位は使わない。
+- ほかの上位要素や、`Roadways`・`Roadway`・`Speeds`・`DesignSpeed` 内の未対応の子要素は、元の場所と要素名を `landxml.element.unsupported` で知らせる。
 
 ## 上限
 
-- 入力のバイト数と、移す要素（区間・変化点・横断・点・面）の数を `elements` で予算で数える。
-- 座標参照系・座標点セット・IP リスト・地盤縦断・横断セットは、各対象の原本バイト数の 64 倍を `work`、32 倍に 1,024 バイトを足した量を `decoded-bytes` に先に数える。子の列・文字の復号・数値列・参照の索引・モデルの確保を含む。同じ種類名や参照名を複数の点・線へ複写するときは、その文字数も複写前に追加で数える。
+- 入力のバイト数と、移す要素（区間・変化点・横断・道路・設計速度・点・面）の数を `elements` で予算で数える。
+- 座標参照系・座標点セット・IP リスト・地盤縦断・横断セット・道路（`Roadways`）は、各対象の原本バイト数の 64 倍を `work`、32 倍に 1,024 バイトを足した量を `decoded-bytes` に先に数える。子の列・文字の復号・数値列・参照の索引・モデルの確保を含む。同じ種類名や参照名を複数の点・線・道路へ複写するときは、その文字数も複写前に追加で数える。`Roadways`・`Roadway`・`Speeds`・`DesignSpeed` の入れ子は `depth` でも数える。
 - 片勾配の設定を読む前に、線形の子の数の 4 倍を `work`、64 倍を `decoded-bytes` に数える。子の `Feature` と `Superelevation` ごとに、入力のバイト数を作業量、その 32 倍に 1,024 バイトを足した量を確保量として先に数える。変化点・区間・文字の復号・隣の曲線の照合もこの論理量に含める。さらに、片勾配の置換の指定を調べる線形の子の数と、片勾配の子・数の文字の処理を `work` で数える。片勾配の一時の文字列と区間を確保する前に、元の要素のバイト数の 8 倍に 512 バイトを足した量を `decoded-bytes` に数える。置換の指定を調べる `Feature` は、元の要素のバイト数の 4 倍を先に数える。これらはネイティブと wasm32 で共通の量とする。上限で止まれば元の要素を指し、部分結果を返さない。
 - `PI` のない `Spiral` は、前の区間の終わりの向きを、平面線形を初めからたどって求める。そのたどる区間の数を `work` で数える（#560）。区間の終わりの点を求める手間（緩和曲線の向きの式を積む刻みの数。1 つの区間で 65,538 まで）も、求める前に `work` で数え、上限で止まれば `Spiral` の所で予算の診断を返す（#727）。
 
@@ -100,7 +111,7 @@ UTF-16 は自作の XML と J-LandXML で、原本範囲・未変更の書き出
 
 - 片勾配の一定区間、基本型・S 型・卵型のすりつけ、一車線と多車線、任意横断勾配は自作の小さな入力で、優先順位・符号・単位・出所と、移さない要素の診断を確かめる。外部の実装や実際のファイルとの一致は、まだ確認していない。
 - [実行環境間の比較](../../xtask/verify/landxml/README.md)では、自作の 13 入力について、片勾配の値のビット列・出所・診断・全 `Kind` の予算と停止結果を、ネイティブと `wasm32-wasip1` で比較する。API の適合テストは、開いたときの未対応要素の診断と `civil` の応答を別に比較する。
-- IP・基準点・地盤縦断・横断属性・高さの基準は `values_contract` の自作入力で、保持値・出所・全予算の境界と中断を検査する。`civil_values.json` は各言語と配布用 wasm の応答を照合する。既存の作図と SIMA へまだ出せない保持値は `civil.value.dropped` で種類・件数・場所を知らせる。これらも外部実装との照合ではない。
+- IP・基準点・地盤縦断・横断属性・高さの基準は `values_contract` の自作入力で、保持値・出所・全予算の境界と中断を検査する。`civil_values.json` は各言語と配布用 wasm の応答を照合する。`Roadways`（`Roadway`・`alignmentRefs`・`Speeds`/`DesignSpeed`）は `roadways_contract` と `civil_roadways_sima.json` の自作入力で、構造化読み取り・参照解決・未対応子要素診断・全予算種別（`depth` を含む）と中断、およびネイティブと wasm の応答ハッシュの一致を検査する。既存の作図と SIMA へまだ出せない保持値は `civil.value.dropped` で種類・件数・場所を知らせる。これらも外部実装との照合ではない。
 
 ## 公開 J-LandXML を読んだ結果
 
@@ -114,4 +125,4 @@ UTF-16 は自作の XML と J-LandXML で、原本範囲・未変更の書き出
 
 ## Rust のモデルの移行
 
-0.3.0 では `CivilModel`・`Alignment`・`CrossSection`・`CrossSectionLine` にフィールドを追加する。構造体リテラルの利用側は、前の 2 型に `..Default::default()` を使える。`CrossSection.profile` は元の指定がなければ `None`、既存の標高を持つ `CrossSectionLine` は `height_reference: CrossSectionHeight::Elevation`、`description`・`side` は未指定なら `None`、`source` は出所を渡す。相対高さの線を標高として使わず、上記の評価関数を通す。線形と地表面の ID の規則は変えない。
+0.3.0 では `CivilModel`・`Alignment`・`CrossSection`・`CrossSectionLine` にフィールドを追加し、さらに `CivilModel.roadways`（`Vec<Roadway>`）を追加した。構造体リテラルの利用側は、前の 2 型に `..Default::default()` を使える。`CrossSection.profile` は元の指定がなければ `None`、既存の標高を持つ `CrossSectionLine` は `height_reference: CrossSectionHeight::Elevation`、`description`・`side` は未指定なら `None`、`source` は出所を渡す。相対高さの線を標高として使わず、上記の評価関数を通す。線形と地表面の ID の規則は変えない。

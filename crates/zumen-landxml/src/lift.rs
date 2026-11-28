@@ -9,14 +9,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use zumen_base::{Diagnostic, Kind, Ref, Stop, codes};
 use zumen_civil::{
     Alignment, Cant, CantKind, CivilModel, CrossSection, CrossSectionHeight, CrossSectionLine,
-    GroundProfile, HeightReference, Horizontal, HorizontalKind, StationBreak, Stationing,
-    SurfaceRole, SurveyPoint, SurveyPointSet, Tin, TransitionCurve, Vertical, VerticalKind,
+    DesignSpeed, GroundProfile, HeightReference, Horizontal, HorizontalKind, Roadway, StationBreak,
+    Stationing, SurfaceRole, SurveyPoint, SurveyPointSet, Tin, TransitionCurve, Vertical,
+    VerticalKind,
 };
 use zumen_crs::{Crs, HeightDatum, MapPoint, Realization, Zone};
 use zumen_sdk::{Cx, Error};
 use zumen_xml::{Document, Element, Node};
 
 mod cant;
+mod roadways;
 mod values;
 
 pub(crate) fn lift(doc: &Document, cx: &mut Cx) -> Result<CivilModel, Error> {
@@ -40,6 +42,7 @@ impl<'d> Reader<'d, '_, '_> {
         };
         let mut seen = Seen::default();
         let mut crs = false;
+        let mut pending_roadways = Vec::new();
         for child in self.children(root) {
             match self.local(child) {
                 b"CoordinateSystem" => {
@@ -55,6 +58,7 @@ impl<'d> Reader<'d, '_, '_> {
                         model.alignments.push(alignment);
                     }
                 }
+                b"Roadways" => self.roadways(child, &mut pending_roadways)?,
                 b"Surfaces" => {
                     for surface in self.named(child, b"Surface") {
                         if let Some(tin) = self.surface(surface, &mut seen)? {
@@ -67,6 +71,7 @@ impl<'d> Reader<'d, '_, '_> {
                 _ => self.unsupported(child),
             }
         }
+        model.roadways = self.resolve_roadways(pending_roadways, &model.alignments)?;
         if !crs {
             self.cx.report(
                 Diagnostic::new(codes::LANDXML_CRS_UNSUPPORTED)

@@ -1,0 +1,140 @@
+{
+  "description": "自作 J-LandXML の Roadways（Roadway・alignmentRefs・Speeds/DesignSpeed）を civil の詳細から取得し、予算停止後の再利用と SIMA 変換の座標点セット往復・未対応項目の civil.value.dropped 診断を照合する（#953）。",
+  "module": "civil",
+  "steps": [
+    {
+      "push": {
+        "name": "roadways.xml",
+        "text": "<LandXML xmlns=\"http://www.landxml.org/schema/LandXML-1.2\" version=\"1.2\">\n  <CoordinateSystem horizontalDatum=\"JGD2024\" verticalDatum=\"local\" horizontalCoordinateSystemName=\"9(X,Y)\">\n    <Feature><Property label=\"differTP\" value=\"-1.25\"/></Feature>\n  </CoordinateSystem>\n  <CgPoints name=\"ControlPnts\" desc=\"合成の基準点\">\n    <CgPoint name=\"survey-a\" desc=\"高さあり\" featureRef=\"class-a\">123 456 42.5</CgPoint>\n    <CgPoint name=\"survey-b\">124 457</CgPoint>\n    <Feature name=\"class-a\"><Property label=\"class\" value=\"3級基準点\"/></Feature>\n  </CgPoints>\n  <Alignments>\n    <Alignment name=\"road\" staStart=\"1000\" length=\"100\">\n      <CoordGeom><Line><Start>123 456</Start><End>223 456</End></Line></CoordGeom>\n      <AlignPIs>\n        <AlignPI><PI name=\"begin\">123 456</PI></AlignPI>\n        <AlignPI><PI name=\"ip-a\" desc=\"交点\">180 470</PI></AlignPI>\n        <AlignPI><PI name=\"end\">223 456</PI></AlignPI>\n      </AlignPIs>\n      <Profile>\n        <ProfSurf name=\"ground-a\"><PntList2D>1000 39 1100 59</PntList2D></ProfSurf>\n      </Profile>\n    </Alignment>\n    <Alignment name=\"ramp\" staStart=\"0\" length=\"50\">\n      <CoordGeom><Line><Start>223 456</Start><End>273 456</End></Line></CoordGeom>\n    </Alignment>\n  </Alignments>\n  <Roadways>\n    <Roadway name=\"設計条件\" alignmentRefs=\"road ramp\" staStart=\"1000\" staEnd=\"1100\" desc=\"本線とランプ\">\n      <Speeds>\n        <DesignSpeed staStart=\"1000\" staEnd=\"1060\" speed=\"60\" desc=\"一般区間\"/>\n        <DesignSpeed staStart=\"1060\" staEnd=\"1100\" speed=\"40\"/>\n      </Speeds>\n    </Roadway>\n  </Roadways>\n</LandXML>\n"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "roadways.xml"
+      },
+      "expect": {
+        "/result/format": "landxml",
+        "/diagnostics/0/code": "landxml.height-datum.unsupported"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "civil",
+        "doc": "roadways.xml",
+        "id": "road",
+        "details": true,
+        "distances": [50]
+      },
+      "expect": {
+        "/result/alignment": "road",
+        "/result/details/roadways/0/name": "設計条件",
+        "/result/details/roadways/0/description": "本線とランプ",
+        "/result/details/roadways/0/alignment_refs": ["road", "ramp"],
+        "/result/details/roadways/0/start_station": 1000,
+        "/result/details/roadways/0/end_station": 1100,
+        "/result/details/roadways/0/design_speeds/0/speed": 60,
+        "/result/details/roadways/0/design_speeds/0/description": "一般区間",
+        "/result/details/roadways/0/design_speeds/1/speed": 40
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "civil",
+        "doc": "roadways.xml",
+        "id": "road",
+        "details": true,
+        "budget": {
+          "work": 1
+        }
+      },
+      "status": "failed",
+      "absent": ["/result"]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "convert",
+        "doc": "roadways.xml",
+        "format": "sima",
+        "to": "out.sim"
+      },
+      "expect": {
+        "/result/format": "sima",
+        "/blobs/0/kind": "file",
+        "/diagnostics/0/code": "civil.value.dropped",
+        "/diagnostics/0/params/kind": "height_reference",
+        "/diagnostics/1/code": "civil.value.dropped",
+        "/diagnostics/1/params/kind": "point_set_metadata"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "civil",
+        "doc": "out.sim",
+        "id": "alignment/road",
+        "details": true
+      },
+      "expect": {
+        "/result/crs": 6677,
+        "/result/alignment": "alignment/road",
+        "/result/details/point_sets/0/points/0/name": "survey-a",
+        "/result/details/point_sets/0/points/0/northing": 123,
+        "/result/details/point_sets/0/points/0/easting": 456,
+        "/result/details/point_sets/0/points/0/height": 42.5,
+        "/result/details/point_sets/0/points/1/name": "survey-b",
+        "/result/details/point_sets/0/points/3/name": "ip-a",
+        "/result/details/point_sets/0/points/3/northing": 180,
+        "/result/details/point_sets/0/points/3/easting": 470
+      },
+      "absent": [
+        "/result/details/point_sets/0/points/1/height",
+        "/result/details/roadways"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "convert",
+        "doc": "out.sim",
+        "format": "sima",
+        "to": "roundtrip.sim"
+      },
+      "expect": {
+        "/result/format": "sima",
+        "/diagnostics": [],
+        "/blobs/0/kind": "file"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "civil",
+        "doc": "roundtrip.sim",
+        "id": "alignment/road",
+        "details": true
+      },
+      "expect": {
+        "/result/crs": 6677,
+        "/result/alignment": "alignment/road",
+        "/result/details/point_sets/0/points/0/name": "survey-a",
+        "/result/details/point_sets/0/points/0/height": 42.5,
+        "/result/details/point_sets/0/points/3/name": "ip-a"
+      },
+      "absent": [
+        "/result/details/point_sets/0/points/1/height",
+        "/result/details/roadways"
+      ]
+    }
+  ]
+}

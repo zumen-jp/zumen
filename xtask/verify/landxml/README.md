@@ -14,7 +14,7 @@ cargo test --locked -p zumen-landxml --test values_contract
 node xtask/verify/landxml/compare_superelevation.mjs
 ```
 
-`compare_superelevation.mjs` は、`rustc -vV` が返すネイティブの対象と `wasm32-wasip1` の `superelevation_probe`・`values_probe` をビルドし、それぞれを 2 回実行します。`CARGO_TARGET_DIR` を指定しなければ、`target/landxml-superelevation-contract` を使います。ビルド・起動・probe 内の検査・出力の比較が失敗したら、コマンドも失敗します。
+`compare_superelevation.mjs` は、`rustc -vV` が返すネイティブの対象と `wasm32-wasip1` の `superelevation_probe`・`values_probe`・`roadways_probe` をビルドし、それぞれを 2 回実行します。`CARGO_TARGET_DIR` を指定しなければ、`target/landxml-superelevation-contract` を使います。ビルド・起動・probe 内の検査・出力の比較が失敗したら、コマンドも失敗します。
 
 ## 入力と比較するもの
 
@@ -32,6 +32,8 @@ node xtask/verify/landxml/compare_superelevation.mjs
 ## 確認の範囲
 
 `values_contract.rs` と `values_probe.rs` は、IP・基準点・地盤縦断・横断の属性・高さ基準を別の自作入力で検査します。元の値・参照する縦断・省略された高さ・元の位置と、全予算の境界・中断を記録し、全バイトを環境間で照らします。相対高さの計画高への評価、壊れた点列をつながないこと、重複や欠落した参照を推測しないことも検査します。
+
+`roadways_contract.rs` と `roadways_probe.rs` は、`Roadways`/`Roadway`/`Speeds`/`DesignSpeed` の保持値・`alignmentRefs` 解決・出所・診断（欠落・空・曖昧参照・不正区間・不正速度・未対応子要素）と、全予算の境界・中断を記録し、全バイトを環境間で照らします（#953）。
 
 この検査は、コアを直接呼ぶネイティブと 32 bit の wasm の比較です。配布する `wasm32-unknown-unknown` の API・バインディングの適合テストや、外部の実装との値の照合とは分けます。基準になるアプリとの一致と、書き出しは検査しません。合成入力の補間と `SlopeList` の値の解釈は、仕様から定めた期待値との検査です。
 

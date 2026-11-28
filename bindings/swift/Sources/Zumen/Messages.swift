@@ -15681,6 +15681,116 @@ public struct CivilDetails: Message {
         get { readField("height_reference") }
         set { writeField("height_reference", newValue) }
     }
+
+    /// 文書の道路構成情報（Roadways の Roadway）。なければ書かない。マイナーバージョン 118 から
+    public var roadways: [CivilRoadway]? {
+        get { readField("roadways") }
+        set { writeField("roadways", newValue) }
+    }
+}
+
+/// 道路の構成情報。マイナーバージョン 118 から
+public struct CivilRoadway: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 元の名前
+    public var name: String? {
+        get { readField("name") }
+        set { writeField("name", newValue) }
+    }
+
+    /// 注記
+    public var description: String? {
+        get { readField("description") }
+        set { writeField("description", newValue) }
+    }
+
+    /// 参照する線形の ID。元の順序を保つ
+    public var alignmentRefs: [String]? {
+        get { readField("alignment_refs") }
+        set { writeField("alignment_refs", newValue) }
+    }
+
+    /// 開始測点（メートル、元の測点の値）
+    public var startStation: Double? {
+        get { readField("start_station") }
+        set { writeField("start_station", newValue) }
+    }
+
+    /// 終了測点（メートル、元の測点の値）
+    public var endStation: Double? {
+        get { readField("end_station") }
+        set { writeField("end_station", newValue) }
+    }
+
+    /// 設計速度の区間
+    public var designSpeeds: [CivilDesignSpeed]? {
+        get { readField("design_speeds") }
+        set { writeField("design_speeds", newValue) }
+    }
+
+    /// 元の位置
+    public var source: Source? {
+        get { readField("source") }
+        set { writeField("source", newValue) }
+    }
+}
+
+/// 道路の設計速度区間。マイナーバージョン 118 から
+public struct CivilDesignSpeed: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 開始測点（メートル、元の測点の値）
+    public var startStation: Double? {
+        get { readField("start_station") }
+        set { writeField("start_station", newValue) }
+    }
+
+    /// 終了測点（メートル、元の測点の値）
+    public var endStation: Double? {
+        get { readField("end_station") }
+        set { writeField("end_station", newValue) }
+    }
+
+    /// 設計速度（km/h）
+    public var speed: Double? {
+        get { readField("speed") }
+        set { writeField("speed", newValue) }
+    }
+
+    /// 注記
+    public var description: String? {
+        get { readField("description") }
+        set { writeField("description", newValue) }
+    }
+
+    /// 元の位置
+    public var source: Source? {
+        get { readField("source") }
+        set { writeField("source", newValue) }
+    }
 }
 
 /// 元の高さの基準

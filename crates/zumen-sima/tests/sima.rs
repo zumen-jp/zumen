@@ -33,33 +33,50 @@ fn read_sima(src: &[u8]) -> (Result<SimaFile, Error>, Diagnostics) {
 
 #[test]
 fn civil_values_that_sima_does_not_write_have_sources_and_counts() {
-    use zumen_civil::{GroundProfile, HeightReference, SurveyPoint, SurveyPointSet};
+    use zumen_base::Value as DiagValue;
+    use zumen_civil::{GroundProfile, HeightReference, Roadway, SurveyPoint, SurveyPointSet};
     let point = SurveyPoint {
         name: Some("p".into()),
-        description: None,
+        description: Some("注記".into()),
         point: MapPoint {
             northing: 1.0,
             easting: 2.0,
         },
         height: Some(3.0),
-        class: None,
+        class: Some("3級基準点".into()),
         source: Ref::at_bytes(10, 20),
+    };
+    let ip = SurveyPoint {
+        name: Some("ip1".into()),
+        description: None,
+        point: MapPoint {
+            northing: 5.0,
+            easting: 6.0,
+        },
+        height: Some(7.0),
+        class: None,
+        source: Ref::at_bytes(21, 29),
     };
     let model = CivilModel {
         crs: Some(Crs::Plane(Zone::new(9).unwrap())),
         point_sets: vec![SurveyPointSet {
-            name: None,
+            name: Some("ControlPnts".into()),
             description: None,
-            points: vec![point.clone(), point.clone()],
-            source: Ref::default(),
+            points: vec![point.clone(), point],
+            source: Ref::at_bytes(5, 9),
         }],
         height_reference: Some(HeightReference {
             name: Some("local".into()),
             tokyo_bay_offset: Some(-1.25),
             source: Ref::at_bytes(1, 9),
         }),
+        roadways: vec![Roadway {
+            name: Some("設計条件".into()),
+            source: Ref::at_bytes(41, 50),
+            ..Roadway::default()
+        }],
         alignments: vec![Alignment {
-            intersection_points: vec![point],
+            intersection_points: vec![ip],
             ground_profiles: vec![GroundProfile {
                 name: None,
                 description: None,
@@ -71,16 +88,41 @@ fn civil_values_that_sima_does_not_write_have_sources_and_counts() {
         ..CivilModel::default()
     };
     let mut diag = Diagnostics::new();
-    lower_civil_to_sima(
+    let lowered = lower_civil_to_sima(
         &model,
         &mut Cx::new(&mut Budget::default(), &mut diag, &CancelToken::new()),
     )
     .unwrap();
+    // 座標点セット 2 点 + IP 1 点が A01 として書き出される（標高に tokyo_bay_offset は足さない）
+    assert_eq!(lowered.points, 3);
+    let text = String::from_utf8(lowered.bytes.clone()).unwrap();
+    assert!(text.contains("A01,1,p,1,2,3,\r\n"), "{text}");
+    assert!(text.contains("A01,2,p,1,2,3,\r\n"), "{text}");
+    assert!(text.contains("A01,3,ip1,5,6,7,\r\n"), "{text}");
+
+    let dropped_count = |kind: &str| -> u64 {
+        diag.iter()
+            .filter(|d| {
+                d.code() == codes::CIVIL_VALUE_DROPPED
+                    && d.params()
+                        .iter()
+                        .any(|(k, v)| *k == "kind" && *v == DiagValue::Text(kind.into()))
+            })
+            .map(zumen_base::Diagnostic::count)
+            .sum()
+    };
+    assert_eq!(dropped_count("survey_point"), 0);
+    assert_eq!(dropped_count("point_set_metadata"), 1);
+    assert_eq!(dropped_count("survey_point_class"), 2);
+    assert_eq!(dropped_count("survey_point_description"), 2);
+    assert_eq!(dropped_count("intersection_point_role"), 1);
+    assert_eq!(dropped_count("ground_profile"), 1);
+    assert_eq!(dropped_count("height_reference"), 1);
+    assert_eq!(dropped_count("roadway"), 1);
     let dropped: Vec<_> = diag
         .iter()
         .filter(|d| d.code() == codes::CIVIL_VALUE_DROPPED)
         .collect();
-    assert_eq!(dropped.iter().map(|d| d.count()).sum::<u64>(), 5);
     assert!(dropped.iter().all(|d| !d.places().is_empty()));
 }
 
@@ -391,6 +433,18 @@ fn reads_jpgis_xml_schema_features_and_spatial_references() {
         civil.alignments[0].horizontal[0].kind,
         HorizontalKind::Arc { .. }
     ));
+    // JPGIS XML の Sokuten・Kijyunten・Suijyunten も CivilModel.point_sets へ移り、等級（Class）を保つこと
+    assert_eq!(civil.point_sets.len(), 1);
+    assert_eq!(civil.point_sets[0].points.len(), 3);
+    assert_eq!(civil.point_sets[0].points[0].class, None);
+    assert_eq!(
+        civil.point_sets[0].points[1].class.as_deref(),
+        Some("2級基準点")
+    );
+    assert_eq!(
+        civil.point_sets[0].points[2].class.as_deref(),
+        Some("1級水準点")
+    );
     let kh_feat = geo
         .features
         .iter()
@@ -1193,4 +1247,215 @@ fn guards_extreme_floats_clothoid_precision_and_discontinuous_routes() {
             .any(|d| d.code() == codes::SIMA_VALUE_INVALID)
     );
     assert_eq!(re_civil.alignments[0].horizontal.len(), 2);
+}
+
+#[test]
+fn roundtrips_civil_point_sets_and_exports_ip_coordinates_deterministically() {
+    use zumen_civil::{SurveyPoint, SurveyPointSet};
+
+    // 1. 座標点セット + 水平線形の書き出し → 再読で、座標・名前（省略を含む）・任意の標高・順序が往復一致する
+    let zone9 = Crs::Plane(Zone::new(9).unwrap());
+    let model = CivilModel {
+        crs: Some(zone9),
+        realization: Some(Realization::Survey2011),
+        point_sets: vec![SurveyPointSet {
+            name: None,
+            description: None,
+            points: vec![
+                SurveyPoint {
+                    name: Some("BP".into()),
+                    description: None,
+                    point: MapPoint {
+                        northing: 100.0,
+                        easting: 200.0,
+                    },
+                    height: Some(12.5),
+                    class: None,
+                    source: Ref::at_bytes(1, 10),
+                },
+                SurveyPoint {
+                    name: Some("EP".into()),
+                    description: None,
+                    point: MapPoint {
+                        northing: 200.0,
+                        easting: 200.0,
+                    },
+                    height: None,
+                    class: None,
+                    source: Ref::at_bytes(11, 20),
+                },
+                SurveyPoint {
+                    name: None,
+                    description: None,
+                    point: MapPoint {
+                        northing: 150.0,
+                        easting: 240.0,
+                    },
+                    height: Some(-0.0),
+                    class: None,
+                    source: Ref::at_bytes(21, 30),
+                },
+            ],
+            source: Ref::at_bytes(0, 30),
+        }],
+        alignments: vec![Alignment {
+            id: "R1".into(),
+            name: Some("R1".into()),
+            horizontal: vec![CivilHorizontal {
+                start: MapPoint {
+                    northing: 100.0,
+                    easting: 200.0,
+                },
+                direction: 0.0,
+                length: 100.0,
+                kind: HorizontalKind::Line,
+                source: Ref::at_bytes(31, 40),
+            }],
+            stations: Stationing {
+                start: 1000.0,
+                breaks: Vec::new(),
+                pitch: None,
+            },
+            source: Ref::at_bytes(30, 50),
+            ..Alignment::default()
+        }],
+        ..CivilModel::default()
+    };
+
+    let cancel = CancelToken::new();
+    let mut diags = Diagnostics::new();
+    let lowered1 = lower_civil_to_sima(
+        &model,
+        &mut Cx::new(&mut Budget::default(), &mut diags, &cancel),
+    )
+    .unwrap();
+    assert!(diags.is_empty(), "{diags:?}");
+    // BP と EP は路線端点で共有されるため余分な測点は増えない
+    assert_eq!(lowered1.points, 3);
+    assert_eq!(lowered1.routes, 1);
+
+    let (re_res, re_diags) = lift_all(&lowered1.bytes);
+    assert!(re_diags.is_empty(), "{re_diags:?}");
+    let (_, re_civil, _) = re_res.unwrap();
+    assert_eq!(re_civil.crs, Some(zone9));
+    assert_eq!(re_civil.point_sets.len(), 1);
+    let pts = &re_civil.point_sets[0].points;
+    assert_eq!(pts.len(), 3);
+    assert_eq!(pts[0].name.as_deref(), Some("BP"));
+    assert_eq!(pts[0].point.northing, 100.0);
+    assert_eq!(pts[0].point.easting, 200.0);
+    assert_eq!(pts[0].height, Some(12.5));
+    assert_eq!(pts[1].name.as_deref(), Some("EP"));
+    assert_eq!(pts[1].height, None);
+    assert_eq!(pts[2].name, None);
+    assert_eq!(pts[2].height, Some(0.0));
+    assert_eq!(pts[2].height.unwrap().to_bits(), 0.0_f64.to_bits());
+    assert_eq!(re_civil.alignments.len(), 1);
+    assert_eq!(re_civil.alignments[0].stations.start, 1000.0);
+    assert_eq!(re_civil.alignments[0].horizontal.len(), 1);
+
+    // 2 回目の書き出しがバイト単位で一致する（冪等・決定性）
+    let mut diags2 = Diagnostics::new();
+    let lowered2 = lower_civil_to_sima(
+        &re_civil,
+        &mut Cx::new(&mut Budget::default(), &mut diags2, &cancel),
+    )
+    .unwrap();
+    assert!(diags2.is_empty(), "{diags2:?}");
+    assert_eq!(lowered1.bytes, lowered2.bytes);
+
+    // 2. 非有限座標・非有限標高を持つ座標点でもパニックせず sima.value.invalid を返す
+    let bad_points = CivilModel {
+        crs: Some(zone9),
+        point_sets: vec![SurveyPointSet {
+            name: None,
+            description: None,
+            points: vec![
+                SurveyPoint {
+                    name: Some("BAD_XY".into()),
+                    description: None,
+                    point: MapPoint {
+                        northing: f64::NAN,
+                        easting: 1.0,
+                    },
+                    height: None,
+                    class: None,
+                    source: Ref::at_bytes(1, 5),
+                },
+                SurveyPoint {
+                    name: Some("BAD_Z".into()),
+                    description: None,
+                    point: MapPoint {
+                        northing: 10.0,
+                        easting: 20.0,
+                    },
+                    height: Some(f64::INFINITY),
+                    class: None,
+                    source: Ref::at_bytes(6, 10),
+                },
+            ],
+            source: Ref::at_bytes(0, 10),
+        }],
+        ..CivilModel::default()
+    };
+    let mut bad_diags = Diagnostics::new();
+    let lowered_bad = lower_civil_to_sima(
+        &bad_points,
+        &mut Cx::new(&mut Budget::default(), &mut bad_diags, &cancel),
+    )
+    .unwrap();
+    assert_eq!(lowered_bad.points, 1);
+    assert_eq!(
+        bad_diags
+            .iter()
+            .filter(|d| d.code() == codes::SIMA_VALUE_INVALID)
+            .map(zumen_base::Diagnostic::count)
+            .sum::<u64>(),
+        2
+    );
+
+    // 3. lower_civil_to_sima の予算・中断と、書き出しバイト列の fuzz 相当の変異耐性
+    for (kind, limit) in [
+        (Kind::Work, 1),
+        (Kind::Elements, 1),
+        (Kind::DecodedBytes, 16),
+    ] {
+        let mut budget = Budget::new(Limits::default().with(kind, Limit::Finite(limit)));
+        let mut stop_diags = Diagnostics::new();
+        let res = lower_civil_to_sima(&model, &mut Cx::new(&mut budget, &mut stop_diags, &cancel));
+        assert!(
+            matches!(res, Err(Error::Stopped(_))),
+            "expected Stopped for {kind:?}, got {res:?}"
+        );
+        assert!(!stop_diags.is_empty());
+    }
+    let cancelled = CancelToken::new();
+    cancelled.cancel();
+    let mut cancel_diags = Diagnostics::new();
+    assert!(matches!(
+        lower_civil_to_sima(
+            &model,
+            &mut Cx::new(&mut Budget::default(), &mut cancel_diags, &cancelled)
+        ),
+        Err(Error::Stopped(_))
+    ));
+    assert!(!cancel_diags.is_empty());
+
+    // fuzz/fuzz_targets/sima.rs と同じ経路を 64 通りの変異入力で確かめる
+    for idx in 0..64 {
+        let mut mutated = lowered1.bytes.clone();
+        let at = idx * mutated.len() / 64;
+        mutated[at] ^= 0x5a;
+        testkit::survives_with(&mutated, |src, cx| {
+            let file = Sima::read(src, cx)?;
+            let civil: CivilModel = file.lift(cx)?;
+            let lowered = match lower_civil_to_sima(&civil, cx) {
+                Ok(v) => Some(v),
+                Err(e @ Error::Stopped(_)) => return Err(e),
+                Err(_) => None,
+            };
+            Ok((civil, lowered))
+        })
+        .unwrap();
+    }
 }

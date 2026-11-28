@@ -4705,6 +4705,40 @@ export interface CivilDetails {
   point_sets: CivilPointSet[];
   /** 文書の高さの基準。値は自動で T.P. に直さない */
   height_reference?: CivilHeightReference;
+  /** 文書の道路構成情報（Roadways の Roadway）。なければ書かない。マイナーバージョン 118 から */
+  roadways?: CivilRoadway[];
+}
+
+/** 道路の構成情報。マイナーバージョン 118 から */
+export interface CivilRoadway {
+  /** 元の名前 */
+  name?: string;
+  /** 注記 */
+  description?: string;
+  /** 参照する線形の ID。元の順序を保つ */
+  alignment_refs: string[];
+  /** 開始測点（メートル、元の測点の値） */
+  start_station?: number;
+  /** 終了測点（メートル、元の測点の値） */
+  end_station?: number;
+  /** 設計速度の区間 */
+  design_speeds: CivilDesignSpeed[];
+  /** 元の位置 */
+  source: Source;
+}
+
+/** 道路の設計速度区間。マイナーバージョン 118 から */
+export interface CivilDesignSpeed {
+  /** 開始測点（メートル、元の測点の値） */
+  start_station?: number;
+  /** 終了測点（メートル、元の測点の値） */
+  end_station?: number;
+  /** 設計速度（km/h） */
+  speed: number;
+  /** 注記 */
+  description?: string;
+  /** 元の位置 */
+  source: Source;
 }
 
 /** 元の高さの基準 */

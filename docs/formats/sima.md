@@ -58,14 +58,16 @@
   - レイヤ `測点`・`画地`・`路線` を作り、測点を十字＋丸の点要素（`Point`）と点名ラベル（`Text`）、画地・地番・開放画地を折れ線（`Polyline`、穴があれば穴の閉じた折れ線も追加）、路線を線分・円弧（`Edge::Arc`）・クロソイド（`Edge::Clothoid`、曲率 0 の変曲点原点）として配置する。
   - 測点番号・属性・現場情報は `sima.attribute` 名前空間の `Extension` として要素と文書に結び付ける。
 - 土木（`CivilModel`）:
-  - 路線（および曲率区間を持つ開放曲線）を `Alignment`（`HorizontalKind::Line`・`Arc`・`Transition`）に移し、既知の座標系があれば `crs` と `realization` に設定する。座標系が未指定なら `sima.crs.missing` を報告する。
+  - 路線（および曲率区間を持つ開放曲線）を `Alignment`（`HorizontalKind::Line`・`Arc`・`Transition`）に移し、測点（`.sim` の `A01` および JPGIS 版 XML の `Sokuten`・`Kijyunten`・`Suijyunten`。`Class` があれば `SurveyPoint.class` として保持）を `CivilModel.point_sets` に移す。既知の座標系があれば `crs` と `realization` に設定し、座標系が未指定なら `sima.crs.missing` を報告する。
 - 地理（`GeoModel`）:
   - 測点・基準点・水準点・画地・開放画地・地番・路線を `Feature` に移す。円弧・クロソイドを含む路線や開放画地は許容差で折れ線に標本化し、`sima.curve.approximated` を報告する。
   - `GeoModel` の不変条件に従い、座標系が判明しているとき（JPGIS 版の `GenbaJoho` など）だけ `Form::Point`・`Form::Line`・`Form::Area` の幾何を持たせ、座標系が不明なとき（通常の `.sim` など）は `sima.crs.missing` を報告して属性のみを持つ地物にする。
 - 書き出し（`lower_*_to_sima`）:
   - `SimaFile`・`Drawing2D`・`CivilModel`・`GeoModel` から UTF-8（CRLF 改行）のカンマ区切り `.sim`（`G00`、`A00`/`A01`/`A99`、`D00`/`B01`/`D99`、`F00`/`B01`/`C00`/`C01`/`C02`/`C99`/`F99`、`G00` の座標系列と `F00`/`C00` 出力形式は推定）を決定的に書き出す。中心角が 180° を超える優弧は複数の `C01` 区間に分割して出力し、膨らみ（`bulge`）を持つ折れ線は折れ線近似して `sima.curve.approximated` を報告する。座標系が経緯度（WGS 84・JGD2011 経緯度）など平面直角座標でないときは `sima.write-crs.unsupported` を報告して失敗する。
-
-土木モデルからの書き出しでは、IP・地盤縦断・座標点セット・高さ基準をまだ書きません。これらは `civil.value.dropped` で種類・件数・元の位置を知らせます。元のモデルの値や高さの基準を変更しません。
+  - 土木モデルからの書き出し（`lower_civil_to_sima`）の対応範囲と診断:
+    - 座標点セット（`CivilModel.point_sets`）の各点は、元の順序・名前（省略時は空欄）・北（X）・東（Y）・任意の標高（省略は空欄のままにし 0 にしない）を `A00`/`A01`/`A99` へ書き出す。再読時は `CivilModel.point_sets` へ往復一致する。`.sim` で表せないセット名・注記（`point_set_metadata`）、点の等級（`survey_point_class`）、点の注記（`survey_point_description`）がある場合だけ `civil.value.dropped` で元の位置と件数を知らせる。
+    - 線形の IP（`Alignment.intersection_points`）は、名前・北（X）・東（Y）・任意の標高を `A00`/`A01`/`A99` の座標点として書き出す。公開済みの `.sim` 規約では路線（`F00`）に結び付いた IP の順序関係を往復できないため、有償冊子の未確認仕様は推測せず、IP 関係の欠落（`intersection_point_role`）および注記・等級がある場合の欠落を `civil.value.dropped` で元の位置と件数付きで知らせる。
+    - 地盤縦断（`ground_profile`）・高さ基準（`height_reference`）・道路構成情報（`roadway`）は公開済みの `.sim` 規約で表せないため書き出さず、`civil.value.dropped` で種類・件数・元の位置を知らせる。元のモデルの標高値へ `tokyo_bay_offset` を自動で足さず、高さの基準も変更しない。
 
 ## 確かめた度合い
 
@@ -76,4 +78,4 @@
 
 段の意味は[形式台帳の書き方](../../formats/README.md#確かめた度合い)に、根拠は[形式と権利の一覧](README.md#format-sima)にあります。
 
-- 合成テストの範囲（読み・書きとも `synthetic`）: テストの中で組み立てたカンマ区切り `.sim`（Shift_JIS・UTF-8・UTF-8 BOM）と JPGIS 版 XML（`jsima102.xsd` の全地物種別と空間参照）を `crates/zumen-sima/tests/sima.rs` と `bindings/conformance/cases/sima.json` で読み書きし、北（X）・東（Y）の座標軸変換、3 領域モデルへの変換と書き出し往復、診断、レコード範囲、決定性、6 種の予算と中断を確かめた。再配布できる公開サンプルの収集と外部ソフトでの照合は `#504` で扱う。
+- 合成テストの範囲（読み・書きとも `synthetic`）: テストの中で組み立てたカンマ区切り `.sim`（Shift_JIS・UTF-8・UTF-8 BOM）と JPGIS 版 XML（`jsima102.xsd` の全地物種別と空間参照）を `crates/zumen-sima/tests/sima.rs` と `bindings/conformance/cases/sima.json`・`civil_roadways_sima.json` で読み書きし、北（X）・東（Y）の座標軸変換、3 領域モデルへの変換と書き出し往復（土木モデルの座標点セット往復・IP 座標出力・未対応項目の `civil.value.dropped` 診断を含む）、診断、レコード範囲、決定性、6 種の予算と中断、変異入力耐性を確かめた。再配布できる公開サンプルの収集と外部ソフトでの照合は `#504` で扱う。

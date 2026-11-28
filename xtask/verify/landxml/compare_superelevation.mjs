@@ -26,7 +26,7 @@ if (process.argv[2] === "--wasm") {
   }
   const host = /^host: (.+)$/m.exec(run("rustc", ["-vV"]).toString())?.[1];
   assert.ok(host, "rustc の host がない");
-  for (const probe of ["superelevation_probe", "values_probe"]) {
+  for (const probe of ["superelevation_probe", "values_probe", "roadways_probe"]) {
     for (const targetName of [host, "wasm32-wasip1"]) {
       run("cargo", ["build", "--locked", "-p", "zumen-landxml", "--example", probe, "--target", targetName]);
     }

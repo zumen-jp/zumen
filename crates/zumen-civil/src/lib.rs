@@ -33,6 +33,42 @@ pub struct CivilModel {
     pub height_reference: Option<HeightReference>,
     /// 基準点・水準点などの座標点セット
     pub point_sets: Vec<SurveyPointSet>,
+    /// 道路の構成情報（J-LandXML Ver.1.8 の `Roadways/Roadway`）
+    pub roadways: Vec<Roadway>,
+}
+
+/// 道路の構成情報（J-LandXML Ver.1.8 4-3-44〜47 の `Roadways/Roadway`）
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Roadway {
+    /// 名前
+    pub name: Option<String>,
+    /// 注記
+    pub description: Option<String>,
+    /// 参照する線形の ID（[`Alignment::id`]）。入力順を保ち、未定義・曖昧な参照は含めない
+    pub alignment_refs: Vec<String>,
+    /// 開始測点（メートル、元の測点の値）。省略時は `None`
+    pub start_station: Option<f64>,
+    /// 終了測点（メートル、元の測点の値）。省略時は `None`
+    pub end_station: Option<f64>,
+    /// 設計速度の区間（`Speeds/DesignSpeed`）
+    pub design_speeds: Vec<DesignSpeed>,
+    /// 出所
+    pub source: Ref,
+}
+
+/// 道路の設計速度区間（J-LandXML Ver.1.8 4-3-46・47 の `Speeds/DesignSpeed`）
+#[derive(Clone, Debug, PartialEq)]
+pub struct DesignSpeed {
+    /// 開始測点（メートル、元の測点の値）。省略時は `None`
+    pub start_station: Option<f64>,
+    /// 終了測点（メートル、元の測点の値）。省略時は `None`
+    pub end_station: Option<f64>,
+    /// 設計速度（km/h）
+    pub speed: f64,
+    /// 注記
+    pub description: Option<String>,
+    /// 出所
+    pub source: Ref,
 }
 
 /// 高さの基準。地図の水平の座標系とは独立して持つ

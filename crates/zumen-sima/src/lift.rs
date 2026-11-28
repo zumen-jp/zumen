@@ -652,12 +652,58 @@ pub(crate) fn lift_civil(data: &SimaData, cx: &mut Cx) -> Result<CivilModel, Err
         }
     }
 
+    let mut point_sets = Vec::new();
+    if !data.points.is_empty() {
+        let mut points = Vec::with_capacity(data.points.len());
+        for pt in &data.points {
+            cx.check(Kind::Work, 1)
+                .map_err(|s| stopped(cx, s, Some(pt.source.clone())))?;
+            cx.check(Kind::Elements, 1)
+                .map_err(|s| stopped(cx, s, Some(pt.source.clone())))?;
+            let class = pt.attributes.iter().find_map(|(k, v)| {
+                if k == "Class" {
+                    match v {
+                        AttributeVal::Text(s) => Some(s.clone()),
+                        _ => None,
+                    }
+                } else {
+                    None
+                }
+            });
+            let name = (!pt.name.is_empty()).then(|| pt.name.clone());
+            let decoded =
+                name.as_ref().map_or(0, String::len) + class.as_ref().map_or(0, String::len) + 64;
+            cx.check(Kind::DecodedBytes, decoded as u64)
+                .map_err(|s| stopped(cx, s, Some(pt.source.clone())))?;
+            points.push(zumen_civil::SurveyPoint {
+                name,
+                description: None,
+                point: pt.position,
+                height: pt.altitude,
+                class,
+                source: pt.source.clone(),
+            });
+        }
+        let source = data
+            .points
+            .first()
+            .map(|pt| pt.source.clone())
+            .unwrap_or_default();
+        point_sets.push(zumen_civil::SurveyPointSet {
+            name: None,
+            description: None,
+            points,
+            source,
+        });
+    }
+
     Ok(CivilModel {
         alignments,
         surfaces: Vec::new(),
         crs: data.crs,
         height_datum: None,
         realization: data.realization,
+        point_sets,
         ..CivilModel::default()
     })
 }

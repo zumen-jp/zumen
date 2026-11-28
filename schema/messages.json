@@ -5570,10 +5570,94 @@
         "height_reference": {
           "description": "文書の高さの基準。値は自動で T.P. に直さない",
           "$ref": "#/$defs/civil_height_reference"
+        },
+        "roadways": {
+          "description": "文書の道路構成情報（Roadways の Roadway）。なければ書かない。マイナーバージョン 118 から",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/civil_roadway"
+          }
         }
       },
       "required": [
         "point_sets"
+      ],
+      "additionalProperties": false
+    },
+    "civil_roadway": {
+      "description": "道路の構成情報。マイナーバージョン 118 から",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "元の名前",
+          "type": "string"
+        },
+        "description": {
+          "description": "注記",
+          "type": "string"
+        },
+        "alignment_refs": {
+          "description": "参照する線形の ID。元の順序を保つ",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "start_station": {
+          "description": "開始測点（メートル、元の測点の値）",
+          "type": "number"
+        },
+        "end_station": {
+          "description": "終了測点（メートル、元の測点の値）",
+          "type": "number"
+        },
+        "design_speeds": {
+          "description": "設計速度の区間",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/civil_design_speed"
+          }
+        },
+        "source": {
+          "description": "元の位置",
+          "$ref": "#/$defs/source"
+        }
+      },
+      "required": [
+        "alignment_refs",
+        "design_speeds",
+        "source"
+      ],
+      "additionalProperties": false
+    },
+    "civil_design_speed": {
+      "description": "道路の設計速度区間。マイナーバージョン 118 から",
+      "type": "object",
+      "properties": {
+        "start_station": {
+          "description": "開始測点（メートル、元の測点の値）",
+          "type": "number"
+        },
+        "end_station": {
+          "description": "終了測点（メートル、元の測点の値）",
+          "type": "number"
+        },
+        "speed": {
+          "description": "設計速度（km/h）",
+          "type": "number"
+        },
+        "description": {
+          "description": "注記",
+          "type": "string"
+        },
+        "source": {
+          "description": "元の位置",
+          "$ref": "#/$defs/source"
+        }
+      },
+      "required": [
+        "speed",
+        "source"
       ],
       "additionalProperties": false
     },

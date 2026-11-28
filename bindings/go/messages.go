@@ -8358,6 +8358,51 @@ type CivilDetails struct {
 
 	// 文書の高さの基準。値は自動で T.P. に直さない
 	HeightReference *CivilHeightReference `json:"height_reference,omitempty"`
+
+	// 文書の道路構成情報（Roadways の Roadway）。なければ書かない。マイナーバージョン 118 から
+	Roadways []CivilRoadway `json:"roadways,omitempty"`
+}
+
+// CivilRoadway: 道路の構成情報。マイナーバージョン 118 から
+type CivilRoadway struct {
+	// 元の名前
+	Name *string `json:"name,omitempty"`
+
+	// 注記
+	Description *string `json:"description,omitempty"`
+
+	// 参照する線形の ID。元の順序を保つ
+	AlignmentRefs []string `json:"alignment_refs,omitempty"`
+
+	// 開始測点（メートル、元の測点の値）
+	StartStation *float64 `json:"start_station,omitempty"`
+
+	// 終了測点（メートル、元の測点の値）
+	EndStation *float64 `json:"end_station,omitempty"`
+
+	// 設計速度の区間
+	DesignSpeeds []CivilDesignSpeed `json:"design_speeds,omitempty"`
+
+	// 元の位置
+	Source *Source `json:"source,omitempty"`
+}
+
+// CivilDesignSpeed: 道路の設計速度区間。マイナーバージョン 118 から
+type CivilDesignSpeed struct {
+	// 開始測点（メートル、元の測点の値）
+	StartStation *float64 `json:"start_station,omitempty"`
+
+	// 終了測点（メートル、元の測点の値）
+	EndStation *float64 `json:"end_station,omitempty"`
+
+	// 設計速度（km/h）
+	Speed *float64 `json:"speed,omitempty"`
+
+	// 注記
+	Description *string `json:"description,omitempty"`
+
+	// 元の位置
+	Source *Source `json:"source,omitempty"`
 }
 
 // CivilHeightReference: 元の高さの基準

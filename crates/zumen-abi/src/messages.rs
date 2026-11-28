@@ -23047,6 +23047,8 @@ pub struct CivilDetails {
     pub point_sets: Vec<CivilPointSet>,
     /// 文書の高さの基準。値は自動で T.P. に直さない
     pub height_reference: Option<CivilHeightReference>,
+    /// 文書の道路構成情報（Roadways の Roadway）。なければ書かない。マイナーバージョン 118 から
+    pub roadways: Option<Vec<CivilRoadway>>,
 }
 
 impl CivilDetails {
@@ -23057,10 +23059,14 @@ impl CivilDetails {
         })?;
         let height_reference =
             object.optional("height_reference", CivilHeightReference::from_json)?;
+        let roadways = object.optional("roadways", |value| {
+            json::array(value, CivilRoadway::from_json)
+        })?;
         Ok(Self {
             alignment,
             point_sets,
             height_reference,
+            roadways,
         })
     }
 
@@ -23075,6 +23081,10 @@ impl CivilDetails {
             out.key("height_reference");
             value.to_json(out);
         }
+        if let Some(value) = &self.roadways {
+            out.key("roadways");
+            out.array(value, |out, item| item.to_json(out));
+        }
     }
 }
 
@@ -23088,6 +23098,159 @@ impl FromJson for CivilDetails {
 }
 
 impl ToJson for CivilDetails {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 道路の構成情報。マイナーバージョン 118 から
+#[derive(Clone, Debug, PartialEq)]
+pub struct CivilRoadway {
+    /// 元の名前
+    pub name: Option<String>,
+    /// 注記
+    pub description: Option<String>,
+    /// 参照する線形の ID。元の順序を保つ
+    pub alignment_refs: Vec<String>,
+    /// 開始測点（メートル、元の測点の値）
+    pub start_station: Option<f64>,
+    /// 終了測点（メートル、元の測点の値）
+    pub end_station: Option<f64>,
+    /// 設計速度の区間
+    pub design_speeds: Vec<CivilDesignSpeed>,
+    /// 元の位置
+    pub source: Source,
+}
+
+impl CivilRoadway {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let name = object.optional("name", json::string)?;
+        let description = object.optional("description", json::string)?;
+        let alignment_refs =
+            object.required("alignment_refs", |value| json::array(value, json::string))?;
+        let start_station = object.optional("start_station", json::number)?;
+        let end_station = object.optional("end_station", json::number)?;
+        let design_speeds = object.required("design_speeds", |value| {
+            json::array(value, CivilDesignSpeed::from_json)
+        })?;
+        let source = object.required("source", Source::from_json)?;
+        Ok(Self {
+            name,
+            description,
+            alignment_refs,
+            start_station,
+            end_station,
+            design_speeds,
+            source,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        if let Some(value) = &self.name {
+            out.key("name");
+            out.string(value);
+        }
+        if let Some(value) = &self.description {
+            out.key("description");
+            out.string(value);
+        }
+        out.key("alignment_refs");
+        out.array(&self.alignment_refs, |out, item| out.string(item));
+        if let Some(value) = &self.start_station {
+            out.key("start_station");
+            out.float(*value);
+        }
+        if let Some(value) = &self.end_station {
+            out.key("end_station");
+            out.float(*value);
+        }
+        out.key("design_speeds");
+        out.array(&self.design_speeds, |out, item| item.to_json(out));
+        out.key("source");
+        self.source.to_json(out);
+    }
+}
+
+impl FromJson for CivilRoadway {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for CivilRoadway {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 道路の設計速度区間。マイナーバージョン 118 から
+#[derive(Clone, Debug, PartialEq)]
+pub struct CivilDesignSpeed {
+    /// 開始測点（メートル、元の測点の値）
+    pub start_station: Option<f64>,
+    /// 終了測点（メートル、元の測点の値）
+    pub end_station: Option<f64>,
+    /// 設計速度（km/h）
+    pub speed: f64,
+    /// 注記
+    pub description: Option<String>,
+    /// 元の位置
+    pub source: Source,
+}
+
+impl CivilDesignSpeed {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let start_station = object.optional("start_station", json::number)?;
+        let end_station = object.optional("end_station", json::number)?;
+        let speed = object.required("speed", json::number)?;
+        let description = object.optional("description", json::string)?;
+        let source = object.required("source", Source::from_json)?;
+        Ok(Self {
+            start_station,
+            end_station,
+            speed,
+            description,
+            source,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        if let Some(value) = &self.start_station {
+            out.key("start_station");
+            out.float(*value);
+        }
+        if let Some(value) = &self.end_station {
+            out.key("end_station");
+            out.float(*value);
+        }
+        out.key("speed");
+        out.float(self.speed);
+        if let Some(value) = &self.description {
+            out.key("description");
+            out.string(value);
+        }
+        out.key("source");
+        self.source.to_json(out);
+    }
+}
+
+impl FromJson for CivilDesignSpeed {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for CivilDesignSpeed {
     fn to_json(&self, out: &mut Writer) {
         out.begin_object();
         self.write_fields(out);

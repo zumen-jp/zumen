@@ -110,6 +110,9 @@ pub fn drawing(
     if let Some(value) = &model.height_reference {
         omitted_value("height_reference", &value.source, cx)?;
     }
+    for value in &model.roadways {
+        omitted_value("roadway", &value.source, cx)?;
+    }
     let mut drawing = Drawing2D {
         layers: LAYERS
             .iter()

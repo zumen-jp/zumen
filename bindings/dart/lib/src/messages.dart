@@ -10178,6 +10178,76 @@ class CivilDetails extends Message {
   /// 文書の高さの基準。値は自動で T.P. に直さない
   CivilHeightReference? get heightReference => readField('height_reference', objectOf(CivilHeightReference.fromJson));
   set heightReference(CivilHeightReference? value) => writeField('height_reference', value);
+
+  /// 文書の道路構成情報（Roadways の Roadway）。なければ書かない。マイナーバージョン 118 から
+  List<CivilRoadway>? get roadways => readField('roadways', listOf(objectOf(CivilRoadway.fromJson)));
+  set roadways(List<CivilRoadway>? value) => writeField('roadways', value);
+}
+
+/// 道路の構成情報。マイナーバージョン 118 から
+class CivilRoadway extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  CivilRoadway.fromJson(super.json);
+
+  /// 空のオブジェクトから作る
+  CivilRoadway() : super({});
+
+  /// 元の名前
+  String? get name => readField('name', asString);
+  set name(String? value) => writeField('name', value);
+
+  /// 注記
+  String? get description => readField('description', asString);
+  set description(String? value) => writeField('description', value);
+
+  /// 参照する線形の ID。元の順序を保つ
+  List<String>? get alignmentRefs => readField('alignment_refs', listOf(asString));
+  set alignmentRefs(List<String>? value) => writeField('alignment_refs', value);
+
+  /// 開始測点（メートル、元の測点の値）
+  core.double? get startStation => readField('start_station', asDouble);
+  set startStation(core.double? value) => writeField('start_station', value);
+
+  /// 終了測点（メートル、元の測点の値）
+  core.double? get endStation => readField('end_station', asDouble);
+  set endStation(core.double? value) => writeField('end_station', value);
+
+  /// 設計速度の区間
+  List<CivilDesignSpeed>? get designSpeeds => readField('design_speeds', listOf(objectOf(CivilDesignSpeed.fromJson)));
+  set designSpeeds(List<CivilDesignSpeed>? value) => writeField('design_speeds', value);
+
+  /// 元の位置
+  Source? get source => readField('source', objectOf(Source.fromJson));
+  set source(Source? value) => writeField('source', value);
+}
+
+/// 道路の設計速度区間。マイナーバージョン 118 から
+class CivilDesignSpeed extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  CivilDesignSpeed.fromJson(super.json);
+
+  /// 空のオブジェクトから作る
+  CivilDesignSpeed() : super({});
+
+  /// 開始測点（メートル、元の測点の値）
+  core.double? get startStation => readField('start_station', asDouble);
+  set startStation(core.double? value) => writeField('start_station', value);
+
+  /// 終了測点（メートル、元の測点の値）
+  core.double? get endStation => readField('end_station', asDouble);
+  set endStation(core.double? value) => writeField('end_station', value);
+
+  /// 設計速度（km/h）
+  core.double? get speed => readField('speed', asDouble);
+  set speed(core.double? value) => writeField('speed', value);
+
+  /// 注記
+  String? get description => readField('description', asString);
+  set description(String? value) => writeField('description', value);
+
+  /// 元の位置
+  Source? get source => readField('source', objectOf(Source.fromJson));
+  set source(Source? value) => writeField('source', value);
 }
 
 /// 元の高さの基準

@@ -254,6 +254,64 @@ impl PointTable {
         Ok(())
     }
 
+    fn insert_civil_point(
+        &mut self,
+        pt: &zumen_civil::SurveyPoint,
+        cx: &mut Cx,
+    ) -> Result<bool, Error> {
+        if !pt.point.northing.is_finite() || !pt.point.easting.is_finite() {
+            cx.report(
+                Diagnostic::new(codes::SIMA_VALUE_INVALID)
+                    .with("kind", "A01")
+                    .with("field", "coordinate")
+                    .at(pt.source.clone()),
+            );
+            return Ok(false);
+        }
+        let clean_mp = MapPoint {
+            northing: norm_zero(pt.point.northing),
+            easting: norm_zero(pt.point.easting),
+        };
+        let clean_alt = match pt.height {
+            None => None,
+            Some(z) if z.is_finite() => Some(norm_zero(z)),
+            Some(_) => {
+                cx.report(
+                    Diagnostic::new(codes::SIMA_VALUE_INVALID)
+                        .with("kind", "A01")
+                        .with("field", "altitude")
+                        .at(pt.source.clone()),
+                );
+                None
+            }
+        };
+        let number = self.entries.len() + 1;
+        let name = pt
+            .name
+            .as_deref()
+            .map(sanitize_csv_field)
+            .unwrap_or_default();
+        cx.check(Kind::Elements, 1)
+            .map_err(|s| stopped(cx, s, Some(pt.source.clone())))?;
+        cx.check(Kind::DecodedBytes, (name.len() + 48) as u64)
+            .map_err(|s| stopped(cx, s, Some(pt.source.clone())))?;
+        let idx = self.entries.len();
+        self.entries.push(PointEntry {
+            number,
+            name,
+            point: clean_mp,
+            altitude: clean_alt,
+            source: Some(pt.source.clone()),
+        });
+        self.by_coord
+            .entry(PointKey::new(clean_mp, clean_alt))
+            .or_insert(idx);
+        self.by_coord
+            .entry(PointKey::new(clean_mp, None))
+            .or_insert(idx);
+        Ok(true)
+    }
+
     fn write_section(&self, w: &mut CheckedWriter<'_, '_>) -> Result<(), Error> {
         if self.entries.is_empty() {
             return Ok(());
@@ -951,45 +1009,68 @@ fn resolve_geo_loc(
     }
 }
 
+fn report_civil_dropped(kind: &'static str, source: &Ref, cx: &mut Cx) -> Result<(), Error> {
+    cx.check(Kind::Work, 1)
+        .map_err(|s| stopped(cx, s, Some(source.clone())))?;
+    cx.report(
+        Diagnostic::new(codes::CIVIL_VALUE_DROPPED)
+            .with("kind", kind)
+            .with("target", "sima")
+            .at(source.clone()),
+    );
+    Ok(())
+}
+
 /// 土木の領域モデル（[`CivilModel`]）をカンマ区切り `.sim` に書き出す
 pub fn lower_civil_to_sima(model: &CivilModel, cx: &mut Cx) -> Result<LoweredSima, Error> {
     check_planar_crs(model.crs, cx)?;
-
-    let mut omitted = |kind: &'static str, source: &Ref| -> Result<(), Error> {
-        cx.check(Kind::Work, 1)
-            .map_err(|s| stopped(cx, s, Some(source.clone())))?;
-        cx.report(
-            Diagnostic::new(codes::CIVIL_VALUE_DROPPED)
-                .with("kind", kind)
-                .with("target", "sima")
-                .at(source.clone()),
-        );
-        Ok(())
-    };
-    for set in &model.point_sets {
-        for point in &set.points {
-            omitted("survey_point", &point.source)?;
-        }
-    }
-    for alignment in &model.alignments {
-        for point in &alignment.intersection_points {
-            omitted("intersection_point", &point.source)?;
-        }
-        for profile in &alignment.ground_profiles {
-            omitted("ground_profile", &profile.source)?;
-        }
-    }
-    if let Some(reference) = &model.height_reference {
-        omitted("height_reference", &reference.source)?;
-    }
 
     let mut points = PointTable::default();
     let parcels = Vec::new();
     let mut routes = Vec::new();
 
+    // 座標点セットは A00/A01/A99 へ書き出し、.sim で表せない属性だけを civil.value.dropped で診断する。
+    for set in &model.point_sets {
+        cx.check(Kind::Work, 1)
+            .map_err(|s| stopped(cx, s, Some(set.source.clone())))?;
+        if set.name.is_some() || set.description.is_some() {
+            report_civil_dropped("point_set_metadata", &set.source, cx)?;
+        }
+        for point in &set.points {
+            cx.check(Kind::Work, 1)
+                .map_err(|s| stopped(cx, s, Some(point.source.clone())))?;
+            if points.insert_civil_point(point, cx)? {
+                if point.class.is_some() {
+                    report_civil_dropped("survey_point_class", &point.source, cx)?;
+                }
+                if point.description.is_some() {
+                    report_civil_dropped("survey_point_description", &point.source, cx)?;
+                }
+            }
+        }
+    }
+
     for (idx, align) in model.alignments.iter().enumerate() {
         cx.check(Kind::Work, (align.horizontal.len() as u64).max(1))
             .map_err(|s| stopped(cx, s, Some(align.source.clone())))?;
+        // IP の座標・名前・標高は A01 へ出力し、線形との IP 順序関係および注記・等級の欠落を診断する。
+        for point in &align.intersection_points {
+            cx.check(Kind::Work, 1)
+                .map_err(|s| stopped(cx, s, Some(point.source.clone())))?;
+            let written = points.insert_civil_point(point, cx)?;
+            report_civil_dropped("intersection_point_role", &point.source, cx)?;
+            if written {
+                if point.class.is_some() {
+                    report_civil_dropped("survey_point_class", &point.source, cx)?;
+                }
+                if point.description.is_some() {
+                    report_civil_dropped("survey_point_description", &point.source, cx)?;
+                }
+            }
+        }
+        for profile in &align.ground_profiles {
+            report_civil_dropped("ground_profile", &profile.source, cx)?;
+        }
         if !align.vertical.is_empty() {
             cx.report(
                 Diagnostic::new(codes::SIMA_GEOMETRY_DROPPED)
@@ -1203,6 +1284,13 @@ pub fn lower_civil_to_sima(model: &CivilModel, cx: &mut Cx) -> Result<LoweredSim
             segs,
             source: Some(align.source.clone()),
         });
+    }
+    // 元のモデルの標高値や高さの基準は変更せず、表せない高さ基準・道路構成情報を診断する。
+    if let Some(reference) = &model.height_reference {
+        report_civil_dropped("height_reference", &reference.source, cx)?;
+    }
+    for roadway in &model.roadways {
+        report_civil_dropped("roadway", &roadway.source, cx)?;
     }
     for surface in &model.surfaces {
         cx.check(Kind::Work, 1)
