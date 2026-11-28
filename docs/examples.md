@@ -27,7 +27,7 @@
 | Python（汎用・Dynamo 4.x・pyRevit 7・ArcGIS Pro） | Python 3.12 以降（PyPI `zumen` + `zumen` CLI）。3.9 以降は CLI のみ | `engine: "process"`・`zumen serve --stdio` | [examples/hosts/python](../examples/hosts/python/README.md) | 自動テストで両経路を実実行 |
 | .NET 共通基盤（旧版 .NET Framework を含む） | .NET 8・.NET 10（`zumen` CLI のみ） | `zumen serve --stdio` | [examples/hosts/dotnet-process](../examples/hosts/dotnet-process/README.md) | `dotnet run` で DXF・IFC を実実行 |
 | Revit（2025〜2027） | .NET 8・.NET 10（NuGet `Zumen` + `zumen.exe`） | `engine: "process"` | [examples/hosts/revit](../examples/hosts/revit/README.md) | サービス層のビルド・DXF・IFC 実実行（Revit 実機は利用者確認） |
-| AutoCAD・Civil 3D（2025〜2027・AutoLISP） | .NET 8・.NET 10（NuGet `Zumen` + `zumen.exe`）・AutoLISP（`zumen.exe` + `jq.exe`） | `engine: "process"`・CLI サブコマンド | [examples/hosts/autocad](../examples/hosts/autocad/README.md) | .NET ビルド・プロファイルチェック・JWW→DXF 変換実実行、LISP 括弧・CLI 照合（AutoCAD 2027 実機は [docs/tier3.md](tier3.md#autolisp) で検証済み） |
+| AutoCAD・Civil 3D（2025〜2027・AutoLISP） | .NET 8・.NET 10（NuGet `Zumen` + `zumen.exe`）・AutoLISP（`zumen.exe` + `jq.exe`） | `engine: "process"`・CLI サブコマンド | [examples/hosts/autocad](../examples/hosts/autocad/README.md) | .NET ビルド・プロファイルチェック・JWW→DXF 変換実実行、AutoCAD 2027 Core Console で `zumen_check.lsp` の照会・空白入りパス・JWW→DXF 変換・`AUDIT _N`（誤り 0）を実機検証済み（[verify.py](../examples/hosts/autocad/verify.py)・[docs/tier3.md](tier3.md#autolisp)） |
 | Rhino・Grasshopper | Python 3（CPython 3.9 以降、`zumen` CLI）・.NET 8（NuGet `Zumen` + `zumen` CLI） | `zumen serve --stdio`・`engine: "process"` | [examples/hosts/rhino-grasshopper](../examples/hosts/rhino-grasshopper/README.md) | Python・.NET の両方を実実行（Rhino 実機は利用者確認） |
 | Excel（Microsoft 365・Office LTSC 2024） | VBA7 64 bit（`zumen-vba-*-win-x64.zip` + `zumen.exe`）・.NET 64 bit（NuGet `Zumen` + `zumen.exe`） | `engine: "process"`（32 bit は `serve --http`・PowerShell） | [examples/hosts/excel](../examples/hosts/excel/README.md) | VBA ASCII・`engine: "process"` 契約検証・.NET TSV 出力実実行（64 bit Excel 実機の適合手順は [bindings/vba/README.md](../bindings/vba/README.md#実機の検証結果) で検証済み） |
 | Blender（5.1 以降） | Python 3.13（`zumen` CLI・任意で PyPI `zumen`） | `zumen serve --stdio` | [examples/hosts/blender](../examples/hosts/blender/README.md) | 線分・円のメッシュ頂点・辺抽出を実実行（Blender 実機は利用者確認） |
@@ -49,7 +49,7 @@ python examples/hosts/test_hosts.py target/debug/zumen.exe target/debug/zumen_ab
 python examples/jwcad-ext/test_jwcad_ext.py target/debug/zumen.exe
 ```
 
-Linux・macOS では `target/debug/zumen` と `target/debug/libzumen_abi1.so`（macOS は `.dylib`）を指定します。各ツールの導入状況に応じて、構文チェック（Python・Node.js・PowerShell・AutoLISP・VBA・Ruby）と実実行による期待値を照合します。
+Linux・macOS では `target/debug/zumen` と `target/debug/libzumen_abi1.so`（macOS は `.dylib`）を指定します。各ツールの導入状況に応じて、構文チェック（Python・Node.js・PowerShell・AutoLISP・VBA・Ruby）と実実行による期待値を照合します。Windows で AutoCAD 2027 Core Console が使える環境では、`python examples/hosts/autocad/verify.py target/debug/zumen.exe "C:\Program Files\Autodesk\AutoCAD 2027\accoreconsole.exe"` で AutoLISP 連携例の実機検証（照会・JWW→DXF 変換・変換後 DXF の `AUDIT _N`）も実行できます（#960、詳細は [examples/hosts/autocad/README.md](../examples/hosts/autocad/README.md#autolisp-での導入と実機検証)）。
 
 ## Jw_cad 外部変形（`JWC_TEMP.TXT`）の設計と手順
 

@@ -17,7 +17,20 @@ AutoCAD・Civil 3D から、.NET プラグインまたは AutoLISP で公開パ�
 
 ## AutoLISP での導入と実機検証
 
-Windows 版 AutoCAD では、`zumen.exe` と `jq.exe` を用意して `zumen_check.lsp` を読み込みます。既存の最小検証スクリプト [../../tier3/autolisp/verify.py](../../tier3/autolisp/verify.py) は AutoCAD 2027（Core Console）で `samples/dwg/zumen-layout-r2000_ascii.dxf` を開き、`examples/tier3/expected.txt` と一致することを確認済みです（[docs/tier3.md](../../../docs/tier3.md#autolisp)）。
+Windows 版 AutoCAD では、`zumen.exe` と `jq.exe` を用意して [zumen_check.lsp](zumen_check.lsp) を読み込みます。`zumen_check.lsp` は Windows の引数解釈規則（`CommandLineToArgvW`）に沿って引数を引用符で囲むため、空白を含むパスや `(getvar "DWGPREFIX")` のような末尾に `\` を持つフォルダーも安全に渡せます。すべての呼び出しで `--budget`（`input_bytes: 67108864`・`decoded_bytes: 268435456`）と `--time_limit_ms 30000` を明示します。
+
+AutoCAD Core Console（`accoreconsole.exe`）がある環境では、[verify.py](verify.py) で `zumen_check.lsp` の実機検証を再現できます（最小検証の [../../tier3/autolisp/verify.py](../../tier3/autolisp/verify.py) は [docs/tier3.md](../../../docs/tier3.md#autolisp) を参照）。
+
+```powershell
+cargo build -p zumen-cli --locked
+python examples/hosts/autocad/verify.py target/debug/zumen.exe "C:\Program Files\Autodesk\AutoCAD 2027\accoreconsole.exe"
+```
+
+AutoCAD 2027 Core Console（`26.0 X.118.0.0 (UNICODE)`）での検証結果（#960）:
+
+- `zumen-inspect`（`samples/dwg/zumen-layout-r2000_ascii.dxf`、通常パスおよび空白を含むパス）: `format dxf`・`entities 2` が返り、[../../tier3/expected.txt](../../tier3/expected.txt) と一致しました。
+- `zumen-inspect`（存在しないパス）: 異常終了せず `nil` を返しました。
+- `zumen-convert-dxf`（`samples/jww/ezjww-geometry.jww`、出力先に `(getvar "DWGPREFIX")` を指定）: `converted.dxf`（35,131 バイト、SHA-256 `4e3f708ad0df447146289e1f9a2304b27663c52d415e66aa39df27fa68ce370a`）を生成し、出力した DXF を AutoCAD 2027 Core Console で開き直した `_.AUDIT _N` は誤り 0 件・修復 0 件でした。
 
 ## 単体検証と期待値
 
