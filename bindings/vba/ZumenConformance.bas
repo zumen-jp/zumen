@@ -143,11 +143,21 @@ Public Sub ZumenSelfTest()
     value = ZmTsvRows("a" & vbTab & "b" & vbLf & "x\ty" & vbTab & "z\\n" & vbLf)
     Require value(2, 1) = "x" & vbTab & "y", "TSV tab mismatch"
     Require value(2, 2) = "z\n", "TSV escape mismatch"
+    data = ZmUtf8Encode("k1" & vbTab & "k2" & vbLf & "a\rb" & vbTab & "c\nd" & vbLf)
+    value = ZmTsvBytes(data)
+    Require value(1, 1) = "k1" And value(2, 1) = "a" & vbCr & "b" And value(2, 2) = "c" & vbLf & "d", "TSV bytes mismatch"
     Require ZmSigned32(4294967295#) = -1, "u32 conversion mismatch"
     CheckSyntheticScene
     Set session = New ZumenSession
     Require session.OpenSession() = ZM_OK, "Default session failed"
     Require session.PushText("empty.txt", "") = ZM_OK, "Empty push failed"
+    Require session.PushText("tsv.dxf", "0" & vbLf & "SECTION" & vbLf & "2" & vbLf & "ENTITIES" & vbLf & "0" & vbLf & "LINE" & vbLf & "8" & vbLf & "L\A" & vbLf & "10" & vbLf & "0" & vbLf & "20" & vbLf & "0" & vbLf & "11" & vbLf & "1" & vbLf & "21" & vbLf & "2" & vbLf & "0" & vbLf & "ENDSEC" & vbLf & "0" & vbLf & "EOF" & vbLf) = ZM_OK, "TSV DXF push failed"
+    Require session.CallText("{""v"":1,""op"":""open"",""input"":""tsv.dxf""}", text) = ZM_OK, "TSV DXF open failed"
+    Require session.CallText("{""v"":1,""op"":""entities"",""doc"":""tsv.dxf"",""fields"":[""kind"",""layer""],""format"":""tsv""}", text) = ZM_OK, "TSV entities failed"
+    Require session.TakeTsv(0, value) = ZM_OK, "TakeTsv failed"
+    Require value(1, 1) = "id" And value(1, 2) = "kind" And value(1, 3) = "layer", "TakeTsv header mismatch"
+    Require value(2, 2) = "line" And value(2, 3) = "L\A", "TakeTsv row mismatch"
+    Require session.TakeTsv(0, value) = ZM_INVALID And IsEmpty(value), "Second TakeTsv mismatch"
     Require session.CallText("{", text) = ZM_FAILED And Len(text) > 0, "Failure response missing"
     session.CloseSession
     session.CloseSession

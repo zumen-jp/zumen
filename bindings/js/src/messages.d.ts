@@ -895,6 +895,8 @@ export interface EntitiesRequest extends RequestCommon {
   kinds?: EntityKind[];
   /** 出所の条件。指定したすべての項目を満たす要素だけを返す。ほかの条件とも合わせる。マイナーバージョン 80 から */
   source?: EntitySourceFilter;
+  /** 結果の返し方。省略または json は従来どおり items に返す。arrow または tsv を指定すると items は空にし、blobs に表の blob を登録して blob に番号を返す。マイナーバージョン 118 から */
+  format?: TableFormat;
 }
 
 /** 元の要素の出所による条件。空のオブジェクトなら制限しない。出所を持たない要素は指定した条件を満たさない */
@@ -917,6 +919,8 @@ export interface EntitiesResult {
   total: number;
   /** 続きの最初の要素の位置。続きがなければ持たない */
   next_offset?: number;
+  /** format に arrow または tsv を指定したときの表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から */
+  blob?: number;
 }
 
 /** 図面モデルの要素 */
@@ -2281,6 +2285,8 @@ export interface TablesRequest extends RequestCommon {
   op: "tables";
   /** 文書の名前。open で作ったもの */
   doc: string;
+  /** 結果の返し方。省略または json は従来どおり各表の配列に返す。arrow または tsv を指定すると各配列は空にし、blobs に 5 つの表の blob を登録して table_blobs に番号を返す。マイナーバージョン 118 から */
+  format?: TableFormat;
 }
 
 /** 表の項目。図面モデルの順 */
@@ -2295,6 +2301,8 @@ export interface TablesResult {
   text_styles: TextStyleItem[];
   /** 記号の定義。配置されていないものも含む。マイナーバージョン 81 から */
   symbols: SymbolDefinitionItem[];
+  /** format に arrow または tsv を指定したときの表ごとの blob 番号。json または省略時は持たない。マイナーバージョン 118 から */
+  table_blobs?: TableBlobs;
 }
 
 /** 記号の定義。要素と属性の配置や書式は元の定義に保ち、名前と属性の既定値を一覧にする */
@@ -3028,6 +3036,8 @@ export interface BuildingElementsRequest extends RequestCommon {
   offset?: number;
   /** 返す数の上限。書かなければ 1000 */
   limit?: number;
+  /** 結果の返し方。省略または json は従来どおり elements に返す。arrow または tsv を指定すると elements は空にし、blobs に表の blob を登録して blob に番号を返す。マイナーバージョン 118 から */
+  format?: TableFormat;
 }
 
 /** building_elements で返すコンポーネント（決定 0207）。relations は索引から求める子・参照・型の実例・開口・埋める要素・構成員 */
@@ -3060,6 +3070,8 @@ export interface BuildingElementsResult {
   total: number;
   /** 続きの最初の位置。続きがなければ持たない */
   next_offset?: number;
+  /** format に arrow または tsv を指定したときの表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から */
+  blob?: number;
 }
 
 /** 建物モデルの要素。コンポーネントは、選んだもののうち要素が持つものだけを持つ */
@@ -4541,7 +4553,7 @@ export interface Blob {
   size: number;
 }
 
-/** バイナリの結果の種類。file は書き出したファイル、image は描いた画像、scene は 2D のシーン（schema/scene.toml の配置、決定 0137・0172）、scene3d は 3D のシーン（schema/scene3d.toml の配置）、arrow は表（Arrow の IPC ストリーム。ネイティブでは zm_take_arrow でも取り出せる）、drawing は図面モデルのバイナリ（schema/drawing.toml の配置、決定 0247。マイナーバージョン 60 から） */
+/** バイナリの結果の種類。file は書き出したファイル、image は描いた画像、scene は 2D のシーン（schema/scene.toml の配置、決定 0137・0172）、scene3d は 3D のシーン（schema/scene3d.toml の配置）、arrow は表（Arrow の IPC ストリーム。ネイティブでは zm_take_arrow でも取り出せる）、drawing は図面モデルのバイナリ（schema/drawing.toml の配置、決定 0247。マイナーバージョン 60 から）、tsv は表（UTF-8 の TSV。1 行目が列のキーで、タブ・改行・バックスラッシュをエスケープする。マイナーバージョン 118 から） */
 export type BlobKind =
   | "file"
   | "image"
@@ -4549,7 +4561,29 @@ export type BlobKind =
   | "arrow"
   | "drawing"
   | "scene3d"
+  | "tsv"
   | (string & {});
+
+/** 表形式の結果の返し方。省略または json は応答の JSON に配列で返す。arrow は blobs に kind が arrow の blob（Arrow IPC ストリーム。ネイティブでは zm_take_arrow で C Stream Interface としても取り出せる）を返し、tsv は kind が tsv の UTF-8 の TSV を返す。マイナーバージョン 118 から */
+export type TableFormat =
+  | "json"
+  | "arrow"
+  | "tsv"
+  | (string & {});
+
+/** tables で format に arrow または tsv を指定したときの、表ごとの blob 番号。layers・line_types・dimension_styles・text_styles・symbols の順に登録する。マイナーバージョン 118 から */
+export interface TableBlobs {
+  /** レイヤの表の blob 番号 */
+  layers: number;
+  /** 線種の表の blob 番号 */
+  line_types: number;
+  /** 寸法スタイルの表の blob 番号 */
+  dimension_styles: number;
+  /** 文字スタイルの表の blob 番号 */
+  text_styles: number;
+  /** 記号の定義の表の blob 番号 */
+  symbols: number;
+}
 
 /** zm_session_new に渡す設定。渡さなければ既定の設定 */
 export interface SessionOptions {
@@ -4945,6 +4979,8 @@ export interface PointcloudRequest extends RequestCommon {
   tolerance?: number;
   /** 返す点の数の上限。書かなければ点を返さず、要約だけを返す */
   limit?: number;
+  /** 選んだ点の返し方。省略または json は従来どおり selected の配列に返す。arrow または tsv を指定すると選んだ点の列は blobs に表の blob として登録し、blob に番号を返す（limit を書いたときの selected には空の positions と truncated・level を返す）。マイナーバージョン 118 から */
+  format?: TableFormat;
 }
 
 /** 地図の空間の箱。北・東・標高（メートル）の最小と最大 */
@@ -4973,6 +5009,8 @@ export interface PointcloudResult {
   nodes: number;
   /** 選んだ点。limit を書いたときに返す */
   selected?: PointcloudPoints;
+  /** format に arrow または tsv を指定したときの表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から */
+  blob?: number;
 }
 
 /** 選んだ点。どの列も、選んだ点の順で同じ長さにする */
@@ -5510,6 +5548,8 @@ export interface DeviationRequest extends RequestCommon {
   limit?: number;
   /** 差の色の段で点を塗った 3D のシーンも返す。点の選び方は点群の scene3d と同じ。89 から */
   scene3d?: DeviationScene3d;
+  /** 評価した点の返し方。省略または json は従来どおり differences に返す。arrow または tsv を指定すると differences は空にし、blobs に評価した点の表の blob を登録して blob に番号を返す。マイナーバージョン 118 から */
+  format?: TableFormat;
 }
 
 /** 設計面の TIN を持つ文書と、TIN の ID */
@@ -5546,6 +5586,8 @@ export interface DeviationResult {
   scene3d?: Scene3dResult;
   /** 要求に scene3d を書いたときの色の段。規則の順に、その規則で起こりうる段を、差の小さい順に並べ、最後に評価しなかった点の段を置く。89 から */
   bands?: DeviationBand[];
+  /** format に arrow または tsv を指定したときの評価した点の表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から */
+  blob?: number;
 }
 
 /** 差の色分けの 3D のシーンの点の選び方。意味は点群の scene3d の box・tolerance・limit と同じ */

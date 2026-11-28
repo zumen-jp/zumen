@@ -82,6 +82,10 @@ Public Function ZmReadFloat(ByRef data() As Byte, ByVal offset As Long, ByVal si
     End If
 End Function
 
+Public Function ZmTsvBytes(ByRef data() As Byte) As Variant
+    ZmTsvBytes = ZmTsvRows(ZmUtf8Decode(data))
+End Function
+
 Public Function ZmTsvRows(ByVal text As String) As Variant
     Dim lines As Variant, fields As Variant, result() As Variant, row As Long, col As Long, count As Long, width As Long
     If Len(text) = 0 Then

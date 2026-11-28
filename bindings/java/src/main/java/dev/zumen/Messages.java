@@ -5231,6 +5231,17 @@ public final class Messages {
             put("source", value);
             return this;
         }
+
+        /** 結果の返し方。省略または json は従来どおり items に返す。arrow または tsv を指定すると items は空にし、blobs に表の blob を登録して blob に番号を返す。マイナーバージョン 118 から */
+        public String getFormat() {
+            return Json.read(json.get("format"), Json::string);
+        }
+
+        /** {@link #getFormat()} を書く。null ならフィールドを除く */
+        public EntitiesRequest withFormat(String value) {
+            put("format", value);
+            return this;
+        }
     }
 
     /** 元の要素の出所による条件。空のオブジェクトなら制限しない。出所を持たない要素は指定した条件を満たさない */
@@ -5344,6 +5355,17 @@ public final class Messages {
         /** {@link #getNextOffset()} を書く。null ならフィールドを除く */
         public EntitiesResult withNextOffset(Long value) {
             put("next_offset", value);
+            return this;
+        }
+
+        /** format に arrow または tsv を指定したときの表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から */
+        public Long getBlob() {
+            return Json.read(json.get("blob"), Json::integer);
+        }
+
+        /** {@link #getBlob()} を書く。null ならフィールドを除く */
+        public EntitiesResult withBlob(Long value) {
+            put("blob", value);
             return this;
         }
     }
@@ -12335,6 +12357,17 @@ public final class Messages {
             put("doc", value);
             return this;
         }
+
+        /** 結果の返し方。省略または json は従来どおり各表の配列に返す。arrow または tsv を指定すると各配列は空にし、blobs に 5 つの表の blob を登録して table_blobs に番号を返す。マイナーバージョン 118 から */
+        public String getFormat() {
+            return Json.read(json.get("format"), Json::string);
+        }
+
+        /** {@link #getFormat()} を書く。null ならフィールドを除く */
+        public TablesRequest withFormat(String value) {
+            put("format", value);
+            return this;
+        }
     }
 
     /** 表の項目。図面モデルの順 */
@@ -12407,6 +12440,17 @@ public final class Messages {
         /** {@link #getSymbols()} を書く。null ならフィールドを除く */
         public TablesResult withSymbols(List<SymbolDefinitionItem> value) {
             put("symbols", value);
+            return this;
+        }
+
+        /** format に arrow または tsv を指定したときの表ごとの blob 番号。json または省略時は持たない。マイナーバージョン 118 から */
+        public TableBlobs getTableBlobs() {
+            return Json.read(json.get("table_blobs"), TableBlobs::of);
+        }
+
+        /** {@link #getTableBlobs()} を書く。null ならフィールドを除く */
+        public TablesResult withTableBlobs(TableBlobs value) {
+            put("table_blobs", value);
             return this;
         }
     }
@@ -16835,6 +16879,17 @@ public final class Messages {
             put("limit", value);
             return this;
         }
+
+        /** 結果の返し方。省略または json は従来どおり elements に返す。arrow または tsv を指定すると elements は空にし、blobs に表の blob を登録して blob に番号を返す。マイナーバージョン 118 から */
+        public String getFormat() {
+            return Json.read(json.get("format"), Json::string);
+        }
+
+        /** {@link #getFormat()} を書く。null ならフィールドを除く */
+        public BuildingElementsRequest withFormat(String value) {
+            put("format", value);
+            return this;
+        }
     }
 
     /**
@@ -16930,6 +16985,17 @@ public final class Messages {
         /** {@link #getNextOffset()} を書く。null ならフィールドを除く */
         public BuildingElementsResult withNextOffset(Long value) {
             put("next_offset", value);
+            return this;
+        }
+
+        /** format に arrow または tsv を指定したときの表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から */
+        public Long getBlob() {
+            return Json.read(json.get("blob"), Json::integer);
+        }
+
+        /** {@link #getBlob()} を書く。null ならフィールドを除く */
+        public BuildingElementsResult withBlob(Long value) {
+            put("blob", value);
             return this;
         }
     }
@@ -24625,7 +24691,7 @@ public final class Messages {
     }
 
     /**
-     * バイナリの結果の種類。file は書き出したファイル、image は描いた画像、scene は 2D のシーン（schema/scene.toml の配置、決定 0137・0172）、scene3d は 3D のシーン（schema/scene3d.toml の配置）、arrow は表（Arrow の IPC ストリーム。ネイティブでは zm_take_arrow でも取り出せる）、drawing は図面モデルのバイナリ（schema/drawing.toml の配置、決定 0247。マイナーバージョン 60 から）
+     * バイナリの結果の種類。file は書き出したファイル、image は描いた画像、scene は 2D のシーン（schema/scene.toml の配置、決定 0137・0172）、scene3d は 3D のシーン（schema/scene3d.toml の配置）、arrow は表（Arrow の IPC ストリーム。ネイティブでは zm_take_arrow でも取り出せる）、drawing は図面モデルのバイナリ（schema/drawing.toml の配置、決定 0247。マイナーバージョン 60 から）、tsv は表（UTF-8 の TSV。1 行目が列のキーで、タブ・改行・バックスラッシュをエスケープする。マイナーバージョン 118 から）
      *
      * 列挙の値。知らない値も受け取る
      */
@@ -24643,6 +24709,97 @@ public final class Messages {
         public static final String DRAWING = "drawing";
 
         public static final String SCENE3D = "scene3d";
+
+        public static final String TSV = "tsv";
+    }
+
+    /**
+     * 表形式の結果の返し方。省略または json は応答の JSON に配列で返す。arrow は blobs に kind が arrow の blob（Arrow IPC ストリーム。ネイティブでは zm_take_arrow で C Stream Interface としても取り出せる）を返し、tsv は kind が tsv の UTF-8 の TSV を返す。マイナーバージョン 118 から
+     *
+     * 列挙の値。知らない値も受け取る
+     */
+    public static final class TableFormat {
+        private TableFormat() {}
+
+        public static final String JSON = "json";
+
+        public static final String ARROW = "arrow";
+
+        public static final String TSV = "tsv";
+    }
+
+    /** tables で format に arrow または tsv を指定したときの、表ごとの blob 番号。layers・line_types・dimension_styles・text_styles・symbols の順に登録する。マイナーバージョン 118 から */
+    public static final class TableBlobs extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public TableBlobs(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static TableBlobs of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new TableBlobs(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public TableBlobs() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** レイヤの表の blob 番号 */
+        public Long getLayers() {
+            return Json.read(json.get("layers"), Json::integer);
+        }
+
+        /** {@link #getLayers()} を書く。null ならフィールドを除く */
+        public TableBlobs withLayers(Long value) {
+            put("layers", value);
+            return this;
+        }
+
+        /** 線種の表の blob 番号 */
+        public Long getLineTypes() {
+            return Json.read(json.get("line_types"), Json::integer);
+        }
+
+        /** {@link #getLineTypes()} を書く。null ならフィールドを除く */
+        public TableBlobs withLineTypes(Long value) {
+            put("line_types", value);
+            return this;
+        }
+
+        /** 寸法スタイルの表の blob 番号 */
+        public Long getDimensionStyles() {
+            return Json.read(json.get("dimension_styles"), Json::integer);
+        }
+
+        /** {@link #getDimensionStyles()} を書く。null ならフィールドを除く */
+        public TableBlobs withDimensionStyles(Long value) {
+            put("dimension_styles", value);
+            return this;
+        }
+
+        /** 文字スタイルの表の blob 番号 */
+        public Long getTextStyles() {
+            return Json.read(json.get("text_styles"), Json::integer);
+        }
+
+        /** {@link #getTextStyles()} を書く。null ならフィールドを除く */
+        public TableBlobs withTextStyles(Long value) {
+            put("text_styles", value);
+            return this;
+        }
+
+        /** 記号の定義の表の blob 番号 */
+        public Long getSymbols() {
+            return Json.read(json.get("symbols"), Json::integer);
+        }
+
+        /** {@link #getSymbols()} を書く。null ならフィールドを除く */
+        public TableBlobs withSymbols(Long value) {
+            put("symbols", value);
+            return this;
+        }
     }
 
     /** zm_session_new に渡す設定。渡さなければ既定の設定 */
@@ -26753,6 +26910,17 @@ public final class Messages {
             put("limit", value);
             return this;
         }
+
+        /** 選んだ点の返し方。省略または json は従来どおり selected の配列に返す。arrow または tsv を指定すると選んだ点の列は blobs に表の blob として登録し、blob に番号を返す（limit を書いたときの selected には空の positions と truncated・level を返す）。マイナーバージョン 118 から */
+        public String getFormat() {
+            return Json.read(json.get("format"), Json::string);
+        }
+
+        /** {@link #getFormat()} を書く。null ならフィールドを除く */
+        public PointcloudRequest withFormat(String value) {
+            put("format", value);
+            return this;
+        }
     }
 
     /** 地図の空間の箱。北・東・標高（メートル）の最小と最大 */
@@ -26899,6 +27067,17 @@ public final class Messages {
         /** {@link #getSelected()} を書く。null ならフィールドを除く */
         public PointcloudResult withSelected(PointcloudPoints value) {
             put("selected", value);
+            return this;
+        }
+
+        /** format に arrow または tsv を指定したときの表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から */
+        public Long getBlob() {
+            return Json.read(json.get("blob"), Json::integer);
+        }
+
+        /** {@link #getBlob()} を書く。null ならフィールドを除く */
+        public PointcloudResult withBlob(Long value) {
+            put("blob", value);
             return this;
         }
     }
@@ -30005,6 +30184,17 @@ public final class Messages {
             put("scene3d", value);
             return this;
         }
+
+        /** 評価した点の返し方。省略または json は従来どおり differences に返す。arrow または tsv を指定すると differences は空にし、blobs に評価した点の表の blob を登録して blob に番号を返す。マイナーバージョン 118 から */
+        public String getFormat() {
+            return Json.read(json.get("format"), Json::string);
+        }
+
+        /** {@link #getFormat()} を書く。null ならフィールドを除く */
+        public DeviationRequest withFormat(String value) {
+            put("format", value);
+            return this;
+        }
     }
 
     /** 設計面の TIN を持つ文書と、TIN の ID */
@@ -30195,6 +30385,17 @@ public final class Messages {
         /** {@link #getBands()} を書く。null ならフィールドを除く */
         public DeviationResult withBands(List<DeviationBand> value) {
             put("bands", value);
+            return this;
+        }
+
+        /** format に arrow または tsv を指定したときの評価した点の表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から */
+        public Long getBlob() {
+            return Json.read(json.get("blob"), Json::integer);
+        }
+
+        /** {@link #getBlob()} を書く。null ならフィールドを除く */
+        public DeviationResult withBlob(Long value) {
+            put("blob", value);
             return this;
         }
     }

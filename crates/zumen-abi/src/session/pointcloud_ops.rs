@@ -33,7 +33,7 @@ impl Session {
             let bytes = self.input(name, &format!("/profiles/{index}"), cx)?;
             profiles.push((name.as_str(), bytes));
         }
-        let (mut result, report, rules) =
+        let (mut result, report, rules, table) =
             asbuilt::deviation(request, &cloud, &model, &profiles, cx)?;
         // 差の段で塗った点のシーン（#476）
         let scene = match &selection {
@@ -53,9 +53,19 @@ impl Session {
         };
         drop(profiles);
         drop(cloud);
+        let prepared_table = match (request.format, table) {
+            (
+                Some(format @ (messages::TableFormat::Arrow | messages::TableFormat::Tsv)),
+                Some(t),
+            ) => Some(prepare_table_blob(format, t, cx)?),
+            _ => None,
+        };
         if let Some((mut scene, bytes)) = scene {
             scene.blob = self.push_scene3d(bytes);
             result.scene3d = Some(scene);
+        }
+        if let Some(prepared) = prepared_table {
+            result.blob = Some(self.push_table_blob(prepared));
         }
         Ok(result)
     }
@@ -99,11 +109,22 @@ impl Session {
     /// 開いた点群の要約と、条件に合う点（決定 0232）
     #[cfg(feature = "pointcloud")]
     pub(super) fn pointcloud(
-        &self,
+        &mut self,
         request: &messages::PointcloudRequest,
         cx: &mut Cx<'_>,
     ) -> Result<messages::PointcloudResult, Failed> {
-        let cloud = self.cloud(&request.doc, "/doc", cx)?;
-        pointcloud::pointcloud(request, &cloud, cx)
+        let (mut result, table) = {
+            let cloud = self.cloud(&request.doc, "/doc", cx)?;
+            pointcloud::pointcloud(request, &cloud, cx)?
+        };
+        if let (
+            Some(format @ (messages::TableFormat::Arrow | messages::TableFormat::Tsv)),
+            Some(table),
+        ) = (request.format, table)
+        {
+            let prepared = prepare_table_blob(format, table, cx)?;
+            result.blob = Some(self.push_table_blob(prepared));
+        }
+        Ok(result)
     }
 }

@@ -112,6 +112,12 @@ pub struct Session {
     op: &'static str,
     /// 直前の呼び出しが作ったバイナリの結果。取り出したものは `None` になる
     blobs: Vec<Option<Blob>>,
+    /// 直前の呼び出しが作った Arrow の表（ネイティブの `zm_take_arrow` 用。`blobs` の添字をキーにする）
+    #[cfg(not(target_family = "wasm"))]
+    arrow_tables: BTreeMap<usize, crate::tabular::Table>,
+    /// `engine = "process"` で直前の呼び出しが返した `kind = "arrow"` の blob 番号
+    #[cfg(not(target_family = "wasm"))]
+    child_arrow_blobs: Vec<u32>,
     /// 実行の形態が `process` なら、子プロセスの CLI。要求をそのまま送る（決定 0013・0200）
     #[cfg(not(target_family = "wasm"))]
     child: Option<crate::process::Child>,
@@ -274,6 +280,10 @@ impl Session {
             op: "",
             blobs: Vec::new(),
             #[cfg(not(target_family = "wasm"))]
+            arrow_tables: BTreeMap::new(),
+            #[cfg(not(target_family = "wasm"))]
+            child_arrow_blobs: Vec::new(),
+            #[cfg(not(target_family = "wasm"))]
             child,
             #[cfg(test)]
             engines: true,
@@ -327,8 +337,17 @@ impl Session {
     pub fn call(&mut self, request: &[u8], cancel: &CancelToken) -> Reply {
         self.blobs.clear();
         #[cfg(not(target_family = "wasm"))]
+        {
+            self.arrow_tables.clear();
+            self.child_arrow_blobs.clear();
+        }
+        #[cfg(not(target_family = "wasm"))]
         if let Some(child) = &mut self.child {
-            return process_reply(child.call(request, cancel));
+            let reply = process_reply(child.call(request, cancel));
+            if reply.status == Status::Ok {
+                self.child_arrow_blobs = arrow_blob_ids(&reply.response);
+            }
+            return reply;
         }
         let mut diagnostics = Diagnostics::new();
         let result = self.run(request, cancel, &mut diagnostics);
@@ -347,10 +366,42 @@ impl Session {
     pub fn take(&mut self, blob: u32) -> Option<Vec<u8>> {
         #[cfg(not(target_family = "wasm"))]
         if let Some(child) = &mut self.child {
+            self.child_arrow_blobs.retain(|&id| id != blob);
             return child.take(blob);
         }
-        let slot = self.blobs.get_mut(usize::try_from(blob).ok()?)?;
+        let index = usize::try_from(blob).ok()?;
+        #[cfg(not(target_family = "wasm"))]
+        self.arrow_tables.remove(&index);
+        let slot = self.blobs.get_mut(index)?;
         slot.take().map(|blob| blob.bytes)
+    }
+
+    /// 直前の呼び出しが作った表の結果（`kind = "arrow"`）を、Arrow C Stream Interface で取り出す。
+    ///
+    /// 番号がない・取り出し済み・種類が `arrow` でない場合は `None` を返し、別の種類の blob は消費しない。
+    #[cfg(not(target_family = "wasm"))]
+    pub fn take_arrow(&mut self, blob: u32) -> Option<crate::ffi::ArrowArrayStream> {
+        if let Some(child) = &mut self.child {
+            let pos = self.child_arrow_blobs.iter().position(|&id| id == blob)?;
+            self.child_arrow_blobs.remove(pos);
+            let bytes = child.take(blob)?;
+            let table = crate::tabular::ipc::decode(&bytes)?;
+            return Some(crate::tabular::c_stream::export_stream(table));
+        }
+        let index = usize::try_from(blob).ok()?;
+        if !self
+            .blobs
+            .get(index)?
+            .as_ref()
+            .is_some_and(|entry| entry.kind == BlobKind::Arrow)
+        {
+            return None;
+        }
+        let table = self.arrow_tables.remove(&index)?;
+        if let Some(slot) = self.blobs.get_mut(index) {
+            let _ = slot.take();
+        }
+        Some(crate::tabular::c_stream::export_stream(table))
     }
 
     /// コアの不具合で止まったときの応答。`internal.panic.caught` の診断だけを持つ
@@ -496,8 +547,7 @@ impl Session {
                 .map(|model| Box::new(building::summary(model)) as _),
             #[cfg(feature = "bim")]
             Request::BuildingElements(request) => self
-                .model(&request.doc, "building_elements", &mut cx)
-                .and_then(|model| building::elements(model, request, &mut cx))
+                .building_elements(request, &mut cx)
                 .map(|r| Box::new(r) as _),
             #[cfg(feature = "bim")]
             Request::BuildingDrawing(request) => self
@@ -664,10 +714,90 @@ impl Session {
         }
     }
 
+    /// 表の blob を登録し、割り当てた番号を返す。登録前の符号化がすべて終わってから呼ぶ
+    pub(super) fn push_table_blob(&mut self, prepared: PreparedTableBlob) -> u64 {
+        let id = self.blobs.len();
+        self.blobs.push(Some(Blob {
+            kind: prepared.kind,
+            bytes: prepared.bytes,
+        }));
+        #[cfg(not(target_family = "wasm"))]
+        if let Some(table) = prepared.table {
+            self.arrow_tables.insert(id, table);
+        }
+        id as u64
+    }
+
     #[cfg(test)]
     fn add_blob(&mut self, kind: BlobKind, bytes: Vec<u8>) {
         self.blobs.push(Some(Blob { kind, bytes }));
     }
+}
+
+/// 登録前の符号化済み表 blob。予算超過・中断時に部分登録しないよう先に組み立てる
+pub(super) struct PreparedTableBlob {
+    kind: BlobKind,
+    bytes: Vec<u8>,
+    #[cfg(not(target_family = "wasm"))]
+    table: Option<crate::tabular::Table>,
+}
+
+/// 表を要求された形式（`arrow`・`tsv`）へ符号化する
+pub(super) fn prepare_table_blob(
+    format: messages::TableFormat,
+    table: crate::tabular::Table,
+    cx: &mut Cx<'_>,
+) -> Result<PreparedTableBlob, Failed> {
+    match format {
+        messages::TableFormat::Arrow => {
+            let bytes = table.to_arrow_ipc(cx).map_err(|stop| stopped(cx, stop))?;
+            Ok(PreparedTableBlob {
+                kind: BlobKind::Arrow,
+                bytes,
+                #[cfg(not(target_family = "wasm"))]
+                table: Some(table),
+            })
+        }
+        messages::TableFormat::Tsv => {
+            let bytes = table.to_tsv(cx).map_err(|stop| stopped(cx, stop))?;
+            Ok(PreparedTableBlob {
+                kind: BlobKind::Tsv,
+                bytes,
+                #[cfg(not(target_family = "wasm"))]
+                table: None,
+            })
+        }
+        messages::TableFormat::Json => Err(Failed),
+    }
+}
+
+/// 子プロセスの応答 JSON から `kind = "arrow"` の blob 番号を拾う
+#[cfg(not(target_family = "wasm"))]
+fn arrow_blob_ids(response: &[u8]) -> Vec<u32> {
+    let Ok(value) = zumen_json::parse(response) else {
+        return Vec::new();
+    };
+    let Some(zumen_json::Value::Array(blobs)) = value.pointer("/blobs") else {
+        return Vec::new();
+    };
+    blobs
+        .iter()
+        .filter_map(|entry| {
+            let is_arrow = matches!(
+                entry.pointer("/kind"),
+                Some(zumen_json::Value::String(kind)) if kind == "arrow"
+            );
+            if !is_arrow {
+                return None;
+            }
+            match entry.pointer("/id") {
+                Some(zumen_json::Value::Number(n)) => {
+                    n.to_safe_integer().and_then(|id| u32::try_from(id).ok())
+                }
+                _ => None,
+            }
+        })
+        .collect()
 }
 
 fn capabilities() -> CapabilitiesResult {

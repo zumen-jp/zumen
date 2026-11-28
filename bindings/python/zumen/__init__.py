@@ -32,6 +32,7 @@ from .scene3d_layout import SCENE3D_MAJOR, SCENE3D_MINOR, SCENE3D_SECTIONS, SCEN
 
 __all__ = [
     "ABI_VERSION",
+    "ArrowStream",
     "SCENE_MAJOR",
     "SCENE_MINOR",
     "SCENE_SECTIONS",
@@ -56,6 +57,159 @@ __all__ = [
 
 BytesLike = Union[str, bytes, bytearray, memoryview, None]
 RangeSource = Union[str, "os.PathLike[str]", BinaryIO, Callable[[int, int], bytes]]
+
+
+class _ArrowSchema(ctypes.Structure):
+    """Arrow C Data Interface の struct ArrowSchema"""
+
+    _fields_ = [
+        ("format", ctypes.c_void_p),
+        ("name", ctypes.c_void_p),
+        ("metadata", ctypes.c_void_p),
+        ("flags", ctypes.c_int64),
+        ("n_children", ctypes.c_int64),
+        ("children", ctypes.c_void_p),
+        ("dictionary", ctypes.c_void_p),
+        ("release", ctypes.c_void_p),
+        ("private_data", ctypes.c_void_p),
+    ]
+
+
+class _ArrowArrayStream(ctypes.Structure):
+    """Arrow C Stream Interface の struct ArrowArrayStream"""
+
+    _fields_ = [
+        ("get_schema", ctypes.c_void_p),
+        ("get_next", ctypes.c_void_p),
+        ("get_last_error", ctypes.c_void_p),
+        ("release", ctypes.c_void_p),
+        ("private_data", ctypes.c_void_p),
+    ]
+
+
+_ARROW_SCHEMA_CAPSULE_NAME = b"arrow_schema"
+_ARROW_STREAM_CAPSULE_NAME = b"arrow_array_stream"
+_ARROW_SCHEMA_RELEASE = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
+_ARROW_STREAM_GET_SCHEMA = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+_ARROW_STREAM_RELEASE = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
+# PyCapsule_Destructor は tp_dealloc 中（参照回数 0）に呼ばれるため、py_object ではなく c_void_p で受ける
+_PYCAPSULE_DESTRUCTOR = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
+
+_PYMEM_RAW_MALLOC = ctypes.pythonapi.PyMem_RawMalloc
+_PYMEM_RAW_MALLOC.argtypes = [ctypes.c_size_t]
+_PYMEM_RAW_MALLOC.restype = ctypes.c_void_p
+
+_PYMEM_RAW_FREE = ctypes.pythonapi.PyMem_RawFree
+_PYMEM_RAW_FREE.argtypes = [ctypes.c_void_p]
+_PYMEM_RAW_FREE.restype = None
+
+_PYCAPSULE_NEW = ctypes.pythonapi.PyCapsule_New
+_PYCAPSULE_NEW.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p]
+_PYCAPSULE_NEW.restype = ctypes.py_object
+
+_PYCAPSULE_GET_NAME = ctypes.pythonapi.PyCapsule_GetName
+_PYCAPSULE_GET_NAME.argtypes = [ctypes.c_void_p]
+_PYCAPSULE_GET_NAME.restype = ctypes.c_char_p
+
+_PYCAPSULE_GET_POINTER = ctypes.pythonapi.PyCapsule_GetPointer
+_PYCAPSULE_GET_POINTER.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+_PYCAPSULE_GET_POINTER.restype = ctypes.c_void_p
+
+
+@_PYCAPSULE_DESTRUCTOR
+def _destroy_arrow_schema_capsule(capsule: int) -> None:
+    if not capsule:
+        return
+    name = _PYCAPSULE_GET_NAME(capsule)
+    ptr = _PYCAPSULE_GET_POINTER(capsule, name)
+    if not ptr:
+        return
+    schema = _ArrowSchema.from_address(ptr)
+    if schema.release:
+        _ARROW_SCHEMA_RELEASE(schema.release)(ptr)
+    _PYMEM_RAW_FREE(ptr)
+
+
+@_PYCAPSULE_DESTRUCTOR
+def _destroy_arrow_stream_capsule(capsule: int) -> None:
+    if not capsule:
+        return
+    name = _PYCAPSULE_GET_NAME(capsule)
+    ptr = _PYCAPSULE_GET_POINTER(capsule, name)
+    if not ptr:
+        return
+    stream = _ArrowArrayStream.from_address(ptr)
+    if stream.release:
+        _ARROW_STREAM_RELEASE(stream.release)(ptr)
+    _PYMEM_RAW_FREE(ptr)
+
+
+_DESTROY_ARROW_SCHEMA_PTR = ctypes.cast(_destroy_arrow_schema_capsule, ctypes.c_void_p).value
+_DESTROY_ARROW_STREAM_PTR = ctypes.cast(_destroy_arrow_stream_capsule, ctypes.c_void_p).value
+
+
+class ArrowStream:
+    """`zm_take_arrow` が返した Arrow C Stream Interface の所有者。
+
+    Arrow PyCapsule Interface（`__arrow_c_schema__`・`__arrow_c_stream__`）を実装しており、
+    `pyarrow.RecordBatchReader.from_stream(stream)`・`pyarrow.table(stream)`・
+    `duckdb.from_arrow(stream)` へコピーなしでそのまま渡せる。
+    消費せずに終える場合は `close()` または `with` 文で解放する。
+    """
+
+    def __init__(self, ptr: int) -> None:
+        self._ptr = ptr
+
+    @property
+    def closed(self) -> bool:
+        """消費済みまたは解放済みか"""
+        return self._ptr == 0
+
+    def __arrow_c_schema__(self) -> Any:
+        if self._ptr == 0:
+            raise ValueError("Arrow ストリームはすでに消費済みか解放済み")
+        stream = _ArrowArrayStream.from_address(self._ptr)
+        if not stream.get_schema:
+            raise ValueError("Arrow ストリームはすでに消費済みか解放済み")
+        size = ctypes.sizeof(_ArrowSchema)
+        schema_ptr = _PYMEM_RAW_MALLOC(size)
+        if not schema_ptr:
+            raise MemoryError("ArrowSchema を確保できない")
+        ctypes.memset(schema_ptr, 0, size)
+        rc = _ARROW_STREAM_GET_SCHEMA(stream.get_schema)(self._ptr, schema_ptr)
+        if rc != 0:
+            _PYMEM_RAW_FREE(schema_ptr)
+            raise RuntimeError(f"ArrowArrayStream.get_schema が {rc} を返した")
+        return _PYCAPSULE_NEW(schema_ptr, _ARROW_SCHEMA_CAPSULE_NAME, _DESTROY_ARROW_SCHEMA_PTR)
+
+    def __arrow_c_stream__(self, requested_schema: Any = None) -> Any:
+        if requested_schema is not None:
+            raise NotImplementedError("requested_schema は未対応")
+        if self._ptr == 0:
+            raise ValueError("Arrow ストリームはすでに消費済みか解放済み")
+        ptr, self._ptr = self._ptr, 0
+        return _PYCAPSULE_NEW(ptr, _ARROW_STREAM_CAPSULE_NAME, _DESTROY_ARROW_STREAM_PTR)
+
+    def close(self) -> None:
+        """未消費のストリームを解放する。繰り返し呼んでも何もしない"""
+        ptr, self._ptr = self._ptr, 0
+        if ptr:
+            stream = _ArrowArrayStream.from_address(ptr)
+            if stream.release:
+                _ARROW_STREAM_RELEASE(stream.release)(ptr)
+            _PYMEM_RAW_FREE(ptr)
+
+    def __enter__(self) -> ArrowStream:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
 
 # open_ranged が 1 回目に渡す初めの部分の既定の大きさ。LAS の頭と VLR が入る
 _HEAD = 64 * 1024
@@ -177,6 +331,19 @@ class Session:
         if code != 0:
             raise ZumenError("zm_take", code, None)
         return data
+
+    def take_arrow(self, blob: int) -> ArrowStream:
+        """直前の call が作った表（kind が arrow の blob）を Arrow C Stream Interface で取り出す"""
+        size = ctypes.sizeof(_ArrowArrayStream)
+        ptr = _PYMEM_RAW_MALLOC(size)
+        if not ptr:
+            raise MemoryError("ArrowArrayStream を確保できない")
+        ctypes.memset(ptr, 0, size)
+        code = self._core.lib.zm_take_arrow(self._handle, blob, ptr)
+        if code != 0:
+            _PYMEM_RAW_FREE(ptr)
+            raise ZumenError("zm_take_arrow", code, None)
+        return ArrowStream(ptr)
 
     def open_ranged(
         self,

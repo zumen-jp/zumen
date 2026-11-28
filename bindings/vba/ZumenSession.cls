@@ -75,6 +75,13 @@ Failed:
     Err.Raise number, "Zumen", description
 End Function
 
+Public Function TakeTsv(ByVal blob As Double, ByRef rows As Variant) As Long
+    Dim data() As Byte
+    rows = Empty
+    TakeTsv = Take(blob, data)
+    If TakeTsv = ZM_OK Then rows = ZmTsvBytes(data)
+End Function
+
 Public Sub Cancel()
     zm_cancel mHandle
 End Sub

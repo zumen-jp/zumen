@@ -1,0 +1,267 @@
+{
+  "description": "pointcloud と deviation に format: arrow・tsv を指定したとき、Arrow IPC と UTF-8 TSV の blob を決定的に返す（#938）。0 行表・scene3d との併用・予算超過時の原子性と失敗後の再利用を確かめる",
+  "steps": [
+    {
+      "push": {
+        "name": "a.ply",
+        "text": "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n1000 2000 1.25 255 0 128\n1001 2002 2.5 0 255 0\n1002 2004 -0.5 10 20 30\n"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "a.ply"
+      },
+      "expect": {
+        "/result/format": "ply"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "pointcloud",
+        "doc": "a.ply",
+        "limit": 3,
+        "format": "arrow"
+      },
+      "expect": {
+        "/result/points": 3,
+        "/result/selected/positions": [],
+        "/result/selected/truncated": false,
+        "/result/blob": 0,
+        "/blobs/0/kind": "arrow"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "pointcloud",
+        "doc": "a.ply",
+        "limit": 3,
+        "format": "tsv"
+      },
+      "expect": {
+        "/result/points": 3,
+        "/result/selected/positions": [],
+        "/result/blob": 0,
+        "/blobs/0/kind": "tsv"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "pointcloud",
+        "doc": "a.ply",
+        "format": "arrow"
+      },
+      "expect": {
+        "/result/points": 3,
+        "/result/blob": 0,
+        "/blobs/0/kind": "arrow"
+      },
+      "absent": [
+        "/result/selected"
+      ]
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "pointcloud",
+        "doc": "a.ply",
+        "format": "tsv"
+      },
+      "expect": {
+        "/result/points": 3,
+        "/result/blob": 0,
+        "/blobs/0/kind": "tsv"
+      },
+      "absent": [
+        "/result/selected"
+      ]
+    },
+    {
+      "take": 0
+    },
+    {
+      "push": {
+        "name": "plan.xml",
+        "text": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<LandXML xmlns=\"http://www.landxml.org/schema/LandXML-1.2\" version=\"1.2\">\n<CoordinateSystem horizontalDatum=\"JGD2011\" verticalDatum=\"T.P\" horizontalCoordinateSystemName=\"9(X,Y)\"/>\n<Surfaces><Surface name=\"Plan\" desc=\"FinishedGrade\"><Definition surfType=\"TIN\"><Pnts><P id=\"1\">0 0 0</P><P id=\"2\">0 20 0</P><P id=\"3\">20 20 0</P><P id=\"4\">20 0 0</P></Pnts><Faces><F>1 2 3</F><F>1 3 4</F></Faces></Definition></Surface></Surfaces>\n</LandXML>\n"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "plan.xml"
+      },
+      "expect": {
+        "/result/format": "landxml"
+      }
+    },
+    {
+      "push": {
+        "name": "d.xyz",
+        "text": "1 1 0\n2 2 0.075\n3 3 -0.15\n30 30 0\n"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "d.xyz",
+        "format": "xyz"
+      },
+      "expect": {
+        "/result/format": "xyz"
+      }
+    },
+    {
+      "push": {
+        "name": "profile.json",
+        "text": "{\n  \"edition\": \"2026-03\",\n  \"format\": \"0.1\",\n  \"id\": \"mlit-earthwork\",\n  \"license\": \"CC-BY-4.0\",\n  \"revision\": 1,\n  \"rules\": [\n    {\n      \"check\": \"surface-elevation\",\n      \"density\": 1,\n      \"each\": {\n        \"max\": 150,\n        \"min\": -150\n      },\n      \"exclude\": 0.05,\n      \"id\": \"road-excavation-flat\",\n      \"level\": \"error\",\n      \"mean\": {\n        \"max\": 50,\n        \"min\": -50\n      },\n      \"part\": \"flat\",\n      \"slope\": {\n        \"min\": 20\n      },\n      \"source\": {\n        \"basis\": \"chosen\",\n        \"document\": \"main\",\n        \"item\": \"I-6\",\n        \"section\": \"1-2-4-2\"\n      },\n      \"work\": \"road-excavation\"\n    }\n  ],\n  \"sources\": {\n    \"main\": {\n      \"checked\": \"2026-11-01\",\n      \"publisher\": \"MLIT\",\n      \"title\": \"Earthwork\",\n      \"url\": \"https://example.invalid/earthwork\",\n      \"version\": \"2026-03\"\n    }\n  },\n  \"title\": \"Earthwork\"\n}\n"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "deviation",
+        "doc": "d.xyz",
+        "surface": {
+          "doc": "plan.xml",
+          "id": "Plan"
+        },
+        "profiles": [
+          "profile.json"
+        ],
+        "profile": {
+          "id": "mlit-earthwork",
+          "edition": "2026-03"
+        },
+        "work": "road-excavation",
+        "limit": 10,
+        "scene3d": {},
+        "format": "arrow"
+      },
+      "expect": {
+        "/result/evaluated": 3,
+        "/result/outside": 1,
+        "/result/differences": [],
+        "/result/scene3d/blob": 0,
+        "/result/blob": 1,
+        "/blobs/0/kind": "scene3d",
+        "/blobs/1/kind": "arrow"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "take": 1
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "deviation",
+        "doc": "d.xyz",
+        "surface": {
+          "doc": "plan.xml",
+          "id": "Plan"
+        },
+        "profiles": [
+          "profile.json"
+        ],
+        "profile": {
+          "id": "mlit-earthwork",
+          "edition": "2026-03"
+        },
+        "work": "road-excavation",
+        "limit": 10,
+        "format": "tsv"
+      },
+      "expect": {
+        "/result/evaluated": 3,
+        "/result/differences": [],
+        "/result/blob": 0,
+        "/blobs/0/kind": "tsv"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "deviation",
+        "doc": "d.xyz",
+        "surface": {
+          "doc": "plan.xml",
+          "id": "Plan"
+        },
+        "profiles": [
+          "profile.json"
+        ],
+        "profile": {
+          "id": "mlit-earthwork",
+          "edition": "2026-03"
+        },
+        "work": "road-excavation",
+        "format": "arrow"
+      },
+      "expect": {
+        "/result/evaluated": 3,
+        "/result/differences": [],
+        "/result/blob": 0,
+        "/blobs/0/kind": "arrow"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "deviation",
+        "doc": "d.xyz",
+        "surface": {
+          "doc": "plan.xml",
+          "id": "Plan"
+        },
+        "profiles": [
+          "profile.json"
+        ],
+        "profile": {
+          "id": "mlit-earthwork",
+          "edition": "2026-03"
+        },
+        "work": "road-excavation",
+        "limit": 10,
+        "scene3d": {},
+        "format": "arrow",
+        "budget": {
+          "decoded_bytes": 16
+        }
+      },
+      "status": "failed",
+      "expect": {
+        "/diagnostics/2/code": "budget.decoded-bytes.exceeded"
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "take": 0,
+      "status": "invalid"
+    }
+  ]
+}

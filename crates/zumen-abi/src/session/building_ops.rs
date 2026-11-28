@@ -11,6 +11,36 @@ mod live;
 mod tests;
 
 impl Session {
+    /// 建物の要素一覧を返す。`format` が `arrow`・`tsv` なら表の blob に書き出す
+    #[cfg(feature = "bim")]
+    pub(super) fn building_elements(
+        &mut self,
+        request: &messages::BuildingElementsRequest,
+        cx: &mut Cx<'_>,
+    ) -> Result<messages::BuildingElementsResult, Failed> {
+        let mut result = {
+            let model = self.model(&request.doc, "building_elements", cx)?;
+            building::elements(model, request, cx)?
+        };
+        match request.format {
+            None | Some(messages::TableFormat::Json) => Ok(result),
+            Some(format @ (messages::TableFormat::Arrow | messages::TableFormat::Tsv)) => {
+                let components = request
+                    .components
+                    .as_deref()
+                    .unwrap_or(&building::DEFAULT_COMPONENTS);
+                let table =
+                    crate::tabular::ops::building_elements(components, &result.elements, cx)
+                        .map_err(|stop| stopped(cx, stop))?;
+                let prepared = prepare_table_blob(format, table, cx)?;
+                let blob = self.push_table_blob(prepared);
+                result.elements.clear();
+                result.blob = Some(blob);
+                Ok(result)
+            }
+        }
+    }
+
     /// 変更の一覧を IFC に当てて書き戻し、書き戻したファイルを blob で返す（決定 0244）。
     ///
     /// IFC-SPF と ifcZIP の文書は、文書エンジン（[`zumen_ifc::IfcLive`]）で当てる（`docs/live.md` の

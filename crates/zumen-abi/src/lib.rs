@@ -70,6 +70,7 @@ mod review;
 mod scene;
 mod session;
 mod tables;
+mod tabular;
 mod validate;
 
 pub use abi::Status;

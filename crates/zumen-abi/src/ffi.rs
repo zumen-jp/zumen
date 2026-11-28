@@ -27,12 +27,9 @@ pub struct Buf {
     pub len: usize,
 }
 
-/// Arrow の C Stream Interface の `struct ArrowArrayStream`。このバージョンでは、中身に触れない
-#[repr(C)]
-#[derive(Debug)]
-pub struct ArrowArrayStream {
-    _private: [u8; 0],
-}
+/// Arrow の C Data Interface / C Stream Interface の構造体（`bindings/c/include/zumen.h`）
+#[cfg(not(target_family = "wasm"))]
+pub use crate::tabular::c_stream::{ArrowArray, ArrowArrayStream, ArrowSchema};
 
 /// C の `zm_session` の中身。セッションと、動いている呼び出しの中断の合図を持つ
 #[derive(Debug)]
@@ -341,12 +338,15 @@ pub unsafe extern "system" fn zm_take_arrow(
         if out.is_null() {
             return Status::Invalid;
         }
-        // このバージョンには、表（種類が arrow）の結果を作る op がないので、どの番号も使えない。
-        // C Stream Interface で渡す形は、表を返す最初の op と一緒に作る
-        let _ = blob;
-        handle
-            .with(|_| Status::Invalid)
-            .unwrap_or_else(|status| status)
+        match handle.with(|session| session.take_arrow(blob)) {
+            Ok(Some(stream)) => {
+                // SAFETY: 関数の約束による。out は NULL でなく ArrowArrayStream を書ける
+                unsafe { out.write_unaligned(stream) };
+                Status::Ok
+            }
+            Ok(None) => Status::Invalid,
+            Err(status) => status,
+        }
     })
 }
 
@@ -616,7 +616,7 @@ mod tests {
             unsafe { zm_take(session, 0, ptr::null_mut()) },
             Status::Invalid.code()
         );
-        let mut stream = ArrowArrayStream { _private: [] };
+        let mut stream = ArrowArrayStream::empty();
         assert_eq!(
             unsafe { zm_take_arrow(session, 0, &mut stream) },
             Status::Invalid.code()

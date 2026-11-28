@@ -1507,6 +1507,8 @@ _EntitiesRequestOptional = TypedDict(
         "kinds": List["EntityKind"],
         # 出所の条件。指定したすべての項目を満たす要素だけを返す。ほかの条件とも合わせる。マイナーバージョン 80 から
         "source": "EntitySourceFilter",
+        # 結果の返し方。省略または json は従来どおり items に返す。arrow または tsv を指定すると items は空にし、blobs に表の blob を登録して blob に番号を返す。マイナーバージョン 118 から
+        "format": "TableFormat",
     },
     total=False,
 )
@@ -1548,6 +1550,8 @@ _EntitiesResultOptional = TypedDict(
     {
         # 続きの最初の要素の位置。続きがなければ持たない
         "next_offset": int,
+        # format に arrow または tsv を指定したときの表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から
+        "blob": int,
     },
     total=False,
 )
@@ -3730,6 +3734,8 @@ _TablesRequestOptional = TypedDict(
         "max_places": int,
         # 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
         "time_limit_ms": int,
+        # 結果の返し方。省略または json は従来どおり各表の配列に返す。arrow または tsv を指定すると各配列は空にし、blobs に 5 つの表の blob を登録して table_blobs に番号を返す。マイナーバージョン 118 から
+        "format": "TableFormat",
     },
     total=False,
 )
@@ -3740,8 +3746,8 @@ class TablesRequest(_TablesRequestRequired, _TablesRequestOptional):
 
 
 # 表の項目。図面モデルの順
-TablesResult = TypedDict(
-    "TablesResult",
+_TablesResultRequired = TypedDict(
+    "_TablesResultRequired",
     {
         # レイヤ
         "layers": List["LayerItem"],
@@ -3755,6 +3761,18 @@ TablesResult = TypedDict(
         "symbols": List["SymbolDefinitionItem"],
     },
 )
+_TablesResultOptional = TypedDict(
+    "_TablesResultOptional",
+    {
+        # format に arrow または tsv を指定したときの表ごとの blob 番号。json または省略時は持たない。マイナーバージョン 118 から
+        "table_blobs": "TableBlobs",
+    },
+    total=False,
+)
+
+
+class TablesResult(_TablesResultRequired, _TablesResultOptional):
+    "表の項目。図面モデルの順"
 
 
 # 記号の定義。要素と属性の配置や書式は元の定義に保ち、名前と属性の既定値を一覧にする
@@ -5062,6 +5080,8 @@ _BuildingElementsRequestOptional = TypedDict(
         "offset": int,
         # 返す数の上限。書かなければ 1000
         "limit": int,
+        # 結果の返し方。省略または json は従来どおり elements に返す。arrow または tsv を指定すると elements は空にし、blobs に表の blob を登録して blob に番号を返す。マイナーバージョン 118 から
+        "format": "TableFormat",
     },
     total=False,
 )
@@ -5111,6 +5131,8 @@ _BuildingElementsResultOptional = TypedDict(
     {
         # 続きの最初の位置。続きがなければ持たない
         "next_offset": int,
+        # format に arrow または tsv を指定したときの表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から
+        "blob": int,
     },
     total=False,
 )
@@ -7669,7 +7691,7 @@ Blob = TypedDict(
     },
 )
 
-# バイナリの結果の種類。file は書き出したファイル、image は描いた画像、scene は 2D のシーン（schema/scene.toml の配置、決定 0137・0172）、scene3d は 3D のシーン（schema/scene3d.toml の配置）、arrow は表（Arrow の IPC ストリーム。ネイティブでは zm_take_arrow でも取り出せる）、drawing は図面モデルのバイナリ（schema/drawing.toml の配置、決定 0247。マイナーバージョン 60 から）
+# バイナリの結果の種類。file は書き出したファイル、image は描いた画像、scene は 2D のシーン（schema/scene.toml の配置、決定 0137・0172）、scene3d は 3D のシーン（schema/scene3d.toml の配置）、arrow は表（Arrow の IPC ストリーム。ネイティブでは zm_take_arrow でも取り出せる）、drawing は図面モデルのバイナリ（schema/drawing.toml の配置、決定 0247。マイナーバージョン 60 から）、tsv は表（UTF-8 の TSV。1 行目が列のキーで、タブ・改行・バックスラッシュをエスケープする。マイナーバージョン 118 から）
 BlobKind = Union[
     Literal[
         "file",
@@ -7678,9 +7700,38 @@ BlobKind = Union[
         "arrow",
         "drawing",
         "scene3d",
+        "tsv",
     ],
     str,
 ]
+
+# 表形式の結果の返し方。省略または json は応答の JSON に配列で返す。arrow は blobs に kind が arrow の blob（Arrow IPC ストリーム。ネイティブでは zm_take_arrow で C Stream Interface としても取り出せる）を返し、tsv は kind が tsv の UTF-8 の TSV を返す。マイナーバージョン 118 から
+TableFormat = Union[
+    Literal[
+        "json",
+        "arrow",
+        "tsv",
+    ],
+    str,
+]
+
+
+# tables で format に arrow または tsv を指定したときの、表ごとの blob 番号。layers・line_types・dimension_styles・text_styles・symbols の順に登録する。マイナーバージョン 118 から
+TableBlobs = TypedDict(
+    "TableBlobs",
+    {
+        # レイヤの表の blob 番号
+        "layers": int,
+        # 線種の表の blob 番号
+        "line_types": int,
+        # 寸法スタイルの表の blob 番号
+        "dimension_styles": int,
+        # 文字スタイルの表の blob 番号
+        "text_styles": int,
+        # 記号の定義の表の blob 番号
+        "symbols": int,
+    },
+)
 
 
 # zm_session_new に渡す設定。渡さなければ既定の設定
@@ -8408,6 +8459,8 @@ _PointcloudRequestOptional = TypedDict(
         "tolerance": float,
         # 返す点の数の上限。書かなければ点を返さず、要約だけを返す
         "limit": int,
+        # 選んだ点の返し方。省略または json は従来どおり selected の配列に返す。arrow または tsv を指定すると選んだ点の列は blobs に表の blob として登録し、blob に番号を返す（limit を書いたときの selected には空の positions と truncated・level を返す）。マイナーバージョン 118 から
+        "format": "TableFormat",
     },
     total=False,
 )
@@ -8454,6 +8507,8 @@ _PointcloudResultOptional = TypedDict(
         "vertical": int,
         # 選んだ点。limit を書いたときに返す
         "selected": "PointcloudPoints",
+        # format に arrow または tsv を指定したときの表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から
+        "blob": int,
     },
     total=False,
 )
@@ -9468,6 +9523,8 @@ _DeviationRequestOptional = TypedDict(
         "limit": int,
         # 差の色の段で点を塗った 3D のシーンも返す。点の選び方は点群の scene3d と同じ。89 から
         "scene3d": "DeviationScene3d",
+        # 評価した点の返し方。省略または json は従来どおり differences に返す。arrow または tsv を指定すると differences は空にし、blobs に評価した点の表の blob を登録して blob に番号を返す。マイナーバージョン 118 から
+        "format": "TableFormat",
     },
     total=False,
 )
@@ -9522,6 +9579,8 @@ _DeviationResultOptional = TypedDict(
         "scene3d": "Scene3dResult",
         # 要求に scene3d を書いたときの色の段。規則の順に、その規則で起こりうる段を、差の小さい順に並べ、最後に評価しなかった点の段を置く。89 から
         "bands": List["DeviationBand"],
+        # format に arrow または tsv を指定したときの評価した点の表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から
+        "blob": int,
     },
     total=False,
 )

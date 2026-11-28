@@ -185,4 +185,14 @@ impl Session {
             .take(blob)
             .ok_or_else(|| Error::status(Status::Invalid))
     }
+
+    /// 直前の応答の表の結果（`kind = "arrow"`）を、Arrow C Stream Interface で取り出す。
+    ///
+    /// 番号がない・取り出し済み・種類が `arrow` でない場合は [`Status::Invalid`]
+    #[cfg(not(target_family = "wasm"))]
+    pub fn take_arrow(&mut self, blob: u32) -> Result<zumen_abi1::ffi::ArrowArrayStream, Error> {
+        self.inner
+            .take_arrow(blob)
+            .ok_or_else(|| Error::status(Status::Invalid))
+    }
 }

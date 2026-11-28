@@ -68,6 +68,15 @@ fn read(calls: &mut Calls, doc: &str, depth: Depth) {
             field(out, "doc", doc);
             list(out, "components", BUILDING_COMPONENTS);
         });
+        if depth == Depth::Source {
+            for table_format in ["arrow", "tsv"] {
+                calls.call("building_elements", |out| {
+                    field(out, "doc", doc);
+                    list(out, "components", BUILDING_COMPONENTS);
+                    field(out, "format", table_format);
+                });
+            }
+        }
     }
     let civil = calls.call("civil", |out| field(out, "doc", doc));
     if civil.ok {
@@ -116,6 +125,16 @@ fn read(calls: &mut Calls, doc: &str, depth: Depth) {
             out.key("tolerance");
             out.float(1.0);
         });
+        if depth == Depth::Source {
+            for table_format in ["arrow", "tsv"] {
+                calls.call("pointcloud", |out| {
+                    field(out, "doc", doc);
+                    out.key("limit");
+                    out.uint(16);
+                    field(out, "format", table_format);
+                });
+            }
+        }
     }
 }
 
@@ -128,6 +147,19 @@ fn read_drawing(calls: &mut Calls, doc: &str, summary: &Reply, depth: Depth) {
     calls.call("tables", |out| field(out, "doc", doc));
     if depth == Depth::Copy {
         return;
+    }
+    if depth == Depth::Source {
+        for table_format in ["arrow", "tsv"] {
+            calls.call("entities", |out| {
+                field(out, "doc", doc);
+                list(out, "fields", ENTITY_FIELDS);
+                field(out, "format", table_format);
+            });
+            calls.call("tables", |out| {
+                field(out, "doc", doc);
+                field(out, "format", table_format);
+            });
+        }
     }
     if summary.text("/format") == Some("tiff") {
         calls.call("raster", |out| {

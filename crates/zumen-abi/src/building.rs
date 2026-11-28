@@ -91,7 +91,7 @@ fn axes(axes: &[BuildingGridAxis], at: &str, cx: &mut Cx) -> Result<Vec<NewGridA
 const LIMIT: u64 = 1000;
 
 /// 書き忘れたときに返すコンポーネント
-const DEFAULT_COMPONENTS: [BuildingComponent; 2] =
+pub(crate) const DEFAULT_COMPONENTS: [BuildingComponent; 2] =
     [BuildingComponent::Class, BuildingComponent::Identity];
 
 /// 開いた建物の文書。IFC の L1 と建物モデルと、入力のバイト列のハッシュ
@@ -1253,6 +1253,7 @@ pub(crate) fn elements(
         elements,
         total,
         next_offset: (end < total).then_some(end),
+        blob: None,
     })
 }
 

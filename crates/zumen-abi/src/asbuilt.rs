@@ -11,7 +11,7 @@ use zumen_asbuilt::{Report, Rule};
 
 use crate::messages::{
     DeviationBand, DeviationBandKind, DeviationPoint, DeviationRequest, DeviationResult,
-    DeviationRule,
+    DeviationRule, TableFormat,
 };
 use crate::session::{Failed, fail, invalid_value, stopped};
 
@@ -85,14 +85,23 @@ fn surface_height_offset(
     Ok(surface_offset)
 }
 
-/// 差を求めて、集計と、評価した点の一部を返す。`profiles` は入力の名前とバイト列。色分けに使う報告と規則も返す
+/// 差を求めて、集計と、評価した点の一部を返す。`profiles` は入力の名前とバイト列。色分けに使う報告と規則、
+/// および `format` が `arrow`・`tsv` のときの表も返す
 pub(crate) fn deviation(
     request: &DeviationRequest,
     cloud: &PointCloud,
     model: &CivilModel,
     profiles: &[(&str, &[u8])],
     cx: &mut Cx<'_>,
-) -> Result<(DeviationResult, Report, Vec<Rule>), Failed> {
+) -> Result<
+    (
+        DeviationResult,
+        Report,
+        Vec<Rule>,
+        Option<crate::tabular::Table>,
+    ),
+    Failed,
+> {
     let Some(tin) = model
         .surfaces
         .iter()
@@ -126,25 +135,34 @@ pub(crate) fn deviation(
     let start = request.offset.unwrap_or(0);
     let end = start.saturating_add(request.limit.unwrap_or(0));
     let points = &cloud.points;
-    let differences = report
-        .evaluated
-        .iter()
-        .skip(usize::try_from(start).unwrap_or(usize::MAX))
-        .take(usize::try_from(end - start).unwrap_or(usize::MAX))
-        .filter_map(|point| {
-            let at = point.index;
-            Some(DeviationPoint {
-                index: at as u64,
-                position: vec![
-                    *points.northing.get(at)?,
-                    *points.easting.get(at)?,
-                    *points.height.get(at)?,
-                ],
-                difference: point.difference,
-                rule: rules.get(point.rule)?.id.clone(),
+    let tabular = matches!(request.format, Some(TableFormat::Arrow | TableFormat::Tsv));
+    let (differences, table) = if tabular {
+        let table =
+            crate::tabular::ops::deviation(cloud, &report.evaluated, &rules, start, end, cx)
+                .map_err(|stop| stopped(cx, stop))?;
+        (Vec::new(), Some(table))
+    } else {
+        let differences = report
+            .evaluated
+            .iter()
+            .skip(usize::try_from(start).unwrap_or(usize::MAX))
+            .take(usize::try_from(end - start).unwrap_or(usize::MAX))
+            .filter_map(|point| {
+                let at = point.index;
+                Some(DeviationPoint {
+                    index: at as u64,
+                    position: vec![
+                        *points.northing.get(at)?,
+                        *points.easting.get(at)?,
+                        *points.height.get(at)?,
+                    ],
+                    difference: point.difference,
+                    rule: rules.get(point.rule)?.id.clone(),
+                })
             })
-        })
-        .collect();
+            .collect();
+        (differences, None)
+    };
     let result = DeviationResult {
         chain: chain.into_iter().map(identity_of).collect(),
         points: points.len() as u64,
@@ -172,8 +190,9 @@ pub(crate) fn deviation(
         next_offset: (end < total && request.limit.is_some()).then_some(end),
         scene3d: None,
         bands: None,
+        blob: None,
     };
-    Ok((result, report, rules))
+    Ok((result, report, rules, table))
 }
 
 fn band_kind(step: Step) -> DeviationBandKind {

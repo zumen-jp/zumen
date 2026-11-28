@@ -2588,6 +2588,12 @@ namespace Zumen.Messages
         /// </summary>
         [JsonPropertyName("source")]
         public EntitySourceFilter? Source { get; init; }
+
+        /// <summary>
+        /// 結果の返し方。省略または json は従来どおり items に返す。arrow または tsv を指定すると items は空にし、blobs に表の blob を登録して blob に番号を返す。マイナーバージョン 118 から
+        /// </summary>
+        [JsonPropertyName("format")]
+        public string? Format { get; init; }
     }
 
     /// <summary>
@@ -2642,6 +2648,12 @@ namespace Zumen.Messages
         /// </summary>
         [JsonPropertyName("next_offset")]
         public ulong? NextOffset { get; init; }
+
+        /// <summary>
+        /// format に arrow または tsv を指定したときの表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から
+        /// </summary>
+        [JsonPropertyName("blob")]
+        public uint? Blob { get; init; }
     }
 
     /// <summary>
@@ -6167,6 +6179,12 @@ namespace Zumen.Messages
         /// </summary>
         [JsonPropertyName("doc")]
         public string Doc { get; init; } = default!;
+
+        /// <summary>
+        /// 結果の返し方。省略または json は従来どおり各表の配列に返す。arrow または tsv を指定すると各配列は空にし、blobs に 5 つの表の blob を登録して table_blobs に番号を返す。マイナーバージョン 118 から
+        /// </summary>
+        [JsonPropertyName("format")]
+        public string? Format { get; init; }
     }
 
     /// <summary>
@@ -6203,6 +6221,12 @@ namespace Zumen.Messages
         /// </summary>
         [JsonPropertyName("symbols")]
         public IReadOnlyList<SymbolDefinitionItem> Symbols { get; init; } = default!;
+
+        /// <summary>
+        /// format に arrow または tsv を指定したときの表ごとの blob 番号。json または省略時は持たない。マイナーバージョン 118 から
+        /// </summary>
+        [JsonPropertyName("table_blobs")]
+        public TableBlobs? TableBlobs { get; init; }
     }
 
     /// <summary>
@@ -8468,6 +8492,12 @@ namespace Zumen.Messages
         /// </summary>
         [JsonPropertyName("limit")]
         public uint? Limit { get; init; }
+
+        /// <summary>
+        /// 結果の返し方。省略または json は従来どおり elements に返す。arrow または tsv を指定すると elements は空にし、blobs に表の blob を登録して blob に番号を返す。マイナーバージョン 118 から
+        /// </summary>
+        [JsonPropertyName("format")]
+        public string? Format { get; init; }
     }
 
     /// <summary>
@@ -8535,6 +8565,12 @@ namespace Zumen.Messages
         /// </summary>
         [JsonPropertyName("next_offset")]
         public ulong? NextOffset { get; init; }
+
+        /// <summary>
+        /// format に arrow または tsv を指定したときの表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から
+        /// </summary>
+        [JsonPropertyName("blob")]
+        public uint? Blob { get; init; }
     }
 
     /// <summary>
@@ -12375,7 +12411,7 @@ namespace Zumen.Messages
     }
 
     /// <summary>
-    /// バイナリの結果の種類。file は書き出したファイル、image は描いた画像、scene は 2D のシーン（schema/scene.toml の配置、決定 0137・0172）、scene3d は 3D のシーン（schema/scene3d.toml の配置）、arrow は表（Arrow の IPC ストリーム。ネイティブでは zm_take_arrow でも取り出せる）、drawing は図面モデルのバイナリ（schema/drawing.toml の配置、決定 0247。マイナーバージョン 60 から）
+    /// バイナリの結果の種類。file は書き出したファイル、image は描いた画像、scene は 2D のシーン（schema/scene.toml の配置、決定 0137・0172）、scene3d は 3D のシーン（schema/scene3d.toml の配置）、arrow は表（Arrow の IPC ストリーム。ネイティブでは zm_take_arrow でも取り出せる）、drawing は図面モデルのバイナリ（schema/drawing.toml の配置、決定 0247。マイナーバージョン 60 から）、tsv は表（UTF-8 の TSV。1 行目が列のキーで、タブ・改行・バックスラッシュをエスケープする。マイナーバージョン 118 から）
     /// </summary>
     public static class BlobKind
     {
@@ -12391,6 +12427,57 @@ namespace Zumen.Messages
         public const string Drawing = "drawing";
         /// <summary>scene3d</summary>
         public const string Scene3d = "scene3d";
+        /// <summary>tsv</summary>
+        public const string Tsv = "tsv";
+    }
+
+    /// <summary>
+    /// 表形式の結果の返し方。省略または json は応答の JSON に配列で返す。arrow は blobs に kind が arrow の blob（Arrow IPC ストリーム。ネイティブでは zm_take_arrow で C Stream Interface としても取り出せる）を返し、tsv は kind が tsv の UTF-8 の TSV を返す。マイナーバージョン 118 から
+    /// </summary>
+    public static class TableFormat
+    {
+        /// <summary>json</summary>
+        public const string Json = "json";
+        /// <summary>arrow</summary>
+        public const string Arrow = "arrow";
+        /// <summary>tsv</summary>
+        public const string Tsv = "tsv";
+    }
+
+    /// <summary>
+    /// tables で format に arrow または tsv を指定したときの、表ごとの blob 番号。layers・line_types・dimension_styles・text_styles・symbols の順に登録する。マイナーバージョン 118 から
+    /// </summary>
+    public sealed record TableBlobs
+    {
+        /// <summary>
+        /// レイヤの表の blob 番号
+        /// </summary>
+        [JsonPropertyName("layers")]
+        public uint Layers { get; init; }
+
+        /// <summary>
+        /// 線種の表の blob 番号
+        /// </summary>
+        [JsonPropertyName("line_types")]
+        public uint LineTypes { get; init; }
+
+        /// <summary>
+        /// 寸法スタイルの表の blob 番号
+        /// </summary>
+        [JsonPropertyName("dimension_styles")]
+        public uint DimensionStyles { get; init; }
+
+        /// <summary>
+        /// 文字スタイルの表の blob 番号
+        /// </summary>
+        [JsonPropertyName("text_styles")]
+        public uint TextStyles { get; init; }
+
+        /// <summary>
+        /// 記号の定義の表の blob 番号
+        /// </summary>
+        [JsonPropertyName("symbols")]
+        public uint Symbols { get; init; }
     }
 
     /// <summary>
@@ -13459,6 +13546,12 @@ namespace Zumen.Messages
         /// </summary>
         [JsonPropertyName("limit")]
         public ulong? Limit { get; init; }
+
+        /// <summary>
+        /// 選んだ点の返し方。省略または json は従来どおり selected の配列に返す。arrow または tsv を指定すると選んだ点の列は blobs に表の blob として登録し、blob に番号を返す（limit を書いたときの selected には空の positions と truncated・level を返す）。マイナーバージョン 118 から
+        /// </summary>
+        [JsonPropertyName("format")]
+        public string? Format { get; init; }
     }
 
     /// <summary>
@@ -13531,6 +13624,12 @@ namespace Zumen.Messages
         /// </summary>
         [JsonPropertyName("selected")]
         public PointcloudPoints? Selected { get; init; }
+
+        /// <summary>
+        /// format に arrow または tsv を指定したときの表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から
+        /// </summary>
+        [JsonPropertyName("blob")]
+        public uint? Blob { get; init; }
     }
 
     /// <summary>
@@ -15098,6 +15197,12 @@ namespace Zumen.Messages
         /// </summary>
         [JsonPropertyName("scene3d")]
         public DeviationScene3d? Scene3d { get; init; }
+
+        /// <summary>
+        /// 評価した点の返し方。省略または json は従来どおり differences に返す。arrow または tsv を指定すると differences は空にし、blobs に評価した点の表の blob を登録して blob に番号を返す。マイナーバージョン 118 から
+        /// </summary>
+        [JsonPropertyName("format")]
+        public string? Format { get; init; }
     }
 
     /// <summary>
@@ -15194,6 +15299,12 @@ namespace Zumen.Messages
         /// </summary>
         [JsonPropertyName("bands")]
         public IReadOnlyList<DeviationBand>? Bands { get; init; }
+
+        /// <summary>
+        /// format に arrow または tsv を指定したときの評価した点の表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から
+        /// </summary>
+        [JsonPropertyName("blob")]
+        public uint? Blob { get; init; }
     }
 
     /// <summary>

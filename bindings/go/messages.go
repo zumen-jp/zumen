@@ -1716,6 +1716,9 @@ type EntitiesRequest struct {
 
 	// 出所の条件。指定したすべての項目を満たす要素だけを返す。ほかの条件とも合わせる。マイナーバージョン 80 から
 	Source *EntitySourceFilter `json:"source,omitempty"`
+
+	// 結果の返し方。省略または json は従来どおり items に返す。arrow または tsv を指定すると items は空にし、blobs に表の blob を登録して blob に番号を返す。マイナーバージョン 118 から
+	Format *TableFormat `json:"format,omitempty"`
 }
 
 // MarshalJSON は、タグのフィールドを入れて書く。
@@ -1750,6 +1753,9 @@ type EntitiesResult struct {
 
 	// 続きの最初の要素の位置。続きがなければ持たない
 	NextOffset *int64 `json:"next_offset,omitempty"`
+
+	// format に arrow または tsv を指定したときの表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から
+	Blob *int64 `json:"blob,omitempty"`
 }
 
 // Entity: 図面モデルの要素
@@ -4289,6 +4295,9 @@ type TablesRequest struct {
 
 	// 文書の名前。open で作ったもの
 	Doc *string `json:"doc,omitempty"`
+
+	// 結果の返し方。省略または json は従来どおり各表の配列に返す。arrow または tsv を指定すると各配列は空にし、blobs に 5 つの表の blob を登録して table_blobs に番号を返す。マイナーバージョン 118 から
+	Format *TableFormat `json:"format,omitempty"`
 }
 
 // MarshalJSON は、タグのフィールドを入れて書く。
@@ -4314,6 +4323,9 @@ type TablesResult struct {
 
 	// 記号の定義。配置されていないものも含む。マイナーバージョン 81 から
 	Symbols []SymbolDefinitionItem `json:"symbols,omitempty"`
+
+	// format に arrow または tsv を指定したときの表ごとの blob 番号。json または省略時は持たない。マイナーバージョン 118 から
+	TableBlobs *TableBlobs `json:"table_blobs,omitempty"`
 }
 
 // SymbolDefinitionItem: 記号の定義。要素と属性の配置や書式は元の定義に保ち、名前と属性の既定値を一覧にする
@@ -5572,6 +5584,9 @@ type BuildingElementsRequest struct {
 
 	// 返す数の上限。書かなければ 1000
 	Limit *int64 `json:"limit,omitempty"`
+
+	// 結果の返し方。省略または json は従来どおり elements に返す。arrow または tsv を指定すると elements は空にし、blobs に表の blob を登録して blob に番号を返す。マイナーバージョン 118 から
+	Format *TableFormat `json:"format,omitempty"`
 }
 
 // MarshalJSON は、タグのフィールドを入れて書く。
@@ -5650,6 +5665,9 @@ type BuildingElementsResult struct {
 
 	// 続きの最初の位置。続きがなければ持たない
 	NextOffset *int64 `json:"next_offset,omitempty"`
+
+	// format に arrow または tsv を指定したときの表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から
+	Blob *int64 `json:"blob,omitempty"`
 }
 
 // BuildingElement: 建物モデルの要素。コンポーネントは、選んだもののうち要素が持つものだけを持つ
@@ -8085,7 +8103,7 @@ type Blob struct {
 	Size *int64 `json:"size,omitempty"`
 }
 
-// BlobKind: バイナリの結果の種類。file は書き出したファイル、image は描いた画像、scene は 2D のシーン（schema/scene.toml の配置、決定 0137・0172）、scene3d は 3D のシーン（schema/scene3d.toml の配置）、arrow は表（Arrow の IPC ストリーム。ネイティブでは zm_take_arrow でも取り出せる）、drawing は図面モデルのバイナリ（schema/drawing.toml の配置、決定 0247。マイナーバージョン 60 から）
+// BlobKind: バイナリの結果の種類。file は書き出したファイル、image は描いた画像、scene は 2D のシーン（schema/scene.toml の配置、決定 0137・0172）、scene3d は 3D のシーン（schema/scene3d.toml の配置）、arrow は表（Arrow の IPC ストリーム。ネイティブでは zm_take_arrow でも取り出せる）、drawing は図面モデルのバイナリ（schema/drawing.toml の配置、決定 0247。マイナーバージョン 60 から）、tsv は表（UTF-8 の TSV。1 行目が列のキーで、タブ・改行・バックスラッシュをエスケープする。マイナーバージョン 118 から）
 //
 // 列挙の値。知らない値も受け取る。
 type BlobKind string
@@ -8107,6 +8125,41 @@ const BlobKindDrawing BlobKind = "drawing"
 
 // BlobKindScene3d は scene3d。
 const BlobKindScene3d BlobKind = "scene3d"
+
+// BlobKindTsv は tsv。
+const BlobKindTsv BlobKind = "tsv"
+
+// TableFormat: 表形式の結果の返し方。省略または json は応答の JSON に配列で返す。arrow は blobs に kind が arrow の blob（Arrow IPC ストリーム。ネイティブでは zm_take_arrow で C Stream Interface としても取り出せる）を返し、tsv は kind が tsv の UTF-8 の TSV を返す。マイナーバージョン 118 から
+//
+// 列挙の値。知らない値も受け取る。
+type TableFormat string
+
+// TableFormatJson は json。
+const TableFormatJson TableFormat = "json"
+
+// TableFormatArrow は arrow。
+const TableFormatArrow TableFormat = "arrow"
+
+// TableFormatTsv は tsv。
+const TableFormatTsv TableFormat = "tsv"
+
+// TableBlobs: tables で format に arrow または tsv を指定したときの、表ごとの blob 番号。layers・line_types・dimension_styles・text_styles・symbols の順に登録する。マイナーバージョン 118 から
+type TableBlobs struct {
+	// レイヤの表の blob 番号
+	Layers *int64 `json:"layers,omitempty"`
+
+	// 線種の表の blob 番号
+	LineTypes *int64 `json:"line_types,omitempty"`
+
+	// 寸法スタイルの表の blob 番号
+	DimensionStyles *int64 `json:"dimension_styles,omitempty"`
+
+	// 文字スタイルの表の blob 番号
+	TextStyles *int64 `json:"text_styles,omitempty"`
+
+	// 記号の定義の表の blob 番号
+	Symbols *int64 `json:"symbols,omitempty"`
+}
 
 // SessionOptions: zm_session_new に渡す設定。渡さなければ既定の設定
 type SessionOptions struct {
@@ -8685,6 +8738,9 @@ type PointcloudRequest struct {
 
 	// 返す点の数の上限。書かなければ点を返さず、要約だけを返す
 	Limit *int64 `json:"limit,omitempty"`
+
+	// 選んだ点の返し方。省略または json は従来どおり selected の配列に返す。arrow または tsv を指定すると選んだ点の列は blobs に表の blob として登録し、blob に番号を返す（limit を書いたときの selected には空の positions と truncated・level を返す）。マイナーバージョン 118 から
+	Format *TableFormat `json:"format,omitempty"`
 }
 
 // MarshalJSON は、タグのフィールドを入れて書く。
@@ -8728,6 +8784,9 @@ type PointcloudResult struct {
 
 	// 選んだ点。limit を書いたときに返す
 	Selected *PointcloudPoints `json:"selected,omitempty"`
+
+	// format に arrow または tsv を指定したときの表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から
+	Blob *int64 `json:"blob,omitempty"`
 }
 
 // PointcloudPoints: 選んだ点。どの列も、選んだ点の順で同じ長さにする
@@ -9639,6 +9698,9 @@ type DeviationRequest struct {
 
 	// 差の色の段で点を塗った 3D のシーンも返す。点の選び方は点群の scene3d と同じ。89 から
 	Scene3d *DeviationScene3d `json:"scene3d,omitempty"`
+
+	// 評価した点の返し方。省略または json は従来どおり differences に返す。arrow または tsv を指定すると differences は空にし、blobs に評価した点の表の blob を登録して blob に番号を返す。マイナーバージョン 118 から
+	Format *TableFormat `json:"format,omitempty"`
 }
 
 // MarshalJSON は、タグのフィールドを入れて書く。
@@ -9694,6 +9756,9 @@ type DeviationResult struct {
 
 	// 要求に scene3d を書いたときの色の段。規則の順に、その規則で起こりうる段を、差の小さい順に並べ、最後に評価しなかった点の段を置く。89 から
 	Bands []DeviationBand `json:"bands,omitempty"`
+
+	// format に arrow または tsv を指定したときの評価した点の表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から
+	Blob *int64 `json:"blob,omitempty"`
 }
 
 // DeviationScene3d: 差の色分けの 3D のシーンの点の選び方。意味は点群の scene3d の box・tolerance・limit と同じ

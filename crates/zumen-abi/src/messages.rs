@@ -4341,6 +4341,8 @@ pub struct EntitiesRequest {
     pub kinds: Option<Vec<EntityKind>>,
     /// 出所の条件。指定したすべての項目を満たす要素だけを返す。ほかの条件とも合わせる。マイナーバージョン 80 から
     pub source: Option<EntitySourceFilter>,
+    /// 結果の返し方。省略または json は従来どおり items に返す。arrow または tsv を指定すると items は空にし、blobs に表の blob を登録して blob に番号を返す。マイナーバージョン 118 から
+    pub format: Option<TableFormat>,
 }
 
 impl EntitiesRequest {
@@ -4358,6 +4360,7 @@ impl EntitiesRequest {
         let layers = object.optional("layers", |value| json::array(value, json::string))?;
         let kinds = object.optional("kinds", |value| json::array(value, EntityKind::from_json))?;
         let source = object.optional("source", EntitySourceFilter::from_json)?;
+        let format = object.optional("format", TableFormat::from_json)?;
         Ok(Self {
             request_common,
             doc,
@@ -4370,6 +4373,7 @@ impl EntitiesRequest {
             layers,
             kinds,
             source,
+            format,
         })
     }
 
@@ -4413,6 +4417,10 @@ impl EntitiesRequest {
         }
         if let Some(value) = &self.source {
             out.key("source");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.format {
+            out.key("format");
             value.to_json(out);
         }
     }
@@ -4508,6 +4516,8 @@ pub struct EntitiesResult {
     pub total: u64,
     /// 続きの最初の要素の位置。続きがなければ持たない
     pub next_offset: Option<u64>,
+    /// format に arrow または tsv を指定したときの表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から
+    pub blob: Option<u64>,
 }
 
 impl EntitiesResult {
@@ -4517,10 +4527,12 @@ impl EntitiesResult {
         let next_offset = object.optional("next_offset", |value| {
             json::uint(value, 0, 9007199254740991)
         })?;
+        let blob = object.optional("blob", |value| json::uint(value, 0, 4294967295))?;
         Ok(Self {
             items,
             total,
             next_offset,
+            blob,
         })
     }
 
@@ -4531,6 +4543,10 @@ impl EntitiesResult {
         out.uint(self.total);
         if let Some(value) = &self.next_offset {
             out.key("next_offset");
+            out.uint(*value);
+        }
+        if let Some(value) = &self.blob {
+            out.key("blob");
             out.uint(*value);
         }
     }
@@ -11233,6 +11249,8 @@ pub struct TablesRequest {
     pub request_common: RequestCommon,
     /// 文書の名前。open で作ったもの
     pub doc: String,
+    /// 結果の返し方。省略または json は従来どおり各表の配列に返す。arrow または tsv を指定すると各配列は空にし、blobs に 5 つの表の blob を登録して table_blobs に番号を返す。マイナーバージョン 118 から
+    pub format: Option<TableFormat>,
 }
 
 impl TablesRequest {
@@ -11240,9 +11258,11 @@ impl TablesRequest {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "tables")?;
         let doc = object.required("doc", json::string)?;
+        let format = object.optional("format", TableFormat::from_json)?;
         Ok(Self {
             request_common,
             doc,
+            format,
         })
     }
 
@@ -11252,6 +11272,10 @@ impl TablesRequest {
         out.string("tables");
         out.key("doc");
         out.string(&self.doc);
+        if let Some(value) = &self.format {
+            out.key("format");
+            value.to_json(out);
+        }
     }
 }
 
@@ -11285,6 +11309,8 @@ pub struct TablesResult {
     pub text_styles: Vec<TextStyleItem>,
     /// 記号の定義。配置されていないものも含む。マイナーバージョン 81 から
     pub symbols: Vec<SymbolDefinitionItem>,
+    /// format に arrow または tsv を指定したときの表ごとの blob 番号。json または省略時は持たない。マイナーバージョン 118 から
+    pub table_blobs: Option<TableBlobs>,
 }
 
 impl TablesResult {
@@ -11302,12 +11328,14 @@ impl TablesResult {
         let symbols = object.required("symbols", |value| {
             json::array(value, SymbolDefinitionItem::from_json)
         })?;
+        let table_blobs = object.optional("table_blobs", TableBlobs::from_json)?;
         Ok(Self {
             layers,
             line_types,
             dimension_styles,
             text_styles,
             symbols,
+            table_blobs,
         })
     }
 
@@ -11322,6 +11350,10 @@ impl TablesResult {
         out.array(&self.text_styles, |out, item| item.to_json(out));
         out.key("symbols");
         out.array(&self.symbols, |out, item| item.to_json(out));
+        if let Some(value) = &self.table_blobs {
+            out.key("table_blobs");
+            value.to_json(out);
+        }
     }
 }
 
@@ -14674,6 +14706,8 @@ pub struct BuildingElementsRequest {
     pub offset: Option<u64>,
     /// 返す数の上限。書かなければ 1000
     pub limit: Option<u64>,
+    /// 結果の返し方。省略または json は従来どおり elements に返す。arrow または tsv を指定すると elements は空にし、blobs に表の blob を登録して blob に番号を返す。マイナーバージョン 118 から
+    pub format: Option<TableFormat>,
 }
 
 impl BuildingElementsRequest {
@@ -14688,6 +14722,7 @@ impl BuildingElementsRequest {
         })?;
         let offset = object.optional("offset", |value| json::uint(value, 0, 9007199254740991))?;
         let limit = object.optional("limit", |value| json::uint(value, 1, 10000))?;
+        let format = object.optional("format", TableFormat::from_json)?;
         Ok(Self {
             request_common,
             doc,
@@ -14696,6 +14731,7 @@ impl BuildingElementsRequest {
             components,
             offset,
             limit,
+            format,
         })
     }
 
@@ -14724,6 +14760,10 @@ impl BuildingElementsRequest {
         if let Some(value) = &self.limit {
             out.key("limit");
             out.uint(*value);
+        }
+        if let Some(value) = &self.format {
+            out.key("format");
+            value.to_json(out);
         }
     }
 }
@@ -14880,6 +14920,8 @@ pub struct BuildingElementsResult {
     pub total: u64,
     /// 続きの最初の位置。続きがなければ持たない
     pub next_offset: Option<u64>,
+    /// format に arrow または tsv を指定したときの表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から
+    pub blob: Option<u64>,
 }
 
 impl BuildingElementsResult {
@@ -14891,10 +14933,12 @@ impl BuildingElementsResult {
         let next_offset = object.optional("next_offset", |value| {
             json::uint(value, 0, 9007199254740991)
         })?;
+        let blob = object.optional("blob", |value| json::uint(value, 0, 4294967295))?;
         Ok(Self {
             elements,
             total,
             next_offset,
+            blob,
         })
     }
 
@@ -14905,6 +14949,10 @@ impl BuildingElementsResult {
         out.uint(self.total);
         if let Some(value) = &self.next_offset {
             out.key("next_offset");
+            out.uint(*value);
+        }
+        if let Some(value) = &self.blob {
+            out.key("blob");
             out.uint(*value);
         }
     }
@@ -22214,7 +22262,7 @@ impl ToJson for Blob {
     }
 }
 
-/// バイナリの結果の種類。file は書き出したファイル、image は描いた画像、scene は 2D のシーン（schema/scene.toml の配置、決定 0137・0172）、scene3d は 3D のシーン（schema/scene3d.toml の配置）、arrow は表（Arrow の IPC ストリーム。ネイティブでは zm_take_arrow でも取り出せる）、drawing は図面モデルのバイナリ（schema/drawing.toml の配置、決定 0247。マイナーバージョン 60 から）
+/// バイナリの結果の種類。file は書き出したファイル、image は描いた画像、scene は 2D のシーン（schema/scene.toml の配置、決定 0137・0172）、scene3d は 3D のシーン（schema/scene3d.toml の配置）、arrow は表（Arrow の IPC ストリーム。ネイティブでは zm_take_arrow でも取り出せる）、drawing は図面モデルのバイナリ（schema/drawing.toml の配置、決定 0247。マイナーバージョン 60 から）、tsv は表（UTF-8 の TSV。1 行目が列のキーで、タブ・改行・バックスラッシュをエスケープする。マイナーバージョン 118 から）
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BlobKind {
     /// `file`
@@ -22229,6 +22277,8 @@ pub enum BlobKind {
     Drawing,
     /// `scene3d`
     Scene3d,
+    /// `tsv`
+    Tsv,
 }
 
 impl BlobKind {
@@ -22240,6 +22290,7 @@ impl BlobKind {
         Self::Arrow,
         Self::Drawing,
         Self::Scene3d,
+        Self::Tsv,
     ];
 
     /// JSON での名前
@@ -22251,6 +22302,7 @@ impl BlobKind {
             Self::Arrow => "arrow",
             Self::Drawing => "drawing",
             Self::Scene3d => "scene3d",
+            Self::Tsv => "tsv",
         }
     }
 
@@ -22263,6 +22315,7 @@ impl BlobKind {
             "arrow" => Some(Self::Arrow),
             "drawing" => Some(Self::Drawing),
             "scene3d" => Some(Self::Scene3d),
+            "tsv" => Some(Self::Tsv),
             _ => None,
         }
     }
@@ -22277,6 +22330,117 @@ impl FromJson for BlobKind {
 impl ToJson for BlobKind {
     fn to_json(&self, out: &mut Writer) {
         out.string(self.name());
+    }
+}
+
+/// 表形式の結果の返し方。省略または json は応答の JSON に配列で返す。arrow は blobs に kind が arrow の blob（Arrow IPC ストリーム。ネイティブでは zm_take_arrow で C Stream Interface としても取り出せる）を返し、tsv は kind が tsv の UTF-8 の TSV を返す。マイナーバージョン 118 から
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TableFormat {
+    /// `json`
+    Json,
+    /// `arrow`
+    Arrow,
+    /// `tsv`
+    Tsv,
+}
+
+impl TableFormat {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[Self::Json, Self::Arrow, Self::Tsv];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Json => "json",
+            Self::Arrow => "arrow",
+            Self::Tsv => "tsv",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "json" => Some(Self::Json),
+            "arrow" => Some(Self::Arrow),
+            "tsv" => Some(Self::Tsv),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for TableFormat {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for TableFormat {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
+    }
+}
+
+/// tables で format に arrow または tsv を指定したときの、表ごとの blob 番号。layers・line_types・dimension_styles・text_styles・symbols の順に登録する。マイナーバージョン 118 から
+#[derive(Clone, Debug, PartialEq)]
+pub struct TableBlobs {
+    /// レイヤの表の blob 番号
+    pub layers: u64,
+    /// 線種の表の blob 番号
+    pub line_types: u64,
+    /// 寸法スタイルの表の blob 番号
+    pub dimension_styles: u64,
+    /// 文字スタイルの表の blob 番号
+    pub text_styles: u64,
+    /// 記号の定義の表の blob 番号
+    pub symbols: u64,
+}
+
+impl TableBlobs {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let layers = object.required("layers", |value| json::uint(value, 0, 4294967295))?;
+        let line_types = object.required("line_types", |value| json::uint(value, 0, 4294967295))?;
+        let dimension_styles =
+            object.required("dimension_styles", |value| json::uint(value, 0, 4294967295))?;
+        let text_styles =
+            object.required("text_styles", |value| json::uint(value, 0, 4294967295))?;
+        let symbols = object.required("symbols", |value| json::uint(value, 0, 4294967295))?;
+        Ok(Self {
+            layers,
+            line_types,
+            dimension_styles,
+            text_styles,
+            symbols,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("layers");
+        out.uint(self.layers);
+        out.key("line_types");
+        out.uint(self.line_types);
+        out.key("dimension_styles");
+        out.uint(self.dimension_styles);
+        out.key("text_styles");
+        out.uint(self.text_styles);
+        out.key("symbols");
+        out.uint(self.symbols);
+    }
+}
+
+impl FromJson for TableBlobs {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for TableBlobs {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
     }
 }
 
@@ -24166,6 +24330,8 @@ pub struct PointcloudRequest {
     pub tolerance: Option<f64>,
     /// 返す点の数の上限。書かなければ点を返さず、要約だけを返す
     pub limit: Option<u64>,
+    /// 選んだ点の返し方。省略または json は従来どおり selected の配列に返す。arrow または tsv を指定すると選んだ点の列は blobs に表の blob として登録し、blob に番号を返す（limit を書いたときの selected には空の positions と truncated・level を返す）。マイナーバージョン 118 から
+    pub format: Option<TableFormat>,
 }
 
 impl PointcloudRequest {
@@ -24176,12 +24342,14 @@ impl PointcloudRequest {
         let region = object.optional("region", PointcloudBox::from_json)?;
         let tolerance = object.optional("tolerance", json::number)?;
         let limit = object.optional("limit", |value| json::uint(value, 0, 9007199254740991))?;
+        let format = object.optional("format", TableFormat::from_json)?;
         Ok(Self {
             request_common,
             doc,
             region,
             tolerance,
             limit,
+            format,
         })
     }
 
@@ -24202,6 +24370,10 @@ impl PointcloudRequest {
         if let Some(value) = &self.limit {
             out.key("limit");
             out.uint(*value);
+        }
+        if let Some(value) = &self.format {
+            out.key("format");
+            value.to_json(out);
         }
     }
 }
@@ -24283,6 +24455,8 @@ pub struct PointcloudResult {
     pub nodes: u64,
     /// 選んだ点。limit を書いたときに返す
     pub selected: Option<PointcloudPoints>,
+    /// format に arrow または tsv を指定したときの表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から
+    pub blob: Option<u64>,
 }
 
 impl PointcloudResult {
@@ -24296,6 +24470,7 @@ impl PointcloudResult {
         let depth = object.required("depth", |value| json::uint(value, 0, 9007199254740991))?;
         let nodes = object.required("nodes", |value| json::uint(value, 0, 9007199254740991))?;
         let selected = object.optional("selected", PointcloudPoints::from_json)?;
+        let blob = object.optional("blob", |value| json::uint(value, 0, 4294967295))?;
         Ok(Self {
             points,
             bounds,
@@ -24305,6 +24480,7 @@ impl PointcloudResult {
             depth,
             nodes,
             selected,
+            blob,
         })
     }
 
@@ -24332,6 +24508,10 @@ impl PointcloudResult {
         if let Some(value) = &self.selected {
             out.key("selected");
             value.to_json(out);
+        }
+        if let Some(value) = &self.blob {
+            out.key("blob");
+            out.uint(*value);
         }
     }
 }
@@ -26945,6 +27125,8 @@ pub struct DeviationRequest {
     pub limit: Option<u64>,
     /// 差の色の段で点を塗った 3D のシーンも返す。点の選び方は点群の scene3d と同じ。89 から
     pub scene3d: Option<DeviationScene3d>,
+    /// 評価した点の返し方。省略または json は従来どおり differences に返す。arrow または tsv を指定すると differences は空にし、blobs に評価した点の表の blob を登録して blob に番号を返す。マイナーバージョン 118 から
+    pub format: Option<TableFormat>,
 }
 
 impl DeviationRequest {
@@ -26959,6 +27141,7 @@ impl DeviationRequest {
         let offset = object.optional("offset", |value| json::uint(value, 0, 9007199254740991))?;
         let limit = object.optional("limit", |value| json::uint(value, 0, 10000))?;
         let scene3d = object.optional("scene3d", DeviationScene3d::from_json)?;
+        let format = object.optional("format", TableFormat::from_json)?;
         Ok(Self {
             request_common,
             doc,
@@ -26969,6 +27152,7 @@ impl DeviationRequest {
             offset,
             limit,
             scene3d,
+            format,
         })
     }
 
@@ -26996,6 +27180,10 @@ impl DeviationRequest {
         }
         if let Some(value) = &self.scene3d {
             out.key("scene3d");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.format {
+            out.key("format");
             value.to_json(out);
         }
     }
@@ -27086,6 +27274,8 @@ pub struct DeviationResult {
     pub scene3d: Option<Scene3dResult>,
     /// 要求に scene3d を書いたときの色の段。規則の順に、その規則で起こりうる段を、差の小さい順に並べ、最後に評価しなかった点の段を置く。89 から
     pub bands: Option<Vec<DeviationBand>>,
+    /// format に arrow または tsv を指定したときの評価した点の表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から
+    pub blob: Option<u64>,
 }
 
 impl DeviationResult {
@@ -27117,6 +27307,7 @@ impl DeviationResult {
         let bands = object.optional("bands", |value| {
             json::array(value, DeviationBand::from_json)
         })?;
+        let blob = object.optional("blob", |value| json::uint(value, 0, 4294967295))?;
         Ok(Self {
             chain,
             points,
@@ -27130,6 +27321,7 @@ impl DeviationResult {
             next_offset,
             scene3d,
             bands,
+            blob,
         })
     }
 
@@ -27163,6 +27355,10 @@ impl DeviationResult {
         if let Some(value) = &self.bands {
             out.key("bands");
             out.array(value, |out, item| item.to_json(out));
+        }
+        if let Some(value) = &self.blob {
+            out.key("blob");
+            out.uint(*value);
         }
     }
 }

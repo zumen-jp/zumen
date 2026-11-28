@@ -218,3 +218,7 @@ scene3d.json は自作の IFC4 です。共有メッシュ、開口を引く壁�
 `geo_scene3d.json` は自作の CityGML 2.0 を土木・地理のモジュールで開き、同じ `scene3d` で面を返します。平面直角座標 9 系の北・東の入力を、東・北・高さの m に戻して照らします。ID・型・LOD・系の指定、未対応の階の条件、予算停止後の再利用と空の選択も含みます。Rust の図面との頂点・出所の照合と、全バイトのネイティブ・wasm 比較は[地物の契約](../../schema/README.md#地物の図面とシーン)にあります。
 
 `convert_cad` は自作 DXF から P21/JWW への見積もり・実変換・再読を照らします。明細上限によらないハッシュと集計、対応外のスプラインの欠落、作業量・確保量の予算の境界を含みます。`cargo run -p zumen-abi --example convert_cad_case` で入力を作り直します。
+
+### 表の結果（Arrow・TSV）
+
+`table_formats_drawing.json`（図面モジュール: `entities`・`tables`）・`table_formats_bim.json`（BIM モジュール: `building_elements`）・`table_formats_pointcloud.json`（点群モジュール: `pointcloud`・`deviation`）は、各 op の `format: "arrow"`（Arrow IPC ストリーム）と `format: "tsv"`（UTF-8 TSV）の応答・blob ハッシュの一致、0 行表、`scene3d` との併用、不正な `take`、予算超過時の原子性と失敗後の再利用を照らします（#938）。ネイティブの `zm_take_arrow`（Arrow C Stream Interface）と JSON との値・型・行順の一致は、ABI の単体テスト・C のスモークテスト・`bindings/python/tests/arrow_table.py`（`pyarrow`・`DuckDB`）で別に確かめます。

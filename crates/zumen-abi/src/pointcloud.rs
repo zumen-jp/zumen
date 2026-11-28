@@ -17,7 +17,7 @@ use zumen_xyz::Xyz;
 
 use crate::messages::{
     InputRange, OpenPointcloud, PointcloudBox, PointcloudPoints, PointcloudRequest,
-    PointcloudResult,
+    PointcloudResult, TableFormat,
 };
 use crate::session::{Failed, fail, invalid_value, stopped};
 
@@ -214,20 +214,31 @@ fn to_box([low, high]: [[f64; 3]; 2]) -> PointcloudBox {
     }
 }
 
-/// 点群の要約と、条件に合う点
+/// 点群の要約と、条件に合う点。`format` が `arrow`・`tsv` のときは表も返す
 pub(crate) fn pointcloud(
     request: &PointcloudRequest,
     cloud: &PointCloud,
     cx: &mut Cx<'_>,
-) -> Result<PointcloudResult, Failed> {
+) -> Result<(PointcloudResult, Option<crate::tabular::Table>), Failed> {
     let bounds = match &request.region {
         Some(region) => Some(corners(region, "/region", cx)?),
         None => None,
     };
     tolerance(request.tolerance, "/tolerance", cx)?;
     let points = &cloud.points;
-    let selected = match request.limit {
-        None => None,
+    let tabular = matches!(request.format, Some(TableFormat::Arrow | TableFormat::Tsv));
+    let (selected, table) = match request.limit {
+        None => {
+            let table = if tabular {
+                Some(
+                    crate::tabular::ops::pointcloud(cloud, &[], cx)
+                        .map_err(|stop| stopped(cx, stop))?,
+                )
+            } else {
+                None
+            };
+            (None, table)
+        }
         Some(limit) => {
             let query = Query {
                 bounds,
@@ -235,59 +246,78 @@ pub(crate) fn pointcloud(
                 limit,
             };
             let chosen = select(cloud, &query, cx).map_err(|stop| stopped(cx, stop))?;
-            let at = |index: &u32| *index as usize;
-            Some(PointcloudPoints {
-                positions: chosen
-                    .points
-                    .iter()
-                    .filter_map(|i| {
-                        let i = at(i);
-                        Some(vec![
-                            *points.northing.get(i)?,
-                            *points.easting.get(i)?,
-                            *points.height.get(i)?,
-                        ])
-                    })
-                    .collect(),
-                intensity: points.intensity.as_ref().map(|values| {
-                    chosen
+            if tabular {
+                let table = crate::tabular::ops::pointcloud(cloud, &chosen.points, cx)
+                    .map_err(|stop| stopped(cx, stop))?;
+                let selected = Some(PointcloudPoints {
+                    positions: Vec::new(),
+                    intensity: None,
+                    classification: None,
+                    color: None,
+                    truncated: chosen.truncated,
+                    level: u64::from(chosen.level),
+                });
+                (selected, Some(table))
+            } else {
+                let at = |index: &u32| *index as usize;
+                let selected = Some(PointcloudPoints {
+                    positions: chosen
                         .points
                         .iter()
-                        .filter_map(|i| values.get(at(i)).map(|v| u64::from(*v)))
-                        .collect()
-                }),
-                classification: points.classification.as_ref().map(|values| {
-                    chosen
-                        .points
-                        .iter()
-                        .filter_map(|i| values.get(at(i)).map(|v| u64::from(*v)))
-                        .collect()
-                }),
-                color: points.color.as_ref().map(|colors| {
-                    chosen
-                        .points
-                        .iter()
-                        .filter_map(|i| colors.get(at(i)))
-                        .map(|rgb| rgb.iter().map(|v| u64::from(*v)).collect())
-                        .collect()
-                }),
-                truncated: chosen.truncated,
-                level: u64::from(chosen.level),
-            })
+                        .filter_map(|i| {
+                            let i = at(i);
+                            Some(vec![
+                                *points.northing.get(i)?,
+                                *points.easting.get(i)?,
+                                *points.height.get(i)?,
+                            ])
+                        })
+                        .collect(),
+                    intensity: points.intensity.as_ref().map(|values| {
+                        chosen
+                            .points
+                            .iter()
+                            .filter_map(|i| values.get(at(i)).map(|v| u64::from(*v)))
+                            .collect()
+                    }),
+                    classification: points.classification.as_ref().map(|values| {
+                        chosen
+                            .points
+                            .iter()
+                            .filter_map(|i| values.get(at(i)).map(|v| u64::from(*v)))
+                            .collect()
+                    }),
+                    color: points.color.as_ref().map(|colors| {
+                        chosen
+                            .points
+                            .iter()
+                            .filter_map(|i| colors.get(at(i)))
+                            .map(|rgb| rgb.iter().map(|v| u64::from(*v)).collect())
+                            .collect()
+                    }),
+                    truncated: chosen.truncated,
+                    level: u64::from(chosen.level),
+                });
+                (selected, None)
+            }
         }
     };
-    Ok(PointcloudResult {
-        points: points.len() as u64,
-        bounds: points.bounds().map(to_box),
-        crs: cloud.crs.map(|crs| u64::from(crs.epsg())),
-        vertical: cloud.vertical.map(|vertical| u64::from(vertical.epsg())),
-        attributes: points
-            .attributes()
-            .into_iter()
-            .map(str::to_string)
-            .collect(),
-        depth: u64::from(cloud.octree.depth()),
-        nodes: cloud.octree.nodes.len() as u64,
-        selected,
-    })
+    Ok((
+        PointcloudResult {
+            points: points.len() as u64,
+            bounds: points.bounds().map(to_box),
+            crs: cloud.crs.map(|crs| u64::from(crs.epsg())),
+            vertical: cloud.vertical.map(|vertical| u64::from(vertical.epsg())),
+            attributes: points
+                .attributes()
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+            depth: u64::from(cloud.octree.depth()),
+            nodes: cloud.octree.nodes.len() as u64,
+            selected,
+            blob: None,
+        },
+        table,
+    ))
 }

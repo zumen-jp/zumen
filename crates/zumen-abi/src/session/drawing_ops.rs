@@ -30,7 +30,7 @@ impl Session {
     }
 
     pub(super) fn entities(
-        &self,
+        &mut self,
         request: &EntitiesRequest,
         cx: &mut Cx<'_>,
     ) -> Result<EntitiesResult, Failed> {
@@ -58,130 +58,185 @@ impl Session {
             }
             Some(_) => return Err(fail(cx, invalid_value("/region"))),
         };
-        let drawing = self.lift(&request.doc, cx)?;
-        let filters = filters::Filters::new(request, &drawing, cx)?;
-        let offset = request.offset.unwrap_or(0);
-        let limit = request.limit.unwrap_or(ENTITIES_LIMIT);
-        let mut page = Page {
-            start: offset,
-            end: offset.saturating_add(limit),
-            fields,
-            region,
-            position: 0,
-            items: Vec::new(),
-            style_ids: None,
-            details: None,
-            filters,
-        };
-        // 空間か用紙を指せば、その要素だけを返す。記号の定義の空間は、指したときだけ返す（決定 0177）
-        let wanted = |place: &str| {
-            request
-                .place
-                .as_deref()
-                .is_none_or(|wanted| wanted == place)
-        };
-        for space in &drawing.spaces {
-            let place = id::space(space.id);
-            if wanted(&place) {
-                page.collect(&drawing, &place, &space.elements, cx)?;
-            }
-        }
-        if request.place.is_some() {
-            let mut definitions = id::DefinitionNamer::default();
-            for definition in &drawing.symbols {
-                cx.check(Kind::Work, 1)
-                    .map_err(|stop| fail(cx, stop.to_diagnostic()))?;
-                let place = definitions.next(definition);
+        let (items, fields, total, next_offset) = {
+            let drawing = self.lift(&request.doc, cx)?;
+            let filters = filters::Filters::new(request, &drawing, cx)?;
+            let offset = request.offset.unwrap_or(0);
+            let limit = request.limit.unwrap_or(ENTITIES_LIMIT);
+            let mut page = Page {
+                start: offset,
+                end: offset.saturating_add(limit),
+                fields,
+                region,
+                position: 0,
+                items: Vec::new(),
+                style_ids: None,
+                details: None,
+                filters,
+            };
+            // 空間か用紙を指せば、その要素だけを返す。記号の定義の空間は、指したときだけ返す（決定 0177）
+            let wanted = |place: &str| {
+                request
+                    .place
+                    .as_deref()
+                    .is_none_or(|wanted| wanted == place)
+            };
+            for space in &drawing.spaces {
+                let place = id::space(space.id);
                 if wanted(&place) {
-                    page.collect(&drawing, &place, &definition.space.elements, cx)?;
+                    page.collect(&drawing, &place, &space.elements, cx)?;
                 }
             }
-        }
-        let mut sheets = id::SheetNamer::default();
-        for sheet in &drawing.sheets {
-            cx.check(Kind::Work, 1)
-                .map_err(|stop| fail(cx, stop.to_diagnostic()))?;
-            let place = sheets.next(sheet);
-            if wanted(&place) {
-                page.collect(&drawing, &place, &sheet.elements, cx)?;
+            if request.place.is_some() {
+                let mut definitions = id::DefinitionNamer::default();
+                for definition in &drawing.symbols {
+                    cx.check(Kind::Work, 1)
+                        .map_err(|stop| fail(cx, stop.to_diagnostic()))?;
+                    let place = definitions.next(definition);
+                    if wanted(&place) {
+                        page.collect(&drawing, &place, &definition.space.elements, cx)?;
+                    }
+                }
+            }
+            let mut sheets = id::SheetNamer::default();
+            for sheet in &drawing.sheets {
+                cx.check(Kind::Work, 1)
+                    .map_err(|stop| fail(cx, stop.to_diagnostic()))?;
+                let place = sheets.next(sheet);
+                if wanted(&place) {
+                    page.collect(&drawing, &place, &sheet.elements, cx)?;
+                }
+            }
+            let total = page.position;
+            let next_offset = (page.end < total).then_some(page.end);
+            (page.items, page.fields, total, next_offset)
+        };
+        match request.format {
+            None | Some(messages::TableFormat::Json) => Ok(EntitiesResult {
+                items,
+                total,
+                next_offset,
+                blob: None,
+            }),
+            Some(format @ (messages::TableFormat::Arrow | messages::TableFormat::Tsv)) => {
+                let table = crate::tabular::ops::entities(&fields, &items, cx)
+                    .map_err(|stop| stopped(cx, stop))?;
+                let prepared = prepare_table_blob(format, table, cx)?;
+                let blob = self.push_table_blob(prepared);
+                Ok(EntitiesResult {
+                    items: Vec::new(),
+                    total,
+                    next_offset,
+                    blob: Some(blob),
+                })
             }
         }
-        let total = page.position;
-        Ok(EntitiesResult {
-            items: page.items,
-            total,
-            next_offset: (page.end < total).then_some(page.end),
-        })
     }
 
     /// レイヤと線種の表の項目を、ID・名前・ハッシュで返す（決定 0156）
     pub(super) fn tables(
-        &self,
+        &mut self,
         request: &TablesRequest,
         cx: &mut Cx<'_>,
     ) -> Result<TablesResult, Failed> {
-        let drawing = self.lift(&request.doc, cx)?;
-        // 線種に添える文字が指す文字スタイルの ID（決定 0166）
-        let marked = drawing.line_types.iter().any(|line_type| {
-            line_type
-                .definition
-                .as_ref()
-                .is_some_and(|d| !d.marks.is_empty())
-        });
-        let style_ids = match marked {
-            true => StyleIds::new(&drawing, cx)?,
-            false => StyleIds::default(),
+        let result = {
+            let drawing = self.lift(&request.doc, cx)?;
+            // 線種に添える文字が指す文字スタイルの ID（決定 0166）
+            let marked = drawing.line_types.iter().any(|line_type| {
+                line_type
+                    .definition
+                    .as_ref()
+                    .is_some_and(|d| !d.marks.is_empty())
+            });
+            let style_ids = match marked {
+                true => StyleIds::new(&drawing, cx)?,
+                false => StyleIds::default(),
+            };
+            let mut seen = BTreeMap::new();
+            let mut line_types = Vec::with_capacity(drawing.line_types.len());
+            let mut line_type_ids = BTreeMap::new();
+            for line_type in &drawing.line_types {
+                let hash =
+                    Hash::line_type_checked(line_type, cx).map_err(|stop| stopped(cx, stop))?;
+                let id = table_id(id::line_type(line_type), &mut seen);
+                line_type_ids
+                    .entry(line_type.id)
+                    .or_insert_with(|| id.clone());
+                line_types.push(line_type_item(id, line_type, hash, &style_ids, cx)?);
+            }
+            seen.clear();
+            let mut layers = Vec::with_capacity(drawing.layers.len());
+            for layer in &drawing.layers {
+                let hash = Hash::layer_checked(layer, cx).map_err(|stop| stopped(cx, stop))?;
+                layers.push(layer_item(
+                    table_id(id::layer(layer), &mut seen),
+                    layer,
+                    hash,
+                    &line_type_ids,
+                ));
+            }
+            seen.clear();
+            let mut dimension_styles = Vec::with_capacity(drawing.dimension_styles.len());
+            for (index, style) in drawing.dimension_styles.iter().enumerate() {
+                let hash =
+                    Hash::dimension_style_checked(style, cx).map_err(|stop| stopped(cx, stop))?;
+                dimension_styles.push(dimension_style_item(
+                    table_id(id::dimension_style(style, index), &mut seen),
+                    style,
+                    hash,
+                ));
+            }
+            seen.clear();
+            let mut text_styles = Vec::with_capacity(drawing.text_styles.len());
+            for (index, style) in drawing.text_styles.iter().enumerate() {
+                let hash = Hash::text_style_checked(style, cx).map_err(|stop| stopped(cx, stop))?;
+                text_styles.push(text_style_item(
+                    table_id(id::text_style(style, index), &mut seen),
+                    style,
+                    hash,
+                ));
+            }
+            TablesResult {
+                layers,
+                line_types,
+                dimension_styles,
+                text_styles,
+                symbols: metadata::symbols(&drawing, cx)?,
+                table_blobs: None,
+            }
         };
-        let mut seen = BTreeMap::new();
-        let mut line_types = Vec::with_capacity(drawing.line_types.len());
-        let mut line_type_ids = BTreeMap::new();
-        for line_type in &drawing.line_types {
-            let hash = Hash::line_type_checked(line_type, cx).map_err(|stop| stopped(cx, stop))?;
-            let id = table_id(id::line_type(line_type), &mut seen);
-            line_type_ids
-                .entry(line_type.id)
-                .or_insert_with(|| id.clone());
-            line_types.push(line_type_item(id, line_type, hash, &style_ids, cx)?);
+        match request.format {
+            None | Some(messages::TableFormat::Json) => Ok(result),
+            Some(format @ (messages::TableFormat::Arrow | messages::TableFormat::Tsv)) => {
+                let [t_layers, t_line_types, t_dim, t_text, t_sym] =
+                    crate::tabular::ops::tables(&result, cx).map_err(|stop| stopped(cx, stop))?;
+                // 5 つすべての符号化が成功してから blob を登録し、途中で止まったときに部分登録を残さない
+                let b_layers = prepare_table_blob(format, t_layers, cx)?;
+                let b_line_types = prepare_table_blob(format, t_line_types, cx)?;
+                let b_dim = prepare_table_blob(format, t_dim, cx)?;
+                let b_text = prepare_table_blob(format, t_text, cx)?;
+                let b_sym = prepare_table_blob(format, t_sym, cx)?;
+                let layers = self.push_table_blob(b_layers);
+                let line_types = self.push_table_blob(b_line_types);
+                let dimension_styles = self.push_table_blob(b_dim);
+                let text_styles = self.push_table_blob(b_text);
+                let symbols = self.push_table_blob(b_sym);
+                Ok(TablesResult {
+                    layers: Vec::new(),
+                    line_types: Vec::new(),
+                    dimension_styles: Vec::new(),
+                    text_styles: Vec::new(),
+                    symbols: Vec::new(),
+                    table_blobs: Some(messages::TableBlobs {
+                        layers,
+                        line_types,
+                        dimension_styles,
+                        text_styles,
+                        symbols,
+                    }),
+                })
+            }
         }
-        seen.clear();
-        let mut layers = Vec::with_capacity(drawing.layers.len());
-        for layer in &drawing.layers {
-            let hash = Hash::layer_checked(layer, cx).map_err(|stop| stopped(cx, stop))?;
-            layers.push(layer_item(
-                table_id(id::layer(layer), &mut seen),
-                layer,
-                hash,
-                &line_type_ids,
-            ));
-        }
-        seen.clear();
-        let mut dimension_styles = Vec::with_capacity(drawing.dimension_styles.len());
-        for (index, style) in drawing.dimension_styles.iter().enumerate() {
-            let hash =
-                Hash::dimension_style_checked(style, cx).map_err(|stop| stopped(cx, stop))?;
-            dimension_styles.push(dimension_style_item(
-                table_id(id::dimension_style(style, index), &mut seen),
-                style,
-                hash,
-            ));
-        }
-        seen.clear();
-        let mut text_styles = Vec::with_capacity(drawing.text_styles.len());
-        for (index, style) in drawing.text_styles.iter().enumerate() {
-            let hash = Hash::text_style_checked(style, cx).map_err(|stop| stopped(cx, stop))?;
-            text_styles.push(text_style_item(
-                table_id(id::text_style(style, index), &mut seen),
-                style,
-                hash,
-            ));
-        }
-        Ok(TablesResult {
-            layers,
-            line_types,
-            dimension_styles,
-            text_styles,
-            symbols: metadata::symbols(&drawing, cx)?,
-        })
     }
 
     /// 変更の一覧を文書に当てて書き戻し、書き戻したファイルを blob で返す（決定 0139）

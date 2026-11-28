@@ -31,7 +31,8 @@ with zumen.open() as session:
 | --- | --- |
 | `load` | ライブラリを読み込み、関数と ABI のメジャーバージョンを確かめる。道筋を渡さなければ wheel に入れたものを読む |
 | `Zumen.open` | セッションを作る（`zm_session_new`）。`with` の文で閉じられる |
-| `Session.push`・`call`・`call_bytes`・`take`・`cancel`・`close` | API の関数（`zm_push`・`zm_call`・`zm_take`・`zm_cancel`・`zm_session_close`）。状態が `ok` でなければ `ZumenError` を投げる |
+| `Session.push`・`call`・`call_bytes`・`take`・`take_arrow`・`cancel`・`close` | API の関数（`zm_push`・`zm_call`・`zm_take`・`zm_take_arrow`・`zm_cancel`・`zm_session_close`）。状態が `ok` でなければ `ZumenError` を投げる |
+| `ArrowStream` | `Session.take_arrow` が返す Arrow C Stream Interface の所有者。`__arrow_c_schema__`・`__arrow_c_stream__`（Arrow PyCapsule Interface）を実装し、`pyarrow.RecordBatchReader.from_stream(stream)` や `duckdb.from_arrow(stream)` へコピーなしで渡せる。消費しない場合は `with` または `close()` で解放する |
 | `Session.open_ranged` | 初めの部分を渡して `open` を呼び、`needs` の範囲をパス・バイナリのファイル・関数から読んで渡す。読み終えた `done` の入力は `close` で捨てる（決定 0232）。JavaScript の `openRanged` と同じ規則で止める |
 | `read_scene` | シーンの blob を、セクションごとの memoryview で読む（`schema/scene.toml`） |
 
@@ -45,6 +46,8 @@ python3 bindings/python/tests/conformance.py target/debug/libzumen_abi1.so
 ```
 
 `tests/ranged.py` は、点を足した LAS を全体で渡したときと、関数・ファイル・パスから範囲で渡したときの `pointcloud` の応答を比べます。
+
+`tests/arrow_table.py` は、`pyarrow` と `duckdb` を使い、全 5 op（`entities`・`tables`・`building_elements`・`pointcloud`・`deviation`）で `zm_take_arrow`（Arrow C Stream Interface）・`zm_take`（Arrow IPC・TSV）・JSON の一致と寿命・エラーを確かめます。
 
 `tests/conformance.py` は、[適合テスト](../conformance/README.md)の組をこのラッパーで流し、ハッシュの一覧が `hashes.txt` と一致することを確かめます。CI は、テストの行列（Linux x64・macOS arm64・Windows x64）で、Python 3.12 と最新を分けて流します。
 

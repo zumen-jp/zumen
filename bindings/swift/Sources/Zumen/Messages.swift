@@ -3248,6 +3248,12 @@ public struct EntitiesRequest: Message {
         get { readField("source") }
         set { writeField("source", newValue) }
     }
+
+    /// 結果の返し方。省略または json は従来どおり items に返す。arrow または tsv を指定すると items は空にし、blobs に表の blob を登録して blob に番号を返す。マイナーバージョン 118 から
+    public var format: String? {
+        get { readField("format") }
+        set { writeField("format", newValue) }
+    }
 }
 
 /// 元の要素の出所による条件。空のオブジェクトなら制限しない。出所を持たない要素は指定した条件を満たさない
@@ -3321,6 +3327,12 @@ public struct EntitiesResult: Message {
     public var nextOffset: Int64? {
         get { readField("next_offset") }
         set { writeField("next_offset", newValue) }
+    }
+
+    /// format に arrow または tsv を指定したときの表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から
+    public var blob: Int64? {
+        get { readField("blob") }
+        set { writeField("blob", newValue) }
     }
 }
 
@@ -7668,6 +7680,12 @@ public struct TablesRequest: Message {
         get { readField("doc") }
         set { writeField("doc", newValue) }
     }
+
+    /// 結果の返し方。省略または json は従来どおり各表の配列に返す。arrow または tsv を指定すると各配列は空にし、blobs に 5 つの表の blob を登録して table_blobs に番号を返す。マイナーバージョン 118 から
+    public var format: String? {
+        get { readField("format") }
+        set { writeField("format", newValue) }
+    }
 }
 
 /// 表の項目。図面モデルの順
@@ -7713,6 +7731,12 @@ public struct TablesResult: Message {
     public var symbols: [SymbolDefinitionItem]? {
         get { readField("symbols") }
         set { writeField("symbols", newValue) }
+    }
+
+    /// format に arrow または tsv を指定したときの表ごとの blob 番号。json または省略時は持たない。マイナーバージョン 118 から
+    public var tableBlobs: TableBlobs? {
+        get { readField("table_blobs") }
+        set { writeField("table_blobs", newValue) }
     }
 }
 
@@ -10353,6 +10377,12 @@ public struct BuildingElementsRequest: Message {
         get { readField("limit") }
         set { writeField("limit", newValue) }
     }
+
+    /// 結果の返し方。省略または json は従来どおり elements に返す。arrow または tsv を指定すると elements は空にし、blobs に表の blob を登録して blob に番号を返す。マイナーバージョン 118 から
+    public var format: String? {
+        get { readField("format") }
+        set { writeField("format", newValue) }
+    }
 }
 
 /// building_elements で返すコンポーネント（決定 0207）。relations は索引から求める子・参照・型の実例・開口・埋める要素・構成員
@@ -10410,6 +10440,12 @@ public struct BuildingElementsResult: Message {
     public var nextOffset: Int64? {
         get { readField("next_offset") }
         set { writeField("next_offset", newValue) }
+    }
+
+    /// format に arrow または tsv を指定したときの表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から
+    public var blob: Int64? {
+        get { readField("blob") }
+        set { writeField("blob", newValue) }
     }
 }
 
@@ -15197,7 +15233,7 @@ public struct Blob: Message {
     }
 }
 
-/// バイナリの結果の種類。file は書き出したファイル、image は描いた画像、scene は 2D のシーン（schema/scene.toml の配置、決定 0137・0172）、scene3d は 3D のシーン（schema/scene3d.toml の配置）、arrow は表（Arrow の IPC ストリーム。ネイティブでは zm_take_arrow でも取り出せる）、drawing は図面モデルのバイナリ（schema/drawing.toml の配置、決定 0247。マイナーバージョン 60 から）
+/// バイナリの結果の種類。file は書き出したファイル、image は描いた画像、scene は 2D のシーン（schema/scene.toml の配置、決定 0137・0172）、scene3d は 3D のシーン（schema/scene3d.toml の配置）、arrow は表（Arrow の IPC ストリーム。ネイティブでは zm_take_arrow でも取り出せる）、drawing は図面モデルのバイナリ（schema/drawing.toml の配置、決定 0247。マイナーバージョン 60 から）、tsv は表（UTF-8 の TSV。1 行目が列のキーで、タブ・改行・バックスラッシュをエスケープする。マイナーバージョン 118 から）
 ///
 /// 列挙の値。知らない値も受け取る
 public enum BlobKind {
@@ -15207,6 +15243,62 @@ public enum BlobKind {
     public static let arrow = "arrow"
     public static let drawing = "drawing"
     public static let scene3d = "scene3d"
+    public static let tsv = "tsv"
+}
+
+/// 表形式の結果の返し方。省略または json は応答の JSON に配列で返す。arrow は blobs に kind が arrow の blob（Arrow IPC ストリーム。ネイティブでは zm_take_arrow で C Stream Interface としても取り出せる）を返し、tsv は kind が tsv の UTF-8 の TSV を返す。マイナーバージョン 118 から
+///
+/// 列挙の値。知らない値も受け取る
+public enum TableFormat {
+    public static let json = "json"
+    public static let arrow = "arrow"
+    public static let tsv = "tsv"
+}
+
+/// tables で format に arrow または tsv を指定したときの、表ごとの blob 番号。layers・line_types・dimension_styles・text_styles・symbols の順に登録する。マイナーバージョン 118 から
+public struct TableBlobs: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// レイヤの表の blob 番号
+    public var layers: Int64? {
+        get { readField("layers") }
+        set { writeField("layers", newValue) }
+    }
+
+    /// 線種の表の blob 番号
+    public var lineTypes: Int64? {
+        get { readField("line_types") }
+        set { writeField("line_types", newValue) }
+    }
+
+    /// 寸法スタイルの表の blob 番号
+    public var dimensionStyles: Int64? {
+        get { readField("dimension_styles") }
+        set { writeField("dimension_styles", newValue) }
+    }
+
+    /// 文字スタイルの表の blob 番号
+    public var textStyles: Int64? {
+        get { readField("text_styles") }
+        set { writeField("text_styles", newValue) }
+    }
+
+    /// 記号の定義の表の blob 番号
+    public var symbols: Int64? {
+        get { readField("symbols") }
+        set { writeField("symbols", newValue) }
+    }
 }
 
 /// zm_session_new に渡す設定。渡さなければ既定の設定
@@ -16495,6 +16587,12 @@ public struct PointcloudRequest: Message {
         get { readField("limit") }
         set { writeField("limit", newValue) }
     }
+
+    /// 選んだ点の返し方。省略または json は従来どおり selected の配列に返す。arrow または tsv を指定すると選んだ点の列は blobs に表の blob として登録し、blob に番号を返す（limit を書いたときの selected には空の positions と truncated・level を返す）。マイナーバージョン 118 から
+    public var format: String? {
+        get { readField("format") }
+        set { writeField("format", newValue) }
+    }
 }
 
 /// 地図の空間の箱。北・東・標高（メートル）の最小と最大
@@ -16586,6 +16684,12 @@ public struct PointcloudResult: Message {
     public var selected: PointcloudPoints? {
         get { readField("selected") }
         set { writeField("selected", newValue) }
+    }
+
+    /// format に arrow または tsv を指定したときの表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から
+    public var blob: Int64? {
+        get { readField("blob") }
+        set { writeField("blob", newValue) }
     }
 }
 
@@ -18484,6 +18588,12 @@ public struct DeviationRequest: Message {
         get { readField("scene3d") }
         set { writeField("scene3d", newValue) }
     }
+
+    /// 評価した点の返し方。省略または json は従来どおり differences に返す。arrow または tsv を指定すると differences は空にし、blobs に評価した点の表の blob を登録して blob に番号を返す。マイナーバージョン 118 から
+    public var format: String? {
+        get { readField("format") }
+        set { writeField("format", newValue) }
+    }
 }
 
 /// 設計面の TIN を持つ文書と、TIN の ID
@@ -18599,6 +18709,12 @@ public struct DeviationResult: Message {
     public var bands: [DeviationBand]? {
         get { readField("bands") }
         set { writeField("bands", newValue) }
+    }
+
+    /// format に arrow または tsv を指定したときの評価した点の表の blob 番号。json または省略時は持たない。マイナーバージョン 118 から
+    public var blob: Int64? {
+        get { readField("blob") }
+        set { writeField("blob", newValue) }
     }
 }
 

@@ -13,6 +13,28 @@
 
 VBA7 向けには、`boundary.toml` と `scene.toml` から `bindings/vba/ZumenNative.bas` にネイティブの宣言・ABI の型・バージョン・状態コード・シーンの配置を生成します。メッセージは UTF-8 の JSON のまま受け渡します。所有権と型の対応は [VBA のバインディング](../bindings/vba/README.md) にあります。
 
+## 表の結果（Arrow・TSV）
+
+スキーマ 1.118 から、`entities`・`tables`・`building_elements`・`pointcloud`・`deviation` の要求に任意の `format`（`"json"`・`"arrow"`・`"tsv"`、省略時は `"json"`）を指定できます（決定 0012・#938）。
+
+```json
+{"v":1,"op":"entities","doc":"plan.dxf","fields":["kind","layer","bbox"],"format":"arrow"}
+{"v":1,"op":"tables","doc":"plan.dxf","format":"tsv"}
+```
+
+- `format: "arrow"` では、`kind` が `"arrow"` の blob を登録します。ネイティブのライブラリでは `zm_take_arrow(session, blob, &stream)` で Arrow C Stream Interface（`struct ArrowArrayStream`）としてコピーなしで取り出せ、取り出したストリームはセッションを閉じたあとも独立に読めます。`zm_take`（ネイティブ・wasm 共通）では、同じ表を Arrow IPC ストリーム形式（MetadataVersion V5・リトルエンディアン・非圧縮）の決定的なバイト列として取り出せます。
+- `format: "tsv"` では、`kind` が `"tsv"` の UTF-8 の TSV blob を登録し、`zm_take` で取り出せます。1 行目は列のキー、改行は LF、欠損は空セルです。セル内の `\`・タブ・LF・CR は `\\`・`\t`・`\n`・`\r` にエスケープします。
+- 表の blob を返すとき、応答 JSON の配列本体（`entities.items`・`tables` の 5 配列・`building_elements.elements`・`pointcloud.selected.positions`・`deviation.differences`）は空にし、総数やページ送りのメタデータ（`total`・`next_offset`・`truncated` など）と `blob`（`tables` は 5 表の番号を持つ `table_blobs`）を返します。`pointcloud` と `deviation` は `limit` を省略した場合でも 0 行でスキーマを持つ表 blob を返し、`deviation` では `scene3d` の blob とも併用できます。
+- 予算（`elements`・`work`・`decoded_bytes`）や中断に達した場合は部分結果も blob も残さずに失敗します。`tables`（5 表）や `deviation` + `scene3d` でも原子性を保ちます。`zm_take_arrow` に範囲外や `"arrow"` 以外の blob 番号を渡すと `ZM_INVALID` を返し、別の種類の blob は消費しません。
+
+| op | blob の参照先 | 列の並び（基本型） |
+| --- | --- | --- |
+| `entities` | `result.blob` | `id`（Utf8、非 null）に続けて要求した `fields` の順（`kind`・`layer`・`source_*`・`bbox_*`・`hash`・`geometry`・`style`・`extensions`）。入れ子の構造は決まった順のコンパクト JSON 文字列 |
+| `tables` | `result.table_blobs`（5 件） | `layers`・`line_types`・`dimension_styles`・`text_styles`・`symbols` の順に 5 個の blob。各表は `id`・`name` を先頭とし、スカラーは数値・真偽値、入れ子はコンパクト JSON 文字列 |
+| `building_elements` | `result.blob` | `id`・`hash`（Utf8、非 null）に続けて要求した `components` の順（`identity_*`・`class_*`・`spatial_*`・`parent_*`・`opening_*`・`joinery_*`・`level_*`・`zone_*` など） |
+| `pointcloud` | `result.blob` | `northing`・`easting`・`height`（Float64）に続けて、点群が持つ属性だけ `intensity`（UInt16）・`classification`（UInt8）・`color_r`/`color_g`/`color_b`（UInt16） |
+| `deviation` | `result.blob` | `index`（UInt64）・`northing`・`easting`・`height`・`difference`（Float64）・`rule`（Utf8） |
+
 ## IFC の階から平面図を切り出す
 
 スキーマ 1.114 の `building_drawing` は、指定した階を基準に IFC を水平に切ります。階に配置があればプロジェクト空間での Z 座標を使い、配置がなければ単位付きの階の標高を使います。図の XY 原点はプロジェクトの原点です。`height`・`depth`・`tolerance`・`chord` は `unit` の単位で渡し、`scale` は用紙の縮尺の分母です。階や長さの単位が解決できないとき、予算停止・中断のときは、図面と blob を登録しません。
