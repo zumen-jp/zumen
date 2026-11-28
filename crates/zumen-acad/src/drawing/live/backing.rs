@@ -57,7 +57,7 @@ pub struct DxfHeaderValues {
     pub pdmode: Option<Vec<Value>>,
     /// `$PDSIZE`
     pub pdsize: Option<Vec<Value>>,
-    /// 表の改名などで変わりうるその他のヘッダー変数（`$CLAYER`・`$CELTYPE`・`$TEXTSTYLE`・`$DIMSTYLE` 等）
+    /// 表の改名などで変わりうるそのほかのヘッダー変数（`$CLAYER`・`$CELTYPE`・`$TEXTSTYLE`・`$DIMSTYLE` など）
     pub extra: BTreeMap<Vec<u8>, Vec<Value>>,
 }
 

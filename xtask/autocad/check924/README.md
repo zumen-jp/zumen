@@ -31,7 +31,7 @@ python -I xtask/autocad/check924/verify.py
 
 ## 実機校正の記録（2026-11-28）
 
-- **AutoCAD**: AutoCAD 2027 Core Console（`ACADVER` / `_VERNUM`: `26.0 X.118.0.0 (UNICODE)`）
+- **AutoCAD**: AutoCAD 2027 Core Console（`ACADVER`・`_VERNUM`: `26.0 X.118.0.0 (UNICODE)`）
 - **監査校正対照**: 異常対照（押し出し零ベクトル）`errors = 2`、正常対照 `errors = 0`
 - **結果**: 全 16 ケース成功（`failed_count = 0`、全ケース `dbmod = false`、監査修復数 `0`、監査誤り数の増加 `0`）
 

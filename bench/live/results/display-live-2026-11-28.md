@@ -31,7 +31,7 @@
 
 ## 常駐メモリと GPU 転送バイト数
 
-`display-live hold <件数>` / `display-live hold-heavy <件数>` で毎回新しいプロセスを起動し、`LiveDisplay::build` 後に元の `Drawing2D` を解放して常駐表示バッファーだけを保持した時点の OS ワーキングセット・専用メモリ・構築中を含む最大ワーキングセットを測りました。
+`display-live hold <件数>`・`display-live hold-heavy <件数>` で毎回新しいプロセスを起動し、`LiveDisplay::build` 後に元の `Drawing2D` を解放して常駐表示バッファーだけを保持した時点の OS ワーキングセット・専用メモリ・構築中を含む最大ワーキングセットを測りました。
 
 | 入力 | `Display::bytes()` MiB | `LiveDisplay::bytes()` MiB | 常駐時ワーキングセット MiB | 専用メモリ MiB | 構築中最大ワーキングセット MiB | 全量 `ZLDP` v2 バイト | 64 行ブロック差分 `ZLDP` v2 バイト | 削減比 | `ZLGS` 全量 / 差分 バイト |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

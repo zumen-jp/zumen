@@ -3313,7 +3313,7 @@ pub(super) fn stage_table_edits_dwg<'e>(
         step_table_name_ops.push(op);
     }
 
-    // 2. 表の置き換えを符号化・復号（DWG の角度丸め等を settled 値で一致させる）
+    // 2. 表の置き換えを符号化・復号（DWG の角度丸めなどを settled 値で一致させる）
     for rep in &plan.replaces {
         let Some(h) = rep.handle else {
             return Ok(Err(FastAttempt::Fallback));

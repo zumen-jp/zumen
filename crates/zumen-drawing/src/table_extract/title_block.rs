@@ -339,7 +339,8 @@ fn infer_frame_anchor(
 fn normalize_cue(text: &str) -> String {
     let mut out = String::new();
     for ch in text.chars() {
-        if ch.is_whitespace() || matches!(ch, ':' | '：' | '.' | '．' | '・' | '-' | '_') {
+        // U+FF1A は全角コロン
+        if ch.is_whitespace() || matches!(ch, ':' | '\u{FF1A}' | '.' | '．' | '・' | '-' | '_') {
             continue;
         }
         for upper in ch.to_uppercase() {
@@ -370,7 +371,9 @@ fn is_title_label_cue(text: &str) -> bool {
 }
 
 fn split_inline_label_value(text: &str) -> Option<(&str, &str)> {
-    let (lhs, rhs) = text.split_once('：').or_else(|| text.split_once(':'))?;
+    let (lhs, rhs) = text
+        .split_once('\u{FF1A}')
+        .or_else(|| text.split_once(':'))?;
     let lhs = lhs.trim();
     let rhs = rhs.trim();
     if lhs.is_empty() {
@@ -572,7 +575,7 @@ fn extract_items_from_ruled_table(
             continue;
         }
 
-        // 4. 見出しセルだけで値セルが欠けている場合：空文字列のまま返し、推測で埋めない
+        // 4. 見出しセルだけで値セルが欠けている場合: 空文字列のまま返し、推測で埋めない
         if cell_is_cue {
             if let Some(slot) = consumed.get_mut(i) {
                 *slot = true;

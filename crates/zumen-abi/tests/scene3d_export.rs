@@ -175,7 +175,7 @@ fn ifc_building_exports_glb_obj_stl_and_keeps_atomicity() {
         glb_res.pointer("/result/counts/triangles")
     );
 
-    // 不正パラメータ・予算停止・中断は blob を残さず、後の呼び出しも同一結果を返す
+    // 不正パラメーター・予算停止・中断は blob を残さず、後の呼び出しも同一結果を返す
     for req in [
         r#"{"v":1,"op":"scene3d_export","doc":"scene.ifc","format":"glb","zone":9}"#,
         r#"{"v":1,"op":"scene3d_export","doc":"scene.ifc","format":"glb","lod":2}"#,
@@ -329,7 +329,7 @@ fn landxml_tin_exports_glb_obj_stl_with_origin_shift_and_filters() {
     );
     let _ = session.take(0).unwrap();
 
-    // 役割フィルタ（existing のみ）
+    // 役割フィルター（existing のみ）
     let filtered = call(
         &mut session,
         r#"{"v":1,"op":"scene3d_export","doc":"tin.xml","format":"stl","classes":["existing"]}"#,

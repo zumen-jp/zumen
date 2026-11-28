@@ -263,7 +263,7 @@ impl BlockIndex {
         Self::new(shell_db, charset, cx)
     }
 
-    /// 常駐状態向け：図形（`ENTITIES` の `entity_rec` または殻 DB の `entity_shell_pos`）だけが使う
+    /// 常駐状態向け: 図形（`ENTITIES` の `entity_rec` または殻 DB の `entity_shell_pos`）だけが使う
     /// 匿名ブロック（接頭辞 `prefix`）の `BLOCK_RECORD` ハンドル・`BLOCK` 位置・中身の位置列を返す
     pub(crate) fn locate_live(
         &self,
@@ -712,7 +712,7 @@ pub(super) fn add_parts<P: Copy>(
     )
 }
 
-/// 常駐状態向け：寸法または表を新しく足すためのレコード一式を組み立てる
+/// 常駐状態向け: 寸法または表を新しく足すためのレコード一式を組み立てる
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn add_parts_with_ctx<P: Copy>(
     current: &PartsCtx<'_>,

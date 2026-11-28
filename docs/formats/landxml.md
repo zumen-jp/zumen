@@ -129,7 +129,7 @@ UTF-16 は自作の XML と J-LandXML で、原本範囲・未変更の書き出
 - `samples/landxml/kotin-spirals.xml` では、クロソイド・ブロス・コサインの 3 路線（計 17 標本点）が SciPy 数値積分および XML 添付の `<End>` 座標と `8.5e-7` m 以内で一致しました。仕様外の綴り `spiType="sinusoid"` は `civil.curve.unsupported` を返し、3 次放物線（`cubicParabola`）は X 軸長基準と弧長基準の流儀差により終点で `0.008616` m の差が生じることを確認しました。
 - `samples/landxml/kotin-profile.xml`（縦断 40 標本点、標高・勾配誤差 `0.0`、`UnsymParaCurve`・`CircCurve`・2 本目 `ProfAlign` の未対応診断）と `samples/landxml/kotin-crosssects.xml`（6 測点・8 線・20 点、`Slope Distance` の未対応診断）は、本仕様どおりの内部測点基準（`sta - staStart`）と一致しました。なお、外部測点（`staAhead` 側）で測点を記述する他ソフト方言との差は未変更です。
 - J-LandXML 固有要素（基本型片勾配すりつけ 7 区間・`SlopeList` 2 区間・`fhOffset` 相対高さ・`differTP`・`Roadways`）も独立計算と一致しました。
-- 未確認の残件: Autodesk Civil 3D・iLEX・V-nasClair 等の商用実機ソフトとの対話照合（手元環境に未導入のため未実施。農林水産省原本および KoTIN の添付座標値照合による `external` 昇格の是非は統合時に判断します）。
+- 未確認の残件: Autodesk Civil 3D・iLEX・V-nasClair などの商用実機ソフトとの対話照合（手元環境に未導入のため未実施。農林水産省原本および KoTIN の添付座標値照合による `external` 昇格の是非は統合時に判断します）。
 
 ## Rust のモデルの移行
 

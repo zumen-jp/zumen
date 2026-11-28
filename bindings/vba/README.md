@@ -47,7 +47,7 @@ session.CloseSession
 - 配列の長さと添字は `Long` の正の範囲に限ります。大きすぎるネイティブの結果は、解放して VBA のエラー 6 にします。64 bit のポインターは `Long` に縮めません。
 - 各メソッドは状態コードを返します。`ZM_FAILED`・`ZM_PANICKED` の応答も読み取れます。文字コード、ABI の不一致、VBA の確保失敗は VBA のエラーです。`CloseSession` は繰り返し呼べ、クラスの終了時にも閉じます。業務のマクロでは明示して閉じてください。
 - 呼び出しは同期的で、実行中に `DoEvents` を呼びません。同じスレッドのボタンから `Cancel` を割り込ませる機能はありません。コアの予算で作業量を制限できます。
-- JSON は文字列またはバイト列のまま渡し、未知のフィールドを落としません。`entities`・`tables`・`building_elements`・`pointcloud`・`deviation` に `"format":"tsv"` を指定したときは、`ZumenSession.TakeTsv(blob, rows)`（または `ZmTsvBytes`・`ZmUtf8Decode` と `ZmTsvRows`）で、見出しを含む 1 始まりの 2 次元配列へ直接展開できます。空の TSV は `Empty` です。数と ID は文字列のまま保つので、Excel への書き込み前に必要な列の書式を決めてください。
+- JSON は文字列またはバイト列のまま渡し、未知のフィールドを落としません。`entities`・`tables`・`building_elements`・`pointcloud`・`deviation` に `"format":"tsv"` を指定したときは、`ZumenSession.TakeTsv(blob, rows)`（低水準の `ZmTsvBytes`・`ZmUtf8Decode`・`ZmTsvRows` でも同様）で、見出しを含む 1 始まりの 2 次元配列へ直接展開できます。空の TSV は `Empty` です。数と ID は文字列のまま保つので、Excel への書き込み前に必要な列の書式を決めてください。
 
 ```vb
 Dim rows As Variant

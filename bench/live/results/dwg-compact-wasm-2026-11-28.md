@@ -7,7 +7,7 @@
 - Windows 11 x64、AMD Ryzen 5 3600XT（6 コア・12 論理プロセッサ）、Rust 1.99.1（共有メモリ並列 wasm ビルドのみ `rustc 1.102.0-nightly` + `-Z build-std=std,panic_abort`）、Node.js 24.22.2。リリースビルド（`core-live`・`live`・`wasm32-wasip1`・`wasm32-unknown-unknown` 共有メモリ並列ビルド）を使用しました。
 - `core-live` の共有 `Cx` 予算は展開・確保量 16 GiB、ほかはコアの既定値です。
 - 入力は公開サンプル 4 件（R2000・R2004・R2013・R2018）と、`live grid`・`live grow` で作成した 10 万・100 万要素の合成 DWG（各版 4 種×2 規模＝8 件）です。
-- AutoCAD 2027 Core Console（`accoreconsole.exe`）による検証は、2026-11-13 の一括実行決定と [Autodesk の製品を動かす条件](../../../CONTRIBUTING.md#autodesk-の製品を一括で動かす) に従い、自作スクリプトと公開・合成試料のみを用いました。
+- AutoCAD 2027 Core Console（`accoreconsole.exe`）による検証は、2026-11-13 の一括実行決定と [Autodesk の製品を動かす条件](../../../CONTRIBUTING.md#autodesk-の製品を一括で動かす) に従い、自作スクリプトと公開・合成サンプルのみを用いました。
 
 ## 1. DWG の追記・ページ流用保存（`save_compact`）
 
@@ -17,7 +17,7 @@
 
 | 版 | コンテナー構造 | `save_compact` の処理 |
 | --- | --- | --- |
-| R2000（`AC1015`） | 非圧縮オブジェクト列＋`AcDb:Handles`＋セクションロケーター | 変更なし時は元バイト列を複写。変更時は `DwgFile` を複製せず元バイト列の末尾へ変更・追加レコードを追記し、`AcDb:Handles` をソート済みマージ（`push_object_map_sorted`）してヘッダーとロケーターを更新。 |
+| R2000（`AC1015`） | 非圧縮オブジェクト列＋`AcDb:Handles`＋セクションロケーター | 変更なしのときは元バイト列を複写。変更時は `DwgFile` を複製せず元バイト列の末尾へ変更・追加レコードを追記し、`AcDb:Handles` をソート済みマージ（`push_object_map_sorted`）してヘッダーとロケーターを更新。 |
 | R2004・R2010・R2013・R2018（`r2004::Container`） | LZ77 圧縮データページ＋ページマップ・セクションマップ（Reed-Solomon 保護） | `r2004::read` 時に CRC 正常かつ連続配置された先頭完全ページ数（`full_prefix_pages`）を記録。未変更セクションの全ページと `AcDb:AcDbObjects` の先頭完全ページは **無再圧縮で圧縮済み生ページをそのまま複写** し、`AcDb:AcDbObjects` の末尾未満ページ＋変更・追加レコードのみを高速 LZ77（`FastCompressor`）で新規ページへ圧縮追記。未変更の `AcDb:Header`・`AcDb:AuxHeader` は元ページを流用し、`AcDb:Handles`・ページマップ・セクションマップ・ヘッダーのみ再構築。 |
 | R2007（`AC1021`） | 3 重 Reed-Solomon インターリーブ＋独自 LZ77-R2007 | 既存コアと同じく読み取り専用。未変更時は元バイト列を返し、変更時は `dwg.write_back.unsupported` で拒否。 |
 
@@ -52,7 +52,7 @@
 
 ### AutoCAD 2027 Core Console による `AUDIT` 検証
 
-`core-live write-compact` で 1 件移動後に `save_compact` 保存した 8 ファイル（R2000・R2004・R2013・R2018 の公開サンプル 4 件と、複数ページ再利用が働く 10 万要素合成 DWG 4 件）を AutoCAD 2027 Core Console で開き、自作スクリプトで `_AUDIT _Y`・移動対象ハンドルの座標取得・`DBMOD` 確認を行いました。
+`core-live write-compact` で 1 件移動後に `save_compact` 保存した 8 ファイル（R2000・R2004・R2013・R2018 の公開サンプル 4 件と、複数ページ再利用が働く 10 万要素合成 DWG 4 件）を AutoCAD 2027 Core Console で開き、自作スクリプトで `_AUDIT _Y`・移動対象ハンドルの座標取得・`DBMOD` を確認しました。
 
 | 出力ファイル | 版 | 規模 | 終了コード | `AUDIT` 誤り／修復 | `DBMOD` | 確認した対象要素（ハンドル・種別・座標・半径） |
 | --- | --- | --- | ---: | --- | ---: | --- |
@@ -73,7 +73,7 @@
 
 `crates/zumen-acad/src/dwg/objects.rs`（および `bits.rs`・`objects/{geometry,annotations}.rs`・`single.rs`）にスレッド単位の再利用作業領域 `DwgDecodeScratch` を導入し、ホットパス（`LINE`・`CIRCLE`・`ARC`・`POINT`・`SOLID`・`3DFACE`・`ELLIPSE`・`RAY`・`LWPOLYLINE`・`TEXT`・`ATTRIB`・`ATTDEF`・`INSERT` など）の復号でレコードごとの一時 `Vec`・テキスト領域確保を排除しました。
 
-- `DwgDecodeScratch` は `Object`・`values`・`reactors`・`records`・`xdata`・頂点／ふくらみ／幅配列・UTF-16 変換バッファーおよび上限制御つきテキストプール（最大 32 本・各最大 4,096 B）をスレッド内で再利用します。
+- `DwgDecodeScratch` は `Object`・`values`・`reactors`・`records`・`xdata`・頂点／膨らみ／幅配列・UTF-16 変換バッファーおよび上限制御つきテキストプール（最大 32 本・各最大 4,096 B）をスレッド内で再利用します。
 - `crates/zumen-acad/src/drawing/live/open.rs`（`AcadLive` の逐次・パイプライン・順送り窓読み込み）と `bench/live/src/dwg.rs`（共有メモリ並列 wasm `bench/live/src/wasm.rs` の並列走査）の両方へ接続しました。
 - 予算検査は `Vec` の確保容量に依らない論理バイト数で行い、既存の `decode_record`／`DwgFile::objects` との完全一致および有限予算・中断の境界一致を単体テストで検証しています。
 

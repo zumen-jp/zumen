@@ -580,7 +580,7 @@ fn cluster_and_merge(
     let log = u64::from(segs.len().ilog2()) + 1;
     cx.check(Kind::Work, n.saturating_mul(log).saturating_mul(2))?;
 
-    // 座標昇順に並べて許容差（TOL_STEPS）以内のクラスタを作る（連鎖による drift を防ぐため c_min 基準）
+    // 座標昇順に並べて許容差（TOL_STEPS）以内のクラスターを作る（連鎖による drift を防ぐため c_min 基準）
     segs.sort_by(|a, b| {
         a.coord
             .cmp(&b.coord)
@@ -797,7 +797,7 @@ fn analyze_component(
     issues: &mut Vec<ExtractIssue>,
     cx: &mut Cx<'_>,
 ) -> Result<(), ExtractError> {
-    // 一意な X（昇順）と Y（降順：上が行 0）を集める
+    // 一意な X（昇順）と Y（降順: 上が行 0）を集める
     let mut x_set: BTreeSet<i64> = BTreeSet::new();
     let mut y_set: BTreeSet<i64> = BTreeSet::new();
     for &vi in vs {
@@ -831,7 +831,7 @@ fn analyze_component(
     let x_index: BTreeMap<i64, usize> = xs.iter().enumerate().map(|(i, &x)| (x, i)).collect();
     let y_index: BTreeMap<i64, usize> = ys.iter().enumerate().map(|(i, &y)| (y, i)).collect();
 
-    // 基本辺の壁マップ：h_walls[ri * cols + c]、v_walls[r * (cols + 1) + ci]
+    // 基本辺の壁マップ: h_walls[ri * cols + c]、v_walls[r * (cols + 1) + ci]
     let mut h_walls: Vec<ElemWall> = vec![ElemWall::default(); (rows + 1) * cols];
     let mut v_walls: Vec<ElemWall> = vec![ElemWall::default(); rows * (cols + 1)];
 
@@ -1299,7 +1299,7 @@ fn analyze_component(
         }
     }
 
-    // 通常の罫線表：すべての閉じた面が完全な矩形で内部隙間がなく、矩形領域を欠けなく敷き詰めているか検証
+    // 通常の罫線表: すべての閉じた面が完全な矩形で内部隙間がなく、矩形領域を欠けなく敷き詰めているか検証
     let mut has_anomaly = false;
     for face in &faces {
         if !face.is_rect {
@@ -1772,7 +1772,7 @@ fn report_cross_component_gaps(
             }
         }
     }
-    // 成分が分断された近接未接続端点（例：底辺全体が隙間を空けて分離している）
+    // 成分が分断された近接未接続端点（例: 底辺全体が隙間を空けて分離している）
     for h in h_spans {
         cx.check(Kind::Work, 1)?;
         if h.start_connected && h.end_connected {
@@ -1954,7 +1954,7 @@ fn select_outer_frame(
         return Some(*frame);
     }
 
-    // 他の表・文字・図形を内包する独立した矩形枠を外枠（図枠）として選ぶ
+    // ほかの表・文字・図形を内包する独立した矩形枠を外枠（図枠）として選ぶ
     let mut best_enclosing: Option<(f64, Bbox)> = None;
     for &frame in standalone_frames {
         let area = frame.width() * frame.height();

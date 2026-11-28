@@ -89,4 +89,4 @@ EXPRESS スキーマは [EXPRESS の照合キット](../express/README.md) と�
   - `attribute` の `cardinality="optional"`: 未設定（`$`）について IDS 1.0 仕様どおり `zumen` は合格にしますが、IfcTester 0.9.0 は `None` を不適合にします。
   - `maxOccurs="0"`（禁止仕様）に該当要素があるとき: 双方とも `status = failed`・同一の `applicable` 集合になりますが、IfcTester 0.9.0 は `failed_entities=[]`、zumen は各要素に `ids.applicability.exists` を返します。
 - **建物モデルの未保持項目による保守的 `unknown`**:
-  - 分類体系一致＋コード不一致（親 `IfcClassificationReference` 階層を保持しないため）、およびファイル内に `IfcMaterial.Category` や `LayerSetName` などの未保持名がある場合の材料不一致は保守的に `unknown` とします。未変換プロパティ種別・未保持材料名を含まないファイルでは `IdsLookup` / `LiveIdsLookup` が不足プロパティ・不一致材料を確定 `failed` として返します。
+  - 分類体系一致＋コード不一致（親 `IfcClassificationReference` 階層を保持しないため）、およびファイル内に `IfcMaterial.Category` や `LayerSetName` などの未保持名がある場合の材料不一致は保守的に `unknown` とします。未変換プロパティ種別・未保持材料名を含まないファイルでは `IdsLookup`・`LiveIdsLookup` が不足プロパティ・不一致材料を確定 `failed` として返します。

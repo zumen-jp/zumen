@@ -106,9 +106,9 @@ DEM 区画の被覆（`coverage`、2.2.2 節の `CV_DiscreteGridPointCoverage` �
 
 2026-11-28 に、[基盤地図情報の外部・独立照合キット](../../xtask/verify/fgd/README.md)（`check.py`）を整備し、合成 GML と配布形式 ZIP を `zumen serve --stdio` および外部実装と照合しました。
 
-- 照合に使った外部実装: `pyogrio` 0.13.0（同梱 GDAL 3.12.4 の GML/JPGIS ドライバ）・`Shapely` 2.2.0（GEOS 3.14.1）・MIT 実装 `geoign/gsi-dem-converter`（コミット `8a8b82e00be00ce1e4e8d91e1fd12cdb15d390f4`、リポジトリ外展開）。
+- 照合に使った外部実装: `pyogrio` 0.13.0（同梱 GDAL 3.12.4 の GML/JPGIS ドライバー）・`Shapely` 2.2.0（GEOS 3.14.1）・MIT 実装 `geoign/gsi-dem-converter`（コミット `8a8b82e00be00ce1e4e8d91e1fd12cdb15d390f4`、リポジトリ外展開）。
 - 照合結果:
-  - 基本項目 4 種（`RdEdg`・`BldA`・`Cntr`・`ElevPt`）は GDAL 3.12.4 と地物 ID・型・2D 幾何が最大誤差 `0.0` 度で一致し、`Cntr`・`ElevPt` の `alti` が Z 座標へ展開されることも確認しました。`AdmArea`（クロス地物の `xlink:href`＋`OrientableCurve orientation="-"` 参照面）は GDAL 既定 GML ドライバがスキップしたのに対し、`zumen-fgd` が有効な多角形として輪を正しく組み立てることを独立計算で確認しました。
+  - 基本項目 4 種（`RdEdg`・`BldA`・`Cntr`・`ElevPt`）は GDAL 3.12.4 と地物 ID・型・2D 幾何が最大誤差 `0.0` 度で一致し、`Cntr`・`ElevPt` の `alti` が Z 座標へ展開されることも確認しました。`AdmArea`（クロス地物の `xlink:href`＋`OrientableCurve orientation="-"` 参照面）は GDAL 既定 GML ドライバーがスキップしたのに対し、`zumen-fgd` が有効な多角形として輪を正しく組み立てることを独立計算で確認しました。
   - DEM 区画（`DEM5A`・nodata `-9999.`・`地表面`＋`海水面`）は `gsi-dem-converter` と格子寸法・全標高値が一致し、セル中心座標・3 三角形の全頂点も独立計算と最大誤差 `0.0` で一致しました。
   - 配布形式 ZIP（単層および入れ子 `FG-GML-*.zip`）の統合読み取りも一致しました。
-- 未確認の残件（台帳は `synthetic` を維持）: 国土地理院の公式ダウンロード実データは利用者登録・規約同意を要するため取得・同梱しておらず、手元環境には基盤地図情報ビューアー・QGIS も未導入です。利用者自身が取得したリポジトリ外の `.xml` / `.zip` を `xtask/verify/fgd/check.py` の位置引数へ渡すことで同じ外部照合を再現できます。
+- 未確認の残件（台帳は `synthetic` を維持）: 国土地理院の公式ダウンロード実データは利用者登録・規約同意を要するため取得・同梱しておらず、手元環境には基盤地図情報ビューアー・QGIS も未導入です。利用者自身が取得したリポジトリ外の `.xml`・`.zip` を `xtask/verify/fgd/check.py` の位置引数へ渡すことで同じ外部照合を再現できます。

@@ -2327,7 +2327,7 @@ pub(super) fn stage_deferred_rebuilds_dxf(
             return Ok(Err(FastAttempt::Fallback));
         };
         if same_shape {
-            // 無変化の置き換え：ブロックは作り直さず今のハッシュを返す
+            // 無変化の置き換え: ブロックは作り直さず今のハッシュを返す
             let hash = match &rebuild {
                 DeferredPartsRebuild::Model { was, .. } => Hash::element_checked(was, cx),
                 DeferredPartsRebuild::Paper { was, .. } => Hash::element_checked(was, cx),

@@ -69,7 +69,7 @@ ASCII・バイナリ DXF とも同じ `apply` 経路で書き戻し、バイナ�
 | R2000（`AC1015`） | 弧長寸法（`ARC_DIMENSION`） | × | × | × | `change.edit.unsupported`（R2004 以降で対応） |
 | R2000（`AC1015`） | 表（`ACAD_TABLE`） | × | × | × | `change.edit.unsupported`（R2004 以降で対応） |
 | R2004（`AC1018`）〜R2018（`AC1032`） | 標準寸法 7 種（`DIMENSION`） | ○ | ○ | ○ | `*D<n>` 生成・再構築（`DIMSTYLE` と `ACAD`/`DSTYLE` 上書きを反映） |
-| R2004（`AC1018`）〜R2018（`AC1032`） | 弧長寸法（`ARC_DIMENSION`） | ○ | ○（全体弧） | ○（全体弧：回転＋並進／部分弧：並進のみ） | 部分弧の置き換え・回転、引出線付き（`71 != 0`）の点変更は `change.edit.unsupported` |
+| R2004（`AC1018`）〜R2018（`AC1032`） | 弧長寸法（`ARC_DIMENSION`） | ○ | ○（全体弧） | ○（全体弧: 回転＋並進／部分弧: 並進のみ） | 部分弧の置き換え・回転、引出線付き（`71 != 0`）の点変更は `change.edit.unsupported` |
 | R2004（`AC1018`）〜R2018（`AC1032`） | 表（`ACAD_TABLE`） | ○ | ○ | ○ | 初回追加時に `ACAD_TABLESTYLE`/`Standard` と `CLASS` を自動準備・件数維持。行列数・結合・書式・式セル変更は `change.edit.unsupported` |
   - 置き換えた図形の XDATA と拡張辞書は、元のまま書き戻す。形を変える置き換えで、元の図形が図形とともに動く XDATA（1011〜1013・1041・1042）を持てば、変更をすべて反映せず `change.xdata.unsupported` を返す。
   - 当てる前に、すべての変更を確かめる。文書のハッシュが今のファイルを書いたバイト列のハッシュと違えば `change.document.stale`、ID の要素か足す先の空間・用紙がなければ `change.element.missing`、要素のハッシュが今と違えば `change.element.stale`、扱えない変更は `change.edit.unsupported`（変更の種類・要素の種類・形式を値に持つ）を返し、何も反映しない。最初の 1 つで止めない。変えていないファイルは元のバイトのまま書くので、文書のハッシュは読んだバイト列（バイナリの DXF も）のハッシュと同じになる。

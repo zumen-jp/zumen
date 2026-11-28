@@ -4,7 +4,7 @@ SIMA（カンマ区切り `.sim` と JPGIS 版 XML）の読み書きについて
 
 ## 依存
 
-- Python 3（`pyproj`・`scipy`、公式 XSD 検証を行う場合は `lxml` と `curl.exe`）
+- Python 3（`pyproj`・`scipy`、公式 XSD を検証する場合は `lxml` と `curl.exe`）
 - 外部ツール（任意・リポジトリ外に展開して引数で渡す）:
   - `KMR-zoar/sima2geojson.js`（MIT、Node.js）: `zumen` が書き出した `.sim` の読解と座標変換照合
   - `fort-inc/shikichi-sima`（MIT、Python 標準ライブラリ）: Shift_JIS・`G99,` を含む実形式 `.sim` の生成と読み取り照合
@@ -21,12 +21,12 @@ python xtask/verify/sima/check.py --cli target/debug/zumen.exe `
   --xsd-cache target/tmp-xsd-cache
 ```
 
-外部ツール引数を省略した場合は、独立 `.sim` パーサー・`pyproj`・SciPy 路線検算・JPGIS XML 照合を実行します。位置引数で手元の `.sim` や `.xml`（リポジトリ外の測量データ）を追加して照合することもできます。
+外部ツール引数を省略した場合は、独立 `.sim` パーサー・`pyproj`・SciPy 路線検算・JPGIS XML を照合します。位置引数で手元の `.sim` や `.xml`（リポジトリ外の測量データ）を追加して照合できます。
 
 ## 確認の範囲と限界
 
 - 書き出し照合: `zumen` が書き出した UTF-8 `.sim`（`G00`/`A00`/`A01`/`A99`/`D00`/`B01`/`D99`）を `sima2geojson.js` がエラーなく読み込み、点と画地ポリゴンの全頂点が `zumen` の GeoJSON 出力および `pyproj`（EPSG:6677 → WGS 84）と一致することを確認します。日本語の点名・画地名を Shift_JIS 固定の外部ツールへ渡す場合は文字コード差（`zumen` は UTF-8 書き出し）に注意が必要です。
 - 読み取り照合: `shikichi-sima` が生成した Shift_JIS `.sim`（`Z00`・`G99,` を含む）を `zumen` が警告 0 件で読み、全測点・画地が独立パーサーおよび `sima2geojson.js` と一致することを確認します。
 - 路線検算: `F00` 内の直線・`C01` 単曲線・`C02` クロソイドの標本点を SciPy 数値積分と照合します。
-- JPGIS 版 XML: `jsima102.xsd` + `jpsRoot.xsd` に適合する XML インスタンスを `lxml.etree.XMLSchema` で検証した上で、`Sokuten`・`Kijyunten`・`Suijyunten`・`Kakuchi`・`Chiban`・`KaihouKakuchi` の地物種別と座標を照合します。
-- 商用測量 CAD（Blu-Trend・Wingneo・ARCHITREND ZERO・QGIS SIMA プラグイン等）による実機入出力および有償 JSIMA 冊子固有の拡張レコード照合は未実施です。
+- JPGIS 版 XML: `jsima102.xsd` + `jpsRoot.xsd` に適合する XML インスタンスを `lxml.etree.XMLSchema` で検証したうえで、`Sokuten`・`Kijyunten`・`Suijyunten`・`Kakuchi`・`Chiban`・`KaihouKakuchi` の地物種別と座標を照合します。
+- 商用測量 CAD（Blu-Trend・Wingneo・ARCHITREND ZERO・QGIS SIMA プラグインなど）による実機入出力および有償 JSIMA 冊子固有の拡張レコード照合は未実施です。

@@ -1179,7 +1179,7 @@ fn dependencies_follow_every_edit_like_reopening() {
 }
 
 /// CP932 エスケープ（`\X\80`〜`\X\9F` 手がかり付き + 手がかりなしの半角片仮名）と
-/// プロパティ・数量・定義済みプロパティ・壊れた参照（非文字診断用）を含む IFC4 試料
+/// プロパティ・数量・定義済みプロパティ・壊れた参照（非文字診断用）を含む IFC4 サンプル
 #[cfg(test)]
 fn cp932_and_diagnostics_fixture() -> String {
     // 「壁」= 0x95 0xC7、「試験」= 0x8E 0x8E 0x8C 0xB1、「説明」= 0x90 0xE0 0x96 0xBE

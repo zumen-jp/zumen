@@ -801,7 +801,7 @@ url = "https://raw.githubusercontent.com/bimspot/bcf-toolkit/073b86b40007fcb4bd1
 retrieved = "2026-11-28"
 license = "Apache-2.0"
 license-url = "https://github.com/bimspot/bcf-toolkit/blob/073b86b40007fcb4bd1c7aee824acf219eb6d407/LICENSE"
-attribution = "bimspot/bcf-toolkit の Apache-2.0 公開試験ファイル。Apache License 2.0 の本文は licenses/bcf-toolkit-Apache-2.0.txt。取得したバイト列を保持した。"
+attribution = "bimspot/bcf-toolkit の Apache-2.0 公開テストファイル。Apache License 2.0 の本文は licenses/bcf-toolkit-Apache-2.0.txt。取得したバイト列を保持した。"
 
 [[samples]]
 path = "bcf/bcf-toolkit-super30.bcfzip"
@@ -813,7 +813,7 @@ url = "https://raw.githubusercontent.com/bimspot/bcf-toolkit/073b86b40007fcb4bd1
 retrieved = "2026-11-28"
 license = "Apache-2.0"
 license-url = "https://github.com/bimspot/bcf-toolkit/blob/073b86b40007fcb4bd1c7aee824acf219eb6d407/LICENSE"
-attribution = "bimspot/bcf-toolkit の Apache-2.0 公開試験ファイル。Apache License 2.0 の本文は licenses/bcf-toolkit-Apache-2.0.txt。取得したバイト列を保持した。"
+attribution = "bimspot/bcf-toolkit の Apache-2.0 公開テストファイル。Apache License 2.0 の本文は licenses/bcf-toolkit-Apache-2.0.txt。取得したバイト列を保持した。"
 
 [[samples]]
 path = "tiff/devseed-uint8-rgb-deflate-cog.tif"

@@ -16,4 +16,4 @@
 | --- | --- | --- |
 | `gltf` | 書き | `external` |
 
-公開 IFC（`samples/ifc/text2bim/sample_model.ifc`・`samples/ifc/nakano/nakano_Outside.ifc`・`samples/ifc/bim-whale/TallBuilding.ifc`）・公開 ST-Bridge（`samples/stbridge/hoaryfox-sample-building.stb`）・合成 IFC・合成 CityGML・合成 J-LandXML TIN・合成 GeoTIFF DEM・空シーンの計 9 件から書き出した GLB を、Khronos 公式の `glTF-Validator` および `pygltflib`・`trimesh` で検証しました（詳細は [台帳](../../formats/ledger.toml)）。glTF の読み取り、テクスチャ・アニメーション・拡張の書き出し、実機 3D ビューアでの表示確認は対象外または未確認です。
+公開 IFC（`samples/ifc/text2bim/sample_model.ifc`・`samples/ifc/nakano/nakano_Outside.ifc`・`samples/ifc/bim-whale/TallBuilding.ifc`）・公開 ST-Bridge（`samples/stbridge/hoaryfox-sample-building.stb`）・合成 IFC・合成 CityGML・合成 J-LandXML TIN・合成 GeoTIFF DEM・空シーンの計 9 件から書き出した GLB を、Khronos 公式の `glTF-Validator` および `pygltflib`・`trimesh` で検証しました（詳細は [台帳](../../formats/ledger.toml)）。glTF の読み取り、テクスチャ・アニメーション・拡張の書き出し、実機 3D ビューアーでの表示確認は対象外または未確認です。

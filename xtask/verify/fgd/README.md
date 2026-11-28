@@ -1,6 +1,6 @@
-# 基盤地図情報（GML / ZIP）の外部・独立照合
+# 基盤地図情報（GML・ZIP）の外部・独立照合
 
-国土地理院の基盤地図情報（基本項目・数値標高モデル DEM・配布 ZIP アーカイブ）について、GDAL（`pyogrio` の GML/JPGIS ドライバ）・Shapely・独立 XML/DEM 計算・MIT 実装 `geoign/gsi-dem-converter` と `zumen serve --stdio` を突き合わせます（#955）。国土地理院の登録制実データはリポジトリに同梱しません。
+国土地理院の基盤地図情報（基本項目・数値標高モデル DEM・配布 ZIP アーカイブ）について、GDAL（`pyogrio` の GML/JPGIS ドライバー）・Shapely・独立 XML/DEM 計算・MIT 実装 `geoign/gsi-dem-converter` と `zumen serve --stdio` を突き合わせます（#955）。国土地理院の登録制実データはリポジトリに同梱しません。
 
 ## 依存
 
@@ -16,7 +16,7 @@ python xtask/verify/fgd/check.py --cli target/debug/zumen.exe `
   --gsi-dem-converter /path/to/gsi-dem-converter
 ```
 
-利用者自身が国土地理院の基盤地図情報ダウンロードサービスから取得した実データ（リポジトリ外の `.xml` / `.zip`）がある場合は、位置引数で追加すると同じ手順で照合できます。
+利用者自身が国土地理院の基盤地図情報ダウンロードサービスから取得した実データ（リポジトリ外の `.xml`・`.zip`）がある場合は、位置引数で追加すると同じ手順で照合できます。
 
 ```powershell
 python xtask/verify/fgd/check.py --cli target/debug/zumen.exe `
