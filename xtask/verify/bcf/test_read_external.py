@@ -52,6 +52,7 @@ class ReadExternalTests(unittest.TestCase):
                                 "direction": [1.0, 0.0, 0.0],
                                 "up": [0.0, 0.0, 1.0],
                                 "field_of_view": 60.0,
+                                "aspect_ratio": 1.5,
                             },
                             "selected": [{"id": mod.WALL_GUID}],
                             "visible": False,
@@ -90,7 +91,8 @@ class ReadExternalTests(unittest.TestCase):
                                 "position": [0.0, 0.0, 10.0],
                                 "direction": [0.0, 0.0, -1.0],
                                 "up": [0.0, 1.0, 0.0],
-                                "width": 15.0,
+                                "width": 22.5,
+                                "aspect_ratio": 1.5,
                             },
                             "selected": [],
                             "visible": True,
@@ -130,6 +132,12 @@ class ReadExternalTests(unittest.TestCase):
         ext, core = self._sample()
         mut = copy.deepcopy(core)
         mut["topics"][1]["status_raw"] = "Open"
+        self.assertNotEqual(mod.compare_normalized(ext, mut), [])
+
+    def test_detects_aspect_ratio_diff(self):
+        ext, core = self._sample()
+        mut = copy.deepcopy(core)
+        mut["topics"][0]["locations"][0]["camera"]["aspect_ratio"] = 2.0
         self.assertNotEqual(mod.compare_normalized(ext, mut), [])
 
 

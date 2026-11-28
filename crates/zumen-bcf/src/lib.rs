@@ -9,9 +9,11 @@ mod read;
 mod write;
 mod xml;
 
-use zumen_review::Status;
+use zumen_base::{Diagnostic, codes};
+use zumen_review::{LengthUnit, Status};
+use zumen_sdk::{Cx, Error};
 
-pub use read::review;
+pub use read::{review, review_with_unit};
 pub use write::write;
 
 /// BCF のバージョン
@@ -114,6 +116,45 @@ pub struct Options {
     pub date: Option<String>,
     /// 書くバージョン。なければ、元の bcfzip のバージョンか 3.0
     pub version: Option<Edition>,
+    /// レビューの文書の 3D の場所の長さの単位。なければカメラの `unit` かメートル（従来互換）
+    pub unit: Option<LengthUnit>,
+}
+
+/// 単位 `unit` の長さを BCF のメートルへ換算する。換算できない単位または非有限なら `None`
+pub(crate) fn to_meters(value: f64, unit: LengthUnit) -> Option<f64> {
+    if !value.is_finite() {
+        return None;
+    }
+    let out = match unit {
+        LengthUnit::Millimeter => value / 1000.0,
+        LengthUnit::Centimeter => value / 100.0,
+        LengthUnit::Meter => value,
+        LengthUnit::Inch => value * 0.0254,
+        LengthUnit::Foot => value * 0.3048,
+        LengthUnit::Unknown => return None,
+    };
+    out.is_finite().then_some(out)
+}
+
+/// BCF のメートルの長さを単位 `unit` へ換算する。換算できない単位または非有限なら `None`
+pub(crate) fn from_meters(value: f64, unit: LengthUnit) -> Option<f64> {
+    if !value.is_finite() {
+        return None;
+    }
+    let out = match unit {
+        LengthUnit::Millimeter => value * 1000.0,
+        LengthUnit::Centimeter => value * 100.0,
+        LengthUnit::Meter => value,
+        LengthUnit::Inch => value / 0.0254,
+        LengthUnit::Foot => value / 0.3048,
+        LengthUnit::Unknown => return None,
+    };
+    out.is_finite().then_some(out)
+}
+
+pub(crate) fn unit_unsupported(cx: &mut Cx, reason: &str) -> Error {
+    cx.report(Diagnostic::new(codes::BCF_UNIT_UNSUPPORTED).with("reason", reason));
+    Error::Invalid
 }
 
 impl Bcf {

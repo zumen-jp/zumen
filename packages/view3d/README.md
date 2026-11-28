@@ -47,8 +47,9 @@ if (hits.length > 0) viewer.select({ doc, format: "ifc", hash }, [hits[0].id]);
 
 `toReviewPlace(viewId, { frame, hashes })` はビューを zumen-review の 3D の場所（カメラ・切断面・選択・表示・例外・色）にし、`applyReviewPlace(viewId, document, place, { hashes })` は場所をビューに当てます。BCF への書き出しと読み込みはコアの `bcf_write`・`bcf_read` で行い、作成者・時刻・書き出し先は利用側が決めます。
 
-- 厳密に往復するのは、長さの単位が m（接頭辞と尺度なし）、ビューの枠が 1:1、位置がプロジェクト空間の場合です。m でない文書は `unit-not-metre` を報告します。
-- 1:1 でない枠は、既定（`frame: "exact"`）では `aspect-ratio` の例外です。`frame: "contain"` を渡すと枠を含む正方形へ広げ、調整した値と理由を `adjustments` に返します。当てるときは正方形を枠に収め、視野角か幅を調整して返します。
+- 長さの単位が既知の 5 単位（`mm`・`cm`・`m`・`inch`・`foot`）で、位置がプロジェクト空間のとき、既定（`frame: "exact"`）のままビューの縦横比 `aspect_ratio` と文書単位 `unit` を付けて厳密に往復します。単位が不明なシーンは `unit: "unknown"` とし、`unit-unknown` を報告します（厳密往復の対象外）。
+- `frame: "contain"` を渡すと 1:1 でない枠を正方形の互換枠へ広げ、`aspect_ratio` を省いて調整した値と理由（`square-frame`）を `adjustments` に返します。
+- `applyReviewPlace` は `place.camera.unit`（省略時は `meter`）をシーンの単位へ換算し、`aspect_ratio`（省略時は 1:1）がビュー枠と異なるときは内容を収めるよう視野角か幅を調整して `adjustments` と描画範囲 `frame` を返します。BCF 2.1 などで `aspect_ratio` がない場所を 1:1 でないビューへ当てたときは `aspect-ratio-missing` を報告します。シーンまたはカメラの単位が不明なときは `unit-unknown` の例外です。
 - 見つからない要素（`element-missing`）、ハッシュの違う要素（`element-changed`）、ハッシュを確かめられない要素（`hash-unchecked`）、上書きした色（`color-overridden`）は `issues` に返し、採れる要素だけ当てます。別文書の場所・不正なカメラ・3D でない場所は例外です。
 
 ## 追加描画
@@ -115,7 +116,7 @@ const hit = cloud.hitTest("main", { x, y });
 node bindings/js/test/browser/view3d.mjs chromium target/wasm32-unknown-unknown/release/zumen_abi1.wasm
 ```
 
-合成の ZMS3 で画素・ID・位置・当たり・ビューごとの状態・切断面・pixel ratio・レビューの場所の往復・追加描画の位置と当たりの順と後始末・入力の操作と中断・地面の 2D の座標と ID と画素と寿命・地物の属性と点群の位置と色と当たりと予算と読み直しと寿命・不正な入力・上限・デバイス喪失・破棄を確かめ、コアが作った IFC のシーンで列の数・要素 ID・描画と当たりの一致を確かめ、m の IFC で BCF 2.1・3.0 の透視・平行投影の視点が `bcf_write`・`bcf_read` を通って同じ場所に戻ることを確かめます。外部の BCF の実装で view3d の出力を読むことは確かめていません。CPU の時間、`snapshot` までの時間、確定したバイト数、取れる環境での JS ヒープを別々に記録します。点群は、コアが自作の LAS から作ったシーンと、テストで組んだ 100 万点・64 塊の合成の点群で、読み込み・描画・当たり判定の CPU の時間を記録します。大きな実データの点群と GPU のメモリの上限は確かめていません。GPU に依存する画素はコアのビット一致の保証に含めません。
+合成の ZMS3 で画素・ID・位置・当たり・ビューごとの状態・切断面・pixel ratio・レビューの場所の往復・追加描画の位置と当たりの順と後始末・入力の操作と中断・地面の 2D の座標と ID と画素と寿命・地物の属性と点群の位置と色と当たりと予算と読み直しと寿命・不正な入力・上限・デバイス喪失・破棄を確かめ、コアが作った IFC のシーンで列の数・要素 ID・描画と当たりの一致を確かめ、`m`・`mm`・`cm`・`inch`・`foot` の IFC および 1:1・16:9・4:3・9:16 の複数ビューで BCF 2.1・3.0 の透視・平行投影の視点・切断面・選択・可視性・色が `bcf_write`・`bcf_read` を通って同じ場所に戻ることを確かめます。mm・16:9・4:3 の BCF 2.1・3.0 出力は [BCF の検証キット](../../xtask/verify/bcf/README.md)（Smino.Bcf.Toolkit 3.2.0）でも照合します。CPU の時間、`snapshot` までの時間、確定したバイト数、取れる環境での JS ヒープを別々に記録します。点群は、コアが自作の LAS から作ったシーンと、テストで組んだ 100 万点・64 塊の合成の点群で、読み込み・描画・当たり判定の CPU の時間を記録します。大きな実データの点群と GPU のメモリの上限は確かめていません。GPU に依存する画素はコアのビット一致の保証に含めません。
 
 Playwright の Chromium 等で検査を通します。CI は Chromium で流します。[対応するブラウザー](../../docs/support.md)の下限の製品そのものでは確かめていません。
 

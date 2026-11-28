@@ -463,14 +463,26 @@ def normalize_external(document):
                     "up": vec(perspective["CameraUpVector"]),
                     "field_of_view": float(perspective["FieldOfView"]),
                 }
+                if version == "3.0":
+                    ar = perspective.get("AspectRatio")
+                    if ar is not None and float(ar) > 0.0:
+                        camera["aspect_ratio"] = float(ar)
             elif orthographic:
+                ar_val = None
+                if version == "3.0":
+                    ar = orthographic.get("AspectRatio")
+                    if ar is not None and float(ar) > 0.0:
+                        ar_val = float(ar)
+                scale = float(orthographic["ViewToWorldScale"])
                 camera = {
                     "projection": "orthographic",
                     "position": vec(orthographic["CameraViewPoint"]),
                     "direction": vec(orthographic["CameraDirection"]),
                     "up": vec(orthographic["CameraUpVector"]),
-                    "width": float(orthographic["ViewToWorldScale"]),
+                    "width": scale * ar_val if ar_val is not None else scale,
                 }
+                if ar_val is not None:
+                    camera["aspect_ratio"] = ar_val
             comps = vis.get("Components") or {}
             selected = [
                 c["IfcGuid"] for c in (comps.get("Selection") or []) if c.get("IfcGuid")
@@ -556,6 +568,8 @@ def normalize_core(review, version):
                     norm_cam["field_of_view"] = float(cam["field_of_view"])
                 else:
                     norm_cam["width"] = float(cam["width"])
+                if "aspect_ratio" in cam:
+                    norm_cam["aspect_ratio"] = float(cam["aspect_ratio"])
             locations.append(
                 {
                     "id": loc["id"].lower(),
@@ -745,7 +759,18 @@ def run(exe, tools, output, summary):
             resp, review = bcf_read_review(in_path.name)
             core_norm = normalize_core(review, version)
             errs = compare_normalized(ext_norm, core_norm, cid)
-            if resp.get("diagnostics"):
+            diags = resp.get("diagnostics") or []
+            if cid == "public-super30":
+                # 公開サンプル super30 の PerspectiveCamera は <AspectRatio>0</AspectRatio> を含むため
+                # 推測せず bcf.aspect-ratio.dropped (non-positive) で報告することを確かめる。
+                expected_diag = (
+                    len(diags) == 1
+                    and diags[0].get("code") == "bcf.aspect-ratio.dropped"
+                    and diags[0].get("params", {}).get("reason") == "non-positive"
+                )
+                if not expected_diag:
+                    errs.append(f"{cid}:expected_non_positive_aspect_ratio_diag:{diags}")
+            elif diags:
                 errs.append(f"{cid}:diagnostics")
 
             # 公開サンプルの Comment/Viewpoint や RelatedTopic に存在しない GUID があるときは

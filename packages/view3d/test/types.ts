@@ -21,6 +21,9 @@ viewer.select(document3d, ["wall"], { view: "main" });
 viewer.setHidden(document3d, []);
 viewer.setColors(document3d, [{ color: "#80FF0000", ids: ["wall"] }], { view: "main" });
 const exported: ReviewExport = viewer.toReviewPlace("main", { frame: "contain", hashes: new Map([["wall", "h"]]) });
+const exportedExact: ReviewExport = viewer.toReviewPlace("main");
+const exportedAspect: number | undefined = exportedExact.place.camera.aspect_ratio;
+const exportedUnit: string | undefined = exportedExact.place.camera.unit;
 const applied: ReviewApplyResult = viewer.applyReviewPlace("main", document3d, exported.place);
 const shot: Snapshot3D = await viewer.snapshot("main");
 const firstView = viewer.getState().views[0];
@@ -68,4 +71,4 @@ off(); offRender();
 viewer.destroy();
 const revision: "187" = THREE_REVISION;
 try { viewer.render(); } catch (error) { if (error instanceof View3DError) error.reason satisfies string; }
-void [report, none, hits, ray, state, drawn, revision, applied, shot, clipCount, parts, handled, state.objects.length, groundElements, groundScale, storey, mapName, outcome, pointRow, cloudDrawn];
+void [report, none, hits, ray, state, drawn, revision, applied, exportedAspect, exportedUnit, shot, clipCount, parts, handled, state.objects.length, groundElements, groundScale, storey, mapName, outcome, pointRow, cloudDrawn];

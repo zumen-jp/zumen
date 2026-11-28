@@ -7,8 +7,8 @@ use zumen_json::{self as json, Invalid, ObjectReader, Problem, Value};
 use zumen_sdk::{Cx, Error};
 
 use crate::{
-    Camera, Carried, Change, Clip, Colored, Comment, FORMAT, Location, Markup, MarkupKind, Origin,
-    Place, Projection, Reference, Review, Status, Target, Topic, VERSION,
+    Camera, Carried, Change, Clip, Colored, Comment, FORMAT, LengthUnit, Location, Markup,
+    MarkupKind, Origin, Place, Projection, Reference, Review, Status, Target, Topic, VERSION,
 };
 
 impl Review {
@@ -301,11 +301,31 @@ fn location(value: &Value) -> Result<Location, Invalid> {
     })
 }
 
+fn positive_number(value: &Value) -> Result<f64, Invalid> {
+    let number = json::number(value)?;
+    if !(number.is_finite() && number > 0.0) {
+        return Err(Invalid::new(Problem::Value));
+    }
+    Ok(number)
+}
+
+fn field_of_view(value: &Value) -> Result<f64, Invalid> {
+    let number = json::number(value)?;
+    if !(number.is_finite() && number > 0.0 && number < 180.0) {
+        return Err(Invalid::new(Problem::Value));
+    }
+    Ok(number)
+}
+
+fn length_unit(value: &Value) -> Result<LengthUnit, Invalid> {
+    LengthUnit::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+}
+
 fn camera(value: &Value) -> Result<Camera, Invalid> {
     let mut object = ObjectReader::new(value)?;
     let projection = match object.required("projection", json::string)?.as_str() {
-        "perspective" => Projection::Perspective(object.required("field_of_view", json::number)?),
-        "orthographic" => Projection::Orthographic(object.required("width", json::number)?),
+        "perspective" => Projection::Perspective(object.required("field_of_view", field_of_view)?),
+        "orthographic" => Projection::Orthographic(object.required("width", positive_number)?),
         other => return Err(Invalid::new(Problem::Tag(other.to_owned())).in_key("projection")),
     };
     let camera = Camera {
@@ -313,6 +333,8 @@ fn camera(value: &Value) -> Result<Camera, Invalid> {
         position: object.required("position", point::<3>)?,
         direction: object.required("direction", point::<3>)?,
         up: object.required("up", point::<3>)?,
+        aspect_ratio: object.optional("aspect_ratio", positive_number)?,
+        unit: object.optional("unit", length_unit)?,
     };
     object.finish()?;
     Ok(camera)

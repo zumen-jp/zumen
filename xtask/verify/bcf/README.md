@@ -13,8 +13,10 @@
 | `rewritten-2.1` | 2.1 | 4 | 透視 4 | 自作 PNG 4 |
 | `new-2.1` | 2.1 | 4 | 透視 2・平行 2 | 0 |
 | `new-3.0` | 3.0 | 4 | 透視 2・平行 2 | 0 |
+| `mm-aspect-2.1` | 2.1 | 4 | mm・16:9 / 4:3（透視 2・平行 2・切断面あり） | 0 |
+| `mm-aspect-3.0` | 3.0 | 4 | mm・16:9 / 4:3（透視 2・平行 2・切断面あり） | 0 |
 
-各ケースに状態 `Open`・`Resolved`・`Closed`、日本語の題とコメント、選択要素のある視点とない視点を含めます。平行投影の幅は 12、透視投影の視野角は 60、3.0 の縦横比は 1 です。元の 3 ファイルと外部実装による再保存の 3 ファイル、延べ 24 指摘を照らします。
+各ケースに状態 `Open`・`Resolved`・`Closed`、日本語の題とコメント、選択要素のある視点とない視点を含めます。`rewritten-2.1`・`new-2.1`・`new-3.0` の平行投影の幅は 12 m、透視投影の視野角は 60 度、3.0 の縦横比は 1 です。`mm-aspect-2.1`・`mm-aspect-3.0` は mm 単位のレビュー文書から 16:9・4:3 の透視・平行投影カメラと切断面（`ClippingPlanes`）を出力し、平行投影の幅（16,000 mm・12,000 mm）が縦の尺度（`ViewToWorldScale = 9 m`）へ換算されること、3.0 で `AspectRatio` が保たれ、2.1 で `bcf.aspect-ratio.dropped`（`reason: "bcf-2.1"`）が報告されることを確かめます。元の 5 ファイルと外部実装による再保存の 5 ファイル、延べ 40 指摘を照らします。
 
 ## 外部ツール
 
@@ -45,15 +47,15 @@ Windows は CLI を `target/debug/zumen.exe` に替えます。ツールとキ�
 
 ## 比べ方と記録
 
-外部実装の直接の読み取りと再保存後の読み取りを、固定期待値に照らします。指摘・コメント・視点の GUID と参照、題・説明・状態・作者・日時・本文、カメラの全座標と尺度、選択する IFC の GlobalId、可視性、画像の SHA-256 を比べます。GUID で順序をそろえますが、重複は消しません。座標では同じ値の整数と実数を許し、真偽値による数値の代用と非有限の値は拒否します。
+外部実装の直接の読み取りと再保存後の読み取りを、固定期待値に照らします。指摘・コメント・視点の GUID と参照、題・説明・状態・作者・日時・本文、カメラの全座標と尺度・縦横比、切断面（`ClippingPlanes`）、選択する IFC の GlobalId、可視性、画像の SHA-256 を比べます。GUID で順序をそろえますが、重複は消しません。座標では同じ値の整数と実数を許し、真偽値による数値の代用と非有限の値は拒否します。
 
-再保存した 3 ファイルをコアでも読み、同じ値と診断 0 件を確かめます。Review の対象の ID・名前・形式・ハッシュは編集前の読み取りから変わらないことを別に検査します。これは参照の保持の検査であり、ハッシュの定義の独立した照合ではありません。Review に画像と縦横比はないため、それらは外部実装の観測で比べます。
+再保存した 5 ファイルをコアでも読み、同じ値（`mm-aspect-*` は `unit: "millimeter"` を指定して mm 復元）と診断 0 件を確かめます。Review の対象の ID・名前・形式・ハッシュは編集前の読み取りから変わらないことを別に検査します。これは参照の保持の検査であり、ハッシュの定義の独立した照合ではありません。Review に画像はないため、画像は外部実装の観測で比べます。
 
-2 つの新規出力は同じ要求を 2 回呼び、出力バイト列と診断の一致を検査します。合成入力の ZIP は時刻と作成 OS の識別値を固定します。外部実装の ZIP の時刻や列挙順はこの一致の対象にしません。`test_check.py` の 28 テストは、保存した実測値の改変 336 件、正常な列挙順の変更、既存の出力と Git 内への出力の拒否、SDK 10 系の選択と不在の拒否を含みます。
+4 つの新規出力は同じ要求を 2 回呼び、出力バイト列と診断の一致を検査します。合成入力の ZIP は時刻と作成 OS の識別値を固定します。外部実装の ZIP の時刻や列挙順はこの一致の対象にしません。`test_check.py` の 29 テストは、保存した実測値の改変、正常な列挙順の変更、既存の出力と Git 内への出力の拒否、SDK 10 系の選択と不在の拒否を含みます。
 
 `results.json` は完了状態、比較結果、入力・CLI・検査器・成果物の SHA-256 とチェックアウトのコミットを記録します。CLI のビルド元はコミットの記録だけでは証明できないので、同じチェックアウトで上記のビルドを実行してください。`tools.json` はパッケージと DLL のハッシュ、SDK とランタイム、Regex の出所を記録します。`api.json`、各ケースの期待値・外部観測・コア応答・差、`test-results.json` も保存します。例外の本文・スタック・端末の道筋は写しません。
 
-2026-11-16 に Windows x64・Python 3.13.17・.NET SDK 10.0.404／ランタイム 10.0.15 で、3 ケースと 28 テストが通りました。Linux の結果は CI の実行記録で確認します。
+2026-11-28 に Windows x64・Python 3.14.8・.NET SDK 10.0.404／ランタイム 10.0.15 で、5 ケースと 29 テストが通りました（#522・#949）。Linux の結果は CI の実行記録で確認します。
 
 ## 範囲の限界と公開サンプルの調査
 
@@ -67,11 +69,11 @@ python -I xtask/verify/bcf/test_read_external.py
 
 `external/Program.cs` の `generate` サブコマンドで Smino.Bcf.Toolkit 3.2.0 に BCF 2.1・3.0 を新規生成させ、以下 14 ケースを照合します。
 
-- 公開 Apache-2.0 BCF 2.1・3.0（`super21`・`super30`）: `bcf_read` の全項目（独自 `status_label`・優先度・ラベル・担当・期限・変更履歴・関連・コメント・カメラ・選択・可視性例外・色・切断面）が Smino.Bcf.Toolkit 3.2.0 と一致。公開サンプル内の存在しない参照（コメントの視点 GUID・関連トピック GUID）は `zumen-review` 再読時に `review.reference.missing` で検知され、参照整合後に題を編集して `bcf_write` すると `DocumentReference`/`DocumentReferences`・`documents/ref_document.png`・`documents.xml`・`extensions.xml`・`project.bcfp`・`BimSnippet` を保持して Smino.Bcf.Toolkit で再読できる。
-- Smino.Bcf.Toolkit 新規生成 BCF 2.1・3.0: 切断面（`ClippingPlanes`）・6 桁および 8 桁 ARGB 色（`Coloring`）・可視性例外（`DefaultVisibility=false/true` + `Exceptions`）・`IfcGuid` のない `Component` の除外・文書参照（2.1 `DocumentReference` / 3.0 `DocumentReferences`）・独自 `TopicStatus`・日本語の題/コメント/ラベルを `bcf_read` で照合し完全一致。
+- 公開 Apache-2.0 BCF 2.1・3.0（`super21`・`super30`）: `bcf_read` の全項目（独自 `status_label`・優先度・ラベル・担当・期限・変更履歴・関連・コメント・カメラ・選択・可視性例外・色・切断面）が Smino.Bcf.Toolkit 3.2.0 と一致。`super30` に含まれる `<AspectRatio>0</AspectRatio>` は `bcf.aspect-ratio.dropped`（`reason: "non-positive"`）として報告し推測しない。公開サンプル内の存在しない参照（コメントの視点 GUID・関連トピック GUID）は `zumen-review` 再読時に `review.reference.missing` で検知され、参照整合後に題を編集して `bcf_write` すると `DocumentReference`・`DocumentReferences`・`documents/ref_document.png`・`documents.xml`・`extensions.xml`・`project.bcfp`・`BimSnippet` を保持して Smino.Bcf.Toolkit で再読できる。
+- Smino.Bcf.Toolkit 新規生成 BCF 2.1・3.0: 切断面（`ClippingPlanes`）・6 桁および 8 桁 ARGB 色（`Coloring`）・可視性例外（`DefaultVisibility=false/true` + `Exceptions`）・`IfcGuid` のない `Component` の除外・文書参照（2.1 `DocumentReference`・3.0 `DocumentReferences`）・独自 `TopicStatus`・日本語の題・コメント・ラベルを `bcf_read` で照合し完全一致。
 - 未知 XML 注入（2.1・3.0）: `Markup`/`Topic`/`VisualizationInfo` に未知の要素と属性を追加しても `bcf_read` は診断 0 件で一致し、題の編集書き戻し後も未知 XML・文書参照・`BimSnippet`・`Stage` が保持され Smino.Bcf.Toolkit で再読できる。
-- 文字コード変種（2.1・3.0 × UTF-8 BOM / UTF-16LE BOM / UTF-16BE BOM / Shift_JIS の 8 ケース）: すべて `bcf_read` で日本語を含め UTF-8 と完全一致（診断 0 件）。未変更の `bcf_write` は原本保持で成功し、題を編集したときの `bcf_write` は UTF-8 BOM のみ成功、UTF-16LE・UTF-16BE・Shift_JIS は `bcf.encoding.unsupported` で拒否される。
+- 文字コード変種（2.1・3.0 × UTF-8 BOM・UTF-16LE BOM・UTF-16BE BOM・Shift_JIS の 8 ケース）: すべて `bcf_read` で日本語を含め UTF-8 と完全一致（診断 0 件）。未変更の `bcf_write` は原本保持で成功し、題を編集したときの `bcf_write` は UTF-8 BOM のみ成功、UTF-16LE・UTF-16BE・Shift_JIS は `bcf.encoding.unsupported` で拒否される。
 
-2026-11-28 に Windows x64・.NET SDK 10.0.404／ランタイム 10.0.15・Smino.Bcf.Toolkit 3.2.0 で全 14 ケースと `test_read_external.py` 5 テストが通りました。BIM 製品 GUI での表示・製品から書き出した BCF の再読、ネイティブと wasm の一致は未確認です。
+2026-11-28 に Windows x64・.NET SDK 10.0.404／ランタイム 10.0.15・Smino.Bcf.Toolkit 3.2.0 で全 14 ケースと `test_read_external.py` 6 テストが通りました。BIM 製品 GUI での表示・製品から書き出した BCF の再読は未確認です。
 
 2026-11-16 に [buildingSMART/BCF-XML の release_3_0](https://github.com/buildingSMART/BCF-XML/tree/release_3_0) を調べ、根の LICENSE は CC BY-ND 4.0 でした（Git blob `f7f7427d769f961c0b9b83f0bd855261a05d06f0`）。個々の例の別の許諾は未確認のため、buildingSMART の例・XSD・生成物は同梱していません。外部実装の使い方は [BcfToolkit の README](https://github.com/bimspot/bcf-toolkit/blob/develop/README.md) と NuGet の公開 API の説明を参照しました。

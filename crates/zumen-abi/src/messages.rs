@@ -21139,6 +21139,8 @@ pub struct BcfReadRequest {
     pub target: String,
     /// 指摘の状態と BCF の TopicStatus の文字列の対応の表。書かなければ Open・Resolved・Closed。読むとき、表にない文字列は open にし、元の文字列を status_label に残す
     pub statuses: Option<Vec<BcfStatus>>,
+    /// 出力するレビュー文書の 3D の場所（カメラの位置・幅と切断面の点）の長さの単位。省略時はメートル（従来互換、カメラの unit は省く）。millimeter・centimeter・meter・inch・foot を指定すると BCF のメートルから換算し、カメラの unit に記録する。unknown は推測せず bcf.unit.unsupported で失敗する。マイナーバージョン 122 から
+    pub unit: Option<Unit>,
 }
 
 impl BcfReadRequest {
@@ -21150,12 +21152,14 @@ impl BcfReadRequest {
         let target = object.required("target", json::string)?;
         let statuses =
             object.optional("statuses", |value| json::array(value, BcfStatus::from_json))?;
+        let unit = object.optional("unit", Unit::from_json)?;
         Ok(Self {
             request_common,
             doc,
             input,
             target,
             statuses,
+            unit,
         })
     }
 
@@ -21172,6 +21176,10 @@ impl BcfReadRequest {
         if let Some(value) = &self.statuses {
             out.key("statuses");
             out.array(value, |out, item| item.to_json(out));
+        }
+        if let Some(value) = &self.unit {
+            out.key("unit");
+            value.to_json(out);
         }
     }
 }
@@ -21343,6 +21351,8 @@ pub struct BcfWriteRequest {
     pub date: Option<String>,
     /// 書く BCF のバージョン。2.1 か 3.0。書かなければ、original のバージョンか 3.0。original と違うバージョンでは書かず、bcf.conversion.unsupported で失敗する。ほかの値は call.value.invalid。マイナーバージョン 61 から
     pub version: Option<String>,
+    /// レビュー文書の 3D の場所（カメラの位置・幅と切断面の点）の長さの単位。省略時はカメラの unit を使い、それもなければメートル（従来互換）。millimeter・centimeter・meter・inch・foot を BCF のメートルへ換算して書く。unknown またはカメラの unit との食い違いは推測せず bcf.unit.unsupported で失敗する。マイナーバージョン 122 から
+    pub unit: Option<Unit>,
 }
 
 impl BcfWriteRequest {
@@ -21358,6 +21368,7 @@ impl BcfWriteRequest {
         let author = object.optional("author", json::string)?;
         let date = object.optional("date", json::string)?;
         let version = object.optional("version", json::string)?;
+        let unit = object.optional("unit", Unit::from_json)?;
         Ok(Self {
             request_common,
             review,
@@ -21368,6 +21379,7 @@ impl BcfWriteRequest {
             author,
             date,
             version,
+            unit,
         })
     }
 
@@ -21402,6 +21414,10 @@ impl BcfWriteRequest {
         if let Some(value) = &self.version {
             out.key("version");
             out.string(value);
+        }
+        if let Some(value) = &self.unit {
+            out.key("unit");
+            value.to_json(out);
         }
     }
 }

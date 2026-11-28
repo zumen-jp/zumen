@@ -1,16 +1,17 @@
 //! レビューの文書を bcfzip に書く
 
 use zumen_base::{Diagnostic, Kind, codes};
-use zumen_review::{Camera, Comment, Location, Place, Projection, Reference, Review, Topic};
+use zumen_review::{
+    Clip, Comment, LengthUnit, Location, Place, Projection, Reference, Review, Topic,
+};
 use zumen_sdk::{Cx, Error};
 use zumen_xml::Element;
 
 use crate::read::{self, guid};
 use crate::xml::{Writer, Xml};
-use crate::{Bcf, Edition, Folder, Options};
+use crate::{Bcf, Edition, Folder, Options, from_meters, to_meters, unit_unsupported};
 
-/// 書いた viewpoint のアスペクト比。レビューの文書はカメラの縦横の比を持たないので、BCF 2.1 のリーダーの
-/// 既定と同じ 1 にする
+/// 縦横比が未指定のカメラを BCF 3.0 へ書くときの既定値（BCF 2.1 のリーダーの既定と同じ 1）
 const ASPECT_RATIO: f64 = 1.0;
 
 fn work(cx: &mut Cx) -> Result<(), Error> {
@@ -50,6 +51,9 @@ pub fn write(
         );
         return Err(Error::Invalid);
     }
+    if options.unit == Some(LengthUnit::Unknown) {
+        return Err(unit_unsupported(cx, "unknown"));
+    }
     for markup in &review.markups {
         cx.report(Diagnostic::new(codes::BCF_MARKUP_UNSUPPORTED).with("id", markup.id.as_str()));
     }
@@ -75,7 +79,7 @@ pub fn write(
     for topic in &review.topics {
         work(cx)?;
         let id = bcf_guid(&topic.id);
-        let written = writable(topic, &id, options, cx);
+        let prepared = writable(topic, &id, edition, options, cx)?;
         let folder = match original {
             // フォルダーの名前は topic の Guid
             Some(bcf) => bcf.topics.iter().find(|f| guid(&f.name) == id),
@@ -88,13 +92,15 @@ pub fn write(
                 &options.target,
                 &options.statuses,
                 None,
+                None,
+                false,
                 cx,
             )?),
             None => None,
         };
         entries.push((format!("{id}/"), Vec::new()));
         if let (Some(folder), Some(before)) = (folder, &before)
-            && *before == written
+            && topic_unchanged(before, &prepared)
         {
             entries.push((format!("{id}/markup.bcf"), folder.markup.clone()));
             for (name, data) in &folder.files {
@@ -102,7 +108,7 @@ pub fn write(
             }
             continue;
         }
-        let files = markup(&written, folder, edition, options, cx)?;
+        let files = markup(&prepared, before.as_ref(), folder, edition, options, cx)?;
         for (name, data) in files {
             entries.push((format!("{id}/{name}"), data));
         }
@@ -158,9 +164,186 @@ fn is_ifc_guid(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'$')
 }
 
+/// BCF XML（メートル）に書くための検証済みカメラ
+struct BcfCamera {
+    projection: BcfProjection,
+    position: [f64; 3],
+    direction: [f64; 3],
+    up: [f64; 3],
+    aspect_ratio: f64,
+}
+
+enum BcfProjection {
+    Perspective(f64),
+    /// 縦の尺度（`ViewToWorldScale`、メートル）
+    Orthographic(f64),
+}
+
+/// 場所ごとの換算情報と BCF メートル座標
+struct PreparedLocation {
+    /// 元の BCF（メートル）との差分比較に使う単位
+    review_unit: Option<LengthUnit>,
+    camera: BcfCamera,
+    clips: Vec<Clip>,
+}
+
+struct PreparedTopic {
+    topic: Topic,
+    locations: Vec<PreparedLocation>,
+}
+
+fn camera_invalid(cx: &mut Cx, topic: &str, location: &str, field: &str) -> Error {
+    cx.report(
+        Diagnostic::new(codes::BCF_CAMERA_INVALID)
+            .with("topic", topic)
+            .with("location", location)
+            .with("field", field),
+    );
+    Error::Invalid
+}
+
+fn is_finite_point(v: [f64; 3]) -> bool {
+    v.iter().all(|x| x.is_finite())
+}
+
+fn is_nonzero_finite(v: [f64; 3]) -> bool {
+    is_finite_point(v) && v.iter().any(|&x| x != 0.0)
+}
+
+/// 方向と上方向が平行でないことを、大きな座標や小さな座標でも桁あふれせずに確かめる（`sin(θ) > 1e-9`）
+fn is_not_parallel(d: [f64; 3], u: [f64; 3]) -> bool {
+    let unit_box = |v: [f64; 3]| -> Option<[f64; 3]> {
+        let max = v[0].abs().max(v[1].abs()).max(v[2].abs());
+        if !(max > 0.0 && max.is_finite()) {
+            return None;
+        }
+        Some([v[0] / max, v[1] / max, v[2] / max])
+    };
+    let (Some(a), Some(b)) = (unit_box(d), unit_box(u)) else {
+        return false;
+    };
+    let c = [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ];
+    let dot = |p: [f64; 3], q: [f64; 3]| p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+    dot(c, c) > 1e-18 * dot(a, a) * dot(b, b)
+}
+
+fn point_to_meters(point: [f64; 3], unit: LengthUnit, cx: &mut Cx) -> Result<[f64; 3], Error> {
+    let mut out = [0.0; 3];
+    for (slot, value) in out.iter_mut().zip(point) {
+        *slot = to_meters(value, unit).ok_or_else(|| unit_unsupported(cx, "overflow"))?;
+    }
+    Ok(out)
+}
+
+fn place_unchanged(
+    before_meters: &Place,
+    written: &Place,
+    review_unit: Option<LengthUnit>,
+) -> bool {
+    let Some(unit) = review_unit else {
+        return before_meters == written;
+    };
+    let (
+        Place::Space {
+            camera: Some(old_cam),
+            selected: old_sel,
+            visible: old_vis,
+            exceptions: old_exc,
+            colored: old_col,
+            clips: old_clips,
+        },
+        Place::Space {
+            camera: Some(new_cam),
+            selected: new_sel,
+            visible: new_vis,
+            exceptions: new_exc,
+            colored: new_col,
+            clips: new_clips,
+        },
+    ) = (before_meters, written)
+    else {
+        return before_meters == written;
+    };
+    if old_sel != new_sel
+        || old_vis != new_vis
+        || old_exc != new_exc
+        || old_col != new_col
+        || old_clips.len() != new_clips.len()
+        || old_cam.direction != new_cam.direction
+        || old_cam.up != new_cam.up
+        || old_cam.aspect_ratio != new_cam.aspect_ratio
+    {
+        return false;
+    }
+    let convert_point = |p: [f64; 3]| -> Option<[f64; 3]> {
+        Some([
+            from_meters(p[0], unit)?,
+            from_meters(p[1], unit)?,
+            from_meters(p[2], unit)?,
+        ])
+    };
+    if convert_point(old_cam.position) != Some(new_cam.position) {
+        return false;
+    }
+    let proj_equal = match (old_cam.projection, new_cam.projection) {
+        (Projection::Perspective(a), Projection::Perspective(b)) => a == b,
+        (Projection::Orthographic(a_m), Projection::Orthographic(b)) => {
+            from_meters(a_m, unit) == Some(b)
+        }
+        _ => false,
+    };
+    if !proj_equal {
+        return false;
+    }
+    old_clips
+        .iter()
+        .zip(new_clips)
+        .all(|(o, n)| convert_point(o.point) == Some(n.point) && o.normal == n.normal)
+}
+
+fn topic_unchanged(before: &Topic, prepared: &PreparedTopic) -> bool {
+    let written = &prepared.topic;
+    before.id == written.id
+        && before.title == written.title
+        && before.description == written.description
+        && before.status == written.status
+        && before.status_label == written.status_label
+        && before.kind == written.kind
+        && before.priority == written.priority
+        && before.labels == written.labels
+        && before.assignee == written.assignee
+        && before.due == written.due
+        && before.author == written.author
+        && before.created == written.created
+        && before.modified_by == written.modified_by
+        && before.modified == written.modified
+        && before.related == written.related
+        && before.comments == written.comments
+        && before.locations.len() == written.locations.len()
+        && before
+            .locations
+            .iter()
+            .zip(written.locations.iter().zip(&prepared.locations))
+            .all(|(o, (n, prep))| {
+                o.id == n.id
+                    && o.target == n.target
+                    && place_unchanged(&o.place, &n.place, prep.review_unit)
+            })
+}
+
 /// 書ける形にした指摘。BCF に書けない場所と参照を除き、ID を Guid にし、ハッシュ・移した状態・出所を除く。
 /// 元の topic を写したものと比べる
-fn writable(topic: &Topic, id: &str, options: &Options, cx: &mut Cx) -> Topic {
+fn writable(
+    topic: &Topic,
+    id: &str,
+    edition: Edition,
+    options: &Options,
+    cx: &mut Cx,
+) -> Result<PreparedTopic, Error> {
     if topic.origin.is_some() {
         cx.report(Diagnostic::new(codes::BCF_ORIGIN_DROPPED).with("topic", id));
     }
@@ -184,6 +367,7 @@ fn writable(topic: &Topic, id: &str, options: &Options, cx: &mut Cx) -> Topic {
             .collect()
     };
     let mut locations = Vec::new();
+    let mut prepared_locations = Vec::new();
     for location in &topic.locations {
         let reason = match &location.place {
             Place::Plane { .. } => Some("plane"),
@@ -201,7 +385,7 @@ fn writable(topic: &Topic, id: &str, options: &Options, cx: &mut Cx) -> Topic {
             continue;
         }
         let Place::Space {
-            camera,
+            camera: Some(cam),
             selected,
             visible,
             exceptions,
@@ -211,8 +395,73 @@ fn writable(topic: &Topic, id: &str, options: &Options, cx: &mut Cx) -> Topic {
         else {
             continue;
         };
+        let (effective_unit, review_unit) = match (options.unit, cam.unit) {
+            (Some(LengthUnit::Unknown), _) | (_, Some(LengthUnit::Unknown)) => {
+                return Err(unit_unsupported(cx, "unknown"));
+            }
+            (Some(a), Some(b)) if a != b => {
+                return Err(unit_unsupported(cx, "mismatch"));
+            }
+            (Some(u), _) | (_, Some(u)) => (u, Some(u)),
+            (None, None) => (LengthUnit::Meter, None),
+        };
+        if !is_finite_point(cam.position) {
+            return Err(camera_invalid(cx, id, &location.id, "position"));
+        }
+        if !is_nonzero_finite(cam.direction) {
+            return Err(camera_invalid(cx, id, &location.id, "direction"));
+        }
+        if !is_nonzero_finite(cam.up) || !is_not_parallel(cam.direction, cam.up) {
+            return Err(camera_invalid(cx, id, &location.id, "up"));
+        }
+        if let Some(ratio) = cam.aspect_ratio
+            && !(ratio.is_finite() && ratio > 0.0)
+        {
+            return Err(camera_invalid(cx, id, &location.id, "aspect_ratio"));
+        }
+        let aspect_ratio = cam.aspect_ratio.unwrap_or(ASPECT_RATIO);
+        let bcf_projection = match cam.projection {
+            Projection::Perspective(fov) => {
+                if !(fov.is_finite() && fov > 0.0 && fov < 180.0) {
+                    return Err(camera_invalid(cx, id, &location.id, "field_of_view"));
+                }
+                BcfProjection::Perspective(fov)
+            }
+            Projection::Orthographic(width) => {
+                if !(width.is_finite() && width > 0.0) {
+                    return Err(camera_invalid(cx, id, &location.id, "width"));
+                }
+                let width_m = to_meters(width, effective_unit)
+                    .ok_or_else(|| unit_unsupported(cx, "overflow"))?;
+                // BCF の ViewToWorldScale は縦の尺度（m）。横の幅と縦横比から求める
+                let scale_m = width_m / aspect_ratio;
+                if !(scale_m.is_finite() && scale_m > 0.0) {
+                    return Err(unit_unsupported(cx, "overflow"));
+                }
+                BcfProjection::Orthographic(scale_m)
+            }
+        };
+        let bcf_position = point_to_meters(cam.position, effective_unit, cx)?;
+        let mut bcf_clips = Vec::with_capacity(clips.len());
+        for clip in clips {
+            if !is_finite_point(clip.point) || !is_nonzero_finite(clip.normal) {
+                return Err(camera_invalid(cx, id, &location.id, "clips"));
+            }
+            bcf_clips.push(Clip {
+                point: point_to_meters(clip.point, effective_unit, cx)?,
+                normal: clip.normal,
+            });
+        }
+        if edition == Edition::V2_1 && cam.aspect_ratio.is_some() {
+            cx.report(
+                Diagnostic::new(codes::BCF_ASPECT_RATIO_DROPPED)
+                    .with("topic", id)
+                    .with("location", location.id.as_str())
+                    .with("reason", "bcf-2.1"),
+            );
+        }
         let place = Place::Space {
-            camera: camera.clone(),
+            camera: Some(cam.clone()),
             selected: refs(selected, cx),
             visible: *visible,
             exceptions: refs(exceptions, cx),
@@ -233,6 +482,17 @@ fn writable(topic: &Topic, id: &str, options: &Options, cx: &mut Cx) -> Topic {
             carried: None,
             extra: Vec::new(),
         });
+        prepared_locations.push(PreparedLocation {
+            review_unit,
+            camera: BcfCamera {
+                projection: bcf_projection,
+                position: bcf_position,
+                direction: cam.direction,
+                up: cam.up,
+                aspect_ratio,
+            },
+            clips: bcf_clips,
+        });
     }
     let comments = topic
         .comments
@@ -250,27 +510,30 @@ fn writable(topic: &Topic, id: &str, options: &Options, cx: &mut Cx) -> Topic {
             extra: Vec::new(),
         })
         .collect();
-    Topic {
-        id: id.to_string(),
-        title: topic.title.clone(),
-        description: topic.description.clone(),
-        status: topic.status,
-        status_label: topic.status_label.clone(),
-        kind: topic.kind.clone(),
-        priority: topic.priority.clone(),
-        labels: topic.labels.clone(),
-        assignee: topic.assignee.clone(),
-        due: topic.due.clone(),
-        author: topic.author.clone(),
-        created: topic.created.clone(),
-        modified_by: topic.modified_by.clone(),
-        modified: topic.modified.clone(),
-        related: topic.related.iter().map(|r| bcf_guid(r)).collect(),
-        comments,
-        locations,
-        origin: None,
-        extra: Vec::new(),
-    }
+    Ok(PreparedTopic {
+        topic: Topic {
+            id: id.to_string(),
+            title: topic.title.clone(),
+            description: topic.description.clone(),
+            status: topic.status,
+            status_label: topic.status_label.clone(),
+            kind: topic.kind.clone(),
+            priority: topic.priority.clone(),
+            labels: topic.labels.clone(),
+            assignee: topic.assignee.clone(),
+            due: topic.due.clone(),
+            author: topic.author.clone(),
+            created: topic.created.clone(),
+            modified_by: topic.modified_by.clone(),
+            modified: topic.modified.clone(),
+            related: topic.related.iter().map(|r| bcf_guid(r)).collect(),
+            comments,
+            locations,
+            origin: None,
+            extra: Vec::new(),
+        },
+        locations: prepared_locations,
+    })
 }
 
 /// 値か、なければ `options` の値。どちらもなければ `bcf.value.missing` で失敗する
@@ -416,12 +679,14 @@ impl<'d> Kept<'d> {
 
 /// 指摘の markup.bcf と viewpoint を書く。フォルダーの中の名前とデータ
 fn markup(
-    topic: &Topic,
+    prepared: &PreparedTopic,
+    before_topic: Option<&Topic>,
     folder: Option<&Folder>,
     edition: Edition,
     options: &Options,
     cx: &mut Cx,
 ) -> Result<Vec<(String, Vec<u8>)>, Error> {
+    let topic = &prepared.topic;
     let id = topic.id.as_str();
     if topic.title.trim().is_empty() {
         cx.report(
@@ -579,19 +844,9 @@ fn markup(
         }
         Edition::V3_0 => {}
     }
-    let (before, before_comments) = match folder {
-        Some(folder) => {
-            let read = read::topic(
-                folder,
-                edition,
-                &options.target,
-                &options.statuses,
-                None,
-                cx,
-            )?;
-            (read.locations, read.comments)
-        }
-        None => (Vec::new(), Vec::new()),
+    let (before, before_comments): (&[Location], &[Comment]) = match before_topic {
+        Some(read) => (&read.locations, &read.comments),
+        None => (&[], &[]),
     };
     // 元の viewpoint のうち、変えていないものはファイルごと保つ
     let mut dropped = Vec::new();
@@ -600,8 +855,12 @@ fn markup(
             let guid = x.attribute(point, b"Guid").map(|g| read::guid(&g));
             let unchanged = guid.as_ref().is_some_and(|g| {
                 let old = before.iter().find(|l| l.id == *g);
-                let new = topic.locations.iter().find(|l| l.id == *g);
-                matches!((old, new), (Some(o), Some(n)) if o.place == n.place)
+                let new = topic
+                    .locations
+                    .iter()
+                    .zip(&prepared.locations)
+                    .find(|(l, _)| l.id == *g);
+                matches!((old, new), (Some(o), Some((n, prep))) if place_unchanged(&o.place, &n.place, prep.review_unit))
             });
             if !unchanged {
                 dropped.extend(x.child_text(point, b"Viewpoint"));
@@ -610,10 +869,10 @@ fn markup(
         }
     }
     let written = Written {
-        topic,
+        prepared,
         kept: &kept,
-        before: &before,
-        before_comments: &before_comments,
+        before,
+        before_comments,
         options,
     };
     match edition {
@@ -659,7 +918,7 @@ fn markup(
 
 /// 指摘のコメントと viewpoint を書くツール
 struct Written<'a, 'd> {
-    topic: &'a Topic,
+    prepared: &'a PreparedTopic,
     kept: &'a Kept<'d>,
     /// 元の topic を写したときの場所とコメント
     before: &'a [Location],
@@ -670,8 +929,9 @@ struct Written<'a, 'd> {
 impl Written<'_, '_> {
     /// コメントの要素。変えていないコメントは、元の要素のまま書く
     fn comments(&self, out: &mut Writer, cx: &mut Cx) -> Result<(), Error> {
-        let id = self.topic.id.as_str();
-        for comment in &self.topic.comments {
+        let topic = &self.prepared.topic;
+        let id = topic.id.as_str();
+        for comment in &topic.comments {
             work(cx)?;
             if let Some(raw) = unchanged_comment(self.kept, self.before_comments, comment) {
                 out.raw(raw);
@@ -716,11 +976,19 @@ impl Written<'_, '_> {
         files: &mut Vec<(String, Vec<u8>)>,
         cx: &mut Cx,
     ) -> Result<(), Error> {
-        for location in &self.topic.locations {
+        for (location, prepared) in self
+            .prepared
+            .topic
+            .locations
+            .iter()
+            .zip(&self.prepared.locations)
+        {
             work(cx)?;
             let old = self.before.iter().find(|l| l.id == location.id);
             let raw = match old {
-                Some(o) if o.place == location.place => self.kept.viewpoint(&location.id),
+                Some(o) if place_unchanged(&o.place, &location.place, prepared.review_unit) => {
+                    self.kept.viewpoint(&location.id)
+                }
                 _ => None,
             };
             match raw {
@@ -730,7 +998,7 @@ impl Written<'_, '_> {
                     out.open(name, &[("Guid", &location.id)], &[]);
                     out.text("Viewpoint", &file);
                     out.close(name);
-                    files.push((file, visinfo(location, self.kept.edition)));
+                    files.push((file, visinfo(location, prepared, self.kept.edition)));
                 }
             }
         }
@@ -766,16 +1034,15 @@ fn components(out: &mut Writer, name: &str, list: &[Reference]) {
 }
 
 /// 3D の場所の viewpoint。2.1 は色の部品を包まず、カメラに縦横比を書かない
-fn visinfo(location: &Location, edition: Edition) -> Vec<u8> {
+fn visinfo(location: &Location, prepared: &PreparedLocation, edition: Edition) -> Vec<u8> {
     let mut out = Writer::new();
     out.open("VisualizationInfo", &[("Guid", &location.id)], &[]);
     if let Place::Space {
-        camera,
         selected,
         visible,
         exceptions,
         colored,
-        clips,
+        ..
     } = &location.place
     {
         if !selected.is_empty()
@@ -818,33 +1085,32 @@ fn visinfo(location: &Location, edition: Edition) -> Vec<u8> {
             }
             out.close("Components");
         }
-        if let Some(Camera {
+        let BcfCamera {
             projection,
             position,
             direction,
             up,
-        }) = camera
-        {
-            let name = match projection {
-                Projection::Perspective(_) => "PerspectiveCamera",
-                Projection::Orthographic(_) => "OrthogonalCamera",
-            };
-            out.open(name, &[], &[]);
-            point(&mut out, "CameraViewPoint", *position);
-            point(&mut out, "CameraDirection", *direction);
-            point(&mut out, "CameraUpVector", *up);
-            match projection {
-                Projection::Perspective(angle) => out.number("FieldOfView", *angle),
-                Projection::Orthographic(scale) => out.number("ViewToWorldScale", *scale),
-            }
-            if edition == Edition::V3_0 {
-                out.number("AspectRatio", ASPECT_RATIO);
-            }
-            out.close(name);
+            aspect_ratio,
+        } = &prepared.camera;
+        let name = match projection {
+            BcfProjection::Perspective(_) => "PerspectiveCamera",
+            BcfProjection::Orthographic(_) => "OrthogonalCamera",
+        };
+        out.open(name, &[], &[]);
+        point(&mut out, "CameraViewPoint", *position);
+        point(&mut out, "CameraDirection", *direction);
+        point(&mut out, "CameraUpVector", *up);
+        match projection {
+            BcfProjection::Perspective(angle) => out.number("FieldOfView", *angle),
+            BcfProjection::Orthographic(scale) => out.number("ViewToWorldScale", *scale),
         }
-        if !clips.is_empty() {
+        if edition == Edition::V3_0 {
+            out.number("AspectRatio", *aspect_ratio);
+        }
+        out.close(name);
+        if !prepared.clips.is_empty() {
             out.open("ClippingPlanes", &[], &[]);
-            for clip in clips {
+            for clip in &prepared.clips {
                 out.open("ClippingPlane", &[], &[]);
                 point(&mut out, "Location", clip.point);
                 point(&mut out, "Direction", clip.normal);

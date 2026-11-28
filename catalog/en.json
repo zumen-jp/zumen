@@ -4,6 +4,8 @@
   "package": "0.4.0",
   "number": { "group_separator": ",", "decimal_separator": "." },
   "codes": {
+    "bcf.aspect-ratio.dropped": "Dropped the camera aspect ratio for location \"{location}\" of topic \"{topic}\" ({reason}).",
+    "bcf.camera.invalid": "Could not write location \"{location}\" of topic \"{topic}\" to BCF because {field} is invalid.",
     "bcf.conversion.unsupported": "The original bcfzip is BCF {original}, so it cannot be written back as BCF {version}.",
     "bcf.element.unsupported": "The element \"{id}\" of topic \"{topic}\" has no GlobalId and was left out of the BCF references.",
     "bcf.encoding.unsupported": "Writing topic {topic} was stopped because its original XML uses {encoding} and cannot be changed while preserving unknown elements and attributes.",
@@ -12,6 +14,7 @@
     "bcf.markup.unsupported": "The markup \"{id}\" cannot be expressed in BCF and was not written.",
     "bcf.origin.dropped": "The check origin of topic \"{topic}\" cannot be written to BCF and was dropped.",
     "bcf.size.unsupported": "The bcfzip is too large to write (ZIP64 is not written).",
+    "bcf.unit.unsupported": "Stopped because the length unit could not be converted with BCF meters ({reason}).",
     "bcf.value.assumed": "Topic \"{topic}\" has no {field}, so the given default was written.",
     "bcf.value.missing": "Topic \"{topic}\" has no {field}, which BCF requires.",
     "bcf.version.unsupported": "BCF version \"{version}\" is not supported. Only 2.1 and 3.0 can be read.",

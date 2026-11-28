@@ -185,12 +185,68 @@ pub enum Place {
     },
 }
 
+/// 3D の場所（カメラの位置・幅と切断面の点）の長さの単位
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LengthUnit {
+    /// ミリメートル（0.001 m）
+    Millimeter,
+    /// センチメートル（0.01 m）
+    Centimeter,
+    /// メートル（1 m）
+    Meter,
+    /// 国際インチ（0.0254 m）
+    Inch,
+    /// 国際フィート（0.3048 m）
+    Foot,
+    /// 不明（換算できない）
+    Unknown,
+}
+
+impl LengthUnit {
+    /// 文書に書く名前（`schema/messages.json` の `unit` に合わせる）
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Millimeter => "millimeter",
+            Self::Centimeter => "centimeter",
+            Self::Meter => "meter",
+            Self::Inch => "inch",
+            Self::Foot => "foot",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    /// 名前から単位を引く。知らない名前は `None`
+    pub fn from_name(text: &str) -> Option<Self> {
+        match text {
+            "millimeter" => Some(Self::Millimeter),
+            "centimeter" => Some(Self::Centimeter),
+            "meter" => Some(Self::Meter),
+            "inch" => Some(Self::Inch),
+            "foot" => Some(Self::Foot),
+            "unknown" => Some(Self::Unknown),
+            _ => None,
+        }
+    }
+
+    /// 1 単位の長さ（メートル）。`Unknown` は `None`
+    pub fn meters(self) -> Option<f64> {
+        match self {
+            Self::Millimeter => Some(0.001),
+            Self::Centimeter => Some(0.01),
+            Self::Meter => Some(1.0),
+            Self::Inch => Some(0.0254),
+            Self::Foot => Some(0.3048),
+            Self::Unknown => None,
+        }
+    }
+}
+
 /// カメラの投影
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Projection {
-    /// 透視。視野角（度）
+    /// 透視。縦の視野角（度、0 より大きく 180 未満）
     Perspective(f64),
-    /// 平行。見える幅
+    /// 平行。見える横の幅（正の有限値。縦横比が未指定なら縦の尺度と同じ 1:1 互換）
     Orthographic(f64),
 }
 
@@ -205,6 +261,10 @@ pub struct Camera {
     pub direction: [f64; 3],
     /// 上の向き
     pub up: [f64; 3],
+    /// 縦横比（幅 / 高さ、正の有限値）。省略時は未指定（従来の 1:1 互換）
+    pub aspect_ratio: Option<f64>,
+    /// 3D の場所（カメラの位置・幅と切断面の点）の長さの単位。省略時は未指定（従来の m 互換）
+    pub unit: Option<LengthUnit>,
 }
 
 /// 色を変えた要素

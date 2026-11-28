@@ -5,6 +5,36 @@
 
 use crate::code::{Code, Fidelity, Param, ParamType, Severity};
 
+/// BCF でカメラの縦横比を保てないため、縦横比を落とした。reason は bcf-2.1（BCF 2.1 は AspectRatio を持たない）・non-positive（BCF 3.0 の AspectRatio が正でない）・missing（BCF 3.0 に AspectRatio がない）
+///
+/// `bcf.aspect-ratio.dropped`（0.4.0 から）
+pub const BCF_ASPECT_RATIO_DROPPED: Code = Code::new(
+    "bcf.aspect-ratio.dropped",
+    Severity::Warning,
+    Some(Fidelity::Dropped),
+    &[
+        Param::new("location", ParamType::Text),
+        Param::new("reason", ParamType::Text),
+        Param::new("topic", ParamType::Text),
+    ],
+    &["reason"],
+);
+
+/// 3D カメラまたは切断面の値が条件を満たさないため、BCF に書けなかった。field は field_of_view・width・aspect_ratio・position・direction・up・clips
+///
+/// `bcf.camera.invalid`（0.4.0 から）
+pub const BCF_CAMERA_INVALID: Code = Code::new(
+    "bcf.camera.invalid",
+    Severity::Error,
+    None,
+    &[
+        Param::new("field", ParamType::Text),
+        Param::new("location", ParamType::Text),
+        Param::new("topic", ParamType::Text),
+    ],
+    &["field"],
+);
+
 /// 元の bcfzip と違うバージョンでは書き戻さない。バージョンの間で、写さない要素の形が違うため（#454）。original は元のバージョン、version は書くバージョン
 ///
 /// `bcf.conversion.unsupported`（0.2.0 から）
@@ -103,6 +133,17 @@ pub const BCF_ORIGIN_DROPPED: Code = Code::new(
 /// `bcf.size.unsupported`（0.2.0 から）
 pub const BCF_SIZE_UNSUPPORTED: Code =
     Code::new("bcf.size.unsupported", Severity::Error, None, &[], &[]);
+
+/// BCF の長さの単位換算ができないため、読み込みまたは書き出しを止めた。reason は unknown（単位不明）・mismatch（要求とカメラの単位の食い違い）・overflow（換算結果が有限に収まらない）
+///
+/// `bcf.unit.unsupported`（0.4.0 から）
+pub const BCF_UNIT_UNSUPPORTED: Code = Code::new(
+    "bcf.unit.unsupported",
+    Severity::Error,
+    None,
+    &[Param::new("reason", ParamType::Text)],
+    &["reason"],
+);
 
 /// BCF で必須の値が指摘にないので、引数の値を書いた。field は BCF の要素か属性の名前
 ///
@@ -6477,6 +6518,8 @@ pub const ZIP_SPLIT_UNSUPPORTED: Code =
 /// 台帳のすべての code（名前の順）
 #[allow(deprecated)]
 pub const ALL: &[Code] = &[
+    BCF_ASPECT_RATIO_DROPPED,
+    BCF_CAMERA_INVALID,
     BCF_CONVERSION_UNSUPPORTED,
     BCF_ELEMENT_UNSUPPORTED,
     BCF_ENCODING_UNSUPPORTED,
@@ -6485,6 +6528,7 @@ pub const ALL: &[Code] = &[
     BCF_MARKUP_UNSUPPORTED,
     BCF_ORIGIN_DROPPED,
     BCF_SIZE_UNSUPPORTED,
+    BCF_UNIT_UNSUPPORTED,
     BCF_VALUE_ASSUMED,
     BCF_VALUE_MISSING,
     BCF_VERSION_UNSUPPORTED,

@@ -17,7 +17,7 @@ prepare = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(prepare)
 KIT = Path(sys.argv[1]).resolve(strict=True)
 sys.argv = sys.argv[:1]
-LABELS = ("rewritten-2.1", "new-2.1", "new-3.0")
+LABELS = ("rewritten-2.1", "new-2.1", "new-3.0", "mm-aspect-2.1", "mm-aspect-3.0")
 
 
 def views(document, markup):
@@ -36,9 +36,11 @@ class CompareTests(unittest.TestCase):
         cls.reference = json.loads((KIT / "core-reference.json").read_bytes())
         for label in LABELS:
             wanted = json.loads((KIT / (label + "-expected.json")).read_bytes())
+            core_expected_path = KIT / (label + "-core-expected.json")
+            core_wanted = json.loads(core_expected_path.read_bytes()) if core_expected_path.exists() else None
             for kind in ("direct", "reread"):
                 cls.external.append((wanted, json.loads((KIT / (label + "-" + kind + "-raw.json")).read_bytes())))
-            cls.core.append((wanted, json.loads((KIT / (label + "-core.json")).read_bytes())))
+            cls.core.append((wanted, core_wanted, json.loads((KIT / (label + "-core.json")).read_bytes())))
 
     def changed_external(self, mutate, predicate=lambda _: True):
         count = 0
@@ -54,23 +56,23 @@ class CompareTests(unittest.TestCase):
         self.assertGreater(count, 0)
 
     def changed_core(self, mutate):
-        for wanted, original in self.core:
+        for wanted, core_wanted, original in self.core:
             data = deepcopy(original)
             mutate(data)
-            self.assertFalse(compare.compare_core(wanted, data["response"], data["review"], self.reference)["matched"])
+            self.assertFalse(compare.compare_core(wanted, data["response"], data["review"], self.reference, core_expected=core_wanted)["matched"])
             type(self).mutations += 1
 
     def test_original_and_fingerprints(self):
         summary = json.loads((KIT / "results.json").read_bytes())
         self.assertIs(summary["complete"], True)
         self.assertIs(summary["matched"], True)
-        self.assertEqual(len(summary["cases"]), 3)
+        self.assertEqual(len(summary["cases"]), len(LABELS))
         for name, digest in summary["artifacts"].items():
             self.assertEqual(compare.sha((KIT / name).read_bytes()), digest, name)
         for wanted, data in self.external:
             self.assertTrue(compare.compare_external(wanted, data)["matched"])
-        for wanted, data in self.core:
-            self.assertTrue(compare.compare_core(wanted, data["response"], data["review"], self.reference)["matched"])
+        for wanted, core_wanted, data in self.core:
+            self.assertTrue(compare.compare_core(wanted, data["response"], data["review"], self.reference, core_expected=core_wanted)["matched"])
 
     def test_topic_values(self):
         for key in ("Guid", "Title", "Description", "TopicType", "TopicStatus", "CreationDate", "CreationAuthor"):
@@ -144,6 +146,16 @@ class CompareTests(unittest.TestCase):
             camera["AspectRatio"] = 2.0
         self.changed_external(mutate)
 
+    def test_clipping_planes(self):
+        def has_clips(data):
+            return bool(views(data, data["Markups"][0])[0]["VisualizationInfo"].get("ClippingPlanes"))
+        def mutate_location(data):
+            views(data, data["Markups"][0])[0]["VisualizationInfo"]["ClippingPlanes"][0]["Location"]["Z"] += 0.5
+        def mutate_direction(data):
+            views(data, data["Markups"][0])[0]["VisualizationInfo"]["ClippingPlanes"][0]["Direction"]["X"] += 0.5
+        self.changed_external(mutate_location, has_clips)
+        self.changed_external(mutate_direction, has_clips)
+
     def test_visibility(self):
         for value in (False, 1):
             self.changed_external(lambda data: views(data, data["Markups"][0])[0]["VisualizationInfo"]["Components"]["Visibility"].__setitem__("DefaultVisibility", value))
@@ -191,10 +203,10 @@ class CompareTests(unittest.TestCase):
             data = deepcopy(original)
             data["Markups"].reverse()
             self.assertTrue(compare.compare_external(wanted, data)["matched"])
-        for wanted, original in self.core:
+        for wanted, core_wanted, original in self.core:
             data = deepcopy(original)
             data["review"]["topics"].reverse()
-            self.assertTrue(compare.compare_core(wanted, data["response"], data["review"], self.reference)["matched"])
+            self.assertTrue(compare.compare_core(wanted, data["response"], data["review"], self.reference, core_expected=core_wanted)["matched"])
 
 
 class OutputTests(unittest.TestCase):

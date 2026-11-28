@@ -9,8 +9,8 @@ use zumen_drawing::{
 };
 use zumen_json::Value;
 use zumen_review::{
-    Adopted, Change, Location, MarkupKind, Place, Reference, Review, Status, Target, Version,
-    adopt, carry,
+    Adopted, Camera, Change, LengthUnit, Location, MarkupKind, Place, Projection, Reference,
+    Review, Status, Target, Topic, Version, adopt, carry,
 };
 
 const WALL: &str = "2YvctVUKr0kugbFTf53O9L";
@@ -387,4 +387,144 @@ fn rejects_invalid_documents() {
         diag.iter().next().and_then(|d| d.param("pointer").cloned()),
         Some(zumen_base::Value::Text("/topics/0/status".to_owned()))
     );
+}
+
+#[test]
+fn roundtrips_camera_aspect_ratio_and_length_units() {
+    let units = [
+        LengthUnit::Millimeter,
+        LengthUnit::Centimeter,
+        LengthUnit::Meter,
+        LengthUnit::Inch,
+        LengthUnit::Foot,
+        LengthUnit::Unknown,
+    ];
+    for (index, unit) in units.into_iter().enumerate() {
+        let projection = if index % 2 == 0 {
+            Projection::Perspective(55.0)
+        } else {
+            Projection::Orthographic(16000.0)
+        };
+        let aspect_ratio = if index % 2 == 0 {
+            Some(16.0 / 9.0)
+        } else {
+            Some(4.0 / 3.0)
+        };
+        let review = Review {
+            targets: vec![Target {
+                id: "model".into(),
+                format: "ifc".into(),
+                hash: "v1:m".into(),
+                name: None,
+                extra: Vec::new(),
+            }],
+            topics: vec![Topic {
+                id: format!("t-{index}"),
+                title: "カメラ".into(),
+                description: None,
+                status: Status::Open,
+                status_label: None,
+                kind: None,
+                priority: None,
+                labels: Vec::new(),
+                assignee: None,
+                due: None,
+                author: None,
+                created: None,
+                modified_by: None,
+                modified: None,
+                related: Vec::new(),
+                comments: Vec::new(),
+                locations: vec![Location {
+                    id: format!("l-{index}"),
+                    target: "model".into(),
+                    place: Place::Space {
+                        camera: Some(Camera {
+                            projection,
+                            position: [1000.0, 2000.0, 3000.0],
+                            direction: [0.0, 1.0, 0.0],
+                            up: [0.0, 0.0, 1.0],
+                            aspect_ratio,
+                            unit: Some(unit),
+                        }),
+                        selected: Vec::new(),
+                        visible: None,
+                        exceptions: Vec::new(),
+                        colored: Vec::new(),
+                        clips: Vec::new(),
+                    },
+                    carried: None,
+                    extra: Vec::new(),
+                }],
+                origin: None,
+                extra: Vec::new(),
+            }],
+            markups: Vec::new(),
+            extra: Vec::new(),
+        };
+        let bytes = review.to_bytes();
+        let text = String::from_utf8(bytes.clone()).unwrap();
+        assert!(text.contains("\"aspect_ratio\":"), "{text}");
+        assert!(
+            text.contains(&format!("\"unit\":\"{}\"", unit.name())),
+            "{text}"
+        );
+        let (read, diag) = with(|cx| Review::read(&bytes, cx));
+        assert!(found(&diag).is_empty(), "{diag:?}");
+        assert_eq!(read.unwrap(), review);
+    }
+
+    // 省略した aspect_ratio と unit は出力にも書かない（従来互換）
+    let legacy = br#"{"format":"zumen-review","version":1,"targets":[{"id":"m","format":"ifc","hash":"h"}],"topics":[{"id":"t","title":"a","status":"open","locations":[{"id":"l","target":"m","kind":"3d","camera":{"projection":"perspective","field_of_view":60,"position":[0,0,0],"direction":[1,0,0],"up":[0,0,1]}}]}]}"#;
+    let (read, diag) = with(|cx| Review::read(legacy, cx));
+    assert!(found(&diag).is_empty(), "{diag:?}");
+    let read = read.unwrap();
+    let encoded = String::from_utf8(read.to_bytes()).unwrap();
+    assert!(!encoded.contains("aspect_ratio"), "{encoded}");
+    assert!(!encoded.contains("\"unit\""), "{encoded}");
+
+    // 不正な縦横比・視野角・幅・単位は review.file.invalid で拒否する
+    let bad_cameras = [
+        (
+            r#"{"projection":"perspective","field_of_view":60,"position":[0,0,0],"direction":[1,0,0],"up":[0,0,1],"aspect_ratio":0}"#,
+            "/topics/0/locations/0/camera/aspect_ratio",
+        ),
+        (
+            r#"{"projection":"perspective","field_of_view":60,"position":[0,0,0],"direction":[1,0,0],"up":[0,0,1],"aspect_ratio":-1.5}"#,
+            "/topics/0/locations/0/camera/aspect_ratio",
+        ),
+        (
+            r#"{"projection":"perspective","field_of_view":0,"position":[0,0,0],"direction":[1,0,0],"up":[0,0,1]}"#,
+            "/topics/0/locations/0/camera/field_of_view",
+        ),
+        (
+            r#"{"projection":"perspective","field_of_view":180,"position":[0,0,0],"direction":[1,0,0],"up":[0,0,1]}"#,
+            "/topics/0/locations/0/camera/field_of_view",
+        ),
+        (
+            r#"{"projection":"orthographic","width":0,"position":[0,0,0],"direction":[1,0,0],"up":[0,0,1]}"#,
+            "/topics/0/locations/0/camera/width",
+        ),
+        (
+            r#"{"projection":"orthographic","width":-10,"position":[0,0,0],"direction":[1,0,0],"up":[0,0,1]}"#,
+            "/topics/0/locations/0/camera/width",
+        ),
+        (
+            r#"{"projection":"perspective","field_of_view":60,"position":[0,0,0],"direction":[1,0,0],"up":[0,0,1],"unit":"yard"}"#,
+            "/topics/0/locations/0/camera/unit",
+        ),
+    ];
+    for (cam, pointer) in bad_cameras {
+        let json = format!(
+            r#"{{"format":"zumen-review","version":1,"targets":[{{"id":"m","format":"ifc","hash":"h"}}],"topics":[{{"id":"t","title":"a","status":"open","locations":[{{"id":"l","target":"m","kind":"3d","camera":{cam}}}]}}]}}"#
+        );
+        let (result, diag) = with(|cx| Review::read(json.as_bytes(), cx));
+        assert!(result.is_err(), "{cam}");
+        assert_eq!(found(&diag), [codes::REVIEW_FILE_INVALID], "{cam}");
+        assert_eq!(
+            diag.iter().next().and_then(|d| d.param("pointer").cloned()),
+            Some(zumen_base::Value::Text(pointer.to_owned())),
+            "{cam}"
+        );
+    }
 }

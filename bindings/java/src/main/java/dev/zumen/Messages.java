@@ -23618,6 +23618,17 @@ public final class Messages {
             put("statuses", value);
             return this;
         }
+
+        /** 出力するレビュー文書の 3D の場所（カメラの位置・幅と切断面の点）の長さの単位。省略時はメートル（従来互換、カメラの unit は省く）。millimeter・centimeter・meter・inch・foot を指定すると BCF のメートルから換算し、カメラの unit に記録する。unknown は推測せず bcf.unit.unsupported で失敗する。マイナーバージョン 122 から */
+        public String getUnit() {
+            return Json.read(json.get("unit"), Json::string);
+        }
+
+        /** {@link #getUnit()} を書く。null ならフィールドを除く */
+        public BcfReadRequest withUnit(String value) {
+            put("unit", value);
+            return this;
+        }
     }
 
     /** 状態の対応 */
@@ -23887,6 +23898,17 @@ public final class Messages {
         /** {@link #getVersion()} を書く。null ならフィールドを除く */
         public BcfWriteRequest withVersion(String value) {
             put("version", value);
+            return this;
+        }
+
+        /** レビュー文書の 3D の場所（カメラの位置・幅と切断面の点）の長さの単位。省略時はカメラの unit を使い、それもなければメートル（従来互換）。millimeter・centimeter・meter・inch・foot を BCF のメートルへ換算して書く。unknown またはカメラの unit との食い違いは推測せず bcf.unit.unsupported で失敗する。マイナーバージョン 122 から */
+        public String getUnit() {
+            return Json.read(json.get("unit"), Json::string);
+        }
+
+        /** {@link #getUnit()} を書く。null ならフィールドを除く */
+        public BcfWriteRequest withUnit(String value) {
+            put("unit", value);
             return this;
         }
     }

@@ -2,14 +2,14 @@
 
 use zumen_base::{Diagnostic, Kind, codes};
 use zumen_review::{
-    Camera, Clip, Colored, Comment, Location, Place, Projection, Reference, Review, Status, Target,
-    Topic, Version,
+    Camera, Clip, Colored, Comment, LengthUnit, Location, Place, Projection, Reference, Review,
+    Status, Target, Topic, Version,
 };
 use zumen_sdk::{Cx, Error};
 use zumen_xml::Element;
 
 use crate::xml::Xml;
-use crate::{Bcf, Edition, Folder, Statuses};
+use crate::{Bcf, Edition, Folder, Statuses, from_meters, unit_unsupported};
 
 pub(crate) fn invalid(cx: &mut Cx, name: &str, near: &str) -> Error {
     cx.report(
@@ -106,7 +106,7 @@ pub(crate) fn archive(src: &[u8], cx: &mut Cx) -> Result<Bcf, Error> {
 
 /// bcfzip の topic を、`target` を対象にした指摘にする。要素の参照のハッシュは、`version` があればそのバージョンの
 /// 要素のハッシュで埋め、なければなしにする。状態は `statuses` で写し、表にない文字列は `open` と
-/// `status_label` にする
+/// `status_label` にする。座標は BCF のメートルのまま（従来互換）
 pub fn review(
     bcf: &Bcf,
     target: &Target,
@@ -114,6 +114,22 @@ pub fn review(
     version: Option<&dyn Version>,
     cx: &mut Cx,
 ) -> Result<Review, Error> {
+    review_with_unit(bcf, target, statuses, version, None, cx)
+}
+
+/// bcfzip の topic を、`target` を対象にした指摘にする。`unit` があれば BCF のメートルから指定の長さの単位へ
+/// 換算し、カメラの `unit` に記録する。`LengthUnit::Unknown` は推測せず `bcf.unit.unsupported` で失敗する
+pub fn review_with_unit(
+    bcf: &Bcf,
+    target: &Target,
+    statuses: &Statuses,
+    version: Option<&dyn Version>,
+    unit: Option<LengthUnit>,
+    cx: &mut Cx,
+) -> Result<Review, Error> {
+    if unit == Some(LengthUnit::Unknown) {
+        return Err(unit_unsupported(cx, "unknown"));
+    }
     let mut topics = Vec::with_capacity(bcf.topics.len());
     for folder in &bcf.topics {
         topics.push(topic(
@@ -122,6 +138,8 @@ pub fn review(
             &target.id,
             statuses,
             version,
+            unit,
+            true,
             cx,
         )?);
     }
@@ -207,12 +225,15 @@ impl Edition {
     }
 }
 
+#[expect(clippy::too_many_arguments)]
 pub(crate) fn topic(
     folder: &Folder,
     edition: Edition,
     target: &str,
     statuses: &Statuses,
     version: Option<&dyn Version>,
+    unit: Option<LengthUnit>,
+    report_warnings: bool,
     cx: &mut Cx,
 ) -> Result<Topic, Error> {
     let name = format!("{}/markup.bcf", folder.name);
@@ -266,17 +287,29 @@ pub(crate) fn topic(
             extra: Vec::new(),
         });
     }
+    let topic_id = guid(&id);
     let mut locations = Vec::new();
     for point in edition.viewpoints(&xml, markup, element) {
         work(cx)?;
         let Some(id) = xml.attribute(point, b"Guid") else {
             return Err(invalid(cx, &name, "ViewPoint"));
         };
+        let location_id = guid(&id);
         let place = match xml.child_text(point, b"Viewpoint") {
             Some(file) => match folder.files.iter().find(|(n, _)| *n == file) {
                 Some((_, data)) => {
                     let name = format!("{}/{file}", folder.name);
-                    space(data, &name, edition, version, cx)?
+                    space(
+                        data,
+                        &name,
+                        &topic_id,
+                        &location_id,
+                        edition,
+                        version,
+                        unit,
+                        report_warnings,
+                        cx,
+                    )?
                 }
                 None => {
                     return Err(invalid(cx, &format!("{}/{file}", folder.name), "Viewpoint"));
@@ -285,7 +318,7 @@ pub(crate) fn topic(
             None => empty_space(),
         };
         locations.push(Location {
-            id: guid(&id),
+            id: location_id,
             target: target.to_string(),
             place,
             carried: None,
@@ -293,7 +326,7 @@ pub(crate) fn topic(
         });
     }
     Ok(Topic {
-        id: guid(&id),
+        id: topic_id,
         title,
         description: xml.child_text(element, b"Description"),
         status,
@@ -329,11 +362,16 @@ fn empty_space() -> Place {
 }
 
 /// viewpoint を 3D の場所にする
+#[expect(clippy::too_many_arguments)]
 pub(crate) fn space(
     data: &[u8],
     name: &str,
+    topic_id: &str,
+    location_id: &str,
     edition: Edition,
     version: Option<&dyn Version>,
+    unit: Option<LengthUnit>,
+    report_warnings: bool,
     cx: &mut Cx,
 ) -> Result<Place, Error> {
     let doc = zumen_xml::read(data, cx)?;
@@ -412,34 +450,106 @@ pub(crate) fn space(
             .filter(|v| v.is_finite())
             .ok_or_else(|| invalid(cx, name, &String::from_utf8_lossy(local)))
     };
+    let scale_point = |point: [f64; 3], cx: &mut Cx| -> Result<[f64; 3], Error> {
+        let Some(target_unit) = unit else {
+            return Ok(point);
+        };
+        let mut out = [0.0; 3];
+        for (slot, value) in out.iter_mut().zip(point) {
+            *slot =
+                from_meters(value, target_unit).ok_or_else(|| unit_unsupported(cx, "overflow"))?;
+        }
+        Ok(out)
+    };
     let perspective = xml.child(root, b"PerspectiveCamera");
     let orthogonal = xml.child(root, b"OrthogonalCamera");
     if let Some(element) = perspective.or(orthogonal) {
-        let projection = if perspective.is_some() {
-            Projection::Perspective(scalar(element, b"FieldOfView", cx)?)
+        let aspect_ratio = if edition == Edition::V3_0 {
+            if let Some(node) = xml.child(element, b"AspectRatio") {
+                let raw = xml.text(node);
+                let Some(value) = raw.parse::<f64>().ok().filter(|v| v.is_finite()) else {
+                    return Err(invalid(cx, name, "AspectRatio"));
+                };
+                if value > 0.0 {
+                    Some(value)
+                } else {
+                    if report_warnings {
+                        cx.report(
+                            Diagnostic::new(codes::BCF_ASPECT_RATIO_DROPPED)
+                                .with("topic", topic_id)
+                                .with("location", location_id)
+                                .with("reason", "non-positive"),
+                        );
+                    }
+                    None
+                }
+            } else {
+                if report_warnings {
+                    cx.report(
+                        Diagnostic::new(codes::BCF_ASPECT_RATIO_DROPPED)
+                            .with("topic", topic_id)
+                            .with("location", location_id)
+                            .with("reason", "missing"),
+                    );
+                }
+                None
+            }
         } else {
-            Projection::Orthographic(scalar(element, b"ViewToWorldScale", cx)?)
+            None
         };
-        *camera = Some(Camera {
-            projection,
-            position: vector(
+        let projection = if perspective.is_some() {
+            let fov = scalar(element, b"FieldOfView", cx)?;
+            if !(fov > 0.0 && fov < 180.0) {
+                return Err(invalid(cx, name, "FieldOfView"));
+            }
+            Projection::Perspective(fov)
+        } else {
+            let scale = scalar(element, b"ViewToWorldScale", cx)?;
+            if !scale.is_finite() || scale <= 0.0 {
+                return Err(invalid(cx, name, "ViewToWorldScale"));
+            }
+            // BCF の ViewToWorldScale は縦の尺度（m）。AspectRatio があれば横の幅へ直す
+            let width_m = match aspect_ratio {
+                Some(ratio) => scale * ratio,
+                None => scale,
+            };
+            if !(width_m.is_finite() && width_m > 0.0) {
+                return Err(unit_unsupported(cx, "overflow"));
+            }
+            let width = match unit {
+                Some(target_unit) => from_meters(width_m, target_unit)
+                    .filter(|v| *v > 0.0)
+                    .ok_or_else(|| unit_unsupported(cx, "overflow"))?,
+                None => width_m,
+            };
+            Projection::Orthographic(width)
+        };
+        let position = scale_point(
+            vector(
                 xml.child(element, b"CameraViewPoint"),
                 "CameraViewPoint",
                 cx,
             )?,
+            cx,
+        )?;
+        *camera = Some(Camera {
+            projection,
+            position,
             direction: vector(
                 xml.child(element, b"CameraDirection"),
                 "CameraDirection",
                 cx,
             )?,
             up: vector(xml.child(element, b"CameraUpVector"), "CameraUpVector", cx)?,
+            aspect_ratio,
+            unit,
         });
     }
     if let Some(planes) = xml.child(root, b"ClippingPlanes") {
         for plane in xml.all(planes, b"ClippingPlane") {
             work(cx)?;
             clips.push(Clip {
-                point: vector(xml.child(plane, b"Location"), "Location", cx)?,
+                point: scale_point(vector(xml.child(plane, b"Location"), "Location", cx)?, cx)?,
                 normal: vector(xml.child(plane, b"Direction"), "Direction", cx)?,
             });
         }

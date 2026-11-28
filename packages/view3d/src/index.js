@@ -1096,16 +1096,18 @@ export class View3D {
     return box;
   }
 
-  /** 文書単位が m か。BCF の厳密な往復はこの場合に限る。 */
-  #metreIssues(scene) {
+  /** シーンの長さの単位をレビュー文書の単位（mm・cm・m・inch・foot）へ写す。不明・未対応は null と報告を返す。 */
+  #reviewUnit(scene) {
     const unit = scene.result.unit;
-    if (isObject(unit) && unit.name === "METRE" && unit.prefix === undefined && unit.scale === undefined) return [];
-    return [Object.freeze({ reason: "unit-not-metre", disposition: "kept", unit: Object.freeze({ ...unit }) })];
+    const resolved = reviewUnitOf(unit);
+    if (resolved !== null) return { unit: resolved, issue: null };
+    return { unit: null, issue: Object.freeze({ reason: "unit-unknown", disposition: "kept", unit: isObject(unit) ? Object.freeze({ ...unit }) : unit }) };
   }
 
   /**
-   * ビューをレビュー文書の 3D の場所（kind が 3d の Place）にする。BCF の互換枠は 1:1 で、縦横比が違う枠は
-   * frame: "contain" を指定したときだけ、枠を含む正方形へ広げて調整した値を返す。保存先・作者・時刻は持たない。
+   * ビューをレビュー文書の 3D の場所（kind が 3d の Place）にする。frame: "exact"（既定）は任意の縦横比と
+   * 文書単位（mm・cm・m・inch・foot）をそのまま出力する。frame: "contain" は 1:1 の互換枠へ広げて調整した値を返す。
+   * 単位が不明または未対応の文書は推測せず unit: "unknown" と unit-unknown の報告を返す。保存先・作者・時刻は持たない。
    */
   toReviewPlace(viewId, options = {}) {
     this.#alive();
@@ -1120,8 +1122,7 @@ export class View3D {
     const projection = camera.projection === "perspective"
       ? { projection: "perspective", field_of_view: camera.fov }
       : { projection: "orthographic", width: camera.width };
-    if (Math.abs(aspect - 1) > 1e-9) {
-      if (frame === "exact") fail("aspect-ratio", "BCF の互換枠は 1:1。縦横比の違う枠は frame を contain にして広げる");
+    if (frame === "contain" && Math.abs(aspect - 1) > 1e-9) {
       if (camera.projection === "perspective") {
         const half = Math.tan((camera.fov * ANGLE) / 2), fov = (2 * Math.atan(Math.max(half, half * aspect))) / ANGLE;
         projection.field_of_view = fov;
@@ -1132,23 +1133,28 @@ export class View3D {
         adjustments.push(Object.freeze({ field: "camera.width", from: camera.width, to: width, reason: "square-frame" }));
       }
     }
+    const { unit, issue: unitIssue } = this.#reviewUnit(scene);
+    const reviewCamera = { ...projection, position: camera.position, direction: camera.direction, up: camera.up };
+    if (frame === "exact") reviewCamera.aspect_ratio = aspect;
+    reviewCamera.unit = unit ?? "unknown";
     const reference = (id) => { const hash = hashes?.get(id); return Object.freeze(hash === undefined ? { id } : { id, hash }); };
     const place = Object.freeze({
       kind: "3d",
-      camera: Object.freeze({ ...projection, position: camera.position, direction: camera.direction, up: camera.up }),
+      camera: Object.freeze(reviewCamera),
       selected: Object.freeze(view.selected.map(reference)),
       visible: view.visible,
       exceptions: Object.freeze(view.exceptions.map(reference)),
       colored: Object.freeze(view.colored.map((entry) => Object.freeze({ color: entry.color, elements: Object.freeze(entry.ids.map(reference)) }))),
       clips: Object.freeze([...view.clips, ...boxPlanes(view.box)].map((plane) => Object.freeze({ point: plane.point, normal: plane.normal }))),
     });
-    const issues = Object.freeze(this.#metreIssues(scene));
+    const issues = Object.freeze(unitIssue === null ? [] : [unitIssue]);
     return Object.freeze({ place, strict: issues.length === 0 && adjustments.length === 0, adjustments: Object.freeze(adjustments), issues });
   }
 
   /**
    * レビュー文書の 3D の場所をビューへ当てる。別文書は断り、見つからない要素・ハッシュの違う要素は採用せずに報告する。
-   * 1:1 のカメラは枠の中の正方形（frame）に収め、縦横比が違えば調整した値を返す。元のレビュー文書には書かない。
+   * 長さの単位（省略時は m）をシーンの単位へ換算し、単位不明・未対応は推測せず unit-unknown で拒む。
+   * カメラの縦横比（省略時は 1:1）を枠に収め、縦横比が違えば調整した値と収めた枠（frame）を返す。元のレビュー文書には書かない。
    */
   applyReviewPlace(viewId, document, place, options = {}) {
     this.#alive();
@@ -1179,32 +1185,53 @@ export class View3D {
       }
       return ids;
     };
+    if (place.clips !== undefined && !Array.isArray(place.clips)) invalid("clips は切断面の配列");
+    const rawClips = (place.clips ?? []).map((plane, i) => readPlane(plane, `clips[${i}]`));
+    const { unit: sceneUnit } = this.#reviewUnit(scene);
+    let sourceUnit = "meter";
+    if (place.camera !== undefined) {
+      if (!isObject(place.camera)) invalid("camera はオブジェクト");
+      if (place.camera.unit !== undefined) sourceUnit = readReviewUnit(place.camera.unit);
+    }
+    const hasSpatial = place.camera !== undefined || rawClips.length > 0;
+    if (hasSpatial && (sourceUnit === "unknown" || sceneUnit === null)) {
+      fail("unit-unknown", "長さの単位が不明または未対応のため 3D の場所を換算できない");
+    }
     const { rect } = view, aspect = rect.width / rect.height, adjustments = [];
     let camera = view.camera;
+    let sourceAspect = 1, hasSourceAspect = false;
     if (place.camera !== undefined) {
       const value = place.camera;
-      if (!isObject(value)) invalid("camera はオブジェクト");
-      const base = { position: value.position, direction: value.direction, up: value.up };
+      if (value.aspect_ratio !== undefined) {
+        sourceAspect = positive(value.aspect_ratio, "aspect_ratio は正の有限値");
+        hasSourceAspect = true;
+      }
+      const position = convertPoint(vector(value.position, "camera.position は有限の 3 値"), sourceUnit, sceneUnit);
+      const base = { position, direction: value.direction, up: value.up };
+      const adjustReason = hasSourceAspect ? "aspect-ratio" : "square-frame";
       if (value.projection === "perspective") {
         const f = finite(value.field_of_view, "field_of_view は有限値");
+        if (f <= 0 || f >= 180) invalid("field_of_view は 0 より大きく 180 未満");
         let fov = f;
-        if (aspect < 1 - 1e-9) {
-          fov = (2 * Math.atan(Math.tan((f * ANGLE) / 2) / aspect)) / ANGLE;
-          adjustments.push(Object.freeze({ field: "camera.fov", from: f, to: fov, reason: "square-frame" }));
+        if (aspect < sourceAspect - 1e-9) {
+          fov = (2 * Math.atan((Math.tan((f * ANGLE) / 2) * sourceAspect) / aspect)) / ANGLE;
+          adjustments.push(Object.freeze({ field: "camera.fov", from: f, to: fov, reason: adjustReason }));
         }
         camera = readCamera({ projection: "perspective", ...base, fov });
       } else if (value.projection === "orthographic") {
-        const w = positive(value.width, "平行投影の width は正の有限値");
+        const w = convertLength(positive(value.width, "平行投影の width は正の有限値"), sourceUnit, sceneUnit);
         let width = w;
-        if (aspect > 1 + 1e-9) {
-          width = w * aspect;
-          adjustments.push(Object.freeze({ field: "camera.width", from: w, to: width, reason: "square-frame" }));
+        if (aspect > sourceAspect + 1e-9) {
+          width = (w * aspect) / sourceAspect;
+          adjustments.push(Object.freeze({ field: "camera.width", from: w, to: width, reason: adjustReason }));
         }
         camera = readCamera({ projection: "orthographic", ...base, width });
       } else invalid("projection は perspective か orthographic");
     }
-    if (place.clips !== undefined && !Array.isArray(place.clips)) invalid("clips は切断面の配列");
-    const clips = (place.clips ?? []).map((plane, i) => readPlane(plane, `clips[${i}]`));
+    const clips = rawClips.map((plane) => Object.freeze({
+      point: Object.freeze(convertPoint(plane.point, sourceUnit, sceneUnit)),
+      normal: plane.normal,
+    }));
     if (place.visible !== undefined && typeof place.visible !== "boolean") invalid("visible は真偽値");
     if (place.colored !== undefined && !Array.isArray(place.colored)) invalid("colored は配列");
     // 同じ要素の色が重なれば後のものを採る
@@ -1225,16 +1252,31 @@ export class View3D {
       colored: [...groups].map(([color, ids]) => ({ color, ids })),
     };
     this.#commitViews(this.#resolveViews(readViews(this.#views.map((v) => (v.id === view.id ? next : v)), limits)));
-    const issues = [...this.#metreIssues(scene)];
+    const issues = [];
+    if (place.camera !== undefined && !hasSourceAspect && Math.abs(aspect - 1) > 1e-9) {
+      issues.push(Object.freeze({ reason: "aspect-ratio-missing", disposition: "kept" }));
+    }
     const sample = (ids) => Object.freeze(ids.slice(0, limits.issues));
     if (missing.length > 0) issues.push(Object.freeze({ reason: "element-missing", disposition: "omitted", count: missing.length, elements: sample(missing) }));
     if (changed.length > 0) issues.push(Object.freeze({ reason: "element-changed", disposition: "omitted", count: changed.length, elements: sample(changed) }));
     if (unchecked > 0) issues.push(Object.freeze({ reason: "hash-unchecked", disposition: "kept", count: unchecked }));
     if (overridden > 0) issues.push(Object.freeze({ reason: "color-overridden", disposition: "substituted", count: overridden }));
-    const side = Math.min(rect.width, rect.height);
-    const square = Object.freeze({ x: rect.x + (rect.width - side) / 2, y: rect.y + (rect.height - side) / 2, width: side, height: side });
+    const targetAspect = place.camera === undefined ? 1 : sourceAspect;
+    let frameWidth = rect.width, frameHeight = rect.height;
+    if (aspect > targetAspect + 1e-9) frameWidth = rect.height * targetAspect;
+    else if (aspect < targetAspect - 1e-9) frameHeight = rect.width / targetAspect;
+    const fitted = Object.freeze({
+      x: rect.x + (rect.width - frameWidth) / 2,
+      y: rect.y + (rect.height - frameHeight) / 2,
+      width: frameWidth,
+      height: frameHeight,
+    });
+    const aspectMatched = place.camera === undefined || Math.abs(aspect - sourceAspect) <= 1e-9;
     return Object.freeze({
-      strict: issues.length === 0 && adjustments.length === 0, adjustments: Object.freeze(adjustments), issues: Object.freeze(issues), frame: square,
+      strict: issues.length === 0 && adjustments.length === 0 && aspectMatched,
+      adjustments: Object.freeze(adjustments),
+      issues: Object.freeze(issues),
+      frame: fitted,
     });
   }
 
@@ -1422,6 +1464,50 @@ export class View3D {
     tasks.push(...subscribers.map((fn) => () => fn(state)));
     runAll(tasks);
   }
+}
+
+/** レビュー文書と BCF の換算に対応する 5 つの長さの単位（1 単位あたりの m）。 */
+const REVIEW_UNITS = Object.freeze({ millimeter: 0.001, centimeter: 0.01, meter: 1, inch: 0.0254, foot: 0.3048 });
+
+/** シーンの単位（BuildingUnit）をレビュー文書の 5 単位へ写す。不明・未対応は null。 */
+function reviewUnitOf(unit) {
+  if (!isObject(unit) || typeof unit.name !== "string") return null;
+  if (unit.scale === undefined) {
+    if (unit.name !== "METRE") return null;
+    if (unit.prefix === undefined) return "meter";
+    if (unit.prefix === "MILLI") return "millimeter";
+    if (unit.prefix === "CENTI") return "centimeter";
+    return null;
+  }
+  if (typeof unit.scale !== "number" || !Number.isFinite(unit.scale) || unit.scale <= 0) return null;
+  for (const [name, meters] of Object.entries(REVIEW_UNITS)) {
+    if (Math.abs(unit.scale - meters) <= meters * 1e-12) return name;
+  }
+  return null;
+}
+
+function readReviewUnit(value) {
+  if (value === "unknown" || Object.prototype.hasOwnProperty.call(REVIEW_UNITS, value)) return value;
+  return invalid(`camera.unit は millimeter・centimeter・meter・inch・foot・unknown: ${String(value)}`);
+}
+
+function convertLength(value, fromUnit, toUnit) {
+  if (fromUnit === toUnit) return value;
+  const meters = fromUnit === "millimeter" ? value / 1000
+    : fromUnit === "centimeter" ? value / 100
+    : fromUnit === "meter" ? value
+    : value * REVIEW_UNITS[fromUnit];
+  const out = toUnit === "millimeter" ? meters * 1000
+    : toUnit === "centimeter" ? meters * 100
+    : toUnit === "meter" ? meters
+    : meters / REVIEW_UNITS[toUnit];
+  if (!Number.isFinite(out)) invalid("単位換算の結果が有限でない");
+  return out;
+}
+
+function convertPoint(point, fromUnit, toUnit) {
+  if (fromUnit === toUnit) return point;
+  return [convertLength(point[0], fromUnit, toUnit), convertLength(point[1], fromUnit, toUnit), convertLength(point[2], fromUnit, toUnit)];
 }
 
 /** 要素 ID から要素のハッシュへの Map。省けばハッシュを付けず、照らさない。 */

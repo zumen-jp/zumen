@@ -9438,6 +9438,10 @@ class BcfReadRequest extends Message {
   /// 指摘の状態と BCF の TopicStatus の文字列の対応の表。書かなければ Open・Resolved・Closed。読むとき、表にない文字列は open にし、元の文字列を status_label に残す
   List<BcfStatus>? get statuses => readField('statuses', listOf(objectOf(BcfStatus.fromJson)));
   set statuses(List<BcfStatus>? value) => writeField('statuses', value);
+
+  /// 出力するレビュー文書の 3D の場所（カメラの位置・幅と切断面の点）の長さの単位。省略時はメートル（従来互換、カメラの unit は省く）。millimeter・centimeter・meter・inch・foot を指定すると BCF のメートルから換算し、カメラの unit に記録する。unknown は推測せず bcf.unit.unsupported で失敗する。マイナーバージョン 122 から
+  String? get unit => readField('unit', asString);
+  set unit(String? value) => writeField('unit', value);
 }
 
 /// 状態の対応
@@ -9546,6 +9550,10 @@ class BcfWriteRequest extends Message {
   /// 書く BCF のバージョン。2.1 か 3.0。書かなければ、original のバージョンか 3.0。original と違うバージョンでは書かず、bcf.conversion.unsupported で失敗する。ほかの値は call.value.invalid。マイナーバージョン 61 から
   String? get version => readField('version', asString);
   set version(String? value) => writeField('version', value);
+
+  /// レビュー文書の 3D の場所（カメラの位置・幅と切断面の点）の長さの単位。省略時はカメラの unit を使い、それもなければメートル（従来互換）。millimeter・centimeter・meter・inch・foot を BCF のメートルへ換算して書く。unknown またはカメラの unit との食い違いは推測せず bcf.unit.unsupported で失敗する。マイナーバージョン 122 から
+  String? get unit => readField('unit', asString);
+  set unit(String? value) => writeField('unit', value);
 }
 
 /// 書いた bcfzip

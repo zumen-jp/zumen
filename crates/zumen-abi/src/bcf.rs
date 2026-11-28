@@ -3,14 +3,25 @@
 
 use zumen_base::Cx;
 use zumen_bcf::{Bcf, Edition, Options, Statuses};
-use zumen_review::{Review, Status, Target};
+use zumen_review::{LengthUnit, Review, Status, Target};
 
 use crate::building::Model;
 use crate::messages::{
-    BcfReadRequest, BcfReadResult, BcfStatus, BcfWriteRequest, BcfWriteResult, ReviewStatus,
+    BcfReadRequest, BcfReadResult, BcfStatus, BcfWriteRequest, BcfWriteResult, ReviewStatus, Unit,
 };
 use crate::review::Plan;
 use crate::session::{Failed, fail, invalid_value};
+
+fn length_unit(unit: Option<Unit>) -> Option<LengthUnit> {
+    unit.map(|unit| match unit {
+        Unit::Millimeter => LengthUnit::Millimeter,
+        Unit::Centimeter => LengthUnit::Centimeter,
+        Unit::Meter => LengthUnit::Meter,
+        Unit::Inch => LengthUnit::Inch,
+        Unit::Foot => LengthUnit::Foot,
+        Unit::Unknown => LengthUnit::Unknown,
+    })
+}
 
 /// 状態の対応の表。書かなければ既定の表
 fn statuses(table: Option<&[BcfStatus]>) -> Statuses {
@@ -52,7 +63,15 @@ pub(crate) fn read(
         extra: Vec::new(),
     };
     let table = statuses(request.statuses.as_deref());
-    let review = zumen_bcf::review(&bcf, &target, &table, Some(&plan), cx).map_err(|_| Failed)?;
+    let review = zumen_bcf::review_with_unit(
+        &bcf,
+        &target,
+        &table,
+        Some(&plan),
+        length_unit(request.unit),
+        cx,
+    )
+    .map_err(|_| Failed)?;
     Ok((
         BcfReadResult {
             version: bcf.version.id().to_string(),
@@ -88,6 +107,7 @@ pub(crate) fn write(
         author: request.author.clone(),
         date: request.date.clone(),
         version,
+        unit: length_unit(request.unit),
     };
     let bytes = zumen_bcf::write(&review, original.as_ref(), &options, cx).map_err(|_| Failed)?;
     Ok((

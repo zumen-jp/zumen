@@ -195,6 +195,13 @@ impl ToJson for Camera {
         point(out, "position", &self.position);
         point(out, "direction", &self.direction);
         point(out, "up", &self.up);
+        if let Some(aspect_ratio) = self.aspect_ratio {
+            out.key("aspect_ratio");
+            out.float(aspect_ratio);
+        }
+        if let Some(unit) = self.unit {
+            text(out, "unit", unit.name());
+        }
         out.end_object();
     }
 }

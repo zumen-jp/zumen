@@ -81,11 +81,11 @@ React は表示部品の依存にしません。React の任意のフックは `
 
 表示状態全体の保存と、レビュー文書の 3D の場所の保存を分けます。既存の `Place::Space` が持つ camera・selected・visible・exceptions・colored・clips を、対象と要素のハッシュを確認して受け渡します。見つからない要素は件数と参照を報告し、別の文書の同じ ID を採用しません。
 
-現行のレビューの Camera は縦横比を持たず、平行投影は `width` を持ちます。BCF の読みでは `ViewToWorldScale` がその値へ写り、3.0 の書き出しは `AspectRatio = 1` です。[BCF 3.0 の説明](https://github.com/buildingSMART/BCF-XML/blob/release_3_0/Documentation/README.md#camera)と[スキーマ](https://github.com/buildingSMART/BCF-XML/blob/release_3_0/Schemas/visinfo.xsd)は縦の視野角・縦の尺度を使います。この設計で既存の Camera の意味や BCF の読み書きを変えません。
+レビューの Camera は任意の縦横比 `aspect_ratio`（正の有限値）と長さの単位 `unit`（`millimeter`・`centimeter`・`meter`・`inch`・`foot`・`unknown`）を任意で持ち、平行投影は水平幅 `width` を持ちます。[BCF 3.0 の説明](https://github.com/buildingSMART/BCF-XML/blob/release_3_0/Documentation/README.md#camera)と[スキーマ](https://github.com/buildingSMART/BCF-XML/blob/release_3_0/Schemas/visinfo.xsd)は m 単位で縦の視野角・縦の尺度（`ViewToWorldScale`）を使います。`bcf_write` はカメラ位置・`width`・切断面（`clips`）を m へ換算し、平行投影では `ViewToWorldScale = width_m / aspect_ratio` を出力します。`bcf_read` は `unit` を指定したときに m から指定単位へ換算し、平行投影では `width = ViewToWorldScale * aspect_ratio` を復元します。`aspect_ratio` と `unit` を省いた既存データおよび `unit` 省略時の `bcf_read` は、従来の m・1:1 枠として後方互換を保ちます。
 
-初期の厳密な BCF 往復は、単位が既知の m、地図への追加変換をしないプロジェクトの空間、1:1 のカメラ枠に限定します。この枠では平行投影の幅と高さが等しく、透視の視野角は縦の値で対応できます。通常の表示枠とは別に正方形の互換枠を保持し、表示上は余白を設けてその内容を保ちます。
+BCF 3.0 では `AspectRatio` を読み書きして任意の縦横比（16:9・4:3・9:16 など）を往復保持します。BCF 2.1 は仕様上 `AspectRatio` を持たないため、書き出し時に `aspect_ratio` が付いたカメラは縦横比を省いて `bcf.aspect-ratio.dropped`（`reason: "bcf-2.1"`）を報告し、読み込み時は `aspect_ratio` を推測せず省略します。BCF 3.0 の入力で `AspectRatio` が欠落・非正の値の場合も `bcf.aspect-ratio.dropped` を報告し、推測で値を埋めません。単位が `unknown` の場合やカメラと要求の単位が食い違う場合は `bcf.unit.unsupported`、非正・非有限の視野角や幅・縦横比、ゼロや平行な方向・上方向、ゼロ法線の切断面は `bcf.camera.invalid`（または `review.file.invalid`）で拒否します。
 
-任意の縦横比から正方形へ見える範囲を広げる変換は、明示した操作だけで行い、調整した値と理由を返します。元の縦横比とビュー全体は表示状態に保ち、BCF だけで完全に戻るとはしません。単位不明・mm など別の単位・既存の BCF で元の縦横比を復元できない場合は、厳密な往復の対象外と報告します。必要な単位と縦横比の引き渡しは、後続の BCF 接続の issue で契約・ネイティブ/wasm・外部との比較をそろえてから広げます。
+`@zumen-jp/view3d` の `toReviewPlace` は、地図への追加変換をしないプロジェクト空間と既知の 5 単位（`mm`・`cm`・`m`・`inch`・`foot`）で、既定（`frame: "exact"`）のままビューの縦横比 `aspect_ratio` と文書単位 `unit` を書き出します。`frame: "contain"` を明示したときだけ従来の 1:1 互換枠へ広げ、調整した値と理由を `adjustments` に返します。`applyReviewPlace` は `camera.unit`（省略時は m）をシーンの長さ単位へ換算し、`aspect_ratio` がビュー枠と異なるときは内容を収めるよう視野角か幅を調整して `adjustments` と描画範囲 `frame` を返します。BCF 2.1 などで `aspect_ratio` がない場所を 1:1 でないビューへ当てるときは `aspect-ratio-missing` を報告します。単位不明のシーンや場所は推測せず、`unit-unknown` として報告・拒否します。
 
 カメラ・切断面・選択・可視性・色だけを変換し、一時の Object3D・操作ツール・ブラウザーの画素・保存先は BCF に混ぜません。スナップショットは利用側の明示した要求で作り、保存する画像の寸法と描画範囲を返します。外部サービスへのアップロードは別の許可を要する利用側の操作です。
 
@@ -135,7 +135,7 @@ Object3D の登録は、親のない root だけを受け、部品が持つ wrap
 
 - #421 が作る合成の既知の mesh・instance・ID と native/wasm の列の一致。表示は原点から遠い小さな図形、反転・非一様な尺度、複数の配置、透明度と未解決の色を含めます。
 - 座標の数値・切断面の向き・既知の光線と当たりの集合を、独立した期待値と比較します。画像の差だけで ID や値の正しさを判定しません。
-- ビューの保存・復元と 1:1・m の BCF の往復。縦横比の調整、単位不明、別文書、存在しない要素は制約や報告を確認します。BCF 2.1 と 3.0、外部の読み手と製品で確認した範囲を分けます。
+- ビューの保存・復元と、任意縦横比（16:9・4:3・9:16 など）および長さの単位（`mm`・`cm`・`m`・`inch`・`foot`）での BCF 2.1・3.0 の往復。縦横比の調整や 2.1 での欠落報告、単位不明・不正値、別文書、存在しない要素の制約と報告を確認します。ネイティブと wasm の一致（`bindings/conformance/cases/bcf_aspect_units.json`）、外部実装（`Smino.Bcf.Toolkit 3.2.0`）、BIM 製品で確認した範囲を分けます。
 - Playwright と、pixel ratio・複数のビュー・実ポインター・キーボード・タッチ・デバイスの喪失。GPU に依存する画素をコアのビット一致の契約に含めません。
 - 登録・解除・シーン差し替え・例外・破棄、React StrictMode・中断で、購読・Worker・RAF・GPU の資源が増え続けないこと。利用側の共有資源の再利用を確認します。
 - 外部への通信を遮断し、公開サンプルかテスト内で作った最小の入力だけで、保存を要求するまで書き込みや送信がないこと。

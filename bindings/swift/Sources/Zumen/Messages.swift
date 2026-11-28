@@ -14563,6 +14563,12 @@ public struct BcfReadRequest: Message {
         get { readField("statuses") }
         set { writeField("statuses", newValue) }
     }
+
+    /// 出力するレビュー文書の 3D の場所（カメラの位置・幅と切断面の点）の長さの単位。省略時はメートル（従来互換、カメラの unit は省く）。millimeter・centimeter・meter・inch・foot を指定すると BCF のメートルから換算し、カメラの unit に記録する。unknown は推測せず bcf.unit.unsupported で失敗する。マイナーバージョン 122 から
+    public var unit: String? {
+        get { readField("unit") }
+        set { writeField("unit", newValue) }
+    }
 }
 
 /// 状態の対応
@@ -14727,6 +14733,12 @@ public struct BcfWriteRequest: Message {
     public var version: String? {
         get { readField("version") }
         set { writeField("version", newValue) }
+    }
+
+    /// レビュー文書の 3D の場所（カメラの位置・幅と切断面の点）の長さの単位。省略時はカメラの unit を使い、それもなければメートル（従来互換）。millimeter・centimeter・meter・inch・foot を BCF のメートルへ換算して書く。unknown またはカメラの unit との食い違いは推測せず bcf.unit.unsupported で失敗する。マイナーバージョン 122 から
+    public var unit: String? {
+        get { readField("unit") }
+        set { writeField("unit", newValue) }
     }
 }
 

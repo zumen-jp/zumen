@@ -106,26 +106,51 @@ def run(exe, tools, output, summary):
     try:
         acc.open_model(z, (kit / "model.ifc").read_bytes(), records)
         summary["stage"] = "cases"
-        for label, version, mixed, snapshots in (("rewritten-2.1", "2.1", False, True), ("new-2.1", "2.1", True, False), ("new-3.0", "3.0", True, False)):
-            wanted = comparison.expected(acc, version, mixed, snapshots)
+        for label, version, mixed, snapshots, mm_aspect in (
+            ("rewritten-2.1", "2.1", False, True, False),
+            ("new-2.1", "2.1", True, False, False),
+            ("new-3.0", "3.0", True, False, False),
+            ("mm-aspect-2.1", "2.1", True, False, True),
+            ("mm-aspect-3.0", "3.0", True, False, True),
+        ):
+            wanted = comparison.expected_mm_aspect(acc, version) if mm_aspect else comparison.expected(acc, version, mixed, snapshots)
+            core_wanted = comparison.expected_mm_aspect_core(acc, version) if mm_aspect else None
             write_json(output / (label + "-expected.json"), wanted)
+            if core_wanted is not None:
+                write_json(output / (label + "-core-expected.json"), core_wanted)
             source = output / (label + ".bcf")
             repeat_equal = None
             if label == "rewritten-2.1":
                 source.write_bytes((kit / "for-acc.bcf").read_bytes())
             else:
-                review = copy.deepcopy(expected_review)
-                for topic in review["topics"]:
-                    if int(topic["id"][:8], 16) % 2 == 0:
-                        topic["locations"][0]["camera"] = {"projection": "orthographic", "position": [-5, 1.5, 1.5], "direction": [1, 0, 0], "up": [0, 0, 1], "width": 12}
+                if mm_aspect:
+                    review = comparison.mm_aspect_review(acc, reference)
+                else:
+                    review = copy.deepcopy(expected_review)
+                    for topic in review["topics"]:
+                        if int(topic["id"][:8], 16) % 2 == 0:
+                            topic["locations"][0]["camera"] = {"projection": "orthographic", "position": [-5, 1.5, 1.5], "direction": [1, 0, 0], "up": [0, 0, 1], "width": 12}
                 name = label + "-review.json"
                 write_json(output / name, review)
                 z.push(name, (output / name).read_bytes())
                 request = {"op": "bcf_write", "review": name, "target": acc.TARGET, "version": version}
+                if mm_aspect:
+                    request["unit"] = "millimeter"
                 first = call(request)
                 data = acc.blob(z, first)
                 second = call(request)
-                repeat_equal = data == acc.blob(z, second) and first["diagnostics"] == second["diagnostics"] == []
+                if mm_aspect and version == "2.1":
+                    diags = first["diagnostics"]
+                    diag_ok = (
+                        diags == second["diagnostics"]
+                        and len(diags) == 1
+                        and diags[0]["code"] == "bcf.aspect-ratio.dropped"
+                        and diags[0]["count"] == len(wanted["topics"])
+                        and diags[0]["params"].get("reason") == "bcf-2.1"
+                    )
+                else:
+                    diag_ok = first["diagnostics"] == second["diagnostics"] == []
+                repeat_equal = data == acc.blob(z, second) and diag_ok
                 source.write_bytes(data)
             rewritten = output / (label + "-external.bcf")
             direct = external(version, source, output / (label + "-direct-raw.json"), rewritten)
@@ -134,9 +159,12 @@ def run(exe, tools, output, summary):
             reread_check = comparison.compare_external(wanted, reread)
             name = label + "-external.bcf"
             z.push(name, rewritten.read_bytes())
-            response = call({"op": "bcf_read", "doc": acc.MODEL, "input": name, "target": acc.TARGET})
+            read_request = {"op": "bcf_read", "doc": acc.MODEL, "input": name, "target": acc.TARGET}
+            if mm_aspect:
+                read_request["unit"] = "millimeter"
+            response = call(read_request)
             review = json.loads(acc.blob(z, response))
-            core_check = comparison.compare_core(wanted, response, review, reference)
+            core_check = comparison.compare_core(wanted, response, review, reference, core_expected=core_wanted)
             write_json(output / (label + "-core.json"), {"response": response, "review": review})
             checks = {"direct": direct_check, "reread": reread_check, "core": core_check}
             write_json(output / (label + "-comparison.json"), checks)
@@ -156,7 +184,7 @@ def run(exe, tools, output, summary):
     if fingerprint(exe) != before or check_tools(tools) != tool_record:
         raise ValueError("inputs.changed")
     summary["matched"] = all(item["matched"] for item in results)
-    summary["complete"] = len(results) == 3
+    summary["complete"] = len(results) == 5
     summary["artifacts"] = {path.relative_to(output).as_posix(): prepare.sha(path.read_bytes()) for path in sorted(output.rglob("*"))
                             if path.is_file() and path.name != "results.json"}
     summary["stage"] = "complete"

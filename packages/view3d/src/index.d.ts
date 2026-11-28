@@ -4,7 +4,7 @@ import type { Bytes, Scene3dCounts, Scene3dMap, Scene3dResult } from "@zumen-jp/
 export declare const THREE_REVISION: "187";
 
 export type View3DErrorReason = "invalid-input" | "invalid-scene" | "limit" | "three-version" | "webgpu-unavailable"
-  | "destroyed" | "no-scene" | "unknown-element" | "other-document" | "unknown-view" | "outside-view" | "aspect-ratio" | "context-lost" | "reentrant";
+  | "destroyed" | "no-scene" | "unknown-element" | "other-document" | "unknown-view" | "outside-view" | "aspect-ratio" | "unit-unknown" | "context-lost" | "reentrant";
 /** 表示部品の失敗。reason で種類を区別する。 */
 export declare class View3DError extends Error {
   readonly reason: View3DErrorReason;
@@ -243,10 +243,12 @@ export interface View3DStats {
 }
 /** レビュー文書（zumen-review）の要素の参照。 */
 export interface ReviewReference { readonly id: string; readonly hash?: string }
-/** レビュー文書のカメラ。縦横比を持たず、BCF の互換枠は 1:1。 */
+/** レビュー文書の 3D の場所の長さの単位。 */
+export type ReviewLengthUnit = "millimeter" | "centimeter" | "meter" | "inch" | "foot" | "unknown";
+/** レビュー文書のカメラ。縦横比と長さの単位を明示できる。省略時は従来の 1:1・m 互換。 */
 export type ReviewCamera =
-  | { readonly projection: "perspective"; readonly field_of_view: number; readonly position: Vector3; readonly direction: Vector3; readonly up: Vector3 }
-  | { readonly projection: "orthographic"; readonly width: number; readonly position: Vector3; readonly direction: Vector3; readonly up: Vector3 };
+  | { readonly projection: "perspective"; readonly field_of_view: number; readonly position: Vector3; readonly direction: Vector3; readonly up: Vector3; readonly aspect_ratio?: number; readonly unit?: ReviewLengthUnit }
+  | { readonly projection: "orthographic"; readonly width: number; readonly position: Vector3; readonly direction: Vector3; readonly up: Vector3; readonly aspect_ratio?: number; readonly unit?: ReviewLengthUnit };
 /** レビュー文書の 3D の場所。location の id・target と合わせて文書に入れる。 */
 export interface ReviewPlace3D {
   readonly kind: "3d";
@@ -257,9 +259,9 @@ export interface ReviewPlace3D {
   readonly colored?: readonly { readonly color: string; readonly elements: readonly ReviewReference[] }[];
   readonly clips?: readonly ClipPlane[];
 }
-export interface ReviewAdjustment { readonly field: string; readonly from: number; readonly to: number; readonly reason: "square-frame" }
+export interface ReviewAdjustment { readonly field: string; readonly from: number; readonly to: number; readonly reason: "square-frame" | "aspect-ratio" }
 export interface ReviewIssue {
-  readonly reason: "unit-not-metre" | "element-missing" | "element-changed" | "hash-unchecked" | "color-overridden";
+  readonly reason: "unit-unknown" | "unit-not-metre" | "aspect-ratio-missing" | "element-missing" | "element-changed" | "hash-unchecked" | "color-overridden";
   readonly disposition: "kept" | "omitted" | "substituted";
   readonly count?: number;
   /** 報告の数の上限までの要素 ID。 */
@@ -268,7 +270,7 @@ export interface ReviewIssue {
 }
 export interface ReviewExport {
   readonly place: ReviewPlace3D & { readonly camera: ReviewCamera };
-  /** m・1:1 で調整も報告もないとき true。BCF の厳密な往復はこの場合に限る。 */
+  /** 単位が換算可能（mm・cm・m・inch・foot）で調整も報告もないとき true。 */
   readonly strict: boolean;
   readonly adjustments: readonly ReviewAdjustment[];
   readonly issues: readonly ReviewIssue[];
@@ -277,7 +279,7 @@ export interface ReviewApplyResult {
   readonly strict: boolean;
   readonly adjustments: readonly ReviewAdjustment[];
   readonly issues: readonly ReviewIssue[];
-  /** 1:1 の互換枠を収めた、枠の中の正方形（CSS px）。 */
+  /** カメラの縦横比（省略時は 1:1）を収めた、枠の中の長方形（CSS px）。 */
   readonly frame: Rect;
 }
 export interface Snapshot3D {
@@ -320,8 +322,9 @@ export declare class View3D {
   fit(viewId: string, margin?: number): void;
   getRay(viewId: string, point: { readonly x: number; readonly y: number }): Ray3D;
   hitTest(viewId: string, point: { readonly x: number; readonly y: number }, options?: { readonly limit?: number }): HitTestResult;
-  /** frame を省けば exact で、1:1 でない枠は reason が aspect-ratio の例外。 */
+  /** frame を省けば exact で、ビューの縦横比と文書単位（mm・cm・m・inch・foot）をそのまま出す。contain は 1:1 の互換枠へ広げる。 */
   toReviewPlace(viewId: string, options?: { readonly frame?: "exact" | "contain"; readonly hashes?: ReadonlyMap<string, string> }): ReviewExport;
+  /** 場所の単位（省略時は m）をシーンの単位へ換算し、カメラの縦横比（省略時は 1:1）を枠へ収める。単位不明は unit-unknown の例外。 */
   applyReviewPlace(viewId: string, document: DocumentIdentity, place: ReviewPlace3D, options?: { readonly hashes?: ReadonlyMap<string, string> }): ReviewApplyResult;
   /** 利用側の明示した要求で描き、画素を非同期に返す。保存・送信はしない。 */
   snapshot(viewId: string): Promise<Snapshot3D>;
