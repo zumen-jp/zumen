@@ -26,7 +26,7 @@ cargo build -p zumen-cli --locked
 python examples/hosts/autocad/verify.py target/debug/zumen.exe "C:\Program Files\Autodesk\AutoCAD 2027\accoreconsole.exe"
 ```
 
-AutoCAD 2027 Core Console（`26.0 X.118.0.0 (UNICODE)`）での検証結果（#960）:
+AutoCAD 2027 Core Console（`26.0 X.118.0.0 (UNICODE)`）での検証結果（#960）は次のとおりです。
 
 - `zumen-inspect`（`samples/dwg/zumen-layout-r2000_ascii.dxf`、通常パスおよび空白を含むパス）: `format dxf`・`entities 2` が返り、[../../tier3/expected.txt](../../tier3/expected.txt) と一致しました。
 - `zumen-inspect`（存在しないパス）: 異常終了せず `nil` を返しました。
