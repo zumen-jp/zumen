@@ -81,6 +81,7 @@ JavaScript のラッパーと表示部品は、`Object.hasOwn`・`Array.prototyp
 | SketchUp | 2024 以降 | Ruby 3.2（Tier 3） |
 | Unity | 6 の LTS | .NET Standard 2.1 / .NET（64 bit プラットフォーム） |
 
+- 各ホストアプリから公開パッケージだけで安全に呼び出す手順（`process` 形態の連携例と Jw_cad 外部変形）は [ホストアプリ連携例と Jw_cad 外部変形](examples.md) にまとめています。
 - 古いホストアプリ（.NET Framework 4.8 の AutoCAD・Revit 2024、Python 3.9 の Rhino 8・Dynamo 3.x、32 bit の Excel など）から使う場合は、同じ PC の 64 bit の CLI（`zumen serve --stdio` または `zumen serve --http`）を別プロセスとして呼びます（[Tier 3 の言語から使う](tier3.md)）。
 - 表データ（要素一覧・図面表・建物要素・点群・出来形差）を BI ツール（Power BI・Power Query）や分析基盤へ渡す場合は、コアの Arrow 出力（`zm_take_arrow`・`zm_take`）から利用側の `pyarrow`・DuckDB などで Parquet へ変換します（[表データの Parquet 書き出しの採否と利用手順](parquet.md)）。
 

@@ -7,12 +7,16 @@ Blender 外から単体実行した場合は抽出した幾何の要約を標準
 
 使い方（単体検証）:
   python examples/hosts/blender/import_drawing.py --cli zumen samples/dwg/zumen-layout-r2000_ascii.dxf
+
+使い方（Blender ヘッドレス実行）:
+  blender --background --factory-startup --python-exit-code 1 --python examples/hosts/blender/import_drawing.py -- --cli zumen samples/dwg/zumen-layout-r2000_ascii.dxf
 """
 
 from __future__ import annotations
 
 import argparse
 import base64
+import importlib.util
 import json
 import math
 from pathlib import Path
@@ -22,6 +26,17 @@ from typing import Any, Mapping
 
 CIRCLE_SEGMENTS = 32
 DEFAULT_BUDGET = {"input_bytes": 64 * 1024 * 1024, "decoded_bytes": 256 * 1024 * 1024}
+DEFAULT_TIME_LIMIT_MS = 30_000
+
+
+def _read_stderr_excerpt(proc: subprocess.Popen[bytes], limit: int = 512) -> str:
+    if proc.stderr is None or proc.stderr.closed:
+        return ""
+    try:
+        raw = proc.stderr.read(limit)
+    except OSError:
+        return ""
+    return raw.decode("utf-8", errors="replace").strip()
 
 
 def _rpc(proc: subprocess.Popen[bytes], req_id: int, method: str, params: Mapping[str, Any]) -> dict[str, Any]:
@@ -36,7 +51,9 @@ def _rpc(proc: subprocess.Popen[bytes], req_id: int, method: str, params: Mappin
     while True:
         raw = proc.stdout.readline()
         if not raw:
-            raise RuntimeError(f"zumen serve --stdio が {method} の応答前に終了した")
+            detail = _read_stderr_excerpt(proc)
+            suffix = f": {detail}" if detail else ""
+            raise RuntimeError(f"zumen serve --stdio が {method} の応答前に終了した{suffix}")
         msg = json.loads(raw.decode("utf-8"))
         if msg.get("id") != req_id:
             continue
@@ -96,8 +113,16 @@ def extract_mesh_data(
     drawing_path: Path,
     *,
     scale_to_meters: float = 0.001,
+    budget: Mapping[str, int] | None = None,
+    time_limit_ms: int = DEFAULT_TIME_LIMIT_MS,
 ) -> dict[str, Any]:
     """図面を process 形態で読み込み、Blender メッシュ用の頂点・辺データを返す。"""
+    drawing_path = Path(drawing_path)
+    if not drawing_path.is_file():
+        raise FileNotFoundError(f"図面ファイルが見つからない: {drawing_path}")
+    effective_budget = dict(DEFAULT_BUDGET if budget is None else budget)
+    raw_bytes = drawing_path.read_bytes()
+
     proc = subprocess.Popen(
         [cli_path, "serve", "--stdio"],
         stdin=subprocess.PIPE,
@@ -106,11 +131,15 @@ def extract_mesh_data(
     )
     try:
         name = drawing_path.name
-        pushed = _rpc(proc, 1, "push", {"name": name, "base64": base64.b64encode(drawing_path.read_bytes()).decode("ascii")})
+        pushed = _rpc(proc, 1, "push", {"name": name, "base64": base64.b64encode(raw_bytes).decode("ascii")})
         if pushed.get("status") != "ok":
             raise RuntimeError(f"push 失敗: {pushed}")
 
-        opened = _call(proc, 2, {"v": 1, "op": "open", "input": name, "budget": DEFAULT_BUDGET, "time_limit_ms": 30_000})
+        opened = _call(
+            proc,
+            2,
+            {"v": 1, "op": "open", "input": name, "budget": effective_budget, "time_limit_ms": time_limit_ms},
+        )
         doc = opened["result"]["doc"]
 
         vertices: list[tuple[float, float, float]] = []
@@ -129,7 +158,8 @@ def extract_mesh_data(
                     "fields": ["kind", "layer", "geometry"],
                     "offset": offset,
                     "limit": 500,
-                    "budget": DEFAULT_BUDGET,
+                    "budget": effective_budget,
+                    "time_limit_ms": time_limit_ms,
                 },
             )
             req_id += 1
@@ -158,13 +188,40 @@ def extract_mesh_data(
         }
     finally:
         if proc.stdin is not None and not proc.stdin.closed:
-            proc.stdin.close()
-        proc.wait(timeout=5)
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+        for stream in (proc.stdout, proc.stderr):
+            if stream is not None and not stream.closed:
+                try:
+                    stream.close()
+                except OSError:
+                    pass
 
 
-def import_into_blender(cli_path: str, drawing_path: Path, scale_to_meters: float = 0.001) -> dict[str, Any]:
+def import_into_blender(
+    cli_path: str,
+    drawing_path: Path,
+    scale_to_meters: float = 0.001,
+    *,
+    budget: Mapping[str, int] | None = None,
+    time_limit_ms: int = DEFAULT_TIME_LIMIT_MS,
+) -> dict[str, Any]:
     """Blender 内で実行された場合はメッシュオブジェクトを作成し、要約を返す。"""
-    data = extract_mesh_data(cli_path, drawing_path, scale_to_meters=scale_to_meters)
+    drawing_path = Path(drawing_path)
+    data = extract_mesh_data(
+        cli_path,
+        drawing_path,
+        scale_to_meters=scale_to_meters,
+        budget=budget,
+        time_limit_ms=time_limit_ms,
+    )
     try:
         import bpy  # type: ignore[import-not-found]
     except ImportError:
@@ -174,8 +231,19 @@ def import_into_blender(cli_path: str, drawing_path: Path, scale_to_meters: floa
     mesh.from_pydata(data["vertices"], data["edges"], [])
     mesh.update()
     obj = bpy.data.objects.new(drawing_path.stem, mesh)
-    bpy.context.collection.objects.link(obj)
+    collection = bpy.context.collection or bpy.context.scene.collection
+    collection.objects.link(obj)
+    data["mesh_name"] = mesh.name
+    data["object_name"] = obj.name
     return data
+
+
+def _script_argv(argv: list[str]) -> list[str]:
+    """Blender の `--python script.py -- <引数>` 形式では `--` 以降だけをスクリプト引数として取り出す。"""
+    in_blender = "bpy" in sys.modules or importlib.util.find_spec("bpy") is not None
+    if in_blender and "--" in argv:
+        return argv[argv.index("--") + 1 :]
+    return argv
 
 
 def main(argv: list[str]) -> int:
@@ -183,23 +251,28 @@ def main(argv: list[str]) -> int:
     parser.add_argument("drawing", type=Path, help="開く図面ファイル")
     parser.add_argument("--cli", required=True, help="zumen CLI 実行ファイルのパス")
     parser.add_argument("--scale", type=float, default=0.001, help="mm から m への換算倍率（既定: 0.001）")
+    parser.add_argument("--time-limit-ms", type=int, default=DEFAULT_TIME_LIMIT_MS, help="1 回の要求の時間上限（ms）")
     parser.add_argument("--json", action="store_true", help="頂点数・辺数を含む JSON を出力する")
-    args = parser.parse_args(argv)
+    args = parser.parse_args(_script_argv(argv))
 
-    data = import_into_blender(args.cli, args.drawing, scale_to_meters=args.scale)
+    data = import_into_blender(
+        args.cli,
+        args.drawing,
+        scale_to_meters=args.scale,
+        time_limit_ms=args.time_limit_ms,
+    )
     if args.json:
-        print(
-            json.dumps(
-                {
-                    "format": data["format"],
-                    "entities": data["entities"],
-                    "vertex_count": len(data["vertices"]),
-                    "edge_count": len(data["edges"]),
-                    "diagnostics": data["diagnostics"],
-                },
-                ensure_ascii=False,
-            )
-        )
+        payload: dict[str, Any] = {
+            "format": data["format"],
+            "entities": data["entities"],
+            "vertex_count": len(data["vertices"]),
+            "edge_count": len(data["edges"]),
+            "diagnostics": data["diagnostics"],
+        }
+        if "object_name" in data:
+            payload["object_name"] = data["object_name"]
+            payload["mesh_name"] = data["mesh_name"]
+        print(json.dumps(payload, ensure_ascii=False))
     else:
         print(f"format {data['format']}")
         print(f"entities {data['entities']}")

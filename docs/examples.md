@@ -30,7 +30,7 @@
 | AutoCAD・Civil 3D（2025〜2027・AutoLISP） | .NET 8・.NET 10（NuGet `Zumen` + `zumen.exe`）・AutoLISP（`zumen.exe` + `jq.exe`） | `engine: "process"`・CLI サブコマンド | [examples/hosts/autocad](../examples/hosts/autocad/README.md) | .NET ビルド・プロファイルチェック・JWW→DXF 変換実実行、AutoCAD 2027 Core Console で `zumen_check.lsp` の照会・空白入りパス・JWW→DXF 変換・`AUDIT _N`（誤り 0）を実機検証済み（[verify.py](../examples/hosts/autocad/verify.py)・[docs/tier3.md](tier3.md#autolisp)） |
 | Rhino・Grasshopper | Python 3（CPython 3.9 以降、`zumen` CLI）・.NET 8（NuGet `Zumen` + `zumen` CLI） | `zumen serve --stdio`・`engine: "process"` | [examples/hosts/rhino-grasshopper](../examples/hosts/rhino-grasshopper/README.md) | Python・.NET の両方を実実行（Rhino 実機は利用者確認） |
 | Excel（Microsoft 365・Office LTSC 2024） | VBA7 64 bit（`zumen-vba-*-win-x64.zip` + `zumen.exe`）・.NET 64 bit（NuGet `Zumen` + `zumen.exe`） | `engine: "process"`（32 bit は `serve --http`・PowerShell） | [examples/hosts/excel](../examples/hosts/excel/README.md) | VBA ASCII・`engine: "process"` 契約検証・.NET TSV 出力実実行（64 bit Excel 実機の適合手順は [bindings/vba/README.md](../bindings/vba/README.md#実機の検証結果) で検証済み） |
-| Blender（5.1 以降） | Python 3.13（`zumen` CLI・任意で PyPI `zumen`） | `zumen serve --stdio` | [examples/hosts/blender](../examples/hosts/blender/README.md) | 線分・円のメッシュ頂点・辺抽出を実実行（Blender 実機は利用者確認） |
+| Blender（5.1 以降） | Python 3.13（`zumen` CLI・任意で PyPI `zumen`） | `zumen serve --stdio` | [examples/hosts/blender](../examples/hosts/blender/README.md) | Blender 5.1.2・5.2.3 LTS のヘッドレス実行で DXF（38 頂点・36 辺）と JWW（57 頂点・53 辺）の `bpy.data.meshes` 生成・座標・`budget`・エラー処理を実機検証済み（[verify.py](../examples/hosts/blender/verify.py)） |
 | QGIS（3.44 LTR 以降） | Python 3.12（`zumen` CLI・任意で PyPI `zumen`） | `zumen serve --stdio` | [examples/hosts/qgis](../examples/hosts/qgis/README.md) | 合成 SIMA の GeoJSON 変換を実実行（QGIS 実機は利用者確認） |
 | SketchUp（2024 以降） | Ruby 3.2（Tier 3、標準ライブラリ `open3` + `zumen` CLI） | `zumen serve --stdio` | [examples/hosts/sketchup](../examples/hosts/sketchup/README.md) | Ruby 3.2 単体実行で期待値照合（SketchUp 実機は利用者確認） |
 | Unity（6 LTS） | .NET Standard 2.1 / .NET 64 bit（`zumen` CLI） | `zumen serve --stdio`（モバイルはネイティブ C ABI） | [examples/hosts/unity](../examples/hosts/unity/README.md) | C# ビルド・実実行で 2D シーン（`ZMSC`）取得を照合（Unity 実機は利用者確認） |
@@ -49,7 +49,7 @@ python examples/hosts/test_hosts.py target/debug/zumen.exe target/debug/zumen_ab
 python examples/jwcad-ext/test_jwcad_ext.py target/debug/zumen.exe
 ```
 
-Linux・macOS では `target/debug/zumen` と `target/debug/libzumen_abi1.so`（macOS は `.dylib`）を指定します。各ツールの導入状況に応じて、構文チェック（Python・Node.js・PowerShell・AutoLISP・VBA・Ruby）と実実行による期待値を照合します。Windows で AutoCAD 2027 Core Console が使える環境では、`python examples/hosts/autocad/verify.py target/debug/zumen.exe "C:\Program Files\Autodesk\AutoCAD 2027\accoreconsole.exe"` で AutoLISP 連携例の実機検証（照会・JWW→DXF 変換・変換後 DXF の `AUDIT _N`）も実行できます（#960、詳細は [examples/hosts/autocad/README.md](../examples/hosts/autocad/README.md#autolisp-での導入と実機検証)）。
+Linux・macOS では `target/debug/zumen` と `target/debug/libzumen_abi1.so`（macOS は `.dylib`）を指定します。各ツールの導入状況に応じて、構文チェック（Python・Node.js・PowerShell・AutoLISP・VBA・Ruby）と実実行による期待値を照合します。Windows で AutoCAD 2027 Core Console が使える環境では、`python examples/hosts/autocad/verify.py target/debug/zumen.exe "C:\Program Files\Autodesk\AutoCAD 2027\accoreconsole.exe"` で AutoLISP 連携例の実機検証（照会・JWW→DXF 変換・変換後 DXF の `AUDIT _N`）も実行できます（#960、詳細は [examples/hosts/autocad/README.md](../examples/hosts/autocad/README.md#autolisp-での導入と実機検証)）。Blender 5.1 以降がある環境では、`python examples/hosts/blender/verify.py target/debug/zumen.exe "<blender 実行ファイル>"` でヘッドレス Blender（`--background --factory-startup`）による DXF・JWW のメッシュ生成と `budget`・エラー処理を実機検証できます（Blender 5.1.2・5.2.3 LTS で検証済み、詳細は [examples/hosts/blender/README.md](../examples/hosts/blender/README.md#ヘッドレス実機検証)）。
 
 ## Jw_cad 外部変形（`JWC_TEMP.TXT`）の設計と手順
 
@@ -90,4 +90,4 @@ Jw_cad 固有の専用サブコマンドを `zumen-cli` コアへ直ちに足す
 [開発の進め方（利用者に頼むこと）](work.md#利用者に頼むこと)に従い、次は利用者の判断・確認を得て進めます。
 
 - `zumen-jp/examples` および `zumen-jp/.github` のリポジトリ新設（上記の移行基準を踏まえた要否の確定と作成承認）。
-- Jw_cad 実機（外部変形メニューからの `.bat` 実行）、および未確認のホストアプリ実機（Revit・Rhino・Blender・QGIS・SketchUp・Unity）での組み込み確認。
+- Jw_cad 実機（外部変形メニューからの `.bat` 実行）、および未確認のホストアプリ実機（Revit・Rhino・QGIS・SketchUp・Unity）での組み込み確認。
