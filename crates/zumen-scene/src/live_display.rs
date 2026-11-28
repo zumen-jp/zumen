@@ -2435,7 +2435,7 @@ impl LiveDisplay {
         display_wire::encode_v2(&self.display, full, cx)
     }
 
-    /// 未同期の共有字形定義（[`DisplayDirty::glyph_shapes_since`] 以降）をパケットへ書き出す
+    /// 未同期の共有字形定義（[`zumen_live::DisplayDirty::glyph_shapes_since`] 以降）をパケットへ書き出す
     pub fn encode_dirty_glyph_shapes(
         &self,
         cx: &mut Cx<'_>,

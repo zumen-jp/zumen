@@ -12,14 +12,14 @@
 //!   形式 12（なければ形式 4）
 //! - 送り: `hmtx` の advanceWidth。numberOfHMetrics を超える字形は最後の送り
 //! - 外形: `loca` で引いた `glyf` の字形のヘッダーの xMin・yMin・xMax・yMax。輪郭はたどらない。
-//!   `glyf` がなければ、`CFF `・`CFF2` の字形の命令をたどった外形（[`cff`]、決定 0186）
-//! - カーニング: `GPOS` の pair adjustment か、なければ `kern` の形式 0（[`kern`]、決定 0186）
+//!   `glyf` がなければ、`CFF `・`CFF2` の字形の命令をたどった外形（`cff`、決定 0186）
+//! - カーニング: `GPOS` の pair adjustment か、なければ `kern` の形式 0（`kern`、決定 0186）
 //! - 縦書き: `vhea` の numOfLongVerMetrics と `vmtx` の advanceHeight・topSideBearing、`GSUB` の
-//!   `vrt2`（なければ `vert`）の single substitution（[`gsub`]、決定 0187）。どれも任意の表で、
+//!   `vrt2`（なければ `vert`）の single substitution（`gsub`、決定 0187）。どれも任意の表で、
 //!   なければ、または壊れていれば、縦書きの既定（[`crate::layout::VerticalGlyph::upright`]）と
 //!   置き換えなしで置く
 //! - 縦書きのカーニング: `GPOS` の `vkrn` の pair adjustment の YAdvance か、なければ `kern` の縦の
-//!   向きの形式 0（[`kern`]、決定 0189）
+//!   向きの形式 0（`kern`、決定 0189）
 //! - 縦の原点: CFF・CFF2 のフォントの `VORG`（決定 0189）。なければ外形の上と上の余白から求める
 //!
 //! 受け取ったファイルは信用しない。位置と長さはすべて確かめ、足し算と掛け算は `u64` か

@@ -3,7 +3,9 @@ name = "zumen-geology"
 description = "zumen の地質・土質調査の成果（ボーリング交換用データ）の読み取り（#390）"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
 publish = true
 

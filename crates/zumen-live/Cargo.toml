@@ -3,7 +3,9 @@ name = "zumen-live"
 description = "zumen の文書エンジンの基盤。ページ配列・塊ごとの版・トランザクション・取り消し・空間索引・差分追跡"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
 publish = true
 

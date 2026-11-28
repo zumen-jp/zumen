@@ -3,7 +3,9 @@ name = "zumen-geom3d"
 description = "zumen の 3D の幾何。点・配置・メッシュと、形状表現を評価するカーネルと平面での切断の trait（決定 0018）"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
 publish = true
 

@@ -17,7 +17,7 @@ use crate::{
 impl IfcFile {
     /// 属性の lift に、所有する形・表示・通り芯とその意味値ハッシュを足す。
     ///
-    /// 既存の Lift<Building> は属性だけの経路として保つ。この経路は同じ ID と既存の成分を作り、
+    /// 既存の `Lift<Building>` は属性だけの経路として保つ。この経路は同じ ID と既存の成分を作り、
     /// 形のある成分を追加する。形の取得順でハッシュを変えず、不正と停止では建物の部分結果を返さない。
     pub fn lift_geometry(&self, cx: &mut Cx) -> Result<Building, Error> {
         lift_with_units(self, true, cx).map(|(building, _, _)| building)

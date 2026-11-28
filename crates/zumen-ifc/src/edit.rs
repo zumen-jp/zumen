@@ -252,7 +252,7 @@ pub struct Applied {
 
 /// 変更を順に当て、書き直したファイルを返す。当てられない変更が 1 つでもあれば、診断して失敗する。
 /// `seed` は、足す GlobalId を決めるための値で、同じ入力と変更なら同じ GlobalId になる。足す関係とセットの
-/// GlobalId は、[`Keyed`] の鍵で決め、ほかの変更の順によらない
+/// GlobalId は、`Keyed` の鍵で決め、ほかの変更の順によらない
 pub fn apply(file: &IfcFile, edits: &[Edit], seed: &[u8], cx: &mut Cx) -> Result<Applied, Error> {
     apply_with_placement(file, edits, seed, StoreyPlacement::FromElevation, cx)
 }

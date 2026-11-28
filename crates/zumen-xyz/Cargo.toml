@@ -3,7 +3,9 @@ name = "zumen-xyz"
 description = "zumen の XYZ（座標を並べた点群のテキスト）の読み取りと、点群の領域モデルへの移し（#373）"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
 publish = true
 

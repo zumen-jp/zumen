@@ -3,7 +3,9 @@ name = "zumen-pointcloud"
 description = "zumen の点群の領域モデル（L2、決定 0232）。地図の空間の列の点と、八分木の索引"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
 publish = true
 

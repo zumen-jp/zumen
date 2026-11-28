@@ -1046,7 +1046,7 @@ impl ToJson for OpenResult {
 /// 入力の範囲と、その範囲を渡す入力の名前
 #[derive(Clone, Debug, PartialEq)]
 pub struct InputRange {
-    /// 範囲を渡す入力の名前。<入力の名前>#<start>-<end>
+    /// 範囲を渡す入力の名前。\<入力の名前\>#\<start\>-\<end\>
     pub input: String,
     /// 範囲の初め（バイト）
     pub start: u64,
@@ -1814,9 +1814,9 @@ pub struct CalibrationItem {
     pub name: Option<String>,
     /// 校正を使える公開用紙の ID。drawing が返すもの
     pub from: String,
-    /// 用紙の mm の閉じた矩形。[X の最小, Y の最小, X の最大, Y の最大] の 4 値で、幅と高さは正
+    /// 用紙の mm の閉じた矩形。\[X の最小, Y の最小, X の最大, Y の最大\] の 4 値で、幅と高さは正
     pub bounds: Vec<f64>,
-    /// 用紙の mm の変位から校正単位の変位へ写す行優先の 2×2 行列。[a, b, c, d] の 4 値で、[dx, dy] を [a*dx+b*dy, c*dx+d*dy] に写す
+    /// 用紙の mm の変位から校正単位の変位へ写す行優先の 2×2 行列。\[a, b, c, d\] の 4 値で、\[dx, dy\] を \[a*dx+b*dy, c*dx+d*dy\] に写す
     pub matrix: Vec<f64>,
     /// 校正後の長さの単位。ラベルだけから推定しない
     pub unit: Unit,
@@ -3403,7 +3403,7 @@ pub struct ExtractTablesRequest {
     pub doc: String,
     /// 抽出する実寸の空間または用紙の公開 ID（space/0・sheet/0 など）
     pub from: String,
-    /// 抽出する範囲 [min_x, min_y, max_x, max_y]。省略すると空間または用紙の全体
+    /// 抽出する範囲 \[min_x, min_y, max_x, max_y\]。省略すると空間または用紙の全体
     pub region: Option<Vec<f64>>,
     /// 罫線の整列・接続・境界判定に使う許容差。空間または用紙の長さの単位で正の値。既定は 0.001。整数格子の間隔はこの 1/4
     pub tolerance: Option<f64>,
@@ -4285,7 +4285,7 @@ pub struct ConstructRequest {
     pub end: Option<ConstructEnd>,
     /// オフセットの距離。線分は始点から終点へ向かって左、円・円弧は外側を正にする
     pub distance: Option<f64>,
-    /// 面取りで、共有する端点から target と second の上を進む正の距離 [target, second]
+    /// 面取りで、共有する端点から target と second の上を進む正の距離 \[target, second\]
     pub distances: Option<Vec<f64>>,
     /// フィレットの円弧の正の半径
     pub radius: Option<f64>,
@@ -5084,11 +5084,11 @@ impl ToJson for ElementCounts {
 pub struct ViewDetail {
     /// 対象の実寸の空間の公開 ID
     pub space: String,
-    /// モデル座標から用紙の mm への [a,b,c,d,e,f]。点を (ax+by+c,dx+ey+f) に写す
+    /// モデル座標から用紙の mm への \[a,b,c,d,e,f\]。点を (ax+by+c,dx+ey+f) に写す
     pub matrix: Vec<f64>,
-    /// モデルの X 軸・Y 軸の 1 単位に対応する用紙の長さ [SX,SY]（mm）。回転・せん断・反転でも各軸の正の長さを返す
+    /// モデルの X 軸・Y 軸の 1 単位に対応する用紙の長さ \[SX,SY\]（mm）。回転・せん断・反転でも各軸の正の長さを返す
     pub scale: Vec<f64>,
-    /// モデル単位を mm に直した、各軸の縮尺の比 [SX,SY]。1:100 なら 0.01。単位不明なら持たない
+    /// モデル単位を mm に直した、各軸の縮尺の比 \[SX,SY\]。1:100 なら 0.01。単位不明なら持たない
     pub ratio: Option<Vec<f64>>,
     /// 用紙の X 軸から見たモデルの X 軸の向き。度、反時計回り、-180〜180
     pub rotation: f64,
@@ -5245,11 +5245,11 @@ pub struct EntitiesRequest {
     pub limit: Option<u64>,
     /// 返すフィールドの名前。1 つ以上で、重ねない。id は書かなくても返す。書かなければ id・kind・layer・source を返す（決定 0118）
     pub fields: Option<Vec<EntityField>>,
-    /// [最小の X, 最小の Y, 最大の X, 最大の Y]。範囲がこの長方形と重なるか接する要素だけを返す。空間か用紙それぞれの座標で比べる（決定 0118）
+    /// \[最小の X, 最小の Y, 最大の X, 最大の Y\]。範囲がこの長方形と重なるか接する要素だけを返す。空間か用紙それぞれの座標で比べる（決定 0118）
     pub region: Option<Vec<f64>>,
     /// 空間か用紙の ID（space/0・sheet/h22 など）。書けば、その空間か用紙の要素だけを返す。記号の定義の空間（space/h1F など。BLOCK のハンドルから作る、決定 0156）も指せ、書かなければ定義の中の要素は返さない。ない ID なら要素を返さない。view とは同時に指定できない。マイナーバージョン 31 から（決定 0177）
     pub place: Option<String>,
-    /// 用紙上のビュー ID（sheet/0/view/0・sheet/h22/view/1 など。drawing の sheets[].id と /view/ と view_details の 0 始まりの添字で組む）。指定したビューが参照するモデル空間から、そのビューで見えるレイヤ（非表示・フリーズ・ビュー固有の非表示を除く）にあり、切り抜き範囲と重なるか接する要素だけを入力の順で返す。切り抜きが空なら可視レイヤの全要素を返す。place とは同時に指定できない。不正な ID や存在しないビューは call.value.invalid で失敗する。マイナーバージョン 125 から
+    /// 用紙上のビュー ID（sheet/0/view/0・sheet/h22/view/1 など。drawing の sheets\[\].id と /view/ と view_details の 0 始まりの添字で組む）。指定したビューが参照するモデル空間から、そのビューで見えるレイヤ（非表示・フリーズ・ビュー固有の非表示を除く）にあり、切り抜き範囲と重なるか接する要素だけを入力の順で返す。切り抜きが空なら可視レイヤの全要素を返す。place とは同時に指定できない。不正な ID や存在しないビューは call.value.invalid で失敗する。マイナーバージョン 125 から
     pub view: Option<String>,
     /// 要素の公開 ID の一覧。いずれかに一致する要素だけを返す。空なら要素を返さず、ない ID は無視する。重複しても要素を増やさない。ほかの条件とも合わせる。マイナーバージョン 80 から
     pub ids: Option<Vec<String>>,
@@ -6106,7 +6106,7 @@ impl ToJson for EntityExtensionReal {
 /// 3 次元の点やベクトル。単位と空間は名前空間が定める
 #[derive(Clone, Debug, PartialEq)]
 pub struct EntityExtensionPoint {
-    /// [X, Y, Z] の有限値
+    /// \[X, Y, Z\] の有限値
     pub value: Vec<f64>,
 }
 
@@ -6377,7 +6377,7 @@ pub struct HatchGeometry {
     pub pattern_in_drawing_units: Option<bool>,
     /// 境界を作った要素に合わせて境界を作り直すか。真のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
     pub associative: Option<bool>,
-    /// 境界を探した点 [[X, Y], ...]。書かなければ空
+    /// 境界を探した点 \[\[X, Y\], ...\]。書かなければ空
     pub seeds: Option<Vec<Vec<f64>>>,
 }
 
@@ -6784,7 +6784,7 @@ pub struct HatchGradient {
     pub angle: f64,
     /// 中心からのずれ。0 は中心
     pub shift: f64,
-    /// 色の RGB [[R, G, B], ...]。入力の順
+    /// 色の RGB \[\[R, G, B\], ...\]。入力の順
     pub colors: Vec<Vec<u64>>,
     /// 1 色で塗るときの色の濃さ。2 色なら省く
     pub tint: Option<f64>,
@@ -6967,9 +6967,9 @@ impl ToJson for HatchPatternOrigin {
 pub struct HatchPatternLine {
     /// 線の向き（度）
     pub angle: f64,
-    /// 1 本の線が通る点 [X, Y]
+    /// 1 本の線が通る点 \[X, Y\]
     pub base: Vec<f64>,
-    /// 隣の線までのずれ [X, Y]。両方 0 にはしない
+    /// 隣の線までのずれ \[X, Y\]。両方 0 にはしない
     pub offset: Vec<f64>,
     /// 正は線、負は間、0 は点。空なら実線
     pub dashes: Vec<f64>,
@@ -7021,9 +7021,9 @@ impl ToJson for HatchPatternLine {
 /// 線分
 #[derive(Clone, Debug, PartialEq)]
 pub struct LineGeometry {
-    /// 始点 [X, Y]
+    /// 始点 \[X, Y\]
     pub start: Vec<f64>,
-    /// 終点 [X, Y]
+    /// 終点 \[X, Y\]
     pub end: Vec<f64>,
 }
 
@@ -7065,7 +7065,7 @@ impl ToJson for LineGeometry {
 /// 円
 #[derive(Clone, Debug, PartialEq)]
 pub struct CircleGeometry {
-    /// 中心 [X, Y]
+    /// 中心 \[X, Y\]
     pub center: Vec<f64>,
     /// 半径。0 より大きい
     pub radius: f64,
@@ -7109,7 +7109,7 @@ impl ToJson for CircleGeometry {
 /// 円弧。始まりの角度から終わりの角度へ、反時計回りにたどる（ハッチングの境界の辺では counterclockwise が偽のとき時計回り）
 #[derive(Clone, Debug, PartialEq)]
 pub struct ArcGeometry {
-    /// 中心 [X, Y]
+    /// 中心 \[X, Y\]
     pub center: Vec<f64>,
     /// 半径。0 より大きい
     pub radius: f64,
@@ -7176,9 +7176,9 @@ impl ToJson for ArcGeometry {
 /// 楕円か楕円の弧。始まりの角度から終わりの角度へ、反時計回りにたどる（ハッチングの境界の辺では counterclockwise が偽のとき時計回り）。閉じた楕円は 0 度から 360 度。マイナーバージョン 11 から
 #[derive(Clone, Debug, PartialEq)]
 pub struct EllipseGeometry {
-    /// 中心 [X, Y]
+    /// 中心 \[X, Y\]
     pub center: Vec<f64>,
-    /// 長軸の端の点 [X, Y]。中心と違う点
+    /// 長軸の端の点 \[X, Y\]。中心と違う点
     pub major: Vec<f64>,
     /// 短軸の長軸に対する比。0 より大きく 1 以下
     pub ratio: f64,
@@ -7249,7 +7249,7 @@ impl ToJson for EllipseGeometry {
 /// クロソイド（決定 0123）。原点（曲率が 0 の点）からの長さ s の点での接線の向きは、原点での向きから s²/2A² ラジアンだけ曲がる向きへ回る。entities の読み取り専用で、apply ではまだ書けない。マイナーバージョン 125 から
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClothoidGeometry {
-    /// 原点 [X, Y]
+    /// 原点 \[X, Y\]
     pub origin: Vec<f64>,
     /// パラメーター A。0 より大きい
     pub parameter: f64,
@@ -7496,13 +7496,13 @@ impl ToJson for UnderlayFrame {
 /// 画素の格子。元の形式が持つ画素の数と、左下・右下・左上の角
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnderlayPixelsFrame {
-    /// 画素の数 [横, 縦]
+    /// 画素の数 \[横, 縦\]
     pub size: Vec<f64>,
-    /// 左下の角 [X, Y]
+    /// 左下の角 \[X, Y\]
     pub origin: Vec<f64>,
-    /// 右下の角 [X, Y]
+    /// 右下の角 \[X, Y\]
     pub right: Vec<f64>,
-    /// 左上の角 [X, Y]
+    /// 左上の角 \[X, Y\]
     pub top: Vec<f64>,
 }
 
@@ -7555,11 +7555,11 @@ impl ToJson for UnderlayPixelsFrame {
 /// 内容の全体を、左下・右下・左上の角の平行四辺形に収める置き方
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnderlayCornersFrame {
-    /// 左下の角 [X, Y]
+    /// 左下の角 \[X, Y\]
     pub origin: Vec<f64>,
-    /// 右下の角 [X, Y]
+    /// 右下の角 \[X, Y\]
     pub right: Vec<f64>,
-    /// 左上の角 [X, Y]
+    /// 左上の角 \[X, Y\]
     pub top: Vec<f64>,
 }
 
@@ -7604,9 +7604,9 @@ impl ToJson for UnderlayCornersFrame {
 /// 資源の内容の座標を、尺度・回転・移動で写す置き方
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnderlayScaledFrame {
-    /// 内容の原点を置く点 [X, Y]
+    /// 内容の原点を置く点 \[X, Y\]
     pub origin: Vec<f64>,
-    /// 内容の 1 単位の X と Y の長さ [X, Y]
+    /// 内容の 1 単位の X と Y の長さ \[X, Y\]
     pub scale: Vec<f64>,
     /// 回転（度、反時計回り）
     pub rotation: f64,
@@ -7657,7 +7657,7 @@ impl ToJson for UnderlayScaledFrame {
 /// アンダーレイの切り抜き。vertices が 2 つなら向かい合う角の長方形
 #[derive(Clone, Debug, PartialEq)]
 pub struct GeometryClip {
-    /// 境界の頂点 [[X, Y], ...]
+    /// 境界の頂点 \[\[X, Y\], ...\]
     pub vertices: Vec<Vec<f64>>,
     /// 境界の内側を隠すか
     pub inverted: bool,
@@ -7702,7 +7702,7 @@ impl ToJson for GeometryClip {
 /// 頂点を結んだ折れ線。entities は一定の幅（width）と頂点ごとの幅（vertex_widths）も返す（マイナーバージョン 125 から）。apply の add は幅を持たない折れ線だけを受ける
 #[derive(Clone, Debug, PartialEq)]
 pub struct PolylineGeometry {
-    /// 頂点の [X, Y] の並び。apply では 2 つ以上
+    /// 頂点の \[X, Y\] の並び。apply では 2 つ以上
     pub points: Vec<Vec<f64>>,
     /// 頂点ごとの、次の頂点への弧の膨らみ（中心角の 4 分の 1 の正接。正は反時計回り）。points と同じ数。書かなければどれも 0
     pub bulges: Option<Vec<f64>>,
@@ -7710,7 +7710,7 @@ pub struct PolylineGeometry {
     pub closed: bool,
     /// 一定の幅。幅を持たないときは省く。apply の add では書けず、replace では元と同じ値か省略だけを受ける。マイナーバージョン 125 から
     pub width: Option<f64>,
-    /// 頂点ごとの次の頂点までの始まりと終わりの幅 [[始端幅, 終端幅], ...]。幅を持たないときは省く。entities の読み取り専用。マイナーバージョン 125 から
+    /// 頂点ごとの次の頂点までの始まりと終わりの幅 \[\[始端幅, 終端幅\], ...\]。幅を持たないときは省く。entities の読み取り専用。マイナーバージョン 125 から
     pub vertex_widths: Option<Vec<Vec<f64>>>,
 }
 
@@ -7783,9 +7783,9 @@ impl ToJson for PolylineGeometry {
 pub struct TextGeometry {
     /// 内容。1 行
     pub content: String,
-    /// 基点 [X, Y]。2 点の間に合わせる文字では 1 点目
+    /// 基点 \[X, Y\]。2 点の間に合わせる文字では 1 点目
     pub position: Vec<f64>,
-    /// 2 点の間に合わせる文字の 2 点目 [X, Y]。合わせ方（fit）と一緒に書く。置き換えでは、1 点に置く文字と 2 点の間に合わせる文字を入れ替えられない。マイナーバージョン 17 から
+    /// 2 点の間に合わせる文字の 2 点目 \[X, Y\]。合わせ方（fit）と一緒に書く。置き換えでは、1 点に置く文字と 2 点の間に合わせる文字を入れ替えられない。マイナーバージョン 17 から
     pub end: Option<Vec<f64>>,
     /// 2 点の間への合わせ方。2 点目（end）と一緒に書く。マイナーバージョン 17 から
     pub fit: Option<TextFit>,
@@ -8075,7 +8075,7 @@ impl ToJson for TextFit {
 pub struct FormattedTextGeometry {
     /// 内容。書式の符号（\P の改行など）を含めた、元の形式の内容のまま
     pub content: String,
-    /// 基点 [X, Y]
+    /// 基点 \[X, Y\]
     pub position: Vec<f64>,
     /// 高さ。0 より大きい
     pub height: f64,
@@ -8168,15 +8168,15 @@ pub struct SplineGeometry {
     pub degree: u64,
     /// ノットの並び。周期的でなければ、制御点の数と次数と 1 の和の数。フィット点だけで決まるものは空
     pub knots: Vec<f64>,
-    /// 制御点の [X, Y] の並び。次数より多い。フィット点だけで決まるものは空
+    /// 制御点の \[X, Y\] の並び。次数より多い。フィット点だけで決まるものは空
     pub control: Vec<Vec<f64>>,
     /// 制御点ごとの重み。0 より大きい。有理のスプラインだけが持ち、書かなければ有理でない
     pub weights: Option<Vec<f64>>,
-    /// フィット点の [X, Y] の並び。apply では 2 つ以上で、ノットと制御点は空・重みなし。マイナーバージョン 18 から
+    /// フィット点の \[X, Y\] の並び。apply では 2 つ以上で、ノットと制御点は空・重みなし。マイナーバージョン 18 から
     pub fit: Option<Vec<Vec<f64>>>,
-    /// 始まりの接線の向き [X, Y]。apply ではフィット点で決まるスプラインの 0 でない向きだけを受ける。マイナーバージョン 18 から
+    /// 始まりの接線の向き \[X, Y\]。apply ではフィット点で決まるスプラインの 0 でない向きだけを受ける。マイナーバージョン 18 から
     pub start_tangent: Option<Vec<f64>>,
-    /// 終わりの接線の向き [X, Y]。apply ではフィット点で決まるスプラインの 0 でない向きだけを受ける。マイナーバージョン 18 から
+    /// 終わりの接線の向き \[X, Y\]。apply ではフィット点で決まるスプラインの 0 でない向きだけを受ける。マイナーバージョン 18 から
     pub end_tangent: Option<Vec<f64>>,
     /// 閉じている
     pub closed: bool,
@@ -8273,49 +8273,49 @@ impl ToJson for SplineGeometry {
 pub struct DimensionGeometry {
     /// 寸法の種類
     pub kind: DimensionKind,
-    /// 1 本目の補助線の点か、測る角度の 1 本目の線の点か、円弧の始めの点 [X, Y]。linear・aligned・angular・arc_length が持つ
+    /// 1 本目の補助線の点か、測る角度の 1 本目の線の点か、円弧の始めの点 \[X, Y\]。linear・aligned・angular・arc_length が持つ
     pub first: Option<Vec<f64>>,
-    /// 2 本目の補助線の点か、測る角度の 2 本目の線の点か、円弧の終わりの点 [X, Y]。linear・aligned・angular・arc_length が持つ
+    /// 2 本目の補助線の点か、測る角度の 2 本目の線の点か、円弧の終わりの点 \[X, Y\]。linear・aligned・angular・arc_length が持つ
     pub second: Option<Vec<f64>>,
-    /// 寸法線が通る点 [X, Y]。linear・aligned が持つ
+    /// 寸法線が通る点 \[X, Y\]。linear・aligned が持つ
     pub line: Option<Vec<f64>>,
     /// 測る向き（度）。linear が持つ
     pub rotation: Option<f64>,
     /// 補助線の傾き（度）。傾けなければ 0。linear・aligned が持つ
     pub oblique: Option<f64>,
-    /// 角度の頂点 [X, Y]。angular が持つ
+    /// 角度の頂点 \[X, Y\]。angular が持つ
     pub vertex: Option<Vec<f64>>,
-    /// 1 本目の線の始点と終点 [[X, Y], [X, Y]]。angular_lines が持つ
+    /// 1 本目の線の始点と終点 \[\[X, Y\], \[X, Y\]\]。angular_lines が持つ
     pub first_line: Option<Vec<Vec<f64>>>,
-    /// 2 本目の線の始点と終点 [[X, Y], [X, Y]]。angular_lines が持つ
+    /// 2 本目の線の始点と終点 \[\[X, Y\], \[X, Y\]\]。angular_lines が持つ
     pub second_line: Option<Vec<Vec<f64>>>,
-    /// 寸法の弧が通る点 [X, Y]。angular・angular_lines・arc_length が持つ
+    /// 寸法の弧が通る点 \[X, Y\]。angular・angular_lines・arc_length が持つ
     pub arc: Option<Vec<f64>>,
-    /// 中心 [X, Y]。arc_length・radius が持つ
+    /// 中心 \[X, Y\]。arc_length・radius が持つ
     pub center: Option<Vec<f64>>,
-    /// 円の上の点 [X, Y]。radius・diameter が持つ
+    /// 円の上の点 \[X, Y\]。radius・diameter が持つ
     pub chord: Option<Vec<f64>>,
-    /// chord と向かい合う円の上の点 [X, Y]。diameter が持つ
+    /// chord と向かい合う円の上の点 \[X, Y\]。diameter が持つ
     pub opposite: Option<Vec<f64>>,
     /// 引出線の長さ。radius・diameter が持つ
     pub leader: Option<f64>,
-    /// 原点 [X, Y]。ordinate が持つ
+    /// 原点 \[X, Y\]。ordinate が持つ
     pub origin: Option<Vec<f64>>,
-    /// 測る点 [X, Y]。ordinate が持つ
+    /// 測る点 \[X, Y\]。ordinate が持つ
     pub feature: Option<Vec<f64>>,
-    /// 引出線の終点 [X, Y]。ordinate が持つ
+    /// 引出線の終点 \[X, Y\]。ordinate が持つ
     pub leader_end: Option<Vec<f64>>,
     /// 測る座標の軸。ordinate が持つ
     pub axis: Option<DimensionAxis>,
     /// 寸法値の文字の書き方
     pub label: DimensionLabel,
-    /// 利用者が書いた寸法値の文字の元の内容。label が override のときだけ持つ。測定値に置き換える符号（DXF の <>）と書式の符号もそのまま持つ
+    /// 利用者が書いた寸法値の文字の元の内容。label が override のときだけ持つ。測定値に置き換える符号（DXF の \<\>）と書式の符号もそのまま持つ
     pub content: Option<String>,
     /// 元の形式が保存した測定値。単位と倍率は measurement_key のフィールドに従う
     pub measurement: Option<f64>,
     /// measurement の形式とフィールドを指すキー（DXF の DIMENSION の 42 なら dxf.DIMENSION.42）。measurement と一緒に持つ
     pub measurement_key: Option<String>,
-    /// 寸法値の文字の中央の点 [X, Y]。元の形式が持たなければ書かない
+    /// 寸法値の文字の中央の点 \[X, Y\]。元の形式が持たなければ書かない
     pub text_position: Option<Vec<f64>>,
     /// 寸法値の文字の回転（度）。寸法線に沿わせるなら書かない
     pub text_rotation: Option<f64>,
@@ -8517,7 +8517,7 @@ impl ToJson for DimensionGeometry {
 /// 引出線（DXF・DWG の LEADER、決定 0177）。注記（MTEXT など）は別の要素で、annotation がその ID を指す。置き換えるときは寸法スタイルと注記を変えず、経路・曲線か・矢印を書き直す。足すときの注記は、同じ空間か用紙の MTEXT だけを指せる（マイナーバージョン 36 から。それまでは注記を持てなかった）。DWG は置き換えと追加を書き戻すが、矢印のフラグを必ず持つので、arrow を書かない引出線は書けない（マイナーバージョン 36 から。それまでは R2004 までの置き換えだけ）。マイナーバージョン 31 から
 #[derive(Clone, Debug, PartialEq)]
 pub struct LeaderGeometry {
-    /// 経路の頂点 [[X, Y], ...]。矢印の側から並べる。2 つ以上
+    /// 経路の頂点 \[\[X, Y\], ...\]。矢印の側から並べる。2 つ以上
     pub path: Vec<Vec<f64>>,
     /// 頂点を通る曲線で結ぶか。偽なら折れ線
     pub spline: bool,
@@ -8687,9 +8687,9 @@ impl ToJson for CalloutGeometry {
 /// 引出線つきの注記の枝。何本かの線が 1 点に集まり、折れ曲がりで注記につながる
 #[derive(Clone, Debug, PartialEq)]
 pub struct CalloutBranch {
-    /// 線ごとの頂点 [[[X, Y], ...], ...]。矢印の側から並べ、集まる点は含めない。線ごとに 1 つ以上
+    /// 線ごとの頂点 \[\[\[X, Y\], ...\], ...\]。矢印の側から並べ、集まる点は含めない。線ごとに 1 つ以上
     pub lines: Vec<Vec<Vec<f64>>>,
-    /// 線が集まる点 [X, Y]。元の形式が持たなければ書かない
+    /// 線が集まる点 \[X, Y\]。元の形式が持たなければ書かない
     pub end: Option<Vec<f64>>,
     /// 集まる点から注記への折れ曲がり。なければ書かない
     pub dogleg: Option<CalloutDogleg>,
@@ -8745,7 +8745,7 @@ impl ToJson for CalloutBranch {
 /// 枝の折れ曲がり
 #[derive(Clone, Debug, PartialEq)]
 pub struct CalloutDogleg {
-    /// 向き [X, Y]。長さは意味を持たない
+    /// 向き \[X, Y\]。長さは意味を持たない
     pub direction: Vec<f64>,
     /// 長さ
     pub length: f64,
@@ -8880,9 +8880,9 @@ impl ToJson for CalloutContent {
 /// 表（DXF・DWG の ACAD_TABLE、決定 0113）。挿入点・行の向き・行の高さ・列の幅と、行ごとのセルの並びを持つ。表のスタイル・セルの書式・型のある値・表示の部品（ブロック）は形の値に含めない。置き換え（DXF の ACAD_TABLE）では、行と列の数・セルの結合・文字でないセル（記号）を変えず、挿入点・行の向き・行の高さ・列の幅・文字と空のセルの内容と回転を書き直し、表示の部品を作り直す。R2004 以降の DXF で Standard スタイルを使って追加できる。R2004 DWG では ACAD_TABLE クラスと読み取れる Standard 表スタイルのある図面に、未結合・無回転の文字と空のセルの表を追加できる。既存の対応する DWG 表ではセル文字・行高さ・列幅・向きの変更と平行移動も扱う。マイナーバージョン 74 から
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableGeometry {
-    /// 挿入点 [X, Y]
+    /// 挿入点 \[X, Y\]
     pub position: Vec<f64>,
-    /// 行の向き [X, Y]。0 でない
+    /// 行の向き \[X, Y\]。0 でない
     pub direction: Vec<f64>,
     /// 上の行からの行の高さ。どれも 0 より大きい。1 つ以上
     pub row_heights: Vec<f64>,
@@ -8955,7 +8955,7 @@ pub struct TableCell {
     pub symbol: Option<String>,
     /// 記号の定義の名前空間。dxf.block 以外の名前空間のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
     pub symbol_namespace: Option<String>,
-    /// 結合して広げる列と行の数 [列, 行]。結合しなければ [1, 1]（省けば [1, 1]）
+    /// 結合して広げる列と行の数 \[列, 行\]。結合しなければ \[1, 1\]（省けば \[1, 1\]）
     pub span: Option<Vec<u64>>,
     /// ほかのセルに結合されて覆われるか。偽のときは省ける
     pub covered: Option<bool>,
@@ -9082,7 +9082,7 @@ impl ToJson for TableCellContent {
 /// 点（決定 0160・0183）。marker がなければ文書の点の表し方（DXF・DWG の $PDMODE・$PDSIZE）に従う点で、DXF・DWG の POINT と JWW の記号でない点が当たる。marker があれば既定義のマーカーの点で、SFC の点マーカーと JWW の記号の点が当たる。置き換えるときは、描き方（marker があるか）を元のまま保つ。DXF・DWG は marker と construction を持つ点を書かず、JWW の記号でない点は角度 0 だけを、SXF は SFC の点マーカーだけを書く。マイナーバージョン 35 から
 #[derive(Clone, Debug, PartialEq)]
 pub struct PointGeometry {
-    /// 位置 [X, Y]
+    /// 位置 \[X, Y\]
     pub position: Vec<f64>,
     /// 回転（度）
     pub rotation: f64,
@@ -9365,9 +9365,9 @@ pub struct SymbolGeometry {
     pub name: String,
     /// 記号の定義の名前空間。dxf.block・jww.block・sxf.sfig 以外の名前空間のときだけ返す。entities の読み取り専用。マイナーバージョン 125 から
     pub namespace: Option<String>,
-    /// 定義の基点を置く点 [X, Y]
+    /// 定義の基点を置く点 \[X, Y\]
     pub position: Vec<f64>,
-    /// X と Y の尺度 [X, Y]。0 でない。負なら反転する
+    /// X と Y の尺度 \[X, Y\]。0 でない。負なら反転する
     pub scale: Vec<f64>,
     /// 回転（度）
     pub rotation: f64,
@@ -10273,7 +10273,7 @@ impl ToJson for IfcVersion {
 /// IFC のヘッダーの値。書かない値は空で書く
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct IfcHeader {
-    /// FILE_DESCRIPTION に ViewDefinition [<値>] として書く MVD の名前。書かなければ書かない
+    /// FILE_DESCRIPTION に ViewDefinition \[\<値\>\] として書く MVD の名前。書かなければ書かない
     pub view_definition: Option<String>,
     /// FILE_NAME の name
     pub name: Option<String>,
@@ -11180,7 +11180,7 @@ pub struct TransformEdit {
     pub id: String,
     /// 読んだときの要素のハッシュ。entities が返したもの
     pub hash: String,
-    /// [a, b, c, d, e, f]。要素の空間か用紙の点 (x, y) を (a x + b y + c, d x + e y + f) に写す
+    /// \[a, b, c, d, e, f\]。要素の空間か用紙の点 (x, y) を (a x + b y + c, d x + e y + f) に写す
     pub matrix: Vec<f64>,
 }
 
@@ -11229,7 +11229,7 @@ pub struct CopyEdit {
     pub id: String,
     /// 読んだときの要素のハッシュ。entities が返したもの
     pub hash: String,
-    /// [a, b, c, d, e, f]。写しの点 (x, y) を (a x + b y + c, d x + e y + f) に写す。元の位置に写すなら [1, 0, 0, 0, 1, 0]
+    /// \[a, b, c, d, e, f\]。写しの点 (x, y) を (a x + b y + c, d x + e y + f) に写す。元の位置に写すなら \[1, 0, 0, 0, 1, 0\]
     pub matrix: Vec<f64>,
     /// 配置先の空間か用紙の ID。省けば元の要素と同じ場所 ID。マイナーバージョン 110 から
     pub place: Option<String>,
@@ -11478,7 +11478,7 @@ pub struct LayerEdit {
     pub id: String,
     /// 読んだときのレイヤのハッシュ。tables が返したもの
     pub hash: String,
-    /// 新しい名前。ほかのレイヤと重ならず（大文字と小文字を区別しない）、< > / \ " : ; ? * | = ` を含まないもの。0 と Defpoints の名前は変えられない
+    /// 新しい名前。ほかのレイヤと重ならず（大文字と小文字を区別しない）、\< \> / \ " : ; ? * | = ` を含まないもの。0 と Defpoints の名前は変えられない
     pub name: Option<String>,
     /// 表示する。凍結するなら偽
     pub visible: Option<bool>,
@@ -11633,7 +11633,7 @@ pub struct TextStyleEdit {
     pub id: String,
     /// 読んだときの文字スタイルのハッシュ。tables が返したもの
     pub hash: String,
-    /// 新しい名前。ほかの文字スタイルと重ならず（大文字と小文字を区別しない）、< > / \ " : ; ? * | = ` を含まないもの。Standard の名前は変えられない
+    /// 新しい名前。ほかの文字スタイルと重ならず（大文字と小文字を区別しない）、\< \> / \ " : ; ? * | = ` を含まないもの。Standard の名前は変えられない
     pub name: Option<String>,
     /// 主のフォント。形のファイル（shape）か、太字・斜体・文字集合・ピッチを持たない TrueType のファイル（named で、名前が .ttf・.ttc・.otf で終わるもの）。名前を空にすると除く。XDATA の書体の名前で指すフォントは変えられない
     pub font: Option<Font>,
@@ -11901,7 +11901,7 @@ pub struct LineTypeEdit {
     pub id: String,
     /// 読んだときの線種のハッシュ。tables が返したもの
     pub hash: String,
-    /// 新しい名前。ほかの線種と重ならず（大文字と小文字を区別しない）、< > / \ " : ; ? * | = ` を含まないもの。ByLayer・ByBlock・Continuous と外部参照に依る線種の名前は変えられない
+    /// 新しい名前。ほかの線種と重ならず（大文字と小文字を区別しない）、\< \> / \ " : ; ? * | = ` を含まないもの。ByLayer・ByBlock・Continuous と外部参照に依る線種の名前は変えられない
     pub name: Option<String>,
     /// 説明
     pub description: Option<String>,
@@ -12073,7 +12073,7 @@ pub struct DimensionStyleEdit {
     pub id: String,
     /// 読んだときの寸法スタイルのハッシュ。tables が返したもの
     pub hash: String,
-    /// 新しい名前。ほかの寸法スタイルと重ならず（大文字と小文字を区別しない）、$ と < > / \ " : ; ? * | = ` を含まないもの。Standard・子の寸法スタイル（名前に $ を持つもの）・子を持つ寸法スタイル・外部参照に依る寸法スタイルの名前は変えられない
+    /// 新しい名前。ほかの寸法スタイルと重ならず（大文字と小文字を区別しない）、$ と \< \> / \ " : ; ? * | = ` を含まないもの。Standard・子の寸法スタイル（名前に $ を持つもの）・子を持つ寸法スタイル・外部参照に依る寸法スタイルの名前は変えられない
     pub name: Option<String>,
     /// 寸法線の 1 本目と 2 本目の補助線の側の端部記号。2 つのブロックの名前で、空の名前は既定の矢印（塗りつぶした閉じた矢印）。DXF は R2000 から変えられる。DWG の端部記号は変えられない
     pub ends: Option<Vec<String>>,
@@ -12555,7 +12555,7 @@ impl ToJson for AddLayerEdit {
 pub struct AddSymbolEdit {
     /// 定義の名前。図面にない名前で、layer の name と同じ決まり（DXF・DWG のブロックの名前で書けない文字を含まない）。大文字と小文字は区別しない
     pub name: String,
-    /// 定義の基点 [X, Y]。記号を置く点に重ねる。書かなければ [0, 0]
+    /// 定義の基点 \[X, Y\]。記号を置く点に重ねる。書かなければ \[0, 0\]
     pub base: Option<Vec<f64>>,
     /// 中の要素。点は定義の空間の座標で書く。並べた順に足す
     pub elements: Vec<SymbolElement>,
@@ -12739,7 +12739,7 @@ pub struct ColorChange {
     pub sxf: Option<u64>,
     /// Jw_cad のペンの番号。0〜9 と、バージョン 420 からの SXF の拡張色 100〜356。マイナーバージョン 30 から
     pub jww: Option<u64>,
-    /// [赤, 緑, 青]。それぞれ 0〜255
+    /// \[赤, 緑, 青\]。それぞれ 0〜255
     pub rgb: Option<Vec<u64>>,
 }
 
@@ -13227,7 +13227,7 @@ pub struct SceneRequest {
     pub from: String,
     /// 起点の用紙のビューの番号。用紙のビューの並びの順で、0 から数える。書けば、そのビューを通した空間の要素だけを描く。from が用紙のときだけ書ける
     pub view: Option<u64>,
-    /// [x の最小, y の最小, x の最大, y の最大]。起点の座標の長方形。範囲の重なる塊だけを返す
+    /// \[x の最小, y の最小, x の最大, y の最大\]。起点の座標の長方形。範囲の重なる塊だけを返す
     pub region: Option<Vec<f64>>,
     /// 弦の誤差（起点の長さ）。0 より大きい。書かなければ、用紙からは 0.02 mm、空間からは要素の範囲の対角線の 1/50000
     pub tolerance: Option<f64>,
@@ -13347,7 +13347,7 @@ pub struct Scene3dRequest {
     pub r#box: Option<Scene3dBox>,
     /// 点群だけに指定する返す点の数の上限。省略時は選んだすべての点。88 から。DEM を surface で返すときは、頂点にする格子点の数の上限。超えれば間引く間隔を 2 倍ずつ広げ、それでも超えれば何も返さない
     pub limit: Option<u64>,
-    /// 平面直角座標系の GeoTIFF の DEM だけに指定する。真なら標高格子を点でなく地形の面で返す。セル代表点を頂点にし、隣り合う 4 つの格子点が点にできれば 2 個、3 つなら 1 個の三角形を作る。nodata などのセルは面に含めない。面は 128 間隔四方の区画ごとの要素（ID は区画の初めの行と列の r<行>c<列>、クラスは dem）に分け、隣の区画と縁の頂点を共有する。座標系と高さの基準は変換しない。偽か省略なら点で返す。105 から
+    /// 平面直角座標系の GeoTIFF の DEM だけに指定する。真なら標高格子を点でなく地形の面で返す。セル代表点を頂点にし、隣り合う 4 つの格子点が点にできれば 2 個、3 つなら 1 個の三角形を作る。nodata などのセルは面に含めない。面は 128 間隔四方の区画ごとの要素（ID は区画の初めの行と列の r\<行\>c\<列\>、クラスは dem）に分け、隣の区画と縁の頂点を共有する。座標系と高さの基準は変換しない。偽か省略なら点で返す。105 から
     pub surface: Option<bool>,
     /// 文書単位の正の有限値。点群では点の間隔（メートル）で、これより細かい段の節を選ばない。DEM の面では頂点の間隔（メートル）で、セル代表点の間隔の整数倍のうち、これ以上でもっとも細かい間隔に間引く。建物では曲線を分ける弦の誤差。地物では f32 の座標の丸めをこの値の 1/4 までに制限し、投影した辺全体の誤差は含めない。省略時は対象範囲の対角線の 1/50000、空か点だけなら 1 mm 相当。建物の範囲は 1 mm の予備評価で求める
     pub tolerance: Option<f64>,
@@ -13817,7 +13817,7 @@ impl ToJson for Scene3dExportFormat {
     }
 }
 
-/// 書き出した 3D メッシュの座標軸の向き。y_up は glTF の右手系（+Y が上、(x, y, z) -> (x, z, -y)）、z_up はプロジェクト座標の右手系（+Z が上）。マイナーバージョン 120 から
+/// 書き出した 3D メッシュの座標軸の向き。y_up は glTF の右手系（+Y が上、(x, y, z) -\> (x, z, -y)）、z_up はプロジェクト座標の右手系（+Z が上）。マイナーバージョン 120 から
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Scene3dExportCoordinateSystem {
     /// `y_up`
@@ -14075,7 +14075,7 @@ pub struct Scene3dExportResult {
     pub truncated: Option<bool>,
     /// 大きな座標のため原点移動を行ったか
     pub origin_shifted: bool,
-    /// 各頂点から差し引いたプロジェクト座標（Z が上・メートル）の原点 [x, y, z]。移動しないときは [0, 0, 0]
+    /// 各頂点から差し引いたプロジェクト座標（Z が上・メートル）の原点 \[x, y, z\]。移動しないときは \[0, 0, 0\]
     pub origin: Vec<f64>,
     /// 書き出した三角形のプロジェクト座標（Z が上・メートル）の範囲。三角形がなければ持たない
     pub extent: Option<Scene3dBox>,
@@ -14796,7 +14796,7 @@ pub struct Tiles3dExportResult {
     pub root_transform: Vec<f64>,
     /// 根タイル局所座標（Z が上・メートル）の範囲。空なら持たない
     pub extent: Option<Scene3dBox>,
-    /// WGS 84 領域 [west, south, east, north, min_height, max_height]（ラジアンと楕円体高メートル）。ecef で非空のときだけ持つ
+    /// WGS 84 領域 \[west, south, east, north, min_height, max_height\]（ラジアンと楕円体高メートル）。ecef で非空のときだけ持つ
     pub region: Option<Vec<f64>>,
     /// 地物で選択した LOD。なければ持たない
     pub lod: Option<u64>,
@@ -14949,13 +14949,13 @@ pub struct RenderRequest {
     pub width: u64,
     /// 出力の高さ（ピクセル）
     pub height: u64,
-    /// [x の最小, y の最小, x の最大, y の最大]。起点の座標で、幅と高さが正の有限値になる範囲を明示する。scene の範囲の絞り込みにも使い、縦横同率で中央に収めて範囲外を切る。縦横比の違いによる余白は背景色にする
+    /// \[x の最小, y の最小, x の最大, y の最大\]。起点の座標で、幅と高さが正の有限値になる範囲を明示する。scene の範囲の絞り込みにも使い、縦横同率で中央に収めて範囲外を切る。縦横比の違いによる余白は背景色にする
     pub region: Vec<f64>,
     /// 用紙 mm の線幅をピクセルへ直す DPI。正の有限値。座標の単位を mm と推測しない。線幅 0 は 1 ピクセル
     pub dpi: f64,
-    /// 背景の sRGB と alpha。[r, g, b, a] の 4 値を 0〜255 で明示する
+    /// 背景の sRGB と alpha。\[r, g, b, a\] の 4 値を 0〜255 で明示する
     pub background: Vec<u64>,
-    /// ACI 7 と未解決の色に使う sRGB と alpha。[r, g, b, a] の 4 値を 0〜255 で明示する。未解決の色は診断する
+    /// ACI 7 と未解決の色に使う sRGB と alpha。\[r, g, b, a\] の 4 値を 0〜255 で明示する。未解決の色は診断する
     pub foreground: Vec<u64>,
     /// scene と同じ弦の誤差（起点の長さ）。0 より大きい。書かなければ用紙は 0.02 mm、空間は要素の範囲の対角線の 1/50000
     pub tolerance: Option<f64>,
@@ -15939,7 +15939,7 @@ impl ToJson for CheckRule {
     }
 }
 
-/// 指摘。diagnostic は診断と同じ形で、describe で文にできる。severity は規則の level で、照合できない値（profile.<種類>.unsupported）は info。count は 1
+/// 指摘。diagnostic は診断と同じ形で、describe で文にできる。severity は規則の level で、照合できない値（profile.\<種類\>.unsupported）は info。count は 1
 #[derive(Clone, Debug, PartialEq)]
 pub struct CheckFinding {
     /// 規則の id
@@ -16541,9 +16541,9 @@ pub struct ReviewSceneRequest {
     pub target: String,
     /// 起点。実寸の空間・記号の定義の空間・用紙の ID（scene と同じ）。文書の図形・場所の view がこの起点を指すものだけを描く
     pub from: String,
-    /// 起点の用紙のビューの番号。0 から数える。from が用紙のときだけ書ける。書けば、文書の view が用紙の ID に /view/<番号> を足した値の項目だけを描く
+    /// 起点の用紙のビューの番号。0 から数える。from が用紙のときだけ書ける。書けば、文書の view が用紙の ID に /view/\<番号\> を足した値の項目だけを描く
     pub view: Option<u64>,
-    /// [x の最小, y の最小, x の最大, y の最大]。起点の座標の長方形。範囲の重なる塊だけを返す
+    /// \[x の最小, y の最小, x の最大, y の最大\]。起点の座標の長方形。範囲の重なる塊だけを返す
     pub region: Option<Vec<f64>>,
     /// 弦の誤差（起点の長さ）。0 より大きい有限値。既定値を補わない
     pub tolerance: f64,
@@ -16856,7 +16856,7 @@ impl ToJson for ReviewSceneResult {
 /// シーンの ID（シーンの entity_ids）から、元のレビューの文書の図形か指摘の場所へ戻す対応
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReviewSceneSource {
-    /// シーンの ID。review/markup/<hex> か review/location/<hex>/<hex>
+    /// シーンの ID。review/markup/\<hex\> か review/location/\<hex\>/\<hex\>
     pub id: String,
     /// 元の項目の種類
     pub kind: ReviewSceneSourceKind,
@@ -17073,9 +17073,9 @@ impl ToJson for BuildingDrawingRequest {
 /// プロジェクト座標系の 2 点を結ぶ鉛直面。図面の縦は上向き、原点は始点。長さは要求の unit
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingVerticalView {
-    /// 図面の原点 [x,y,z]
+    /// 図面の原点 \[x,y,z\]
     pub start: Vec<f64>,
-    /// 横軸の方向を決める終点 [x,y,z]。始点と同じ z で、xy は異なる
+    /// 横軸の方向を決める終点 \[x,y,z\]。始点と同じ z で、xy は異なる
     pub end: Vec<f64>,
     /// 始点から終点へ向かって見る側
     pub side: BuildingViewSide,
@@ -20527,9 +20527,9 @@ impl ToJson for BuildingWallLayer {
 pub struct BuildingAddWallEdit {
     /// 所属する空間（階など）。壁はこの空間の配置からの相対に置く。building_elements が返した ID とハッシュか、同じ要求の前の、要素を足す変更（add_ で始まる種類）の位置で指す
     pub storey: BuildingRef,
-    /// 芯の始点。空間の配置の [x, y] で、文書の長さの単位
+    /// 芯の始点。空間の配置の \[x, y\] で、文書の長さの単位
     pub start: Vec<f64>,
-    /// 芯の終点。始点と違う [x, y]
+    /// 芯の終点。始点と違う \[x, y\]
     pub end: Vec<f64>,
     /// 高さ。文書の長さの単位で、正の値
     pub height: f64,
@@ -20669,7 +20669,7 @@ impl ToJson for BuildingSection {
 pub struct BuildingAddSlabEdit {
     /// 所属する空間（階など）。床はこの空間の配置からの相対に置く。building_elements が返した ID とハッシュか、同じ要求の前の、要素を足す変更（add_ で始まる種類）の位置で指す
     pub storey: BuildingRef,
-    /// 外形の頂点。空間の配置の [x, y] の並びで、3 つ以上。最後の点が最初の点と同じなら、その点は除く
+    /// 外形の頂点。空間の配置の \[x, y\] の並びで、3 つ以上。最後の点が最初の点と同じなら、その点は除く
     pub outline: Vec<Vec<f64>>,
     /// 材料の層。上から下へ並べる。省くか空なら element_type の材料の層を使う
     pub layers: Option<Vec<BuildingWallLayer>>,
@@ -20762,7 +20762,7 @@ impl ToJson for BuildingAddSlabEdit {
 pub struct BuildingAddColumnEdit {
     /// 所属する空間（階など）。柱はこの空間の配置からの相対に置く。building_elements が返した ID とハッシュか、同じ要求の前の、要素を足す変更（add_ で始まる種類）の位置で指す
     pub storey: BuildingRef,
-    /// 断面の中心。空間の配置の [x, y]
+    /// 断面の中心。空間の配置の \[x, y\]
     pub position: Vec<f64>,
     /// 柱の脚の高さ（空間の配置の z）。書かなければ 0
     pub base: Option<f64>,
@@ -20770,7 +20770,7 @@ pub struct BuildingAddColumnEdit {
     pub height: f64,
     /// 断面。幅は柱の x 軸、せいは y 軸の向き
     pub section: BuildingSection,
-    /// 柱の x 軸の向き。空間の配置の [x, y]。書かなければ空間の x 軸
+    /// 柱の x 軸の向き。空間の配置の \[x, y\]。書かなければ空間の x 軸
     pub direction: Option<Vec<f64>>,
     /// 材料の名前（IfcMaterial の Name）。書けば IfcRelAssociatesMaterial で結ぶ
     pub material: Option<String>,
@@ -20869,9 +20869,9 @@ impl ToJson for BuildingAddColumnEdit {
 pub struct BuildingAddBeamEdit {
     /// 所属する空間（階など）。梁はこの空間の配置からの相対に置く。building_elements が返した ID とハッシュか、同じ要求の前の、要素を足す変更（add_ で始まる種類）の位置で指す
     pub storey: BuildingRef,
-    /// 天端の芯の始点。空間の配置の [x, y, z]
+    /// 天端の芯の始点。空間の配置の \[x, y, z\]
     pub start: Vec<f64>,
-    /// 天端の芯の終点。始点と x か y が違う [x, y, z]
+    /// 天端の芯の終点。始点と x か y が違う \[x, y, z\]
     pub end: Vec<f64>,
     /// 断面。幅は芯の左右、せいは天端から下へ
     pub section: BuildingSection,
@@ -21203,9 +21203,9 @@ impl ToJson for BuildingAddWindowEdit {
 pub struct BuildingGridAxis {
     /// 軸の名前（AxisTag）。同じ通り芯の中で重ならない
     pub tag: String,
-    /// 始点。通り芯の配置の [x, y]
+    /// 始点。通り芯の配置の \[x, y\]
     pub start: Vec<f64>,
-    /// 終点。始点と違う [x, y]
+    /// 終点。始点と違う \[x, y\]
     pub end: Vec<f64>,
 }
 
@@ -21370,9 +21370,9 @@ impl ToJson for BuildingElevationEdit {
 pub struct BuildingWallShapeEdit {
     /// 直す壁（IfcWall か IfcWallStandardCase）。材料の層の使い方（AXIS2）を持つもの。building_elements が返した ID とハッシュか、同じ要求の前の、要素を足す変更（add_ で始まる種類）の位置で指す
     pub wall: BuildingRef,
-    /// 芯の始点。壁の配置の親の配置の [x, y]
+    /// 芯の始点。壁の配置の親の配置の \[x, y\]
     pub start: Vec<f64>,
-    /// 芯の終点。始点と違う [x, y]
+    /// 芯の終点。始点と違う \[x, y\]
     pub end: Vec<f64>,
     /// 高さ。文書の長さの単位で、正の値
     pub height: f64,
@@ -22104,7 +22104,7 @@ impl ToJson for BuildingMaterialConstituent {
 pub struct BuildingShapeEdit {
     /// 形を置き換える要素。building_elements が返した ID とハッシュか、同じ要求の前の、要素を足す変更（add_ で始まる種類）の位置で指す
     pub element: BuildingRef,
-    /// 芯の線（Axis の IfcPolyline）。要素の配置の [x, y] を 2 点以上。書かなければ Axis を書かない
+    /// 芯の線（Axis の IfcPolyline）。要素の配置の \[x, y\] を 2 点以上。書かなければ Axis を書かない
     pub axis: Option<Vec<Vec<f64>>>,
     /// 形の項目の表
     pub items: Vec<BuildingShapeItem>,
@@ -22177,7 +22177,7 @@ pub struct BuildingShapeItem {
     pub profile: Option<BuildingShapeProfile>,
     /// 押し出し・回転の局所の配置。書かなければ要素の配置のまま
     pub position: Option<BuildingAxis3>,
-    /// 局所の押し出す向き [x, y, z]。z は 0 にできない。書かなければ [0, 0, 1]
+    /// 局所の押し出す向き \[x, y, z\]。z は 0 にできない。書かなければ \[0, 0, 1\]
     pub direction: Option<Vec<f64>>,
     /// 押し出す深さ。正の値
     pub depth: Option<f64>,
@@ -22185,7 +22185,7 @@ pub struct BuildingShapeItem {
     pub axis: Option<BuildingShapeRevolutionAxis>,
     /// 回す角度（ラジアン）。0 より大きく 2π 以下。文書の平面角の単位に直して書くので、文書は平面角の単位を持つこと。マイナーバージョン 108 から
     pub angle: Option<f64>,
-    /// 円盤を沿わせる折れ線の [x, y, z] を 2 点以上。続く点は重ならない。マイナーバージョン 108 から
+    /// 円盤を沿わせる折れ線の \[x, y, z\] を 2 点以上。続く点は重ならない。マイナーバージョン 108 から
     pub directrix: Option<Vec<Vec<f64>>>,
     /// 円盤の半径。正の値。マイナーバージョン 108 から
     pub radius: Option<f64>,
@@ -22195,7 +22195,7 @@ pub struct BuildingShapeItem {
     pub start: Option<f64>,
     /// 掃引を終える折れ線のパラメーター。start より大きく区間の数以下。書かなければ終点。IFC2X3 では書かなければ区間の数を書く。マイナーバージョン 108 から
     pub end: Option<f64>,
-    /// 面集合の点 [x, y, z]
+    /// 面集合の点 \[x, y, z\]
     pub points: Option<Vec<Vec<f64>>>,
     /// 面集合の面
     pub faces: Option<Vec<BuildingShapeFace>>,
@@ -22484,9 +22484,9 @@ impl ToJson for BuildingShapeItemKind {
 /// 断面を回す軸（IfcAxis1Placement）。断面の平面にある
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingShapeRevolutionAxis {
-    /// 軸の通る点 [x, y]
+    /// 軸の通る点 \[x, y\]
     pub location: Vec<f64>,
-    /// 軸の向き [x, y]。0 にできない
+    /// 軸の向き \[x, y\]。0 にできない
     pub direction: Vec<f64>,
 }
 
@@ -22575,11 +22575,11 @@ impl ToJson for BuildingBooleanOperation {
 /// 3 次元の局所の配置
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingAxis3 {
-    /// 原点 [x, y, z]
+    /// 原点 \[x, y, z\]
     pub location: Vec<f64>,
-    /// 局所の z 軸 [x, y, z]
+    /// 局所の z 軸 \[x, y, z\]
     pub axis: Option<Vec<f64>>,
-    /// 局所の x 軸の参照方向 [x, y, z]
+    /// 局所の x 軸の参照方向 \[x, y, z\]
     pub reference: Option<Vec<f64>>,
 }
 
@@ -22639,11 +22639,11 @@ pub struct BuildingShapeProfile {
     pub y: Option<f64>,
     /// 円の半径。正の値
     pub radius: Option<f64>,
-    /// 矩形と円の中心 [x, y]。書かなければ原点
+    /// 矩形と円の中心 \[x, y\]。書かなければ原点
     pub location: Option<Vec<f64>>,
-    /// 矩形と円の局所の x 軸の参照方向 [x, y]。location と一緒に書く
+    /// 矩形と円の局所の x 軸の参照方向 \[x, y\]。location と一緒に書く
     pub reference: Option<Vec<f64>>,
-    /// 多角形の外輪の [x, y] を 3 点以上。始点に戻る点は書かない
+    /// 多角形の外輪の \[x, y\] を 3 点以上。始点に戻る点は書かない
     pub outer: Option<Vec<Vec<f64>>>,
     /// 多角形の内輪
     pub holes: Option<Vec<Vec<Vec<f64>>>>,
@@ -22841,9 +22841,9 @@ impl ToJson for BuildingShapeFace {
 /// 囲みの箱
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingShapeBox {
-    /// 箱の隅 [x, y, z]
+    /// 箱の隅 \[x, y, z\]
     pub corner: Vec<f64>,
-    /// 各軸の長さ [x, y, z]。正の値
+    /// 各軸の長さ \[x, y, z\]。正の値
     pub dimensions: Vec<f64>,
 }
 
@@ -22884,7 +22884,7 @@ impl ToJson for BuildingShapeBox {
 pub struct BuildingShapePolygon {
     /// 境界の配置
     pub position: BuildingAxis3,
-    /// 境界の局所の XY 平面の [x, y] を 3 点以上。始点に戻る点は書かない
+    /// 境界の局所の XY 平面の \[x, y\] を 3 点以上。始点に戻る点は書かない
     pub boundary: Vec<Vec<f64>>,
 }
 
@@ -22927,17 +22927,17 @@ impl ToJson for BuildingShapePolygon {
 /// 写像先の変換（IfcCartesianTransformationOperator3D）。scales を書けば軸ごとの尺度（NonUniform）
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingShapeMapping {
-    /// 写像先の原点 [x, y, z]。要素の座標系
+    /// 写像先の原点 \[x, y, z\]。要素の座標系
     pub origin: Vec<f64>,
-    /// x 軸を導く方向 [x, y, z]
+    /// x 軸を導く方向 \[x, y, z\]
     pub axis1: Option<Vec<f64>>,
-    /// y 軸を導く方向 [x, y, z]
+    /// y 軸を導く方向 \[x, y, z\]
     pub axis2: Option<Vec<f64>>,
-    /// z 軸を定める方向 [x, y, z]
+    /// z 軸を定める方向 \[x, y, z\]
     pub axis3: Option<Vec<f64>>,
     /// 一様な尺度。正の値で、書かなければ 1
     pub scale: Option<f64>,
-    /// 軸ごとの尺度 [x, y, z]。正の値。scale とは一緒に書けない
+    /// 軸ごとの尺度 \[x, y, z\]。正の値。scale とは一緒に書けない
     pub scales: Option<Vec<f64>>,
 }
 
@@ -31361,7 +31361,7 @@ impl ToJson for DrawingDiffResult {
     }
 }
 
-/// describe に使うカタログのファイル。catalog/<言語>.toml から生成し、zm_push で渡す（決定 0009）
+/// describe に使うカタログのファイル。catalog/\<言語\>.toml から生成し、zm_push で渡す（決定 0009）
 #[derive(Clone, Debug, PartialEq)]
 pub struct Catalog {
     /// カタログの形のメジャーバージョン。今は 1

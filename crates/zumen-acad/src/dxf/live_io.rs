@@ -2,7 +2,7 @@
 //!
 //! 元のバイト列は [`zumen_live::SourceBytes`] の 16 KiB ページ圧縮のまま持ち、触れたレコードだけを
 //! [`OverlayRecord`] として展開・保持する。タグの切り方と書き戻しの規則は [`super::DxfFile`] と
-//! [`super::write_back`] と一致させる。
+//! `super::write_back` と一致させる。
 
 use core::ops::Range;
 use std::collections::{BTreeMap, BTreeSet};

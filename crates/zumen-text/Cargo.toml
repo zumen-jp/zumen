@@ -3,7 +3,9 @@ name = "zumen-text"
 description = "zumen のフォント読み取りと文字の配置（L3）。図面の領域モデルの文字を字形の寸法で置く"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
 publish = true
 

@@ -3,7 +3,9 @@ name = "zumen-las"
 description = "zumen の LAS・LAZ の点群の読み取りと、点群の領域モデルへの移し（#371）"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
 publish = true
 

@@ -3,7 +3,9 @@ name = "zumen-delivery"
 description = "zumen の電子納品の成果品（フォルダー・管理ファイル）の読み取り（決定 0241、#383）"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
 publish = true
 

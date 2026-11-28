@@ -159,7 +159,7 @@ pub fn generate(root: &Path) -> Result<String, String> {
 }
 
 /// Cargo の全パッケージを読む。バージョンを固定し、任意の機能や別環境向けの依存を省かない。
-/// https://doc.rust-lang.org/cargo/commands/cargo-metadata.html の Output・Feature Selection。
+/// <https://doc.rust-lang.org/cargo/commands/cargo-metadata.html> の Output・Feature Selection。
 fn metadata(root: &Path) -> Result<Value, String> {
     let output = Command::new(env!("CARGO"))
         .args([
@@ -674,7 +674,7 @@ fn issue_url(value: &str) -> Option<String> {
 }
 
 /// 例外やバージョンの指定のない禁止だけを数える。cargo-deny の Package Specs・bans.deny に従う。
-/// https://embarkstudios.github.io/cargo-deny/checks/bans/cfg.html#deny
+/// <https://embarkstudios.github.io/cargo-deny/checks/bans/cfg.html#deny>
 fn full_ban(value: &toml::Value, name: &str) -> bool {
     if value.as_str() == Some(name) {
         return true;

@@ -804,9 +804,39 @@ fn writer(ty: &Ty, place: &str, by_ref: bool) -> String {
     }
 }
 
+fn escape_rustdoc_line(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while !rest.is_empty() {
+        if let Some(after) = rest.strip_prefix('`')
+            && let Some(end) = after.find('`')
+        {
+            out.push('`');
+            if let Some(code) = after.get(..=end) {
+                out.push_str(code);
+            }
+            rest = after.get(end + 1..).unwrap_or("");
+            continue;
+        }
+        let Some(ch) = rest.chars().next() else {
+            break;
+        };
+        match ch {
+            '[' | ']' | '<' | '>' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            _ => out.push(ch),
+        }
+        rest = rest.get(ch.len_utf8()..).unwrap_or("");
+    }
+    out
+}
+
 fn doc(out: &mut String, indent: &str, text: &str) {
     for line in text.lines() {
-        let _ = writeln!(out, "{indent}/// {line}");
+        let escaped = escape_rustdoc_line(line);
+        let _ = writeln!(out, "{indent}/// {escaped}");
     }
 }
 
@@ -1332,6 +1362,18 @@ mod tests {
         assert!(
             errors.iter().any(|e| e.contains("unevaluatedProperties")),
             "{errors:?}"
+        );
+    }
+
+    #[test]
+    fn escapes_plain_text_brackets_and_angle_brackets_in_rustdoc() {
+        assert_eq!(
+            escape_rustdoc_line("座標 [x,y,z] と <hex> と `native` の説明"),
+            "座標 \\[x,y,z\\] と \\<hex\\> と `native` の説明"
+        );
+        assert_eq!(
+            escape_rustdoc_line("< > と単独の ` を含む文"),
+            "\\< \\> と単独の ` を含む文"
         );
     }
 }

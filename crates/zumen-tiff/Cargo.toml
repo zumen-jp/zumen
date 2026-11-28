@@ -3,7 +3,9 @@ name = "zumen-tiff"
 description = "zumen の TIFF 6.0・GeoTIFF 1.1 の読み取りと領域モデル変換・PNG 復号（#877）"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
 publish = true
 

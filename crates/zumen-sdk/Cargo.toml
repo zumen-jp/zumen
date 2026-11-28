@@ -3,8 +3,13 @@ name = "zumen-sdk"
 description = "zumen の形式を書くための部品: コーデックとファイルモデルの trait、形式の判定の規則、テストのツール"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
+readme = "README.md"
+keywords = ["cad", "bim", "zumen", "plugin", "codec"]
+categories = ["parser-implementations", "development-tools"]
 publish = true
 
 [dependencies]

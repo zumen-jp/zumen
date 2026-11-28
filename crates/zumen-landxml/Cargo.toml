@@ -3,7 +3,9 @@ name = "zumen-landxml"
 description = "zumen の J-LandXML（LandXML 1.2 に準じた 3 次元設計データ交換標準）の読み取りと、土木の領域モデルへの移し（#368）"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
 publish = true
 

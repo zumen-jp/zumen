@@ -3,7 +3,9 @@ name = "zumen-zip"
 description = "zumen の ZIP の L0（決定 0210）。中央ディレクトリを読み、stored と deflate の項目を展開する"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
 publish = true
 

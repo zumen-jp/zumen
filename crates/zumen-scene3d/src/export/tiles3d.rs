@@ -98,7 +98,7 @@ pub enum Tiles3dSourceCrs {
     Plane {
         /// 平面直角座標系の系
         zone: Zone,
-        /// IFC などの地図変換（プロジェクト座標 [m] → 地図座標 [m]）。なければ座標が直接 (E, N, H)
+        /// IFC などの地図変換（プロジェクト座標 \[m\] → 地図座標 \[m\]）。なければ座標が直接 (E, N, H)
         map: Option<MapConversion>,
     },
     /// UTM ゾーン（WGS 84: EPSG:32601〜32760、JGD2011: EPSG:6688〜6692）。

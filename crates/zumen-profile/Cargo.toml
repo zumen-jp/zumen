@@ -3,7 +3,9 @@ name = "zumen-profile"
 description = "zumen のプロファイルの照合。図面・建物の値を、版つきの規則と語彙と比べる"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
 publish = true
 

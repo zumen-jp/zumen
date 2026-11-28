@@ -3,7 +3,9 @@ name = "zumen-scene"
 description = "zumen の 2D のシーン（L3）。配置をたどって解いた値を、列に並べたバッファーにする（決定 0137・0172）"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
 publish = true
 

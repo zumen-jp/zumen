@@ -3,7 +3,9 @@ name = "zumen-geo"
 description = "zumen の地理の領域モデル（地物・属性・LOD ごとの形、決定 0233）"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
 publish = true
 

@@ -3,7 +3,9 @@ name = "zumen-xml"
 description = "zumen の XML の L0（決定 0209）。要素・属性・文字と名前空間を、元のバイト範囲で読む"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
 publish = true
 

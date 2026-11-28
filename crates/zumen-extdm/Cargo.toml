@@ -3,7 +3,9 @@ name = "zumen-extdm"
 description = "zumen の拡張 DM（公共測量標準図式の数値地形図データ）の読み取りと、地理の領域モデルへの移し（#378）"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
 publish = true
 

@@ -2,7 +2,7 @@
 //!
 //! ISO 10303-21 の 6.4.3「String encoding」のエスケープを扱う。規格本文・プレビューは参照せず、
 //! buildingSMART の IFC String Encoding の公開説明を使う。
-//! https://technical.buildingsmart.org/resources/ifcimplementationguidance/string-encoding/
+//! <https://technical.buildingsmart.org/resources/ifcimplementationguidance/string-encoding/>
 
 use crate::{Cx, Diagnostic, Error, IfcFile, Kind, Record, at_bytes, codes, stopped};
 

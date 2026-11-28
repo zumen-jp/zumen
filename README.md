@@ -147,7 +147,7 @@ target/debug/zumen entities samples/dwg/zumen-layout-r2000.dwg --limit 2
 
 | Tier | 言語 | 使い方 |
 | --- | --- | --- |
-| 1 | Rust | [crates/zumen](crates/zumen) |
+| 1 | Rust | [crates/zumen](crates/zumen/README.md) |
 | 1 | TypeScript・JavaScript（ブラウザー・Node.js） | [bindings/js](bindings/js/README.md) |
 | 1 | Python | [bindings/python](bindings/python/README.md) |
 | 1 | .NET | [bindings/dotnet](bindings/dotnet/README.md) |
@@ -168,6 +168,7 @@ target/debug/zumen entities samples/dwg/zumen-layout-r2000.dwg --limit 2
 | --- | --- |
 | [docs/formats](docs/formats/README.md) | 形式と権利の一覧（台帳から生成）と、形式ごとの知見 |
 | [docs/support.md](docs/support.md) | 対応する環境と、言語の下限 |
+| [docs/v1-readiness.md](docs/v1-readiness.md) | v1.0.0 安定化に向けた技術監査と確認事項 |
 | [docs/tier3.md](docs/tier3.md) | 公式のラッパーのない言語から使う手順 |
 | [docs/view2d.md](docs/view2d.md) | 2D の表示部品の機能の一覧 |
 | [docs/render.md](docs/render.md) | 図面から SVG・PNG を作る API と、Node.js の例 |

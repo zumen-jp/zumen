@@ -3,8 +3,11 @@ name = "zumen-render"
 description = "zumen のシーンから SVG・PNG を作る描画部品"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
+readme = "README.md"
 publish = true
 
 [package.metadata.zumen]

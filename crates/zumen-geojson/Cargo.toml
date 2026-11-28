@@ -3,7 +3,9 @@ name = "zumen-geojson"
 description = "zumen の GeoJSON（RFC 7946）の読み書きと、地理の領域モデルとの変換（#876）"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
 publish = true
 

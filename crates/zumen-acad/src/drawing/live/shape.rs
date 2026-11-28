@@ -69,15 +69,15 @@ pub enum LiveKind {
 pub struct LiveRow {
     /// 元のレコード番号（追加レコードは元の件数からの連番）
     pub record: u32,
-    /// 種類ごとの列（[`LiveShapes`]）の中の添字
+    /// 種類ごとの列（`LiveShapes`）の中の添字
     pub shape: u32,
-    /// [`SlotCatalog`] の画層スロット番号
+    /// `SlotCatalog` の画層スロット番号
     pub layer_slot: u32,
     /// 表示用の 32 ビット色（上位 8 ビットが種別）
     pub color: u32,
-    /// 既定でない共通スタイル（[`Pools::extras`] の添字、`u32::MAX` なら既定）
+    /// 既定でない共通スタイル（`Pools::extras` の添字、`u32::MAX` なら既定）
     pub extra: u32,
-    /// ハンドル（[`ROW_HAS_HANDLE`] が立っているときのみ有効）
+    /// ハンドル（`ROW_HAS_HANDLE` が立っているときのみ有効）
     pub handle: u64,
     /// DWG の出所の開始バイト（DXF では `0`）
     pub origin_start: u32,

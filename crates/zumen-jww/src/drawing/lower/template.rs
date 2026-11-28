@@ -1,5 +1,5 @@
 //! Jw_cad 公開データ形式 jwdatafmt.txt のヘッダーと CDataSen。
-//! https://www.jwcad.net/jwdatafmt.txt
+//! <https://www.jwcad.net/jwdatafmt.txt>
 //! 外部の図面・設定ファイルを使わず、700 のヘッダーを組み立てる。
 
 use super::quiet;

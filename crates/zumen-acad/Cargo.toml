@@ -3,7 +3,9 @@ name = "zumen-acad"
 description = "zumen の AutoCAD の系統のファイルモデル（L1）と、そのコーデック"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
 publish = true
 

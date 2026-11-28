@@ -387,7 +387,7 @@ impl AcadLive {
         self.journal.clear();
     }
 
-    /// 全体を書く保存（既存の [`crate::DxfFile::apply`] / [`crate::DwgFile::apply`] を順に当てた結果と 1 バイト単位で一致）
+    /// 全体を書く保存（既存の [`crate::DxfFile`]・[`crate::DwgFile`] へ [`zumen_sdk::Apply`] を順に当てた結果と 1 バイト単位で一致）
     pub fn save(&self, cx: &mut Cx<'_>) -> Result<Vec<u8>, Error> {
         self.state.backing.save(cx)
     }

@@ -3,7 +3,9 @@ name = "zumen-ids"
 description = "zumen の IDS（Information Delivery Specification）の読み取りと、建物モデルでの照合（決定 0207・0217）"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
 publish = true
 

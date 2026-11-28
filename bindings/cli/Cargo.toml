@@ -3,14 +3,21 @@ name = "zumen-cli"
 description = "zumen の CLI と、標準入出力の JSON-RPC と MCP のサーバー（決定 0013・0197）"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
+readme = "README.md"
+keywords = ["cad", "bim", "dxf", "dwg", "ifc"]
+categories = ["command-line-utilities", "parser-implementations"]
 publish = true
 
-# 実行ファイルの名前は zumen（決定 0013・0014）
+# 実行ファイルの名前は zumen（決定 0013・0014）。
+# cargo doc --workspace で lib target の zumen と出力先が衝突しないよう doc = false にする
 [[bin]]
 name = "zumen"
 path = "src/main.rs"
+doc = false
 
 # 既定では HTTP と MCP のサーバーを含む。子プロセス（engine = "process"）用の軽量 CLI は
 # --no-default-features で serve --stdio と最小サブコマンドだけで作る（決定 0013・0014）

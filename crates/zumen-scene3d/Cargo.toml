@@ -3,8 +3,11 @@ name = "zumen-scene3d"
 description = "建物モデルから 3D のシーンを作り、メッシュと配置を列のバッファーで渡す"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
+readme = "README.md"
 publish = true
 
 [package.metadata.zumen]

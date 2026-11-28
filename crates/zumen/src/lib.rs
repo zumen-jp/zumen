@@ -23,6 +23,8 @@ pub mod scene;
 pub use zumen_scene3d as scene3d;
 
 pub use zumen_abi1::Status;
+#[cfg(not(target_family = "wasm"))]
+pub use zumen_abi1::ffi::{ArrowArray, ArrowArrayStream, ArrowSchema};
 pub use zumen_abi1::messages;
 pub use zumen_base::CancelToken;
 /// JSON の値と、メッセージの型が実装する読み書きの trait
@@ -190,7 +192,7 @@ impl Session {
     ///
     /// 番号がない・取り出し済み・種類が `arrow` でない場合は [`Status::Invalid`]
     #[cfg(not(target_family = "wasm"))]
-    pub fn take_arrow(&mut self, blob: u32) -> Result<zumen_abi1::ffi::ArrowArrayStream, Error> {
+    pub fn take_arrow(&mut self, blob: u32) -> Result<ArrowArrayStream, Error> {
         self.inner
             .take_arrow(blob)
             .ok_or_else(|| Error::status(Status::Invalid))

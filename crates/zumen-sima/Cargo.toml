@@ -3,7 +3,9 @@ name = "zumen-sima"
 description = "zumen の SIMA 共通フォーマット（カンマ区切り .sim と JPGIS 版 XML）の読み書きと領域モデル変換（#374）"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
 publish = true
 

@@ -3,7 +3,9 @@ name = "zumen-crs"
 description = "zumen の座標系と標高（決定 0019）。空間ごとの座標の型、平面直角座標の換算、ジオイドの格子の補間"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
 publish = true
 

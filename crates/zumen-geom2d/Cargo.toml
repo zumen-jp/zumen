@@ -3,7 +3,9 @@ name = "zumen-geom2d"
 description = "zumen の 2D の幾何（L3）。曲線の折れ線化、線種の展開と、整数格子での交点・位相計算"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
 publish = true
 
