@@ -14,7 +14,7 @@ mod visibility;
 
 pub use grid::GridView;
 pub use joinery::{AttributeSymbol, JoinerySymbol};
-pub use output::{Line, Output, Paper, Role, Source, Statistics};
+pub use output::{DropKind, Dropped, Line, Output, Paper, Role, Source, Statistics};
 pub use plane::{Frame, Side, View};
 
 use zumen_base::{Cx, Diagnostic, Kind, codes};
@@ -24,6 +24,7 @@ use zumen_geom3d::Failure;
 use crate::{Building, ElementRef, GeometryRef, Opening, evaluation};
 use budget::{push, reserve, work};
 use output::Stroke;
+use project::push_dropped;
 use visibility::Visibility;
 
 /// 切り出しの設定。長さと弦の誤差は文書の単位、用紙だけ mm。
@@ -187,6 +188,7 @@ pub fn cut_with_attribute_symbols(
         cx,
     )?;
     let mut sources = prepared.sources;
+    let mut dropped = prepared.dropped;
     let mut edges = Vec::new();
     let mut surfaces = Vec::new();
     let mut complete = prepared.complete;
@@ -240,15 +242,27 @@ pub fn cut_with_attribute_symbols(
                         fallback_reported = true;
                     }
                     report_snaps(&source, grid.spacing(), projected.snapped, cx)?;
-                    report_loss(&source, "projected_edge", projected.collapsed_edges, cx)?;
-                    report_loss(&source, "cut_contour", projected.collapsed_contours, cx)?;
-                    reserve(&mut edges, projected.edges.len(), 64, cx)?;
-                    reserve(&mut surfaces, projected.surfaces.len(), 80, cx)?;
+                    report_loss(
+                        &source,
+                        DropKind::ProjectedEdge.name(),
+                        projected.collapsed_edges,
+                        cx,
+                    )?;
+                    report_loss(
+                        &source,
+                        DropKind::CutContour.name(),
+                        projected.collapsed_contours,
+                        cx,
+                    )?;
+                    reserve(&mut edges, projected.edges.len(), 80, cx)?;
+                    reserve(&mut surfaces, projected.surfaces.len(), 128, cx)?;
+                    reserve(&mut dropped, projected.dropped.len(), 64, cx)?;
                     statistics.parts += 1;
                     statistics.triangles += part.mesh.triangles.len() as u64;
                     if !prepared.replaced.contains(&element.element) {
                         edges.extend(projected.edges);
                     }
+                    dropped.extend(projected.dropped);
                     if opaque {
                         surfaces.extend(projected.surfaces);
                     }
@@ -294,19 +308,31 @@ pub fn cut_with_attribute_symbols(
             )?;
             continue;
         }
-        let split = visibility.split(edge.vertices, cx)?;
+        let split = visibility.split(edge.vertices, Some(edge.source), edge.origins, cx)?;
         let mut snapped = split.rounded;
         let mut collapsed = 0;
+        let coordinate = |u: f64, v: f64, t: f64| if u == v { u } else { u * (1.0 - t) + v * t };
         for span in split.spans {
             let raw = span
                 .range
-                .map(|t| [a[0] * (1.0 - t) + b[0] * t, a[1] * (1.0 - t) + b[1] * t]);
+                .map(|t| [coordinate(a[0], b[0], t), coordinate(a[1], b[1], t)]);
             let [Ok(first), Ok(last)] = raw.map(|p| grid.snap(p)) else {
                 return Err(Failure::Invalid("drawing_grid"));
             };
             snapped += u64::from(first.offset != [0.0, 0.0]) + u64::from(last.offset != [0.0, 0.0]);
             if first.point == last.point {
                 collapsed += 1;
+                let point = grid
+                    .position(first.point)
+                    .map_err(|_| Failure::Invalid("drawing_grid"))?;
+                push_dropped(
+                    &mut dropped,
+                    DropKind::VisibilitySpan,
+                    edge.source,
+                    point,
+                    raw,
+                    cx,
+                )?;
                 continue;
             }
             let [Ok(first), Ok(last)] = [grid.position(first.point), grid.position(last.point)]
@@ -333,17 +359,64 @@ pub fn cut_with_attribute_symbols(
             .get(edge.source)
             .ok_or(Failure::Invalid("drawing_source"))?;
         report_snaps(source, grid.spacing(), snapped, cx)?;
-        report_loss(source, "visibility_span", collapsed, cx)?;
+        report_loss(source, DropKind::VisibilitySpan.name(), collapsed, cx)?;
         complete &= collapsed == 0;
         statistics.collapsed += collapsed;
     }
     canonical(&mut strokes, &sources, cx)?;
-    let mut out = output::write(strokes, sources, frame, grid, unit, options.paper, cx)?;
+    canonical_dropped(&mut dropped, &sources, cx)?;
+    let mut out = output::write(
+        strokes,
+        dropped,
+        sources,
+        output::Layout {
+            frame,
+            grid,
+            unit,
+            paper: options.paper,
+        },
+        cx,
+    )?;
     statistics.lines = out.lines.len() as u64;
     out.statistics = statistics;
     out.complete = complete;
     work(cx, 0)?;
     Ok(out)
+}
+
+fn canonical_dropped(
+    dropped: &mut [Dropped],
+    sources: &[Source],
+    cx: &mut Cx<'_>,
+) -> Result<(), Failure> {
+    let point = |a: &[f64; 2], b: &[f64; 2]| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1]));
+    let n = dropped.len() as u64;
+    work(
+        cx,
+        n.saturating_mul(65 - n.leading_zeros() as u64)
+            .saturating_mul(8),
+    )?;
+    for item in dropped.iter_mut() {
+        if point(&item.ends[0], &item.ends[1]).is_gt() {
+            item.ends.swap(0, 1);
+        }
+        if sources.get(item.source).is_none() {
+            return Err(Failure::Invalid("drawing_source"));
+        }
+    }
+    let key = |source: usize| sources.get(source).map(|s| (s.id, s.shape_instance));
+    dropped.sort_unstable_by(|a, b| {
+        key(a.source)
+            .map(|s| s.0)
+            .cmp(&key(b.source).map(|s| s.0))
+            .then(a.kind.cmp(&b.kind))
+            .then(point(&a.point, &b.point))
+            .then(point(&a.ends[0], &b.ends[0]))
+            .then(point(&a.ends[1], &b.ends[1]))
+            .then(key(a.source).cmp(&key(b.source)))
+            .then(a.source.cmp(&b.source))
+    });
+    Ok(())
 }
 
 fn canonical(

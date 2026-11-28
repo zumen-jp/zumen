@@ -69,12 +69,19 @@ pub(super) fn topology(error: TopologyFailure<Stop>) -> Failure {
 mod tests {
     #[test]
     fn logical_slots_cover_the_native_layouts() {
-        use super::super::{Line, Source, output::Stroke, project::Edge, visibility::Surface};
+        use super::super::{
+            Dropped, Line, Source,
+            output::Stroke,
+            project::Edge,
+            visibility::{Bound, Surface},
+        };
         assert!(size_of::<Source>() <= 112);
         assert!(size_of::<Line>() <= 96);
+        assert!(size_of::<Dropped>() <= 64);
         assert!(size_of::<Stroke>() <= 48);
-        assert!(size_of::<Edge>() <= 64);
-        assert!(size_of::<Surface>() <= 80);
+        assert!(size_of::<Edge>() <= 80);
+        assert!(size_of::<Surface>() <= 128);
+        assert!(size_of::<[Bound; 2]>() <= 96);
         assert!(size_of::<zumen_drawing::Element<zumen_drawing::ModelPoint>>() <= 512);
         assert!(size_of::<zumen_drawing::Extension>() <= 256);
         assert!(size_of::<zumen_drawing::Field>() <= 80);

@@ -443,3 +443,62 @@ fn malformed_settings_and_low_budgets_never_return_partial_drawings() {
         .is_err()
     );
 }
+
+#[test]
+fn apply_keeps_unmodified_dropped_extensions_and_rejects_tampering() {
+    let p = profile();
+    let mut b = building();
+    let mut data = b.geometry(ElementRef(0)).unwrap().data().clone();
+    for node in &mut data.nodes {
+        if let GeometryDefinition::Extrusion { definition, .. } = &mut node.definition {
+            definition.direction = [8e-7, 0.0, 3.0];
+        }
+    }
+    with(|cx| b.insert_geometry(ElementRef(0), Geometry::new(data, cx).unwrap(), cx)).unwrap();
+    let view = with(|cx| p.default_plan(&b, origin(), cx)).unwrap();
+    let raw = with(|cx| {
+        b::cut(
+            &b,
+            b::Options {
+                view,
+                tolerance: 0.00001,
+                chord: 0.001,
+                paper: p.defaults().paper(),
+                symbols: &[],
+            },
+            cx,
+        )
+    })
+    .unwrap();
+    assert!(!raw.complete);
+    assert!(!raw.dropped.is_empty());
+    let applied = with(|cx| p.apply(&b, raw.clone(), cx)).unwrap();
+    assert_eq!(applied.output.dropped, raw.dropped);
+    assert_eq!(
+        applied
+            .output
+            .drawing
+            .extensions
+            .iter()
+            .filter(|e| e.namespace == "zumen.building.drawing" && e.name == "dropped")
+            .count(),
+        raw.dropped.len()
+    );
+    // 欠落の座標・種類・要素を書き換えた図面は未編集の切り出しとして受け付けない。
+    let mut tampered = raw.clone();
+    if let Some(ext) = tampered.drawing.extensions.last_mut()
+        && let Some(field) = ext.fields.iter_mut().find(|f| f.key == "point")
+    {
+        field.value = d::FieldValue::Point([99.0, 99.0, 0.0]);
+    }
+    assert!(matches!(
+        with(|cx| p.apply(&b, tampered, cx)),
+        Err(Error::Input("drawing_modified"))
+    ));
+    let mut truncated = raw;
+    truncated.drawing.extensions.pop();
+    assert!(matches!(
+        with(|cx| p.apply(&b, truncated, cx)),
+        Err(Error::Input("drawing_modified"))
+    ));
+}

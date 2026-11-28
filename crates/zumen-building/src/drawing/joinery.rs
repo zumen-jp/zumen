@@ -8,7 +8,8 @@ use zumen_geom3d::{Failure, MeshChanges, Transform, Xyz, add, scale, sub};
 use super::{
     Frame, Options, Role, Source, View,
     budget::{push, work},
-    output::Stroke,
+    output::{DropKind, Dropped, Stroke},
+    project::push_dropped,
     reason, report_loss, report_snaps,
 };
 use crate::{
@@ -68,6 +69,7 @@ pub(super) struct Prepared {
     pub skipped: BTreeSet<ElementRef>,
     pub sources: Vec<Source>,
     pub strokes: Vec<Stroke>,
+    pub dropped: Vec<Dropped>,
     pub complete: bool,
     pub collapsed: u64,
 }
@@ -139,6 +141,8 @@ pub(super) fn prepare(
         }
         let original_sources = result.sources.len();
         let original_strokes = result.strokes.len();
+        let original_dropped = result.dropped.len();
+        let original_collapsed = result.collapsed;
         let outcome = plan(building, at, settings, &mut result, cx);
         if let Err(error) = outcome {
             if matches!(error, Failure::Stopped(_)) {
@@ -146,6 +150,8 @@ pub(super) fn prepare(
             }
             result.sources.truncate(original_sources);
             result.strokes.truncate(original_strokes);
+            result.dropped.truncate(original_dropped);
+            result.collapsed = original_collapsed;
             result.complete = false;
             cx.report(
                 Diagnostic::new(codes::BUILDING_DRAWING_DROPPED)
@@ -172,6 +178,8 @@ pub(super) fn prepare(
                 }
                 result.sources.truncate(original_sources);
                 result.strokes.truncate(original_strokes);
+                result.dropped.truncate(original_dropped);
+                result.collapsed = original_collapsed;
                 result.complete = false;
                 cx.report(
                     Diagnostic::new(codes::BUILDING_DRAWING_DROPPED)
@@ -503,6 +511,9 @@ pub(super) fn draw_curve(
         let [a, b] = pair else {
             return Err(Failure::Invalid("drawing_curve"));
         };
+        if super::project::parallel_to_view(*a, *b, placement, settings.frame) {
+            continue;
+        }
         let a = project(*a)?;
         let b = project(*b)?;
         let Some([a, b]) = super::project::clip_edge([a, b], settings.frame.depth())? else {
@@ -511,6 +522,7 @@ pub(super) fn draw_curve(
         if a[0] == b[0] && a[1] == b[1] {
             continue;
         }
+        let raw = [[a[0], a[1]], [b[0], b[1]]];
         let [Ok(a), Ok(b)] = [
             settings.grid.snap([a[0], a[1]]),
             settings.grid.snap([b[0], b[1]]),
@@ -520,6 +532,18 @@ pub(super) fn draw_curve(
         snapped += u64::from(a.offset != [0.0, 0.0]) + u64::from(b.offset != [0.0, 0.0]);
         if a.point == b.point {
             collapsed += 1;
+            let point = settings
+                .grid
+                .position(a.point)
+                .map_err(|_| Failure::Invalid("drawing_grid"))?;
+            push_dropped(
+                &mut out.dropped,
+                DropKind::ProjectedCurve,
+                at,
+                point,
+                raw,
+                cx,
+            )?;
             continue;
         }
         let [Ok(a), Ok(b)] = [

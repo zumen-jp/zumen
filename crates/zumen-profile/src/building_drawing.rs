@@ -179,19 +179,19 @@ impl DrawingProfile {
         let Some(model) = output.drawing.spaces.first() else {
             return Err(Error::Input("drawing_space"));
         };
+        let Some(expected_extensions) = output.lines.len().checked_add(output.dropped.len()) else {
+            return Err(Error::Input("drawing_size"));
+        };
         if output.drawing.spaces.len() != 1
             || model.id != d::SpaceId(0)
             || model.elements.len() != output.lines.len()
-            || output.drawing.extensions.len() != output.lines.len()
+            || output.drawing.extensions.len() != expected_extensions
         {
             return Err(Error::Input("drawing_modified"));
         }
-        for (index, (line, extension)) in output
-            .lines
-            .iter()
-            .zip(&output.drawing.extensions)
-            .enumerate()
-        {
+        let (line_extensions, dropped_extensions) =
+            output.drawing.extensions.split_at(output.lines.len());
+        for (index, (line, extension)) in output.lines.iter().zip(line_extensions).enumerate() {
             cx.check(Kind::Work, 1)?;
             if line.index != index
                 || output
@@ -209,6 +209,65 @@ impl DrawingProfile {
                 .get(index)
                 .ok_or(Error::Input("drawing_index"))?;
             if extension.basis != d::Basis::Hash(d::Hash::element_checked(element, cx)?) {
+                return Err(Error::Input("drawing_modified"));
+            }
+        }
+        for (item, extension) in output.dropped.iter().zip(dropped_extensions) {
+            cx.check(Kind::Work, 1)?;
+            let Some(source) = output
+                .sources
+                .get(item.source)
+                .filter(|s| building.id(s.element) == Some(s.id))
+            else {
+                return Err(Error::Input("drawing_source"));
+            };
+            if extension.namespace != "zumen.building.drawing"
+                || extension.name != "dropped"
+                || extension.version.is_some()
+                || extension.schema != 1
+                || extension.target != d::Target::Document
+                || extension.basis != d::Basis::Document
+            {
+                return Err(Error::Input("drawing_modified"));
+            }
+            let expected_fields = 5
+                + usize::from(source.global_id.is_some())
+                + usize::from(source.instance.is_some())
+                + usize::from(source.shape_instance.is_some());
+            if extension.fields.len() != expected_fields {
+                return Err(Error::Input("drawing_modified"));
+            }
+            let field = |key| {
+                extension
+                    .fields
+                    .iter()
+                    .find(|f| f.key == key)
+                    .map(|f| &f.value)
+            };
+            let matches_xy = |key, expected: [f64; 2]| {
+                matches!(
+                    field(key),
+                    Some(d::FieldValue::Point([x, y, z]))
+                        if x.to_bits() == expected[0].to_bits()
+                            && y.to_bits() == expected[1].to_bits()
+                            && z.to_bits() == 0.0_f64.to_bits()
+                )
+            };
+            if !matches!(field("reason"), Some(d::FieldValue::Text(v)) if v == item.kind.name())
+                || !matches!(field("element"), Some(d::FieldValue::Text(v)) if *v == source.id.to_string())
+                || source.global_id.as_deref().is_some_and(|expected| {
+                    !matches!(field("global_id"), Some(d::FieldValue::Text(v)) if v == expected)
+                })
+                || source.instance.is_some_and(|expected| {
+                    field("instance") != Some(&d::FieldValue::Handle(expected))
+                })
+                || source.shape_instance.is_some_and(|expected| {
+                    field("shape_instance") != Some(&d::FieldValue::Handle(expected))
+                })
+                || !matches_xy("point", item.point)
+                || !matches_xy("start", item.ends[0])
+                || !matches_xy("end", item.ends[1])
+            {
                 return Err(Error::Input("drawing_modified"));
             }
         }

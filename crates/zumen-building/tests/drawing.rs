@@ -415,3 +415,359 @@ fn spatial_volume_does_not_hide_the_physical_elements_inside_it() {
     );
     assert!(out.lines.iter().any(|line| out.sources[line.source].element == ElementRef(0) && line.role == Role::Cut));
 }
+
+#[test]
+fn horizontal_cylinder_silhouette_has_no_spurious_visibility_drops_across_angles_and_grids() {
+    let angles = [
+        (1.0, 0.0),
+        (0.6, 0.8),
+        (
+            libm::cos(core::f64::consts::FRAC_PI_6),
+            libm::sin(core::f64::consts::FRAC_PI_6),
+        ),
+        (
+            libm::cos(core::f64::consts::FRAC_PI_4),
+            libm::sin(core::f64::consts::FRAC_PI_4),
+        ),
+        (0.0, 1.0),
+    ];
+    let (rc, rs) = (libm::cos(0.2), libm::sin(0.2));
+    for origin in [[0.0, 0.0, 0.0], [1e9, 2e9, 3000.0]] {
+        for (c, s) in angles {
+            let mut b = Building::new(Document {
+                units: vec![mm()],
+                ..Document::default()
+            });
+            // 上下の稜線が 2D で重ならないよう軸回りにわずかに傾け、扉ハンドルと同様のシルエット共有頂点を作る。
+            let cylinder = node(
+                GeometryLinks::Leaf,
+                GeometryDefinition::Extrusion {
+                    definition: ProfileExtrusion {
+                        profile: AreaProfile {
+                            name: None,
+                            position: None,
+                            kind: AreaProfileKind::Circle { radius: 10.0 },
+                        },
+                        position: Some(AxisPlacement3 {
+                            location: [0.0, 0.0, 300.0],
+                            axis: Some([c, s, 0.0]),
+                            reference_direction: Some([-s * rc, c * rc, rs]),
+                        }),
+                        direction: [0.0, 0.0, 1.0],
+                        depth: 100.0,
+                    },
+                    boundary: None,
+                    length_unit: Some(mm()),
+                },
+            );
+            let e = add(&mut b, data(vec![cylinder], &[0], "Body"), "IfcDoor");
+            b.components.placement.insert(
+                e,
+                Placement {
+                    relative_to: None,
+                    local: Local::Transform(Transform::translation(
+                        origin[0], origin[1], origin[2],
+                    )),
+                },
+            );
+            for depth in [500.0, 2000.0] {
+                for tolerance in [0.01, 0.001, 0.00001] {
+                    let out = with(|cx| {
+                        drawing::cut(
+                            &b,
+                            Options {
+                                tolerance,
+                                chord: 0.2,
+                                ..options(View::Plan {
+                                    floor: point(origin[0], origin[1], origin[2]),
+                                    height: 500.0,
+                                    depth,
+                                })
+                            },
+                            cx,
+                        )
+                    })
+                    .unwrap();
+                    assert!(
+                        out.complete,
+                        "origin={origin:?} angle=({c},{s}) depth={depth} tol={tolerance} dropped={:?}",
+                        out.dropped
+                    );
+                    assert_eq!(out.statistics.collapsed, 0);
+                    assert!(out.dropped.is_empty());
+                    assert!(out.lines.iter().any(|l| l.role == Role::Visible));
+                    assert!(out.lines.iter().any(|l| l.role == Role::Hidden));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn rotated_extrusion_in_angled_vertical_view_keeps_complete_at_large_coordinates() {
+    let cases = [
+        (0.6, 0.8, [600.0, 800.0], [400.0, -300.0]),
+        (
+            core::f64::consts::FRAC_1_SQRT_2,
+            core::f64::consts::FRAC_1_SQRT_2,
+            [1000.0, 1000.0],
+            [500.0, -500.0],
+        ),
+    ];
+    for (c, s, span, shift) in cases {
+        let mut b = Building::new(Document {
+            units: vec![mm()],
+            ..Document::default()
+        });
+        let box_node = cuboid([-200.0, -100.0, 0.0], [200.0, 100.0, 600.0]);
+        let e = add(&mut b, data(vec![box_node], &[0], "Body"), "IfcWall");
+        let base = [1e9, 2e9, 3000.0];
+        // 要素の配置で回転と大きな座標を与え、投影前の局所辺が見る向きに平行な状態を保つ。
+        b.components.placement.insert(
+            e,
+            Placement {
+                relative_to: None,
+                local: Local::Transform(Transform([
+                    [c, -s, 0.0, base[0]],
+                    [s, c, 0.0, base[1]],
+                    [0.0, 0.0, 1.0, base[2]],
+                ])),
+            },
+        );
+        for (side, section) in [(Side::Right, true), (Side::Left, false)] {
+            let sign = match (section, side) {
+                (true, _) => 0.0,
+                (false, Side::Right) => 1.0,
+                (false, Side::Left) => -1.0,
+            };
+            let view = View::Vertical {
+                start: point(
+                    base[0] + shift[0] * sign,
+                    base[1] + shift[1] * sign,
+                    base[2],
+                ),
+                end: point(
+                    base[0] + shift[0] * sign + span[0],
+                    base[1] + shift[1] * sign + span[1],
+                    base[2],
+                ),
+                side,
+                depth: 1500.0,
+                section,
+            };
+            for tolerance in [0.01, 0.001] {
+                let out = with(|cx| {
+                    drawing::cut(
+                        &b,
+                        Options {
+                            tolerance,
+                            ..options(view)
+                        },
+                        cx,
+                    )
+                })
+                .unwrap();
+                assert!(
+                    out.complete,
+                    "angle=({c},{s}) side={side:?} section={section} tol={tolerance} dropped={:?}",
+                    out.dropped
+                );
+                assert_eq!(out.statistics.collapsed, 0);
+                assert!(out.dropped.is_empty());
+                assert!(!out.lines.is_empty());
+            }
+        }
+    }
+}
+
+#[test]
+fn dropped_edges_spans_and_curves_keep_coordinates_and_element_ids_in_saved_drawing() {
+    use zumen_building::drawing::DropKind;
+    use zumen_drawing::{Basis, FieldValue, Target};
+
+    let mut b = Building::new(Document {
+        units: vec![mm()],
+        ..Document::default()
+    });
+    // 1) 実際に 0.8 µm の傾きを持つ押し出し辺（粗い格子 0.01 mm で縮退、細かい格子 0.001 mm で描画）。
+    let tilted = node(
+        GeometryLinks::Leaf,
+        GeometryDefinition::Extrusion {
+            definition: ProfileExtrusion {
+                profile: AreaProfile {
+                    name: None,
+                    position: None,
+                    kind: AreaProfileKind::Rectangle {
+                        x_dim: 100.0,
+                        y_dim: 100.0,
+                    },
+                },
+                position: Some(axis([100.0, 100.0, 100.0])),
+                direction: [0.0008, 0.0, 100.0],
+                depth: 100.0,
+            },
+            boundary: None,
+            length_unit: Some(mm()),
+        },
+    );
+    let e_tilted = add(&mut b, data(vec![tilted], &[0], "Body"), "IfcMember");
+    b.source_mut(e_tilted).unwrap().global_id = Some("0000000000000000000011".into());
+
+    // 2) 遮蔽板の端から 0.8 µm だけ手前に露出する別要素の傾斜材。
+    let occluder = cuboid([1000.0, 0.0, 390.0], [1020.0, 100.0, 400.0]);
+    let e_occluder = add(&mut b, data(vec![occluder], &[0], "Body"), "IfcSlab");
+    b.source_mut(e_occluder).unwrap().global_id = Some("0000000000000000000012".into());
+
+    let bar = node(
+        GeometryLinks::Leaf,
+        GeometryDefinition::Extrusion {
+            definition: ProfileExtrusion {
+                profile: AreaProfile {
+                    name: None,
+                    position: None,
+                    kind: AreaProfileKind::Rectangle {
+                        x_dim: 20.0,
+                        y_dim: 20.0,
+                    },
+                },
+                position: Some(axis([1000.0, 50.0, 400.006])),
+                direction: [20.0, 0.0, -400.0],
+                depth: libm::hypot(20.0, 400.0),
+            },
+            boundary: None,
+            length_unit: Some(mm()),
+        },
+    );
+    let e_bar = add(&mut b, data(vec![bar], &[0], "Body"), "IfcMember");
+    b.source_mut(e_bar).unwrap().global_id = Some("0000000000000000000013".into());
+
+    // 3) 0.8 µm の建具記号曲線。
+    let door_el = add(
+        &mut b,
+        data(
+            vec![cuboid([2000.0, 0.0, 0.0], [2100.0, 100.0, 1000.0])],
+            &[0],
+            "Body",
+        ),
+        "IfcDoor",
+    );
+    b.source_mut(door_el).unwrap().global_id = Some("0000000000000000000014".into());
+    b.components.properties.insert(
+        door_el,
+        Properties {
+            sets: vec![PropertySet {
+                name: "panel".into(),
+                properties: vec![Property {
+                    name: "PanelOperation".into(),
+                    unit: None,
+                    value: Some(TypedValue {
+                        type_name: Some("IfcDoorPanelOperationEnum".into()),
+                        value: Literal::Enumeration("SWINGING".into()),
+                    }),
+                }],
+            }],
+        },
+    );
+    let tiny_curve = [line_graph(0.0008)];
+    let rules = [drawing::JoinerySymbol {
+        element: None,
+        set: "panel",
+        property: "PanelOperation",
+        type_name: "IfcDoorPanelOperationEnum",
+        operation: "SWINGING",
+        curves: &tiny_curve,
+    }];
+    let view = View::Plan {
+        floor: point(0.0, 0.0, 0.0),
+        height: 500.0,
+        depth: 1000.0,
+    };
+
+    let mut diag = Diagnostics::new();
+    let coarse = drawing::cut(
+        &b,
+        Options {
+            tolerance: 0.01,
+            symbols: &rules,
+            ..options(view)
+        },
+        &mut Cx::new(&mut Budget::default(), &mut diag, &CancelToken::new()),
+    )
+    .unwrap();
+    assert!(!coarse.complete);
+    assert_eq!(coarse.dropped.len() as u64, coarse.statistics.collapsed);
+    assert!(coarse.dropped.iter().any(|d| {
+        d.kind == DropKind::ProjectedEdge
+            && coarse.sources[d.source].global_id.as_deref() == Some("0000000000000000000011")
+    }));
+    assert!(coarse.dropped.iter().any(|d| {
+        d.kind == DropKind::VisibilitySpan
+            && coarse.sources[d.source].global_id.as_deref() == Some("0000000000000000000013")
+    }));
+    assert!(coarse.dropped.iter().any(|d| {
+        d.kind == DropKind::ProjectedCurve
+            && coarse.sources[d.source].global_id.as_deref() == Some("0000000000000000000014")
+    }));
+    // 図面モデルの拡張から、欠落した種類・要素 ID・格子座標・丸め前両端をそのまま照合できる。
+    assert_eq!(
+        coarse.drawing.extensions.len(),
+        coarse.lines.len() + coarse.dropped.len()
+    );
+    for ext in &coarse.drawing.extensions[..coarse.lines.len()] {
+        assert_eq!(ext.name, "line");
+        assert!(ext.is_current(&coarse.drawing));
+    }
+    for (ext, drop) in coarse.drawing.extensions[coarse.lines.len()..]
+        .iter()
+        .zip(&coarse.dropped)
+    {
+        let source = &coarse.sources[drop.source];
+        assert_eq!(ext.namespace, "zumen.building.drawing");
+        assert_eq!(ext.name, "dropped");
+        assert_eq!(ext.target, Target::Document);
+        assert_eq!(ext.basis, Basis::Document);
+        let field = |key| ext.fields.iter().find(|f| f.key == key).map(|f| &f.value);
+        assert_eq!(
+            field("reason"),
+            Some(&FieldValue::Text(drop.kind.name().into()))
+        );
+        assert_eq!(
+            field("element"),
+            Some(&FieldValue::Text(source.id.to_string()))
+        );
+        assert_eq!(
+            field("global_id"),
+            source.global_id.clone().map(FieldValue::Text).as_ref()
+        );
+        assert_eq!(
+            field("point"),
+            Some(&FieldValue::Point([drop.point[0], drop.point[1], 0.0]))
+        );
+        assert_eq!(
+            field("start"),
+            Some(&FieldValue::Point([drop.ends[0][0], drop.ends[0][1], 0.0]))
+        );
+        assert_eq!(
+            field("end"),
+            Some(&FieldValue::Point([drop.ends[1][0], drop.ends[1][1], 0.0]))
+        );
+    }
+
+    // 細かい格子では 3 種類の実長区間すべてが保たれ、完全な図面になる。
+    let fine = with(|cx| {
+        drawing::cut(
+            &b,
+            Options {
+                tolerance: 0.001,
+                symbols: &rules,
+                ..options(view)
+            },
+            cx,
+        )
+    })
+    .unwrap();
+    assert!(fine.complete, "dropped={:?}", fine.dropped);
+    assert_eq!(fine.statistics.collapsed, 0);
+    assert!(fine.dropped.is_empty());
+    assert_eq!(fine.drawing.extensions.len(), fine.lines.len());
+}

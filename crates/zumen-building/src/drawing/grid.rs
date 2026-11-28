@@ -25,6 +25,8 @@ pub(super) fn draw(
             work(cx, 1)?;
             let previous_sources = out.sources.len();
             let previous_strokes = out.strokes.len();
+            let previous_dropped = out.dropped.len();
+            let previous_collapsed = out.collapsed;
             let result = (|| {
                 let value = axis(building, owner, at, cx)?;
                 let placement = joinery::world(building, owner, settings.units, cx)?;
@@ -49,6 +51,8 @@ pub(super) fn draw(
                 }
                 out.sources.truncate(previous_sources);
                 out.strokes.truncate(previous_strokes);
+                out.dropped.truncate(previous_dropped);
+                out.collapsed = previous_collapsed;
                 out.complete = false;
                 cx.report(
                     Diagnostic::new(codes::BUILDING_DRAWING_DROPPED)

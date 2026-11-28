@@ -69,6 +69,44 @@ impl Role {
     }
 }
 
+/// 格子上で縮んだため図面の線にできなかった項目の種類。診断 `building.line.dropped` の `reason` と一致する。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DropKind {
+    /// 投影した 3D の辺。
+    ProjectedEdge,
+    /// 切断面で得た輪郭。
+    CutContour,
+    /// 遮蔽で分けた可視性の区間。
+    VisibilitySpan,
+    /// 平面記号や通り芯の曲線。
+    ProjectedCurve,
+}
+
+impl DropKind {
+    /// 診断と図面の拡張で使う、版をまたいで保つ名前。
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::ProjectedEdge => "projected_edge",
+            Self::CutContour => "cut_contour",
+            Self::VisibilitySpan => "visibility_span",
+            Self::ProjectedCurve => "projected_curve",
+        }
+    }
+}
+
+/// 格子上で縮んだため描けなかった辺・輪郭・区間・曲線の位置と出所。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dropped {
+    /// 縮退の種類。
+    pub kind: DropKind,
+    /// Output.sources の位置。
+    pub source: usize,
+    /// 格子上へ丸めた位置（文書単位の実寸）。
+    pub point: Xy,
+    /// 格子へ丸める前の両端（文書単位の実寸）。輪郭の退化など 1 点のときは同じ点。
+    pub ends: [Xy; 2],
+}
+
 /// 図面の線から、派生 ID・役割・出所へ戻る対応。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Line {
@@ -125,6 +163,8 @@ pub struct Output {
     pub drawing: Drawing2D,
     /// 実寸の空間の各線と同じ順の、建物への対応。
     pub lines: Vec<Line>,
+    /// 格子上で縮んで描けなかった辺・輪郭・区間・曲線の位置と出所。
+    pub dropped: Vec<Dropped>,
     /// 元の要素と形の項目。
     pub sources: Vec<Source>,
     /// プロジェクトと図面の座標変換。
@@ -160,15 +200,27 @@ pub(super) fn validate_paper(paper: Paper, units: f64) -> Result<f64, Failure> {
     Ok(scale)
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct Layout {
+    pub frame: Frame,
+    pub grid: Grid,
+    pub unit: d::Unit,
+    pub paper: Paper,
+}
+
 pub(super) fn write(
     strokes: Vec<Stroke>,
+    dropped: Vec<Dropped>,
     sources: Vec<Source>,
-    frame: Frame,
-    grid: Grid,
-    unit: d::Unit,
-    paper: Paper,
+    layout: Layout,
     cx: &mut Cx<'_>,
 ) -> Result<Output, Failure> {
+    let Layout {
+        frame,
+        grid,
+        unit,
+        paper,
+    } = layout;
     let scale = validate_paper(
         paper,
         unit.millimeters().ok_or(Failure::Invalid("drawing_unit"))? / 1000.0,
@@ -322,6 +374,60 @@ pub(super) fn write(
         };
         push(&mut drawing.extensions, extension, 256, cx)?;
     }
+    // 保存した図面だけからも、格子で失われた位置と元の要素 ID を照合できるようにする。
+    for item in &dropped {
+        work(cx, 1)?;
+        let source = sources
+            .get(item.source)
+            .ok_or(Failure::Invalid("drawing_source"))?;
+        cx.check(Kind::DecodedBytes, 1024)?;
+        let text = |key, value: String| d::Field {
+            key: std::borrow::Cow::Borrowed(key),
+            code: None,
+            value: d::FieldValue::Text(value),
+        };
+        let xy = |key, p: Xy| d::Field {
+            key: std::borrow::Cow::Borrowed(key),
+            code: None,
+            value: d::FieldValue::Point([p[0], p[1], 0.0]),
+        };
+        let mut fields = vec![
+            text("reason", item.kind.name().into()),
+            text("element", source.id.to_string()),
+        ];
+        reserve(&mut fields, 6, 80, cx)?;
+        if let Some(value) = &source.global_id {
+            cx.check(Kind::DecodedBytes, value.len() as u64)?;
+            work(cx, value.len() as u64)?;
+            fields.push(text("global_id", value.clone()));
+        }
+        for (key, value) in [
+            ("instance", source.instance),
+            ("shape_instance", source.shape_instance),
+        ] {
+            if let Some(value) = value {
+                fields.push(d::Field {
+                    key: std::borrow::Cow::Borrowed(key),
+                    code: None,
+                    value: d::FieldValue::Handle(value),
+                });
+            }
+        }
+        fields.push(xy("point", item.point));
+        fields.push(xy("start", item.ends[0]));
+        fields.push(xy("end", item.ends[1]));
+        let extension = d::Extension {
+            namespace: "zumen.building.drawing".into(),
+            name: "dropped".into(),
+            version: None,
+            schema: 1,
+            target: d::Target::Document,
+            basis: d::Basis::Document,
+            fields,
+            source: source.place(),
+        };
+        push(&mut drawing.extensions, extension, 256, cx)?;
+    }
     let statistics = Statistics {
         lines: lines.len() as u64,
         ..Statistics::default()
@@ -329,6 +435,7 @@ pub(super) fn write(
     Ok(Output {
         drawing,
         lines,
+        dropped,
         sources,
         frame,
         grid,

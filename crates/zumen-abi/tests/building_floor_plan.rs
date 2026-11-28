@@ -57,8 +57,8 @@ fn public_storey_id_reproduces_the_reference_plan_after_cancellation() {
         Some(zumen_json::Value::Number(n)) => n.to_safe_integer().unwrap(),
         _ => panic!("応答に {path} がない"),
     };
-    assert_eq!(number("/result/lines"), 6683);
-    assert_eq!(number("/result/collapsed"), 106);
+    assert_eq!(number("/result/lines"), 6623);
+    assert_eq!(number("/result/collapsed"), 46);
     assert_eq!(number("/result/evaluation_failures"), 0);
     assert_eq!(number("/result/projection_failures"), 0);
 
@@ -102,6 +102,35 @@ fn public_storey_id_reproduces_the_reference_plan_after_cancellation() {
         actual == expected.drawing,
         "各線の座標・出所、または用紙が異なる"
     );
+    let saved_dropped: Vec<_> = actual
+        .extensions
+        .iter()
+        .filter(|e| e.namespace == "zumen.building.drawing" && e.name == "dropped")
+        .collect();
+    assert_eq!(saved_dropped.len(), expected.dropped.len());
+    assert_eq!(saved_dropped.len() as u64, expected.statistics.collapsed);
+    for (ext, drop) in saved_dropped.iter().zip(&expected.dropped) {
+        assert_eq!(ext.target, zumen_drawing::Target::Document);
+        assert_eq!(ext.basis, zumen_drawing::Basis::Document);
+        let source = &expected.sources[drop.source];
+        let field = |key| ext.fields.iter().find(|f| f.key == key).map(|f| &f.value);
+        assert_eq!(
+            field("reason"),
+            Some(&zumen_drawing::FieldValue::Text(drop.kind.name().into()))
+        );
+        assert_eq!(
+            field("element"),
+            Some(&zumen_drawing::FieldValue::Text(source.id.to_string()))
+        );
+        assert_eq!(
+            field("point"),
+            Some(&zumen_drawing::FieldValue::Point([
+                drop.point[0],
+                drop.point[1],
+                0.0
+            ]))
+        );
+    }
     let Some(zumen_json::Value::Array(items)) = json.pointer("/diagnostics") else {
         panic!("切り出しの診断がない")
     };
