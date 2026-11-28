@@ -90,6 +90,27 @@ const ogImage = new URL('/og.png', Astro.site);
           </svg>
           <span>GitHub</span>
         </a>
+        <!-- 狭い画面のナビ。JavaScript を使わず、details の開け閉めで出す。広い画面では出さない。 -->
+        <details class="mnav">
+          <summary>
+            <span class="mnav-icon" aria-hidden="true"></span>
+            <span class="mnav-open">メニュー</span>
+            <span class="mnav-close">閉じる</span>
+          </summary>
+          <nav class="mnav-panel" aria-label="サイト内">
+            <ul>
+              {
+                nav.map((item) => (
+                  <li>
+                    <a href={item.href} aria-current={path.startsWith(item.href) ? 'page' : undefined}>
+                      {item.label}
+                    </a>
+                  </li>
+                ))
+              }
+            </ul>
+          </nav>
+        </details>
       </div>
     </header>
 
@@ -109,7 +130,7 @@ const ogImage = new URL('/og.png', Astro.site);
           </div>
           <div class="footer-col">
             <p class="footer-heading" lang="en">Navigation</p>
-            <ul>
+            <ul class="footer-nav">
               {nav.map((item) => <li><a href={item.href}>{item.label}</a></li>)}
             </ul>
           </div>
