@@ -22,6 +22,8 @@ const {
 const fullTitle = title ? `${title}｜zumen` : `zumen｜${site}`;
 const path = Astro.url.pathname;
 const canonical = new URL(path, Astro.site);
+// 共有したときに出す画像。scripts/make-social-images.mjs で作る。
+const ogImage = new URL('/og.png', Astro.site);
 ---
 
 <!doctype html>
@@ -39,8 +41,16 @@ const canonical = new URL(path, Astro.site);
     <meta property="og:type" content="website" />
     {!noindex && <meta property="og:url" content={canonical} />}
     <meta property="og:locale" content="ja_JP" />
+    <meta property="og:site_name" content="zumen" />
+    <meta property="og:image" content={ogImage} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="zumen ― 日本の図面のための、オープンライブラリ。" />
+    <meta name="twitter:card" content="summary_large_image" />
     {noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />}
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   </head>
   <body>
     <a class="skip" href="#main">本文へ移動</a>

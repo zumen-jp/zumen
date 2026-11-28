@@ -27,15 +27,35 @@ collect(dist);
 
 const missingPath = "/no-such-path-zumen-csp-test/";
 const staticCsp = "script-src 'none'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
-const headers = Object.fromEntries(
-  readFileSync(resolve(dist, "_headers"), "utf8")
-    .split(/\r?\n/)
-    .filter((line) => /^\s+\S+:/.test(line))
-    .map((line) => {
+// _headers を Pages と同じ順で読む。当てはまる規則を上から重ね、「! 名前」はそれまでの値を外す。
+const headerRules = [];
+for (const line of readFileSync(resolve(dist, "_headers"), "utf8").split(/\r?\n/)) {
+  const text = line.trim();
+  if (!text || text.startsWith("#")) continue;
+  if (/^\S/.test(line)) {
+    const pattern = text.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*");
+    headerRules.push({ pattern: new RegExp("^" + pattern + "$"), lines: [] });
+  } else {
+    assert.ok(headerRules.length > 0, "_headers がパスより先にヘッダーを書いている");
+    headerRules.at(-1).lines.push(text);
+  }
+}
+function headersFor(pathname) {
+  const headers = {};
+  for (const rule of headerRules.filter(({ pattern }) => pattern.test(pathname))) {
+    for (const line of rule.lines) {
+      if (line.startsWith("! ")) {
+        delete headers[line.slice(2).trim()];
+        continue;
+      }
       const colon = line.indexOf(":");
-      return [line.slice(0, colon).trim(), line.slice(colon + 1).trim()];
-    }),
-);
+      const name = line.slice(0, colon).trim();
+      const value = line.slice(colon + 1).trim();
+      headers[name] = name in headers ? headers[name] + ", " + value : value;
+    }
+  }
+  return headers;
+}
 const mime = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript",
@@ -45,6 +65,10 @@ const mime = {
   ".mp4": "video/mp4",
   ".webp": "image/webp",
   ".woff2": "font/woff2",
+  ".xml": "application/xml",
+  ".txt": "text/plain; charset=utf-8",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
 };
 
 const requests = [];
@@ -80,7 +104,7 @@ try {
       const baseHeaders = {
         "Content-Type": mime[extname(path)] ?? "application/octet-stream",
         "Accept-Ranges": "bytes",
-        ...headers,
+        ...headersFor(url.pathname),
       };
       const range = request.headers.range;
       const match = range && /^bytes=(\d+)-(\d*)$/.exec(range);
@@ -135,6 +159,24 @@ try {
     const redirectRes = await fetch(origin + "/viewer/", { redirect: "manual" });
     assert.equal(redirectRes.status, 301);
     assert.equal(redirectRes.headers.get("location"), "https://editor.zumen.dev/");
+  }
+
+  // no-transform は配信側の圧縮も止める。HTML には残し、名前に中身のハッシュが入る資産からは外して長く持たせる。
+  const cssPath = [...files.keys()].find((path) => /^\/_astro\/[^/]+\.css$/.test(path));
+  assert.ok(cssPath, "/_astro/ に CSS がない");
+  const htmlRes = await fetch(origin + "/");
+  assert.match(htmlRes.headers.get("cache-control") ?? "", /no-transform/);
+  const cssRes = await fetch(origin + cssPath);
+  assert.equal(cssRes.status, 200);
+  assert.doesNotMatch(cssRes.headers.get("cache-control") ?? "", /no-transform/);
+  if (publicOrigin) {
+    assert.match(cssRes.headers.get("content-encoding") ?? "", /^(br|gzip|zstd)$/, "公開したサイトが CSS を圧縮して返す");
+  } else {
+    assert.equal(cssRes.headers.get("cache-control"), "public, max-age=31536000, immutable");
+    assert.equal(cssRes.headers.get("x-content-type-options"), "nosniff");
+  }
+  for (const path of ["/sitemap.xml", "/robots.txt", "/og.png"]) {
+    assert.equal((await fetch(origin + path)).status, 200, `${path} を返す`);
   }
 
   const staticPage = await context.newPage();
@@ -204,6 +246,21 @@ try {
       await staticPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
       `狭い画面で ${path} の本文が横にはみ出さない`,
     );
+    // 横に流れる表は、マウスやタッチがなくても動かせるよう、フォーカスを受ける名前付きの領域にする。
+    const unreachable = await staticPage.evaluate(
+      () =>
+        [...document.querySelectorAll(".table-scroll")].filter(
+          (el) =>
+            el.scrollWidth > el.clientWidth &&
+            !(el.tabIndex === 0 && el.getAttribute("role") === "region" && el.hasAttribute("aria-labelledby")),
+        ).length,
+    );
+    assert.equal(unreachable, 0, `狭い画面で ${path} の横に流れる表にキーボードで届く`);
+    if (path === "/formats/") {
+      // 記号だけの欄は、読み上げに意味を渡す。
+      assert.ok((await staticPage.getByRole("img", { name: "使える", exact: true }).count()) > 0);
+      assert.ok((await staticPage.getByRole("img", { name: "扱わない", exact: true }).count()) > 0);
+    }
   }
 
   assert.deepEqual(blocked, [], "CSP が通信前に止める。route で止めたものを成功と数えない");

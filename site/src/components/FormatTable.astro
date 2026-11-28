@@ -6,15 +6,23 @@ interface Props {
 }
 
 const { items } = Astro.props;
-const markClass: Record<Mark, string> = { '○': 'm-on', '△': 'm-half', '―': 'm-plan', '※': 'm-ext', '×': 'm-off' };
+const marks: Record<Mark, { class: string; label: string }> = {
+  '○': { class: 'm-on', label: '使える' },
+  '△': { class: 'm-half', label: '開発中（未公開）' },
+  '―': { class: 'm-plan', label: '予定' },
+  '※': { class: 'm-ext', label: 'コア外・別手段で対応' },
+  '×': { class: 'm-off', label: '扱わない' },
+};
 ---
 
 <ul class="legend" aria-label="記号の意味">
-  <li><span class="status-badge m-on" aria-hidden="true">○</span> 使える</li>
-  <li><span class="status-badge m-half" aria-hidden="true">△</span> 開発中（未公開）</li>
-  <li><span class="status-badge m-plan" aria-hidden="true">―</span> 予定</li>
-  <li><span class="status-badge m-ext" aria-hidden="true">※</span> コア外・別手段で対応</li>
-  <li><span class="status-badge m-off" aria-hidden="true">×</span> 扱わない</li>
+  {
+    Object.entries(marks).map(([mark, m]) => (
+      <li>
+        <span class:list={['status-badge', m.class]} aria-hidden="true">{mark}</span> {m.label}
+      </li>
+    ))
+  }
 </ul>
 <div class="table-wrap">
   <div class="table-scroll">
@@ -37,10 +45,10 @@ const markClass: Record<Mark, string> = { '○': 'm-on', '△': 'm-half', '―':
                 )}
               </td>
               <td class="mark" data-label="読む">
-                <span class:list={['status-badge', markClass[f.read]]}>{f.read}</span>
+                <span class:list={['status-badge', marks[f.read].class]} role="img" aria-label={marks[f.read].label}>{f.read}</span>
               </td>
               <td class="mark" data-label="書く">
-                <span class:list={['status-badge', markClass[f.write]]}>{f.write}</span>
+                <span class:list={['status-badge', marks[f.write].class]} role="img" aria-label={marks[f.write].label}>{f.write}</span>
               </td>
             </tr>
           ))

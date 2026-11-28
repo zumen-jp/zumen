@@ -32,14 +32,21 @@ npm run dev
 
 - すべての案内ページは JavaScript を読み込まず、ビルドの出力で毎回検査します。
 - `Cache-Control` の `no-transform` で、配信側による解析スクリプトなどの自動注入を止めます。`max-age=0, must-revalidate` で更新時の再検証も保ちます。これは [Cloudflare Web Analytics の公式の方法](https://developers.cloudflare.com/web-analytics/get-started/)で、サイトのビルドの出力に含めます。本番で注入を見つけたら、CSP や通信検査を緩めずに調べます。
+- `no-transform` を付けた応答は、配信側が圧縮もしません（[Cloudflare の説明](https://developers.cloudflare.com/speed/optimization/content/compression/)）。HTML はこの転送量を受け入れ、CSS とフォントを置く `/_astro/` では `no-transform` を外して圧縮を効かせます。`/_astro/` のファイルは名前に中身のハッシュが入るので、1 年持たせて再検証も省きます。
 - 案内ページと 404 ページは、HTML の charset の直後に meta CSP を置き、スクリプトと `fetch`・解析 POST などの通信を拒否します。CSS・フォント・画像と通常のリンクは使えます。[CSP3 の 3.3 節](https://www.w3.org/TR/CSP3/#meta-element)に従い、資産を参照する `link` より前にあることもビルドで検査します。meta より前の資産の先読みまで防ぐものではありません。
 - [Pages は見つからないパスに `404.html` を返します](https://developers.cloudflare.com/pages/configuration/serving-pages/)。2026-11-10 の実配信では、この 404 応答に `_headers` の CSP と `no-transform` が付かず、解析の script タグが加わりました。404 で注入がなくなったとは扱わず、meta CSP で読み込みと実行を拒否します。ヘッダーの扱いは観測した結果であり、Pages の仕様として断定しません。
 - 以前の簡易ビューアー（`/viewer/`）は廃止し、`public/_redirects` で <https://editor.zumen.dev/> へ 301 転送します。
 - `npm run preview` は `_headers` や `_redirects` を再現しません。CSP と転送の検査では、検証用のサーバーで同じヘッダーと転送を付けてブラウザーを動かし、公開後には実際のレスポンスでも確認します。
 
-ビルド後に `npx playwright install chromium` と `npm run test:browser` を流すと、ヘッダーと転送を付けたローカルのサーバー（24189）で全案内ページ・404・CSP による通信の拒否を確かめます。Windows の Edge なら、`npm run test:browser -- msedge` でも確かめられます。公開後は `npm run test:browser -- msedge https://zumen.dev` のように URL を渡せます。予期しない通信は送信前に止め、検査の失敗として数えます。
+ビルド後に `npx playwright install chromium` と `npm run test:browser` を流すと、ヘッダーと転送を付けたローカルのサーバー（24189）で全案内ページ・404・CSP による通信の拒否・`/_astro/` のキャッシュの指定を確かめます。Windows の Edge なら、`npm run test:browser -- msedge` でも確かめられます。公開後は `npm run test:browser -- msedge https://zumen.dev` のように URL を渡せます。URL を渡すと、CSS が圧縮されて返ることも確かめます。予期しない通信は送信前に止め、検査の失敗として数えます。
 
 サイトの検査は `site/package.json` の Playwright 1.65.0 を使い、CI では Chromium、毎晩は Firefox・WebKit で流します。JS・React・View2D の `bindings/js/test/browser` の検査環境とは分けています。
+
+## 検索と共有
+
+- `src/pages/sitemap.xml.ts` が、`src/pages/` のページから `sitemap.xml` を作ります。ページを足せば載り、404 は載せません。`robots.txt` はその場所を知らせます。正規の URL を書いたページと `sitemap.xml` が合うことを、ビルドで検査します。
+- 共有したときの画像は `public/og.png`（1200×630）です。`scripts/social-image.html` を Playwright で写して作ります。文や見た目を変えたら、`node scripts/make-social-images.mjs` で作り直してコミットします。`apple-touch-icon.png` と `favicon.ico` も、同じスクリプトが `public/favicon.svg` から作ります。
+- 構造化データ（JSON-LD）は `script` 要素で書くので、置きません。
 
 ## 置き場所
 
@@ -52,6 +59,8 @@ npm run dev
 | `src/components/drawings/` | 下の階層の見出しに添える図面 |
 | `src/data/site.ts` | ページの名前と説明・お知らせ・対応形式・ホストアプリ・よくある質問の中身 |
 | `src/styles/global.css` | 見た目 |
+| `public/` | そのまま配るファイル。`_headers`・`_redirects`・アイコン・共有用の画像・動画 |
+| `scripts/` | ビルドの前後の検査、ブラウザーの検査、共有用の画像の作り直し |
 
 ## 公開
 

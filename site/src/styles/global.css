@@ -1475,6 +1475,13 @@ a.skip:focus {
   overflow-x: auto;
 }
 
+/* 表の枠がはみ出しを切るので、フォーカスの枠は内側に描く */
+.table-scroll:focus-visible {
+  outline-offset: -4px;
+  border-radius: var(--border-radius-12);
+  box-shadow: none;
+}
+
 .table {
   width: 100%;
   border-collapse: collapse;

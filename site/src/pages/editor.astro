@@ -195,7 +195,8 @@ const releaseSpecs = [
         ブラウザーですぐ試す場合は <a href={webEditor}>zumen-editor-web</a>、PDF 図面や IFC・点群・電子納品を含めて手元の作業フォルダー全体を扱う場合は zumen-editor（Windows 版）が適しています。
       </p>
       <div class="table-wrap">
-        <div class="table-scroll">
+        <!-- 狭い画面では横に流れる。キーボードでも動かせるよう、フォーカスを受ける名前付きの領域にする。 -->
+        <div class="table-scroll" tabindex="0" role="region" aria-labelledby="compare-title">
           <table class="table compare-table">
             <thead>
               <tr>
