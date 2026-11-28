@@ -118,6 +118,50 @@ fn visit_texts(
     Ok(false)
 }
 
+/// 単一レコードのバイト列に `\X\80`〜`\X\9F` の Shift_JIS 手がかりが含まれるかを判定する。
+/// コメントと二重の逆斜線を除く規則は [`hint`] と同じ。
+pub(crate) fn record_has_hint(bytes: &[u8]) -> bool {
+    record_any_text(bytes, has_hint)
+}
+
+/// 単一レコードのバイト列に、CP932 として読み替えられる（`ifc.text.repaired` の対象になる）
+/// 文字列リテラルが 1 件以上含まれるかを判定する。
+pub(crate) fn record_has_shift_jis_repaired(bytes: &[u8]) -> bool {
+    record_any_text(bytes, |raw| decode(raw, true).shift_jis)
+}
+
+fn record_any_text(bytes: &[u8], mut pred: impl FnMut(&[u8]) -> bool) -> bool {
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes.get(i..i + 2) == Some(b"/*") {
+            i += 2;
+            while i < bytes.len() && bytes.get(i..i + 2) != Some(b"*/") {
+                i += 1;
+            }
+            i = i.saturating_add(2);
+        } else if bytes.get(i) == Some(&b'\'') {
+            let start = i + 1;
+            i = start;
+            while i < bytes.len() {
+                if bytes.get(i) != Some(&b'\'') {
+                    i += 1;
+                } else if bytes.get(i + 1) == Some(&b'\'') {
+                    i += 2;
+                } else {
+                    break;
+                }
+            }
+            if i < bytes.len() && pred(bytes.get(start..i).unwrap_or_default()) {
+                return true;
+            }
+            i += 1;
+        } else {
+            i += 1;
+        }
+    }
+    false
+}
+
 fn has_hint(mut raw: &[u8]) -> bool {
     while let Some((&byte, tail)) = raw.split_first() {
         if raw.starts_with(b"\\\\") {

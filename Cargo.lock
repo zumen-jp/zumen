@@ -1429,11 +1429,13 @@ dependencies = [
 name = "zumen-scene"
 version = "0.4.0"
 dependencies = [
+ "earcutr",
  "libm",
  "zumen-acad",
  "zumen-base",
  "zumen-drawing",
  "zumen-geom2d",
+ "zumen-live",
  "zumen-review",
  "zumen-sdk",
  "zumen-text",

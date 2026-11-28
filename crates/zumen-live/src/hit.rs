@@ -245,6 +245,41 @@ fn transformed_arc_hits_point(
     false
 }
 
+/// 塗りつぶし三角形 `a..b..c` の内部または辺から点 `point` までの距離が `tolerance` 以内か
+pub fn triangle_hits_point(
+    a: [f64; 2],
+    b: [f64; 2],
+    c: [f64; 2],
+    point: [f64; 2],
+    tolerance: f64,
+) -> bool {
+    if !(a[0].is_finite()
+        && a[1].is_finite()
+        && b[0].is_finite()
+        && b[1].is_finite()
+        && c[0].is_finite()
+        && c[1].is_finite())
+    {
+        return false;
+    }
+    let mut non_neg = true;
+    let mut non_pos = true;
+    for (p, q) in [(a, b), (b, c), (c, a)] {
+        if segment_hits_point(p, q, point, tolerance) {
+            return true;
+        }
+        let cross = (q[0] - p[0]) * (point[1] - p[1]) - (q[1] - p[1]) * (point[0] - p[0]);
+        if cross < 0.0 {
+            non_neg = false;
+        }
+        if cross > 0.0 {
+            non_pos = false;
+        }
+    }
+    let area2 = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    area2.is_finite() && area2 != 0.0 && (non_neg || non_pos)
+}
+
 fn quad_hits_point(corners: [[f64; 2]; 4], point: [f64; 2], tolerance: f64) -> bool {
     if corners
         .iter()
@@ -371,11 +406,10 @@ impl Display {
         let Some(&slot) = self.slots.get(row as usize) else {
             return Ok(false);
         };
-        let (firsts, counts) = self.slot_ranges(slot);
-        let prim_total = u64::from(counts[0])
-            + u64::from(counts[1])
-            + u64::from(counts[2])
-            + u64::from(counts[3]);
+        let (firsts, counts) = self.slot_ranges_all(slot);
+        let prim_total = counts
+            .iter()
+            .fold(0u64, |acc, &c| acc.saturating_add(u64::from(c)));
         cx.check(Kind::Work, prim_total.max(1))?;
 
         let seg_start = firsts[0] as usize;
@@ -412,6 +446,8 @@ impl Display {
                 && counts[0] == 0
                 && counts[1] == 0
                 && counts[3] == 0
+                && counts[4] == 0
+                && counts[5] == 0
                 && let Some(bx) = bounds
                 && box_hits_point(bx, point, tolerance)
             {
@@ -423,6 +459,93 @@ impl Display {
                     && text_primitive_hits_point(text, xform, point, tolerance)
                 {
                     return Ok(true);
+                }
+            }
+        }
+
+        let tri_start = firsts[4] as usize;
+        for at in tri_start..tri_start + counts[4] as usize {
+            if let Some(tri) = self.triangles.get(at) {
+                let a = apply_xform(xform, [pair_f64(tri[0], tri[1]), pair_f64(tri[2], tri[3])]);
+                let b = apply_xform(xform, [pair_f64(tri[4], tri[5]), pair_f64(tri[6], tri[7])]);
+                let c = apply_xform(
+                    xform,
+                    [pair_f64(tri[8], tri[9]), pair_f64(tri[10], tri[11])],
+                );
+                if triangle_hits_point(a, b, c, point, tolerance) {
+                    return Ok(true);
+                }
+            }
+        }
+
+        let glyph_start = firsts[5] as usize;
+        for at in glyph_start..glyph_start + counts[5] as usize {
+            let (Some(g), Some(&shape_id)) = (self.glyphs.get(at), self.glyph_ref.get(at)) else {
+                continue;
+            };
+            let Some(shape) = self.glyph_shapes.get(shape_id as usize) else {
+                continue;
+            };
+            let e = pair_f64(g[0], g[1]);
+            let f = pair_f64(g[2], g[3]);
+            let (a, b, c, d) = (
+                f64::from(g[4]),
+                f64::from(g[5]),
+                f64::from(g[6]),
+                f64::from(g[7]),
+            );
+            if !(e.is_finite()
+                && f.is_finite()
+                && a.is_finite()
+                && b.is_finite()
+                && c.is_finite()
+                && d.is_finite())
+            {
+                continue;
+            }
+            let glyph_xform = compose_xform(xform, &[a, c, e, b, d, f]);
+            if let Some([x0, y0, x1, y1]) = shape.bounds {
+                let corners = [
+                    apply_xform(&glyph_xform, [f64::from(x0), f64::from(y0)]),
+                    apply_xform(&glyph_xform, [f64::from(x1), f64::from(y0)]),
+                    apply_xform(&glyph_xform, [f64::from(x1), f64::from(y1)]),
+                    apply_xform(&glyph_xform, [f64::from(x0), f64::from(y1)]),
+                ];
+                if !quad_hits_point(corners, point, tolerance) {
+                    continue;
+                }
+            }
+            if shape.closed && !shape.triangles.is_empty() {
+                cx.check(Kind::Work, shape.triangles.len() as u64)?;
+                for &[x0, y0, x1, y1, x2, y2] in &shape.triangles {
+                    let p0 = apply_xform(&glyph_xform, [f64::from(x0), f64::from(y0)]);
+                    let p1 = apply_xform(&glyph_xform, [f64::from(x1), f64::from(y1)]);
+                    let p2 = apply_xform(&glyph_xform, [f64::from(x2), f64::from(y2)]);
+                    if triangle_hits_point(p0, p1, p2, point, tolerance) {
+                        return Ok(true);
+                    }
+                }
+            } else {
+                for contour in &shape.contours {
+                    cx.check(Kind::Work, contour.len().max(1) as u64)?;
+                    let pairs = if shape.closed {
+                        contour.len()
+                    } else {
+                        contour.len().saturating_sub(1)
+                    };
+                    for idx in 0..pairs {
+                        let (Some(&p), Some(&q)) = (
+                            contour.get(idx),
+                            contour.get((idx + 1) % contour.len().max(1)),
+                        ) else {
+                            continue;
+                        };
+                        let p0 = apply_xform(&glyph_xform, [f64::from(p[0]), f64::from(p[1])]);
+                        let p1 = apply_xform(&glyph_xform, [f64::from(q[0]), f64::from(q[1])]);
+                        if segment_hits_point(p0, p1, point, tolerance) {
+                            return Ok(true);
+                        }
+                    }
                 }
             }
         }
@@ -721,6 +844,142 @@ mod tests {
                     0,
                     &mut no_sym,
                     &mut cx,
+                )
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn triangle_and_glyph_hit_tests_match_fill_and_stroke_geometry() {
+        let mut display = Display::default();
+        // 穴あき四角形（幅 2 の枠）の OpenType 字形
+        let ot_shape = display.push_glyph_shape(crate::GlyphShape {
+            contours: vec![
+                vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]],
+                vec![[2.0, 2.0], [2.0, 8.0], [8.0, 8.0], [8.0, 2.0]],
+            ],
+            triangles: vec![
+                // 下辺の帯
+                [0.0, 0.0, 10.0, 0.0, 10.0, 2.0],
+                [0.0, 0.0, 10.0, 2.0, 0.0, 2.0],
+                // 上辺の帯
+                [0.0, 8.0, 10.0, 8.0, 10.0, 10.0],
+                [0.0, 8.0, 10.0, 10.0, 0.0, 10.0],
+            ],
+            closed: true,
+            bounds: None,
+        });
+        // SHX 筆画字形（対角線 1 本）
+        let shx_shape = display.push_glyph_shape(crate::GlyphShape {
+            contours: vec![vec![[0.0, 0.0], [10.0, 10.0]]],
+            triangles: Vec::new(),
+            closed: false,
+            bounds: None,
+        });
+        // 行 0: 塗りつぶし三角形
+        display.push_all_with([0, 0, 0, 0, 1, 0], [0, 0], |w| {
+            w.push_triangle([0.0, 0.0], [10.0, 0.0], [0.0, 10.0]);
+        });
+        // 行 1: 平行移動した OpenType 字形
+        display.push_all_with([0, 0, 0, 0, 0, 1], [0, 0], |w| {
+            w.push_glyph([1.0, 0.0, 0.0, 1.0, 100.0, 0.0], ot_shape);
+        });
+        // 行 2: 平行移動した SHX 筆画字形
+        display.push_all_with([0, 0, 0, 0, 0, 1], [0, 0], |w| {
+            w.push_glyph([1.0, 0.0, 0.0, 1.0, 200.0, 0.0], shx_shape);
+        });
+
+        let mut budget = Budget::default();
+        let mut diag = Diagnostics::new();
+        let cancel = CancelToken::new();
+        let mut cx = Cx::new(&mut budget, &mut diag, &cancel);
+        let mut no_sym =
+            |_: u32, _: [f64; 2], _: f64, _: &[f64; 6], _: u32, _: &mut Cx<'_>| Ok(false);
+
+        // 三角形: 内部は当たり、斜辺の外は外れる
+        assert!(
+            display
+                .row_hits_point_with_cx(
+                    0,
+                    display.row_bounds(0),
+                    [2.0, 2.0],
+                    0.1,
+                    &IDENTITY_XFORM,
+                    0,
+                    &mut no_sym,
+                    &mut cx
+                )
+                .unwrap()
+        );
+        assert!(
+            !display
+                .row_hits_point_with_cx(
+                    0,
+                    display.row_bounds(0),
+                    [8.0, 8.0],
+                    0.1,
+                    &IDENTITY_XFORM,
+                    0,
+                    &mut no_sym,
+                    &mut cx
+                )
+                .unwrap()
+        );
+        // OpenType 字形: 塗りの帯は当たり、中央の穴は外れる
+        assert!(
+            display
+                .row_hits_point_with_cx(
+                    1,
+                    display.row_bounds(1),
+                    [105.0, 1.0],
+                    0.1,
+                    &IDENTITY_XFORM,
+                    0,
+                    &mut no_sym,
+                    &mut cx
+                )
+                .unwrap()
+        );
+        assert!(
+            !display
+                .row_hits_point_with_cx(
+                    1,
+                    display.row_bounds(1),
+                    [105.0, 5.0],
+                    0.1,
+                    &IDENTITY_XFORM,
+                    0,
+                    &mut no_sym,
+                    &mut cx
+                )
+                .unwrap()
+        );
+        // SHX 筆画字形: 対角線上は当たり、離れた角は外れる
+        assert!(
+            display
+                .row_hits_point_with_cx(
+                    2,
+                    display.row_bounds(2),
+                    [205.0, 5.0],
+                    0.2,
+                    &IDENTITY_XFORM,
+                    0,
+                    &mut no_sym,
+                    &mut cx
+                )
+                .unwrap()
+        );
+        assert!(
+            !display
+                .row_hits_point_with_cx(
+                    2,
+                    display.row_bounds(2),
+                    [200.0, 10.0],
+                    0.2,
+                    &IDENTITY_XFORM,
+                    0,
+                    &mut no_sym,
+                    &mut cx
                 )
                 .unwrap()
         );

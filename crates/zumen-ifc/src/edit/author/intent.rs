@@ -17,7 +17,7 @@ use zumen_base::Kind;
 use zumen_building::{GlobalId, Transform};
 use zumen_sdk::{Cx, Error};
 
-use super::super::{Draft, Item, Stmt, refs_in, refs_of, text, text_of, unsupported};
+use super::super::{Draft, Item, Stmt, refs_in, refs_of, text, unsupported};
 use super::{CONTAINED, DEFINES_BY_TYPE, FILLS, Target, VOIDS, null, raw, real, set_at};
 use crate::building::{Category, Version};
 use crate::stopped;
@@ -1681,7 +1681,7 @@ impl Draft<'_> {
             let name = self
                 .stmt(material)
                 .filter(|material| material.name == b"IFCMATERIAL")
-                .and_then(|material| material.arg(1).and_then(text_of));
+                .and_then(|material| material.arg(1).and_then(|item| self.text_of(item)));
             if let Some(name) = name {
                 found.entry(name).or_insert(material);
             }

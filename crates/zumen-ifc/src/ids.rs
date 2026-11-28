@@ -124,6 +124,7 @@ pub(crate) fn attributes_from_record_slice(
     record: &crate::Record,
     base: usize,
     slice: &[u8],
+    shift_jis: bool,
     cx: &mut Cx,
 ) -> Result<Option<Vec<(String, AttributeValue)>>, Stop> {
     attributes_from_text_slice(
@@ -133,7 +134,7 @@ pub(crate) fn attributes_from_record_slice(
         TextSlice {
             base,
             slice,
-            shift_jis: false,
+            shift_jis,
         },
         cx,
     )

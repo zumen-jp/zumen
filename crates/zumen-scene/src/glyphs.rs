@@ -89,7 +89,7 @@ impl<'a> FontSet<'a> {
     }
 
     /// 番号のフォント
-    fn at(&self, index: usize) -> Option<&Typeface<'a>> {
+    pub(crate) fn at(&self, index: usize) -> Option<&Typeface<'a>> {
         match self.named.get(index) {
             Some((_, face)) => Some(face),
             None => self.default.as_ref(),
@@ -97,7 +97,7 @@ impl<'a> FontSet<'a> {
     }
 
     /// 名前のフォント。番号（名前つきの並び、既定は最後）・フォント・既定で代えたか
-    fn find(&self, name: Option<&str>) -> Option<(usize, &Typeface<'a>, bool)> {
+    pub(crate) fn find(&self, name: Option<&str>) -> Option<(usize, &Typeface<'a>, bool)> {
         if let Some(name) = name.filter(|n| !n.is_empty()) {
             let (wanted_stem, wanted_has_ext) = strip_font_ext(name);
             let found = self
@@ -125,18 +125,26 @@ impl<'a> FontSet<'a> {
             .as_ref()
             .map(|face| (self.named.len(), face, true))
     }
+    /// 形式の宣言値の高さの意味の表
+    pub(crate) fn declared_height(&self, key: &str) -> Option<Reference> {
+        self.heights.get(key).copied()
+    }
 }
 
 /// 主フォントと大きいフォント（`big_font`）の組。主フォントにない文字を大きいフォントから引き、大文字の高さの
 /// 比で主フォントの単位にそろえる
-struct PairedFace<'s, 'a> {
+pub(crate) struct PairedFace<'s, 'a> {
     primary_index: usize,
-    primary: &'s Typeface<'a>,
+    pub(crate) primary: &'s Typeface<'a>,
     big: Option<(usize, &'s Typeface<'a>, f64)>,
 }
 
 impl<'s, 'a> PairedFace<'s, 'a> {
-    fn new(fonts: &'s FontSet<'a>, primary_index: usize, big_index: Option<usize>) -> Option<Self> {
+    pub(crate) fn new(
+        fonts: &'s FontSet<'a>,
+        primary_index: usize,
+        big_index: Option<usize>,
+    ) -> Option<Self> {
         let primary = fonts.at(primary_index)?;
         let big = big_index
             .filter(|&idx| idx != primary_index)
@@ -158,7 +166,7 @@ impl<'s, 'a> PairedFace<'s, 'a> {
         })
     }
 
-    fn resolve(&self, ch: char) -> (usize, f64) {
+    pub(crate) fn resolve(&self, ch: char) -> (usize, f64) {
         if self.primary.glyph(ch).is_some() {
             return (self.primary_index, 1.0);
         }
@@ -247,10 +255,10 @@ impl Glyphs for PairedFace<'_, '_> {
 }
 
 /// 書式つきの文字を置くのに渡すフォント
-struct SpanFonts<'s, 'a> {
-    set: &'s FontSet<'a>,
-    base: &'s PairedFace<'s, 'a>,
-    vertical: bool,
+pub(crate) struct SpanFonts<'s, 'a> {
+    pub(crate) set: &'s FontSet<'a>,
+    pub(crate) base: &'s PairedFace<'s, 'a>,
+    pub(crate) vertical: bool,
 }
 
 impl layout::Fonts for SpanFonts<'_, '_> {
@@ -292,7 +300,7 @@ pub(crate) fn source(visit: &VisitRef<'_, '_>) -> Ref {
 
 /// 字形の座標を図面の座標へ写す変換 `g`（[`layout::Laid::transform`] の形）に、要素の空間から起点への
 /// 変換 `m`（`zumen_drawing::Affine` の形）を重ねる
-fn compose(m: [f64; 6], g: [f64; 6]) -> [f64; 6] {
+pub(crate) fn compose(m: [f64; 6], g: [f64; 6]) -> [f64; 6] {
     let [p, q, r, s, t, u] = m;
     let [a, b, c, d, e, f] = g;
     [
@@ -306,12 +314,12 @@ fn compose(m: [f64; 6], g: [f64; 6]) -> [f64; 6] {
 }
 
 /// 送りの位置 `pen`（字形の単位）だけ横に動かした変換
-fn advanced([a, b, c, d, e, f]: [f64; 6], pen: f64) -> [f64; 6] {
+pub(crate) fn advanced([a, b, c, d, e, f]: [f64; 6], pen: f64) -> [f64; 6] {
     [a, b, c, d, a * pen + e, b * pen + f]
 }
 
 /// 字形の座標軸を `ratio` 倍に縮尺した変換
-fn scaled_glyph([a, b, c, d, e, f]: [f64; 6], ratio: f64) -> [f64; 6] {
+pub(crate) fn scaled_glyph([a, b, c, d, e, f]: [f64; 6], ratio: f64) -> [f64; 6] {
     if ratio == 1.0 {
         [a, b, c, d, e, f]
     } else {
@@ -320,7 +328,7 @@ fn scaled_glyph([a, b, c, d, e, f]: [f64; 6], ratio: f64) -> [f64; 6] {
 }
 
 /// 表示と比べて決めた、形式の宣言値の高さの意味。呼び出し側が決めなければこれを使う
-fn known(key: &str, is_shx: bool) -> Option<Reference> {
+pub(crate) fn known(key: &str, is_shx: bool) -> Option<Reference> {
     match key {
         // AutoCAD 2027 で、TrueType の TEXT の高さは `A` の字形の上、SHX は `H` の上（above）に当たる（決定 0246）
         "dxf.TEXT.40" if is_shx => Some(Reference::CapHeight),
@@ -330,7 +338,7 @@ fn known(key: &str, is_shx: bool) -> Option<Reference> {
 }
 
 /// DXF・DWG の文字（高さの意味のキーが `dxf.` で始まる）なら、特殊な符号を解く（決定 0181）
-fn decoded(content: &str, height: &Height, toggles: bool) -> String {
+pub(crate) fn decoded(content: &str, height: &Height, toggles: bool) -> String {
     match &height.meaning {
         HeightMeaning::Declared(key) if key.starts_with("dxf.") => {
             layout::decode(content, toggles).text
@@ -341,7 +349,7 @@ fn decoded(content: &str, height: &Height, toggles: bool) -> String {
 
 /// 刻み `2^level` の指数。許容差を字形の単位に直した値を 2 の冪に切り下げる。ビットから決めるので、
 /// どの環境でも同じ値になる
-fn level(tolerance: f64) -> i32 {
+pub(crate) fn level(tolerance: f64) -> i32 {
     if !(tolerance.is_finite() && tolerance > 0.0) {
         return if tolerance > 0.0 {
             LEVELS[1]
@@ -353,7 +361,7 @@ fn level(tolerance: f64) -> i32 {
     exponent.clamp(LEVELS[0], LEVELS[1])
 }
 
-fn power(level: i32) -> f64 {
+pub(crate) fn power(level: i32) -> f64 {
     f64::from_bits(((level + 1023) as u64) << 52)
 }
 
@@ -432,7 +440,7 @@ pub(crate) fn flatten(contours: &[Contour], tolerance: f64) -> Vec<Vec<Xy>> {
 }
 
 /// `.shx` のストロークの列を、刻み `tolerance`（字形の単位）の開いた折れ線にする。円弧があれば真を返す
-fn flatten_shx(paths: &[ShxPath], tolerance: f64) -> (Vec<Vec<Xy>>, bool) {
+pub(crate) fn flatten_shx(paths: &[ShxPath], tolerance: f64) -> (Vec<Vec<Xy>>, bool) {
     let mut out = Vec::with_capacity(paths.len());
     let mut has_arc = false;
     for poly in paths {

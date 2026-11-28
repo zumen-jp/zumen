@@ -328,8 +328,8 @@ fn building_apply_on_the_engine_answers_like_the_old_path_for_each_edit_kind() {
     }
 }
 
-/// 文字コードの指定ごとに、日本語の名前のセットとプロパティを書き換える。`auto` で手がかりから CP932 で読む
-/// ファイルは文書エンジンを作らず、今までの経路で当てる。ほかは文書エンジンで当て、今までの経路と同じになる
+/// 文字コードの指定ごと（`auto` の CP932 自動判定と手がかり除去を含む）に、日本語の名前のセットと
+/// プロパティを書き換える。すべての指定と入力で文書エンジンを使い、今までの経路と完全一致することを確かめる
 #[test]
 fn building_apply_on_the_engine_follows_the_text_encoding() {
     // 「テスト」の CP932 のエスケープ。`\X\83` が手がかりになる
@@ -362,8 +362,7 @@ fn building_apply_on_the_engine_follows_the_text_encoding() {
     for (name, bytes) in &inputs {
         for encoding in ["", "auto", "iso_8859_1", "shift_jis"] {
             let (mut engine, mut old) = twins(name, bytes, encoding);
-            let hinted = *name != "case_plain.ifc";
-            let refused = hinted && (encoding.is_empty() || encoding == "auto");
+            let mut applied = 0usize;
             for round in 0..3 {
                 let found = elements(&mut engine, name);
                 assert_eq!(found, elements(&mut old, name), "{name} {encoding}");
@@ -391,24 +390,21 @@ fn building_apply_on_the_engine_follows_the_text_encoding() {
                             r#"{"kind":"integer","type_name":"IfcInteger","number":3}"#,
                         ));
                     }
-                    // 手がかりの文字列だけを持つ要素の名前を書き換えると、`auto` の今までの経路は読み方を変える
+                    // 手がかりの文字列だけを持つ要素の名前を書き換えると、`auto` でも読み方が切り替わる
                     edits.push(attribute(id, hash, "name", Some("ascii")));
-                    same(&mut engine, &mut old, &request(name, "", &edits));
+                    let (status, _) = same(&mut engine, &mut old, &request(name, "", &edits));
+                    if status == Status::Ok {
+                        applied += 1;
+                    }
                     for read in reads(name) {
                         same(&mut engine, &mut old, &read);
                     }
                 }
-                if refused && round == 0 {
-                    assert_eq!(engine.engine_applies, 0, "{name} {encoding}");
-                }
             }
-            // 適合テストの入力は、2 回目で手がかりの文字列をなくすので、3 回目は `auto` でも文書エンジンで当てる
-            if refused && *name == "hint.ifc" {
-                assert_eq!(engine.engine_applies, 0, "{name} {encoding}");
-            } else {
-                assert!(engine.engine_applies > 0, "{name} {encoding}");
-                assert!(engine_kept(&engine, name), "{name} {encoding}");
-            }
+            assert!(applied > 0, "{name} {encoding}");
+            assert_eq!(engine.engine_applies, applied, "{name} {encoding}");
+            assert!(engine_kept(&engine, name), "{name} {encoding}");
+            assert_eq!(old.engine_applies, 0, "{name} {encoding}");
         }
     }
 }
@@ -819,6 +815,87 @@ fn building_apply_on_the_engine_matches_the_old_path_and_stops_atomically_for_st
             for read in structural_reads(&name) {
                 same(&mut engine, &mut old, &read);
             }
+        }
+    }
+}
+
+/// CP932 エスケープを含む IFC に対して、全文字コード指定（`auto`・`iso_8859_1`・`shift_jis`）で
+/// 構造・材料・型・プロパティ・属性変更と手がかり除去を文書エンジンで当て、従来経路との完全一致と
+/// 予算・中断の原子性を確かめる
+#[test]
+fn building_apply_on_the_engine_compound_material_type_and_encoding_parity() {
+    // 唯一の手がかり \X\95\X\C7（「壁」）を #30 に、手がかりなしの \X\B1\X\B2（「ｱｲ」/「±²」）を #31 に置く
+    let ifc = concat!(
+        "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('','',(''),(''),'','','');\n",
+        "FILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n",
+        "#1=IFCPROJECT('0000000000000000000001',#2,'P',$,$,$,$,$,#10);\n",
+        "#2=IFCOWNERHISTORY($,$,$,.ADDED.,$,$,$,0);\n",
+        "#10=IFCUNITASSIGNMENT((#11));\n",
+        "#11=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);\n",
+        "#15=IFCBUILDING('0000000000000000000015',#2,'B',$,$,$,$,$,.ELEMENT.,0.,$,$);\n",
+        "#20=IFCBUILDINGSTOREY('0000000000000000000020',#2,'1F',$,$,$,$,$,.ELEMENT.,0.);\n",
+        "#21=IFCRELAGGREGATES('0000000000000000000021',#2,$,$,#15,(#20));\n",
+        "#25=IFCRELCONTAINEDINSPATIALSTRUCTURE('0000000000000000000025',#2,$,$,(#30,#31),#20);\n",
+        "#30=IFCWALL('0000000000000000000030',#2,'\\X\\95\\X\\C7',$,$,$,$,$,.STANDARD.);\n",
+        "#31=IFCWALL('0000000000000000000031',#2,'\\X\\B1\\X\\B2',$,$,$,$,$,.STANDARD.);\n",
+        "#900=IFCDOCUMENTREFERENCE($,$,'orphan',$,$);\n",
+        "ENDSEC;\nEND-ISO-10303-21;\n"
+    );
+    let name = "compound_enc.ifc";
+    for encoding in ["auto", "iso_8859_1", "shift_jis"] {
+        let (mut engine, mut old) = twins(name, ifc.as_bytes(), encoding);
+        let bldg_hash = element_hash(&mut engine, name, "0000000000000000000015");
+        let w30_hash = element_hash(&mut engine, name, "0000000000000000000030");
+        let edits = vec![
+            format!(
+                r#"{{"kind":"add_space","space":"storey","parent":{{"id":"0000000000000000000015","hash":"{bldg_hash}"}},"name":"2F","global_id":"0000000000000000000102","elevation":3000}}"#
+            ),
+            r#"{"kind":"add_type","class":"IfcWallType","predefined":"SHEAR","name":"WT1","global_id":"0000000000000000000110"}"#.to_owned(),
+            format!(
+                r#"{{"kind":"type","element":{{"id":"0000000000000000000030","hash":"{w30_hash}"}},"element_type":{{"added":1}}}}"#
+            ),
+            format!(
+                r#"{{"kind":"contain","element":{{"id":"0000000000000000000030","hash":"{w30_hash}"}},"space":{{"added":0}}}}"#
+            ),
+            format!(
+                r#"{{"kind":"material","element":{{"id":"0000000000000000000030","hash":"{w30_hash}"}},"material":{{"kind":"single","name":"Concrete"}}}}"#
+            ),
+            attribute("0000000000000000000030", &w30_hash, "name", Some("WallASCII")),
+            property(
+                "0000000000000000000030",
+                &w30_hash,
+                "Pset_WallCommon",
+                "Reference",
+                r#"{"kind":"text","type_name":"IfcIdentifier","text":"W-30"}"#,
+            ),
+        ];
+
+        // 予算不足で止まっても状態は変わらない
+        let before: Vec<_> = structural_reads(name)
+            .iter()
+            .map(|r| answer(&mut engine, r))
+            .collect();
+        let (stop_status, stop_resp, stop_blobs) = answer(
+            &mut engine,
+            &request(name, r#","budget":{"work":1}"#, &edits),
+        );
+        assert_eq!(stop_status, Status::Failed, "{encoding}");
+        assert!(stopped_on_budget(&stop_resp), "{encoding}");
+        assert!(stop_blobs.is_empty(), "{encoding}");
+        let after_stop: Vec<_> = structural_reads(name)
+            .iter()
+            .map(|r| answer(&mut engine, r))
+            .collect();
+        assert_eq!(after_stop, before, "{encoding}");
+
+        // 正常適用で文書エンジンを使い、従来経路と全応答・全読み取り・保存が一致する
+        let (status, _) = same(&mut engine, &mut old, &request(name, "", &edits));
+        assert_eq!(status, Status::Ok, "{encoding}");
+        assert_eq!(engine.engine_applies, 1, "{encoding}");
+        assert!(engine_kept(&engine, name), "{encoding}");
+        assert_eq!(old.engine_applies, 0, "{encoding}");
+        for read in reads(name).into_iter().chain(structural_reads(name)) {
+            same(&mut engine, &mut old, &read);
         }
     }
 }

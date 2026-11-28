@@ -415,6 +415,7 @@ dependencies = [
  "zumen-scene",
  "zumen-sdk",
  "zumen-sxf",
+ "zumen-text",
 ]
 
 [[package]]
@@ -495,6 +496,7 @@ dependencies = [
  "libm",
  "zumen-base",
  "zumen-crs",
+ "zumen-geom2d",
 ]
 
 [[package]]
@@ -725,10 +727,12 @@ dependencies = [
 name = "zumen-scene"
 version = "0.4.0"
 dependencies = [
+ "earcutr",
  "libm",
  "zumen-base",
  "zumen-drawing",
  "zumen-geom2d",
+ "zumen-live",
  "zumen-review",
  "zumen-text",
 ]

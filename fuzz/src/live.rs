@@ -18,7 +18,7 @@ use zumen_drawing::{
     Polyline, Position, Restyle, Seen, Shape, SpaceId, Style, Symbol, SymbolDefinition, SymbolKey,
     Text, Unit, Vertex, Vertical, id,
 };
-use zumen_ifc::IfcLive;
+use zumen_ifc::{IfcLive, TextEncoding};
 use zumen_jww::JwwLive;
 use zumen_live::RowId;
 use zumen_live::display::Display;
@@ -182,8 +182,16 @@ enum Engine {
 
 enum Prepared {
     Drawing(Changes),
-    Ifc(zumen_ifc::Edit),
+    Ifc(Vec<zumen_ifc::Edit>),
     Empty,
+}
+
+fn ifc_encoding(data: &[u8]) -> TextEncoding {
+    match data.first().copied().unwrap_or(0) % 3 {
+        0 => TextEncoding::Auto,
+        1 => TextEncoding::Iso8859_1,
+        _ => TextEncoding::ShiftJis,
+    }
 }
 
 impl Engine {
@@ -199,9 +207,8 @@ impl Engine {
                 JwwLive::open_with_threads(data, threads, cx).map(|v| Self::Jww(Box::new(v)))
             }
             Format::Sxf => open_sxf(data, threads, cx).map(|(v, arc)| Self::Sxf(v, arc)),
-            Format::Ifc => {
-                IfcLive::open_with_threads(data, threads, cx).map(|v| Self::Ifc(Box::new(v)))
-            }
+            Format::Ifc => IfcLive::open_with_text_encoding(data, ifc_encoding(data), threads, cx)
+                .map(|v| Self::Ifc(Box::new(v))),
         }
     }
 
@@ -261,7 +268,8 @@ impl Engine {
 
     fn model(&self, cx: &mut Cx<'_>) -> Result<Vec<u8>, Error> {
         if let Self::Ifc(v) = self {
-            return bounded_debug(v.building(), cx);
+            v.report_lift_diagnostics(cx)?;
+            return bounded_debug(&(v.text_encoding(), v.reads_shift_jis(), v.building()), cx);
         }
         let drawing = self.drawing(cx)?;
         let source = zumen_drawing::binary::Source {
@@ -380,32 +388,85 @@ impl Engine {
 
     fn prepare(&self, seed: u64, cx: &mut Cx<'_>) -> Result<Prepared, Error> {
         if let Self::Ifc(v) = self {
-            let Some(element) = v
-                .building()
-                .elements()
-                .iter()
-                .find_map(|e| e.source().instance)
-            else {
+            let elements = v.building().elements();
+            let classes = &v.building().components.class;
+            let Some(element) = elements.iter().find_map(|e| e.source().instance) else {
                 return Ok(Prepared::Empty);
             };
-            let edit = if seed & 1 == 0 {
-                zumen_ifc::Edit::Attribute {
-                    element,
+            let target_el = elements
+                .iter()
+                .enumerate()
+                .find_map(|(idx, e)| {
+                    let cls = classes.get(zumen_building::ElementRef(idx as u32))?;
+                    (!matches!(cls.name.as_str(), "IfcMaterial" | "IfcGridAxis"))
+                        .then_some(e.source().instance)
+                        .flatten()
+                })
+                .unwrap_or(element);
+            let building_id = elements.iter().enumerate().find_map(|(idx, e)| {
+                let cls = classes.get(zumen_building::ElementRef(idx as u32))?;
+                (cls.name == "IfcBuilding")
+                    .then_some(e.source().instance)
+                    .flatten()
+            });
+            let edits = match seed % 6 {
+                0 => vec![zumen_ifc::Edit::Attribute {
+                    element: target_el,
                     attribute: zumen_ifc::RootAttribute::Name,
                     value: Some(format!("fuzz-{seed:X}")),
-                }
-            } else {
-                zumen_ifc::Edit::Property {
-                    element,
+                }],
+                1 => vec![zumen_ifc::Edit::Property {
+                    element: target_el,
                     set: "LiveFuzz".to_owned(),
                     name: "Value".to_owned(),
                     value: zumen_ifc::NewValue {
                         type_name: "IfcLabel".to_owned(),
                         literal: zumen_ifc::NewLiteral::Text(format!("{seed:X}")),
                     },
-                }
+                }],
+                2 => vec![
+                    zumen_ifc::Edit::Attribute {
+                        element: target_el,
+                        attribute: zumen_ifc::RootAttribute::Description,
+                        value: (seed & 0x10 != 0).then(|| format!("desc-{seed:X}")),
+                    },
+                    zumen_ifc::Edit::Material {
+                        element: zumen_ifc::Target::Instance(target_el),
+                        material: zumen_ifc::NewMaterial::Single(format!("Mat-{:X}", seed & 0xFF)),
+                    },
+                ],
+                3 => vec![
+                    zumen_ifc::Edit::ElementType(zumen_ifc::NewType {
+                        class: "IfcWallType".to_owned(),
+                        predefined: Some("STANDARD".to_owned()),
+                        element_type: None,
+                        name: Some(format!("WT-{:X}", seed & 0xFF)),
+                        global_id: None,
+                    }),
+                    zumen_ifc::Edit::Type {
+                        element: zumen_ifc::Target::Instance(target_el),
+                        type_of: Some(zumen_ifc::Target::Added(0)),
+                    },
+                ],
+                4 if building_id.is_some() => vec![
+                    zumen_ifc::Edit::Space(zumen_ifc::NewSpace {
+                        kind: zumen_ifc::SpaceKind::Storey,
+                        name: Some(format!("FL-{:X}", seed & 0xFF)),
+                        parent: zumen_ifc::Target::Instance(building_id.unwrap_or(target_el)),
+                        placement: None,
+                        elevation: Some(3000.0),
+                        global_id: None,
+                    }),
+                    zumen_ifc::Edit::Contain {
+                        element: zumen_ifc::Target::Instance(target_el),
+                        space: zumen_ifc::Target::Added(0),
+                    },
+                ],
+                _ => vec![zumen_ifc::Edit::Remove {
+                    element: zumen_ifc::Target::Instance(target_el),
+                }],
             };
-            return Ok(Prepared::Ifc(edit));
+            return Ok(Prepared::Ifc(edits));
         }
 
         let drawing = self.drawing(cx)?;
@@ -737,11 +798,11 @@ impl Engine {
     fn edit(&mut self, prepared: &Prepared, cx: &mut Cx<'_>) -> Result<Vec<u8>, Error> {
         let changes = match prepared {
             Prepared::Drawing(changes) => changes,
-            Prepared::Ifc(edit) => {
+            Prepared::Ifc(edits) => {
                 let Self::Ifc(v) = self else {
                     return Err(Error::Invalid);
                 };
-                let result = v.apply(std::slice::from_ref(edit), b"live-fuzz", cx)?;
+                let result = v.apply(edits, b"live-fuzz", cx)?;
                 return Ok(format!("{result:?}").into_bytes());
             }
             Prepared::Empty => return Ok(Vec::new()),
@@ -998,16 +1059,16 @@ fn build_added_variant(
     }
 }
 
-/// 受信側で 64 行ブロック差分を当てる 13 列の表示ミラー
+/// 受信側で 64 行ブロック差分を当てる 20 列（ZLDP v1/v2 共通）の表示ミラー
 #[derive(Clone, Default, PartialEq, Eq)]
 struct DisplayMirror {
-    columns: [Vec<u8>; 13],
+    columns: [Vec<u8>; 20],
     synced: bool,
 }
 
 impl DisplayMirror {
     fn apply_packet(&mut self, packet: &Packet<'_>) {
-        for col in packet.columns() {
+        for col in packet.columns_v2() {
             let idx = col.kind() as usize;
             let new_len = (col.rows() as usize).saturating_mul(col.stride() as usize);
             let Some(buf) = self.columns.get_mut(idx) else {
@@ -1386,8 +1447,8 @@ impl Trace {
         }
     }
 
-    /// `ZLDP` の全体または 64 行ブロック差分パケットを符号化・検証・ミラーへ反映し、
-    /// 反映後の 13 列が新規の全量パケットと完全に一致することを確かめる
+    /// `ZLDP`（v2 全 20 列）の全体または 64 行ブロック差分パケットを符号化・検証・ミラーへ反映し、
+    /// 反映後の 20 列が新規の全量パケットと完全に一致することを確かめる
     fn sync_display(&mut self, engine: &mut Engine, mirror: &mut DisplayMirror, seed: u64) {
         let Some(display) = engine.display() else {
             return;
@@ -1396,7 +1457,7 @@ impl Trace {
             self.bytes.push(format!("{dirty_syms:?}").into_bytes());
         }
         let full = !mirror.synced;
-        // まず小さい予算と中断で `encode` を呼び、失敗しても変更追跡フラグが失われないことを確かめる
+        // まず小さい予算と中断で `encode_v2` を呼び、失敗しても変更追跡フラグが失われないことを確かめる
         for (small_limits, cancel) in [
             (self.limits.with(Kind::Work, Limit::Finite(seed % 8)), false),
             (
@@ -1408,7 +1469,7 @@ impl Trace {
             (self.limits, true),
         ] {
             let _ = self.call(small_limits, cancel, |cx| {
-                display_wire::encode(display, full, cx).map_err(wire_to_sdk_err)
+                display_wire::encode_v2(display, full, cx).map_err(wire_to_sdk_err)
             });
         }
 
@@ -1416,7 +1477,7 @@ impl Trace {
             return;
         };
         let encoded = self.call(self.limits, false, |cx| {
-            let bytes = display_wire::encode(display, full, cx).map_err(wire_to_sdk_err)?;
+            let bytes = display_wire::encode_v2(display, full, cx).map_err(wire_to_sdk_err)?;
             let parsed = Packet::parse(&bytes, cx).map_err(wire_to_sdk_err)?;
             assert_eq!(parsed.full(), full);
             Ok(bytes)
@@ -1439,10 +1500,10 @@ impl Trace {
         engine.clear_dirty();
         engine.clear_dirty_symbols();
 
-        // 差分で同期したミラーが、今の表示から作った全量パケットと全 13 列でバイト一致することを確かめる
+        // 差分で同期したミラーが、今の表示から作った全量パケットと全 20 列でバイト一致することを確かめる
         if !full && let Some(current_display) = engine.display() {
             let full_check = self.call(self.limits, false, |cx| {
-                display_wire::encode(current_display, true, cx).map_err(wire_to_sdk_err)
+                display_wire::encode_v2(current_display, true, cx).map_err(wire_to_sdk_err)
             });
             if let Ok(full_bytes) = full_check {
                 let mut fb = Budget::new(zumen_sdk::testkit::fuzz_call_limits());
@@ -1472,14 +1533,14 @@ impl Trace {
             return;
         };
         if let Ok(delta_bytes) = self.call(self.limits, false, |cx| {
-            display_wire::encode(display, false, cx).map_err(wire_to_sdk_err)
+            display_wire::encode_v2(display, false, cx).map_err(wire_to_sdk_err)
         }) {
             let mut b = Budget::new(zumen_sdk::testkit::fuzz_call_limits());
             let mut d = Diagnostics::new();
             let cancel = CancelToken::new();
             let pkt = Packet::parse(&delta_bytes, &mut Cx::new(&mut b, &mut d, &cancel))
                 .expect("空差分の ZLDP が読めない");
-            for col in pkt.columns() {
+            for col in pkt.columns_v2() {
                 assert_eq!(
                     col.blocks().count(),
                     0,

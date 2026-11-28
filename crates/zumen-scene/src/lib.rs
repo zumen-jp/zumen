@@ -14,6 +14,7 @@ mod annotate;
 
 mod glyphs;
 pub mod layout;
+pub mod live_display;
 mod review;
 mod write;
 

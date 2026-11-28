@@ -30,6 +30,10 @@ path = "src/ifc_live.rs"
 name = "ifc-structure"
 path = "src/ifc_structure.rs"
 
+[[bin]]
+name = "display-live"
+path = "src/display_live.rs"
+
 [dependencies]
 libm = { version = "0.2.16", default-features = false }
 zumen = { path = "../../crates/zumen" }
@@ -43,3 +47,4 @@ zumen-live = { path = "../../crates/zumen-live" }
 zumen-scene = { path = "../../crates/zumen-scene" }
 zumen-sdk = { path = "../../crates/zumen-sdk" }
 zumen-sxf = { path = "../../crates/zumen-sxf" }
+zumen-text = { path = "../../crates/zumen-text" }

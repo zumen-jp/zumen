@@ -28,8 +28,8 @@ use zumen_sdk::Stop;
 use zumen_sdk::{Codec, Cx, Error};
 
 use crate::building::{
-    Category, QUANTITIES, SPACE_BOUNDARIES, Version, arg, category, decode, lift_with_units,
-    measure_types, predefined_property_fields, reference, refs,
+    Category, QUANTITIES, SPACE_BOUNDARIES, Version, arg, category, lift_with_units, measure_types,
+    predefined_property_fields, reference, refs,
 };
 use crate::edit::{
     Edit, Item, Keyed, NewValue, RootAttribute, Stmt, end_key, refs_in, refs_of, stmt_from_slice,
@@ -394,9 +394,11 @@ pub struct IfcLive {
     clean_zip_bytes: Option<SourceBytes>,
     /// 開いたファイルの文字コードの指定
     text_encoding: TextEncoding,
-    /// 開いたときに、エスケープの 8 ビット値を CP932 として読んだか。セットとプロパティの名前を、
-    /// 今までの経路（[`crate::apply`]）と同じ読み方で比べるのに使う
+    /// エスケープの 8 ビット値を CP932 として読むか。セットとプロパティの名前・属性・診断を、
+    /// 今までの経路（[`crate::apply`]）と同じ読み方でそろえるのに使う
     shift_jis: bool,
+    /// `TextEncoding::Auto` で CP932 として開いたときに `\X\80`〜`\X\9F` の手がかりを含んでいた元レコード番号
+    hinted_records: BTreeSet<usize>,
     /// IDS 照合で使う未変換プロパティ種別・材料名の有無
     #[cfg(feature = "ids")]
     missing_ids: MissingFlags,
@@ -460,42 +462,94 @@ impl IfcLive {
 
     /// ページ圧縮に使うスレッド数を指定して IFC-SPF または ifcZIP から開く
     pub fn open_with_threads(bytes: &[u8], threads: usize, cx: &mut Cx) -> Result<Self, Error> {
-        Self::read(bytes, threads, false, cx)
+        Self::read_with_encoding(bytes, threads, false, TextEncoding::Auto, cx)
+    }
+
+    /// エスケープ内の文字コードとページ圧縮のスレッド数を指定して IFC-SPF または ifcZIP から開く
+    pub fn open_with_text_encoding(
+        bytes: &[u8],
+        encoding: TextEncoding,
+        threads: usize,
+        cx: &mut Cx,
+    ) -> Result<Self, Error> {
+        Self::read_with_encoding(bytes, threads, false, encoding, cx)
     }
 
     /// IFC-SPF または ifcZIP の形状・表示を含む建物モデルを常駐させる。
     /// 属性編集では形状を持ち続け、構造の編集では全成分を作り直す。
     pub fn open_with_geometry(bytes: &[u8], threads: usize, cx: &mut Cx) -> Result<Self, Error> {
-        Self::read(bytes, threads, true, cx)
+        Self::read_with_encoding(bytes, threads, true, TextEncoding::Auto, cx)
     }
 
-    fn read(bytes: &[u8], threads: usize, geometry: bool, cx: &mut Cx) -> Result<Self, Error> {
+    /// 形状・表示の有無とエスケープ内の文字コードを指定して IFC-SPF または ifcZIP から開く
+    pub fn open_with_geometry_and_encoding(
+        bytes: &[u8],
+        geometry: bool,
+        encoding: TextEncoding,
+        threads: usize,
+        cx: &mut Cx,
+    ) -> Result<Self, Error> {
+        Self::read_with_encoding(bytes, threads, geometry, encoding, cx)
+    }
+
+    fn read_with_encoding(
+        bytes: &[u8],
+        threads: usize,
+        geometry: bool,
+        encoding: TextEncoding,
+        cx: &mut Cx,
+    ) -> Result<Self, Error> {
         if IfcZip::SIGNATURES.iter().any(|s| s.matches(bytes)) {
             let zipped = IfcZip::read(bytes, cx)?;
-            Self::build_zip(zipped, threads, geometry, cx)
+            Self::build_zip(zipped, threads, geometry, Some(encoding), cx)
         } else {
-            let file = Ifc::read(bytes, cx)?;
+            let mut file = Ifc::read(bytes, cx)?;
+            file.set_text_encoding(encoding);
             Self::build(file, None, None, threads, geometry, cx)
         }
     }
 
     /// 読み込み済みの [`IfcFile`] から常駐文書エンジンを構築する
     pub fn from_file(file: IfcFile, threads: usize, cx: &mut Cx) -> Result<Self, Error> {
-        Self::build(file, None, None, threads, false, cx)
+        Self::from_file_with_geometry(file, threads, false, cx)
+    }
+
+    /// 読み込み済みの [`IfcFile`] から、形状・表示の有無を指定して常駐文書エンジンを構築する
+    pub fn from_file_with_geometry(
+        file: IfcFile,
+        threads: usize,
+        geometry: bool,
+        cx: &mut Cx,
+    ) -> Result<Self, Error> {
+        Self::build(file, None, None, threads, geometry, cx)
     }
 
     /// 読み込み済みの [`IfcZipFile`] から常駐文書エンジンを構築する
     pub fn from_zip_file(zipped: IfcZipFile, threads: usize, cx: &mut Cx) -> Result<Self, Error> {
-        Self::build_zip(zipped, threads, false, cx)
+        Self::from_zip_file_with_geometry(zipped, threads, false, cx)
+    }
+
+    /// 読み込み済みの [`IfcZipFile`] から、形状・表示の有無を指定して常駐文書エンジンを構築する
+    pub fn from_zip_file_with_geometry(
+        zipped: IfcZipFile,
+        threads: usize,
+        geometry: bool,
+        cx: &mut Cx,
+    ) -> Result<Self, Error> {
+        Self::build_zip(zipped, threads, geometry, None, cx)
     }
 
     fn build_zip(
         zipped: IfcZipFile,
         threads: usize,
         geometry: bool,
+        encoding: Option<TextEncoding>,
         cx: &mut Cx,
     ) -> Result<Self, Error> {
-        let (archive_vec, entry_name, file) = zipped.into_parts();
+        let (archive_vec, entry_name, mut file) = zipped.into_parts();
+        if let Some(encoding) = encoding {
+            file.set_text_encoding(encoding);
+        }
         let clean_zip = SourceBytes::compress_slice_with_cx(&archive_vec, threads, cx)
             .map_err(|stop| stopped(cx, stop, None))?;
         drop(archive_vec);
@@ -606,6 +660,19 @@ impl IfcLive {
         let text_encoding = file.text_encoding();
         let shift_jis = file.shift_jis();
         let (src_vec, records, _schema_range, index) = file.into_parts();
+        let mut hinted_records = BTreeSet::new();
+        if text_encoding == TextEncoding::Auto && shift_jis {
+            for (rec_idx, record) in records.iter().enumerate() {
+                let span = record.span();
+                cx.check(Kind::Work, span.len().div_ceil(4096).max(1) as u64)
+                    .map_err(|stop| stopped(cx, stop, Some(span.clone())))?;
+                if crate::text::record_has_hint(src_vec.get(span).unwrap_or_default()) {
+                    cx.check(Kind::DecodedBytes, 8)
+                        .map_err(|stop| stopped(cx, stop, None))?;
+                    hinted_records.insert(rec_idx);
+                }
+            }
+        }
         let has_crlf = src_vec.windows(2).any(|w| w == b"\r\n");
         let src = SourceBytes::compress_slice_with_cx(&src_vec, threads, cx)
             .map_err(|stop| stopped(cx, stop, None))?;
@@ -627,6 +694,7 @@ impl IfcLive {
             clean_zip_bytes,
             text_encoding,
             shift_jis,
+            hinted_records,
             #[cfg(feature = "ids")]
             missing_ids,
             changed: BTreeMap::new(),
@@ -707,12 +775,53 @@ impl IfcLive {
         self.text_encoding
     }
 
-    /// エスケープの 8 ビット値を CP932 として読むか。指定が [`TextEncoding::Auto`] なら、開いたファイルの
-    /// 手がかりで決まる。変更で手がかりの文字列を書き換えても、この値は変えない（今までの経路は、書き戻したファイルを
-    /// 読み直すので、手がかりを読み直す）
+    /// エスケープの 8 ビット値を CP932 として読むか。指定が [`TextEncoding::Auto`] なら、現在の内容に
+    /// `\X\80`〜`\X\9F` の手がかりが残っているかで決まる。変更で最後の手がかりを取り除いたときは
+    /// 自動で作り直し、従来の再読経路と同じ結果へ追従する
     #[inline]
     pub fn reads_shift_jis(&self) -> bool {
         self.shift_jis
+    }
+
+    /// エスケープ内の文字コード指定を切り替え、常駐する建物モデルと変換診断を作り直す。
+    /// 予算超過や中断が起きた場合は常駐状態を変えない。変更履歴は引き継がず初期化する
+    pub fn set_text_encoding(&mut self, encoding: TextEncoding, cx: &mut Cx) -> Result<(), Error> {
+        if self.text_encoding == encoding {
+            return Ok(());
+        }
+        let clean = self.is_clean();
+        let bytes = self.save_spf(cx)?;
+        let mut quiet = Diagnostics::new();
+        let mut inner = Cx::new(cx.budget, &mut quiet, cx.cancel);
+        let rebuilt = Ifc::read(&bytes, &mut inner).and_then(|mut file| {
+            file.set_text_encoding(encoding);
+            Self::build(
+                file,
+                self.zip_entry.clone(),
+                if clean {
+                    self.clean_zip_bytes.clone()
+                } else {
+                    None
+                },
+                1,
+                self.geometry,
+                &mut inner,
+            )
+        });
+        let mut next = match rebuilt {
+            Ok(next) => next,
+            Err(Error::Stopped(stop)) => return Err(stopped(cx, stop, None)),
+            Err(other) => {
+                cx.report(Diagnostic::new(codes::IFC_FILE_INVALID).at(at_bytes(0..0)));
+                return Err(other);
+            }
+        };
+        if !clean {
+            next.stamps = self.stamps.saturating_add(1);
+            next.stamp = next.stamps;
+        }
+        *self = next;
+        Ok(())
     }
 
     /// `file` から開いたときの [`Self::reads_shift_jis`]。文書エンジンを作る前に、読み方を確かめるのに使う
@@ -747,15 +856,26 @@ impl IfcLive {
 
     /// 今の状態を保存して読み直し、建物モデルに変換したときと同じ変換の診断を報告する。
     ///
-    /// 変更が参照・値の型・名前の付いた値を変えず、診断の場所のインスタンスを書き換えず、インスタンスを
-    /// 足さないときは、開いたときの診断の場所を今の保存の位置へ移して報告する（仕事は書き直した文と
-    /// 診断の数に比例する）。ほかの変更があるときと、文字の手がかりから CP932 で読んだときは、
-    /// 保存して読み直して変換する。予算の使い方は、読み直す変換と同じとは限らない
+    /// 未変更のとき、または変更が参照・値の型・名前の付いた値を変えず、診断の場所のインスタンスを書き換えず、
+    /// インスタンスを足さず、新たに CP932 読み替え（`ifc.text.repaired`）を増やさないときは、保持している
+    /// 診断の場所を今の保存の位置へ移して報告する（仕事は書き直した文と診断の数に比例する）。
+    /// それ以外のときは保存して読み直して変換する。予算超過・中断のときは診断を途中まで報告しない
     pub fn report_lift_diagnostics(&self, cx: &mut Cx) -> Result<(), Error> {
         if let Some(shifts) = self.diagnostic_shifts(cx)? {
+            let mut work = 0u64;
+            let mut decoded = 0u64;
             for diagnostic in &self.lift_diagnostics {
-                cx.check(Kind::Work, 1 + diagnostic.places().len() as u64)
+                let places = diagnostic.places().len() as u64;
+                work = work.saturating_add(1 + places);
+                decoded = decoded.saturating_add(64 + places.saturating_mul(32));
+            }
+            if work > 0 {
+                cx.check(Kind::Work, work)
                     .map_err(|stop| stopped(cx, stop, None))?;
+                cx.check(Kind::DecodedBytes, decoded)
+                    .map_err(|stop| stopped(cx, stop, None))?;
+            }
+            for diagnostic in &self.lift_diagnostics {
                 cx.report(diagnostic.clone().map_places(|place| {
                     if let Some(range) = place.bytes() {
                         let start = shift_offset(&shifts, range.start);
@@ -774,9 +894,17 @@ impl IfcLive {
     /// 持っている診断の場所を移せるとき、書き直したレコードの終わりの位置と、そこまでの長さの差の
     /// 累計を、位置の順に返す。移せないときは `None`
     fn diagnostic_shifts(&self, cx: &mut Cx) -> Result<Option<Vec<(u64, i64)>>, Error> {
-        if self.shift_jis || !self.added.is_empty() {
+        if self.changed.is_empty() && self.added.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        if !self.added.is_empty() {
             return Ok(None);
         }
+        cx.check(
+            Kind::DecodedBytes,
+            (self.changed.len() as u64).saturating_mul(16),
+        )
+        .map_err(|stop| stopped(cx, stop, None))?;
         let mut ends = Vec::with_capacity(self.changed.len());
         let mut written = Vec::new();
         for (&id, stmt) in &self.changed {
@@ -803,6 +931,9 @@ impl IfcLive {
             }
             written.clear();
             write_stmt(id, stmt, &mut written);
+            if self.shift_jis && crate::text::record_has_shift_jis_repaired(&written) {
+                return Ok(None);
+            }
             let delta = written.len() as i64 - span.len() as i64;
             ends.push((span.end as u64, delta));
         }
@@ -936,14 +1067,12 @@ impl IfcLive {
     /// 変更の一覧を原子的に当てる。書き直したインスタンスと追加したインスタンスの合計数を返す。
     /// 当てられない変更や予算超過・中断が起きた場合は、常駐状態を一切変えない。
     pub fn apply(&mut self, edits: &[Edit], seed: &[u8], cx: &mut Cx) -> Result<usize, Error> {
-        // 属性だけを変えたときも、文字コードの手がかりが変わる場合と、表示の定義など建物要素以外を
-        // 書き換える場合は、形状中の文字列や参照を開き直したものとそろえる。
+        // 構造の変更、または形状付きで建物要素以外を書き換える場合は、全成分を作り直す経路でそろえる。
         if edits.iter().any(|edit| {
             edit.is_structural()
                 || (self.geometry
-                    && (self.text_encoding == TextEncoding::Auto && self.shift_jis
-                        || matches!(edit, Edit::Attribute { element, .. } | Edit::Property { element, .. }
-                            if !self.elements_by_instance.contains_key(element))))
+                    && matches!(edit, Edit::Attribute { element, .. } | Edit::Property { element, .. }
+                        if !self.elements_by_instance.contains_key(element)))
         }) {
             return self.rebuild(edits, seed, cx);
         }
@@ -982,6 +1111,15 @@ impl IfcLive {
             }
             draft.finish(cx)?
         };
+
+        // `TextEncoding::Auto` で CP932 判定になっていた場合、この変更で最後の手がかりが消えるなら
+        // 保存して読み直したときと同様に ISO-8859-1 判定へ切り替えるため作り直す。
+        if self.text_encoding == TextEncoding::Auto
+            && self.shift_jis
+            && !self.will_retain_shift_jis_hint(&staged.patch.stmt_diffs, cx)?
+        {
+            return self.rebuild(edits, seed, cx);
+        }
 
         let changed_count = staged.changed_count;
         if staged.patch.stmt_diffs.is_empty() && staged.patch.element_diffs.is_empty() {
@@ -1290,7 +1428,11 @@ impl IfcLive {
         {
             cx.check(Kind::Work, clean_zip.page_count().max(1) as u64)
                 .map_err(|stop| stopped(cx, stop, None))?;
-            let mut out = Vec::with_capacity(clean_zip.len());
+            cx.check(Kind::DecodedBytes, clean_zip.len() as u64)
+                .map_err(|stop| stopped(cx, stop, None))?;
+            let mut out = Vec::new();
+            out.try_reserve_exact(clean_zip.len())
+                .map_err(|_| Error::Invalid)?;
             for page in 0..clean_zip.page_count() {
                 clean_zip.append_page(&mut out, page);
             }
@@ -1305,6 +1447,52 @@ impl IfcLive {
 
     fn base_instance(&self, id: u64) -> Option<&Record> {
         self.records.get(*self.index.get(&id)?)
+    }
+
+    /// `TextEncoding::Auto` で CP932 として開いた状態に `stmt_diffs` を当てたあとも、
+    /// 保存結果に `\X\80`〜`\X\9F` の手がかりが 1 件以上残るかを判定する。
+    fn will_retain_shift_jis_hint(
+        &self,
+        stmt_diffs: &[StmtDiff],
+        cx: &mut Cx,
+    ) -> Result<bool, Error> {
+        let mut diff_ids = BTreeSet::new();
+        for diff in stmt_diffs {
+            diff_ids.insert(diff.id);
+        }
+        for &rec_idx in &self.hinted_records {
+            cx.check(Kind::Work, 1)
+                .map_err(|stop| stopped(cx, stop, None))?;
+            let overwritten = self
+                .records
+                .get(rec_idx)
+                .and_then(|record| record.id())
+                .is_some_and(|id| {
+                    self.index.get(&id) == Some(&rec_idx)
+                        && (self.changed.contains_key(&id) || diff_ids.contains(&id))
+                });
+            if !overwritten {
+                return Ok(true);
+            }
+        }
+        for diff in stmt_diffs {
+            cx.check(Kind::Work, 1)
+                .map_err(|stop| stopped(cx, stop, None))?;
+            if crate::text::record_has_hint(diff.after_parsed.serialized()?) {
+                return Ok(true);
+            }
+        }
+        for (&id, parsed) in &self.parsed_changed {
+            if diff_ids.contains(&id) {
+                continue;
+            }
+            cx.check(Kind::Work, 1)
+                .map_err(|stop| stopped(cx, stop, None))?;
+            if crate::text::record_has_hint(parsed.serialized()?) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn base_stmt(&self, id: u64) -> Option<Stmt> {
@@ -1640,6 +1828,9 @@ impl<'a> OverlayDraft<'a> {
         let encoded = value.map_or_else(|| Item::Raw(b"$".to_vec()), text);
         cx.check(Kind::DecodedBytes, item_heap_bytes(&encoded) as u64)
             .map_err(|stop| stopped(cx, stop, None))?;
+        let project_name = (attribute == RootAttribute::Name
+            && self.live.first_project_id == Some(element))
+        .then(|| self.live.text_value(&encoded));
         let stmt_name = stmt.name.clone();
         stmt.set(at, encoded);
         self.put(element, stmt);
@@ -1648,8 +1839,8 @@ impl<'a> OverlayDraft<'a> {
             && let Some(&elem_ref) = self.live.elements_by_instance.get(&element)
         {
             self.affected_identity.insert(elem_ref);
-            if attribute == RootAttribute::Name && self.live.first_project_id == Some(element) {
-                self.project_name_after = Some(value.map(str::to_owned));
+            if let Some(decoded_name) = project_name {
+                self.project_name_after = Some(decoded_name);
             }
         } else if stmt_name == b"IFCPROPERTYSET"
             || (attribute == RootAttribute::Name
@@ -2005,10 +2196,11 @@ impl<'a> OverlayDraft<'a> {
             .map_err(|stop| stopped(cx, stop, None))?;
         let kind = self.kind(set_id);
         if kind == b"IFCPROPERTYSET" {
+            let shift_jis = self.live.shift_jis;
             let Some((name, prop_ids)) = self
                 .with_parsed_or_base(set_id, |rec, base, slice| {
                     check_model_record(rec, slice, cx)?;
-                    let n = slice_text(arg(rec, 3), base, slice).unwrap_or_default();
+                    let n = slice_text(arg(rec, 3), base, slice, shift_jis).unwrap_or_default();
                     let ids = refs(arg(rec, 5));
                     Ok::<_, Error>((n, ids))
                 })
@@ -2038,11 +2230,12 @@ impl<'a> OverlayDraft<'a> {
                 details,
             )))
         } else if kind == b"IFCELEMENTQUANTITY" {
+            let shift_jis = self.live.shift_jis;
             let Some((name, method, qty_ids)) = self
                 .with_parsed_or_base(set_id, |rec, base, slice| {
                     check_model_record(rec, slice, cx)?;
-                    let n = slice_text(arg(rec, 3), base, slice).unwrap_or_default();
-                    let m = slice_text(arg(rec, 5), base, slice);
+                    let n = slice_text(arg(rec, 3), base, slice, shift_jis).unwrap_or_default();
+                    let m = slice_text(arg(rec, 5), base, slice, shift_jis);
                     let ids = refs(arg(rec, 6));
                     Ok::<_, Error>((n, m, ids))
                 })
@@ -2064,10 +2257,11 @@ impl<'a> OverlayDraft<'a> {
                 quantities,
             })))
         } else if let Some(fields) = predefined_property_fields(&kind, self.live.version) {
+            let shift_jis = self.live.shift_jis;
             self.with_parsed_or_base(set_id, |record, base, bytes| {
                 check_model_record(record, bytes, cx)?;
                 ModelCopy::new(cx).add(128)?;
-                let name = slice_text(arg(record, 3), base, bytes).unwrap_or_default();
+                let name = slice_text(arg(record, 3), base, bytes, shift_jis).unwrap_or_default();
                 let mut properties = Vec::new();
                 for (at, name, type_name) in fields {
                     cx.check(Kind::Work, 1)
@@ -2124,7 +2318,8 @@ impl<'a> OverlayDraft<'a> {
         let list = enumerated || kind == b"IFCPROPERTYLISTVALUE";
         self.with_parsed_or_base(prop_id, |rec, base, slice| {
             check_model_record(rec, slice, cx)?;
-            let name = slice_text(arg(rec, 1), base, slice).unwrap_or_default();
+            let name =
+                slice_text(arg(rec, 1), base, slice, self.live.shift_jis).unwrap_or_default();
             let value = match arg(rec, 3) {
                 None | Some(Value::Null) => None,
                 Some(v) if list => self.slice_property_values(v, base, slice),
@@ -2256,10 +2451,11 @@ impl<'a> OverlayDraft<'a> {
                 groups.entry(instance).or_insert(start..end);
             }
         }
+        let shift_jis = self.live.shift_jis;
         let description = self
             .with_parsed_or_base(set_id, |record, base, bytes| {
                 check_model_record(record, bytes, cx)?;
-                Ok::<_, Error>(slice_text(arg(record, 4), base, bytes))
+                Ok::<_, Error>(slice_text(arg(record, 4), base, bytes, shift_jis))
             })
             .transpose()?
             .flatten();
@@ -2318,7 +2514,7 @@ impl<'a> OverlayDraft<'a> {
                 let description = self
                     .with_parsed_or_base(root, |record, base, bytes| {
                         check_model_record(record, bytes, cx)?;
-                        Ok::<_, Error>(slice_text(arg(record, 2), base, bytes))
+                        Ok::<_, Error>(slice_text(arg(record, 2), base, bytes, shift_jis))
                     })
                     .transpose()?
                     .flatten();
@@ -2356,8 +2552,9 @@ impl<'a> OverlayDraft<'a> {
                 None => unit_kind.and_then(|uk| self.doc_unit_by_kind(uk)),
             };
             ModelCopy::new(cx).unit(unit)?;
+            let shift_jis = self.live.shift_jis;
             Ok(Some(Quantity {
-                name: slice_text(arg(rec, 1), base, slice).unwrap_or_default(),
+                name: slice_text(arg(rec, 1), base, slice, shift_jis).unwrap_or_default(),
                 kind: *quantity_kind,
                 value: Measured {
                     value,
@@ -2365,7 +2562,7 @@ impl<'a> OverlayDraft<'a> {
                 },
                 formula: match self.live.version {
                     Version::Ifc2x3 => None,
-                    _ => slice_text(arg(rec, 5), base, slice),
+                    _ => slice_text(arg(rec, 5), base, slice, shift_jis),
                 },
             }))
         })
@@ -2437,7 +2634,9 @@ impl<'a> OverlayDraft<'a> {
                     text.parse().ok().map(Literal::Integer)
                 }
             }
-            Value::Text { .. } => slice_text(Some(value), base, slice).map(Literal::Text),
+            Value::Text { .. } => {
+                slice_text(Some(value), base, slice, self.live.shift_jis).map(Literal::Text)
+            }
             Value::Enum(range) => {
                 let name =
                     String::from_utf8_lossy(slice_at(base, slice, range.clone())).into_owned();
@@ -2526,7 +2725,7 @@ impl<'a> OverlayDraft<'a> {
                         || predefined_property_fields(&k, self.live.version).is_some()
                 })
                 .collect();
-            let rel_gid = rel_stmt.arg(1).and_then(text_of);
+            let rel_gid = rel_stmt.arg(1).and_then(|item| self.live.text_value(item));
 
             for pos in positions {
                 for &set_id in &set_ids {
@@ -2640,8 +2839,8 @@ impl<'a> OverlayDraft<'a> {
                 && let Some(stmt) = self.stmt(inst_id)
             {
                 let mut ident = after.identity.unwrap_or_default();
-                ident.name = stmt.arg(3).and_then(text_of);
-                ident.description = stmt.arg(4).and_then(text_of);
+                ident.name = stmt.arg(3).and_then(|item| self.live.text_value(item));
+                ident.description = stmt.arg(4).and_then(|item| self.live.text_value(item));
                 if after.has_level {
                     after.level_name = ident.name.clone();
                 }
@@ -2747,11 +2946,11 @@ fn slice_at(base: usize, slice: &[u8], range: Range<usize>) -> &[u8] {
     slice.get(start..end).unwrap_or_default()
 }
 
-fn slice_text(value: Option<&Value>, base: usize, slice: &[u8]) -> Option<String> {
+fn slice_text(value: Option<&Value>, base: usize, slice: &[u8], shift_jis: bool) -> Option<String> {
     let Some(Value::Text { raw, .. }) = value else {
         return None;
     };
-    Some(decode(slice_at(base, slice, raw.clone())).0)
+    Some(crate::text::decode(slice_at(base, slice, raw.clone()), shift_jis).text)
 }
 
 fn slice_real(value: Option<&Value>, base: usize, slice: &[u8]) -> Option<f64> {
@@ -3194,7 +3393,15 @@ impl Lookup for LiveIdsLookup<'_> {
         if let Some(parsed) = self.live.parsed_changed.get(&instance) {
             return parsed
                 .with_record(|record, base, slice| {
-                    attributes_from_record_slice(layouts, building, record, base, slice, cx)
+                    attributes_from_record_slice(
+                        layouts,
+                        building,
+                        record,
+                        base,
+                        slice,
+                        self.live.shift_jis,
+                        cx,
+                    )
                 })
                 .unwrap_or(Ok(None));
         }
@@ -3202,7 +3409,15 @@ impl Lookup for LiveIdsLookup<'_> {
             return Ok(None);
         };
         self.live.src.with_range(record.span(), |rs| {
-            attributes_from_record_slice(layouts, building, record, rs.base, rs.bytes, cx)
+            attributes_from_record_slice(
+                layouts,
+                building,
+                record,
+                rs.base,
+                rs.bytes,
+                self.live.shift_jis,
+                cx,
+            )
         })
     }
 }

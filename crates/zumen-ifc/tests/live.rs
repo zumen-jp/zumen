@@ -7,7 +7,10 @@ use zumen_base::{Budget, CancelToken, Code, Cx, Diagnostics, Kind, Limit, Limits
 use zumen_building::{Building, ElementRef, Hash};
 #[cfg(feature = "ids")]
 use zumen_ids::Lookup;
-use zumen_ifc::{Edit, Ifc, IfcFile, IfcLive, IfcZip, NewLiteral, NewValue, RootAttribute, apply};
+use zumen_ifc::{
+    Edit, Ifc, IfcFile, IfcLive, IfcZip, NewElement, NewLiteral, NewMaterial, NewPlacement,
+    NewSpace, NewType, NewValue, RootAttribute, SpaceKind, Target, TextEncoding, apply,
+};
 #[cfg(feature = "ids")]
 use zumen_ifc::{Express, IdsLookup};
 use zumen_sdk::{Codec, Error, Lift};
@@ -1172,5 +1175,948 @@ fn dependencies_follow_every_edit_like_reopening() {
                 check(&mut live, edit);
             }
         }
+    }
+}
+
+/// CP932 エスケープ（`\X\80`〜`\X\9F` 手がかり付き + 手がかりなしの半角片仮名）と
+/// プロパティ・数量・定義済みプロパティ・壊れた参照（非文字診断用）を含む IFC4 試料
+#[cfg(test)]
+fn cp932_and_diagnostics_fixture() -> String {
+    // 「壁」= 0x95 0xC7、「試験」= 0x8E 0x8E 0x8C 0xB1、「説明」= 0x90 0xE0 0x96 0xBE
+    // 「枠」= 0x98 0x67、「数量」= 0x90 0x94 0x97 0xCA、「ｱｲ」= 0xB1 0xB2（手がかりなし）
+    let wall_sjis = r"\X\95\X\C7";
+    let test_sjis = r"\X\8E\X\8E\X\8C\X\B1";
+    let desc_sjis = r"\X\90\X\E0\X\96\X\BE";
+    let lining_sjis = r"\X\98\X\67";
+    let qty_sjis = r"\X\90\X\94\X\97\X\CA";
+    let kana_no_hint = r"\X\B1\X\B2";
+    let lines = [
+        format!(
+            "#1=IFCPROJECT('{}',#2,'{test_sjis}',$,$,$,$,$,#10);",
+            gid(1)
+        ),
+        "#2=IFCOWNERHISTORY($,$,$,.ADDED.,$,$,$,0);".to_owned(),
+        "#10=IFCUNITASSIGNMENT((#11,#12));".to_owned(),
+        "#11=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);".to_owned(),
+        "#12=IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.);".to_owned(),
+        format!(
+            "#15=IFCBUILDING('{}',#2,'Bldg',$,$,$,$,$,.ELEMENT.,0.,$,$);",
+            gid(15)
+        ),
+        format!(
+            "#20=IFCBUILDINGSTOREY('{}',#2,'{wall_sjis}1F',$,$,$,$,$,.ELEMENT.,0.);",
+            gid(20)
+        ),
+        format!("#21=IFCRELAGGREGATES('{}',#2,$,$,#15,(#20));", gid(21)),
+        format!(
+            "#25=IFCRELCONTAINEDINSPATIALSTRUCTURE('{}',#2,$,$,(#30,#31,#32),#20);",
+            gid(25)
+        ),
+        // #30: 手がかりあり（壁 + 説明）
+        format!(
+            "#30=IFCWALL('{}',#2,'{wall_sjis}','{desc_sjis}',$,$,$,$,.STANDARD.);",
+            gid(30)
+        ),
+        // #31: 手がかりなしの 8 ビット文字列（Auto で手がかりが消えると CP932 → ISO-8859-1 に反転する）
+        format!(
+            "#31=IFCWALL('{}',#2,'{kana_no_hint}',$,$,$,$,$,.STANDARD.);",
+            gid(31)
+        ),
+        // #32: 扉 + 定義済みプロパティ（IfcDoorLiningProperties）
+        format!(
+            "#32=IFCDOOR('{}',#2,'Door-1',$,$,$,$,$,2100.,900.,$,$,$);",
+            gid(32)
+        ),
+        format!(
+            "#34=IFCWALLTYPE('{}',#2,'WT-1',$,$,$,$,$,$,.STANDARD.);",
+            gid(34)
+        ),
+        // CP932 名のプロパティセット・プロパティ・値・説明
+        format!(
+            "#40=IFCPROPERTYSINGLEVALUE('{test_sjis}','{desc_sjis}',IFCLABEL('{wall_sjis}'),$);"
+        ),
+        format!(
+            "#41=IFCPROPERTYSET('{}',#2,'{test_sjis}','{desc_sjis}',(#40));",
+            gid(41)
+        ),
+        format!(
+            "#42=IFCRELDEFINESBYPROPERTIES('{}',#2,$,$,(#30),#41);",
+            gid(42)
+        ),
+        // CP932 名の数量セット・算定方法・数量・算式
+        format!("#50=IFCQUANTITYVOLUME('{qty_sjis}',$,#12,3.5,'{qty_sjis}*2');"),
+        format!(
+            "#51=IFCELEMENTQUANTITY('{}',#2,'{qty_sjis}',$,'{desc_sjis}',(#50));",
+            gid(51)
+        ),
+        format!(
+            "#52=IFCRELDEFINESBYPROPERTIES('{}',#2,$,$,(#30),#51);",
+            gid(52)
+        ),
+        // CP932 名の定義済みプロパティセット（IfcDoorLiningProperties）
+        format!(
+            "#60=IFCDOORLININGPROPERTIES('{}',#2,'{lining_sjis}',$,50.,100.,$,$,$,$,$,$,$,$,$,$,$);",
+            gid(60)
+        ),
+        format!(
+            "#61=IFCRELDEFINESBYPROPERTIES('{}',#2,$,$,(#32),#60);",
+            gid(61)
+        ),
+        // 既存材料（CP932 名で Edit::Material 再利用も試せる）
+        format!("#70=IFCMATERIAL('{wall_sjis}',$,$);"),
+        format!(
+            "#71=IFCRELASSOCIATESMATERIAL('{}',#2,$,$,(#30),#70);",
+            gid(71)
+        ),
+        // 変換診断（非文字診断）を発生させる未使用実体
+        "#900=IFCDOCUMENTREFERENCE($,$,'orphan',$,$);".to_owned(),
+    ];
+    format!(
+        "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('ViewDefinition [CoordinationView]'),'2;1');\nFILE_NAME('sjis.ifc','2026-01-01T00:00:00',(''),(''),'','','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n{}\nENDSEC;\nEND-ISO-10303-21;\n",
+        lines.join("\n")
+    )
+}
+
+/// ただ 1 箇所（#30 の Name）だけに `\X\80`〜`\X\9F` 手がかりを持ち、
+/// 別の要素（#31）に手がかりなしの 8 ビット文字列を持つ IFC4（Auto 手がかり消失の厳密検証用）
+#[cfg(test)]
+fn single_hint_fixture() -> String {
+    let lines = [
+        format!("#1=IFCPROJECT('{}',#2,'Proj',$,$,$,$,$,#10);", gid(1)),
+        "#2=IFCOWNERHISTORY($,$,$,.ADDED.,$,$,$,0);".to_owned(),
+        "#10=IFCUNITASSIGNMENT((#11));".to_owned(),
+        "#11=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);".to_owned(),
+        format!(
+            "#15=IFCBUILDING('{}',#2,'Bldg',$,$,$,$,$,.ELEMENT.,0.,$,$);",
+            gid(15)
+        ),
+        format!(
+            "#20=IFCBUILDINGSTOREY('{}',#2,'1F',$,$,$,$,$,.ELEMENT.,0.);",
+            gid(20)
+        ),
+        format!("#21=IFCRELAGGREGATES('{}',#2,$,$,#15,(#20));", gid(21)),
+        format!(
+            "#25=IFCRELCONTAINEDINSPATIALSTRUCTURE('{}',#2,$,$,(#30,#31),#20);",
+            gid(25)
+        ),
+        // 唯一の手がかり: 「壁」(\X\95\X\C7)
+        format!(
+            "#30=IFCWALL('{}',#2,'\\X\\95\\X\\C7',$,$,$,$,$,.STANDARD.);",
+            gid(30)
+        ),
+        // 手がかりなし: CP932 なら「ｱｲ」、ISO-8859-1 なら「±²」
+        format!(
+            "#31=IFCWALL('{}',#2,'\\X\\B1\\X\\B2',$,$,$,$,$,.STANDARD.);",
+            gid(31)
+        ),
+        // 非文字の変換診断も併存させる
+        "#900=IFCDOCUMENTREFERENCE($,$,'orphan',$,$);".to_owned(),
+    ];
+    format!(
+        "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('single-hint.ifc','',(''),(''),'','','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n{}\nENDSEC;\nEND-ISO-10303-21;\n",
+        lines.join("\n")
+    )
+}
+
+#[cfg(test)]
+fn lift_with_encoding(
+    spf: &[u8],
+    encoding: TextEncoding,
+    geometry: bool,
+) -> (Building, Vec<zumen_base::Diagnostic>) {
+    let mut file = read_file(spf);
+    file.set_text_encoding(encoding);
+    let (res, diag) = with_cx(|cx| {
+        if geometry {
+            file.lift_geometry(cx)
+        } else {
+            file.lift(cx)
+        }
+    });
+    (res.unwrap(), diag.into_vec())
+}
+
+#[cfg(test)]
+fn assert_live_matches_reread(
+    live: &IfcLive,
+    expected_spf: &[u8],
+    encoding: TextEncoding,
+    geometry: bool,
+    context: &str,
+) {
+    let actual_spf = with_cx(|cx| live.save_spf(cx)).0.unwrap();
+    assert_eq!(actual_spf, expected_spf, "{context}: save_spf mismatch");
+
+    let (expected_building, expected_diag) = lift_with_encoding(expected_spf, encoding, geometry);
+    assert_eq!(
+        live.building(),
+        &expected_building,
+        "{context}: building mismatch"
+    );
+
+    let (report_res, live_diag) = with_cx(|cx| live.report_lift_diagnostics(cx));
+    report_res.unwrap();
+    assert_eq!(
+        live_diag.into_vec(),
+        expected_diag,
+        "{context}: lift diagnostics mismatch"
+    );
+
+    let mut reread_file = read_file(expected_spf);
+    reread_file.set_text_encoding(encoding);
+    assert_eq!(
+        live.reads_shift_jis(),
+        IfcLive::file_reads_shift_jis(&reread_file),
+        "{context}: reads_shift_jis mismatch"
+    );
+    assert_eq!(live.text_encoding(), encoding, "{context}: text_encoding");
+
+    let reopened = with_cx(|cx| {
+        IfcLive::open_with_geometry_and_encoding(expected_spf, geometry, encoding, 1, cx)
+    })
+    .0
+    .unwrap();
+    assert_eq!(
+        dependency_edges(live),
+        dependency_edges(&reopened),
+        "{context}: dep graph mismatch"
+    );
+}
+
+/// `TextEncoding`（`Auto`・`Iso8859_1`・`ShiftJis`）を `IfcLive` のオープン・再取得・再編集・
+/// `set_text_encoding`・`Auto` 手がかり消失・`LiveIdsLookup`・`undo`/`redo`・保存（SPF / ifcZIP）まで
+/// 1・4 スレッドおよび形状有無で従来経路と完全照合する
+#[test]
+fn text_encoding_open_reread_edit_hint_removal_ids_and_undo_redo_parity() {
+    let rich_src = cp932_and_diagnostics_fixture();
+    let rich_zip = zumen_zip::write(&[("model/sjis.ifc", rich_src.as_bytes())]).unwrap();
+
+    // 1. 全文字コード × スレッド数 × 形状有無 × SPF/ifcZIP で CP932 の属性・プロパティ・数量・定義済みプロパティを編集
+    for (label, input_bytes) in [("spf", rich_src.as_bytes()), ("zip", rich_zip.as_slice())] {
+        for encoding in [
+            TextEncoding::Auto,
+            TextEncoding::Iso8859_1,
+            TextEncoding::ShiftJis,
+        ] {
+            for threads in [1usize, 4] {
+                for geometry in [false, true] {
+                    let mut live = with_cx(|cx| {
+                        IfcLive::open_with_geometry_and_encoding(
+                            input_bytes,
+                            geometry,
+                            encoding,
+                            threads,
+                            cx,
+                        )
+                    })
+                    .0
+                    .unwrap();
+                    let mut current_spf = rich_src.as_bytes().to_vec();
+                    let ctx = format!("{label}/{encoding:?}/t{threads}/g{geometry}");
+                    assert_live_matches_reread(&live, &current_spf, encoding, geometry, &ctx);
+
+                    let edits = [
+                        // 1) CP932 の Name を編集しつつ CP932 の Description を保つ
+                        Edit::Attribute {
+                            element: 30,
+                            attribute: RootAttribute::Name,
+                            value: Some("外壁-改".to_owned()),
+                        },
+                        // 2) CP932 のプロパティセット名・プロパティ名で既存値を更新
+                        prop_edit(
+                            30,
+                            "試験",
+                            "試験",
+                            "IfcLabel",
+                            NewLiteral::Text("更新値".to_owned()),
+                        ),
+                        // 3) IfcProject.Name を CP932 の 8 ビット範囲になりうる文字で更新
+                        Edit::Attribute {
+                            element: 1,
+                            attribute: RootAttribute::Name,
+                            value: Some("\u{008A}\u{0077}".to_owned()),
+                        },
+                        // 4) 数量セット・定義済みプロパティセットの改名（slice_text 経由で再読される）
+                        Edit::Attribute {
+                            element: 51,
+                            attribute: RootAttribute::Name,
+                            value: Some("数量改".to_owned()),
+                        },
+                        Edit::Attribute {
+                            element: 60,
+                            attribute: RootAttribute::Name,
+                            value: Some("枠仕様改".to_owned()),
+                        },
+                    ];
+
+                    let mut base_file = read_file(&current_spf);
+                    base_file.set_text_encoding(encoding);
+                    let expected = with_cx(|cx| apply(&base_file, &edits, b"enc-seed", cx))
+                        .0
+                        .unwrap();
+                    let changed = with_cx(|cx| live.apply(&edits, b"enc-seed", cx)).0.unwrap();
+                    assert_eq!(changed, expected.changed, "{ctx}");
+                    current_spf = expected.bytes;
+                    assert_live_matches_reread(
+                        &live,
+                        &current_spf,
+                        encoding,
+                        geometry,
+                        &format!("{ctx}/after-edit"),
+                    );
+
+                    // undo -> 元と一致、redo -> 編集後と一致
+                    assert!(with_cx(|cx| live.undo(cx)).0.unwrap());
+                    assert!(live.is_clean());
+                    assert_eq!(
+                        with_cx(|cx| live.save(cx)).0.unwrap(),
+                        input_bytes,
+                        "{ctx}/undo-clean-save"
+                    );
+                    assert_live_matches_reread(
+                        &live,
+                        rich_src.as_bytes(),
+                        encoding,
+                        geometry,
+                        &format!("{ctx}/after-undo"),
+                    );
+
+                    assert!(with_cx(|cx| live.redo(cx)).0.unwrap());
+                    assert_live_matches_reread(
+                        &live,
+                        &current_spf,
+                        encoding,
+                        geometry,
+                        &format!("{ctx}/after-redo"),
+                    );
+                }
+            }
+        }
+    }
+
+    // 2. Auto で唯一の手がかりを削除すると reads_shift_jis が true -> false へ切り替わり、
+    //    別要素の半角片仮名と変換診断全体（ifc.text.repaired 消失含む）が再読と一致し、undo/redo でも戻る
+    let hint_src = single_hint_fixture();
+    for geometry in [false, true] {
+        for encoding in [
+            TextEncoding::Auto,
+            TextEncoding::Iso8859_1,
+            TextEncoding::ShiftJis,
+        ] {
+            let mut live = with_cx(|cx| {
+                IfcLive::open_with_geometry_and_encoding(
+                    hint_src.as_bytes(),
+                    geometry,
+                    encoding,
+                    1,
+                    cx,
+                )
+            })
+            .0
+            .unwrap();
+            let before_shift_jis = live.reads_shift_jis();
+            assert_eq!(before_shift_jis, encoding != TextEncoding::Iso8859_1);
+
+            let remove_hint = [Edit::Attribute {
+                element: 30,
+                attribute: RootAttribute::Name,
+                value: Some("PlainWall".to_owned()),
+            }];
+            let mut base_file = read_file(hint_src.as_bytes());
+            base_file.set_text_encoding(encoding);
+            let expected = with_cx(|cx| apply(&base_file, &remove_hint, b"hint", cx))
+                .0
+                .unwrap();
+            let changed = with_cx(|cx| live.apply(&remove_hint, b"hint", cx))
+                .0
+                .unwrap();
+            assert_eq!(changed, expected.changed);
+            assert_eq!(
+                live.reads_shift_jis(),
+                encoding == TextEncoding::ShiftJis,
+                "{encoding:?}/g{geometry}"
+            );
+            let w31 = live.element_by_instance(31).unwrap();
+            let w31_name = live
+                .building()
+                .components
+                .identity
+                .get(w31)
+                .and_then(|id| id.name.as_deref());
+            if encoding == TextEncoding::ShiftJis {
+                assert_eq!(w31_name, Some("ｱｲ"));
+            } else {
+                assert_eq!(w31_name, Some("±²"));
+            }
+            assert_live_matches_reread(
+                &live,
+                &expected.bytes,
+                encoding,
+                geometry,
+                &format!("single-hint/{encoding:?}/g{geometry}/after"),
+            );
+
+            // undo で手がかりと reads_shift_jis と ifc.text.repaired が完全復元される
+            assert!(with_cx(|cx| live.undo(cx)).0.unwrap());
+            assert_eq!(live.reads_shift_jis(), before_shift_jis);
+            assert_live_matches_reread(
+                &live,
+                hint_src.as_bytes(),
+                encoding,
+                geometry,
+                &format!("single-hint/{encoding:?}/g{geometry}/undo"),
+            );
+
+            // redo で再び反転する
+            assert!(with_cx(|cx| live.redo(cx)).0.unwrap());
+            assert_eq!(live.reads_shift_jis(), encoding == TextEncoding::ShiftJis);
+            assert_live_matches_reread(
+                &live,
+                &expected.bytes,
+                encoding,
+                geometry,
+                &format!("single-hint/{encoding:?}/g{geometry}/redo"),
+            );
+        }
+    }
+
+    // 3. set_text_encoding の切り替えが建物モデル・変換診断・clean zip 保存を正しく追従する
+    let mut live =
+        with_cx(|cx| IfcLive::open_with_text_encoding(&rich_zip, TextEncoding::Auto, 1, cx))
+            .0
+            .unwrap();
+    for encoding in [
+        TextEncoding::Iso8859_1,
+        TextEncoding::ShiftJis,
+        TextEncoding::Auto,
+    ] {
+        with_cx(|cx| live.set_text_encoding(encoding, cx))
+            .0
+            .unwrap();
+        assert!(live.is_clean());
+        assert_eq!(with_cx(|cx| live.save(cx)).0.unwrap(), rich_zip);
+        assert_live_matches_reread(
+            &live,
+            rich_src.as_bytes(),
+            encoding,
+            false,
+            &format!("switch/{encoding:?}"),
+        );
+    }
+
+    // 4. LiveIdsLookup も TextEncoding に従って属性を返す
+    #[cfg(feature = "ids")]
+    {
+        let express_src = "SCHEMA IFC4;\n\
+            TYPE IfcLabel = STRING; END_TYPE;\n\
+            ENTITY IfcRoot ABSTRACT;\n\
+              GlobalId : IfcLabel;\n\
+              OwnerHistory : OPTIONAL IfcRoot;\n\
+              Name : OPTIONAL IfcLabel;\n\
+              Description : OPTIONAL IfcLabel;\n\
+            END_ENTITY;\n\
+            ENTITY IfcWall SUBTYPE OF (IfcRoot);\n\
+              A, B, C, D, E : OPTIONAL IfcLabel;\n\
+            END_ENTITY;\n\
+            END_SCHEMA;\n";
+        let schema = with_cx(|cx| Express::read(express_src.as_bytes(), cx))
+            .0
+            .unwrap();
+        for encoding in [
+            TextEncoding::Auto,
+            TextEncoding::Iso8859_1,
+            TextEncoding::ShiftJis,
+        ] {
+            let mut live = with_cx(|cx| {
+                IfcLive::open_with_text_encoding(rich_src.as_bytes(), encoding, 1, cx)
+            })
+            .0
+            .unwrap();
+            let check_ids = |live: &IfcLive| {
+                let saved = with_cx(|cx| live.save_spf(cx)).0.unwrap();
+                let mut file = read_file(&saved);
+                file.set_text_encoding(encoding);
+                let file_building = with_cx(|cx| file.lift(cx)).0.unwrap();
+                let live_lookup = live.ids_lookup(Some(&schema));
+                let file_lookup = IdsLookup::new(&file, Some(&schema));
+                for idx in 0..live.building().elements().len() {
+                    let eref = ElementRef(idx as u32);
+                    let a = with_cx(|cx| live_lookup.attributes(live.building(), eref, cx))
+                        .0
+                        .unwrap();
+                    let b = with_cx(|cx| file_lookup.attributes(&file_building, eref, cx))
+                        .0
+                        .unwrap();
+                    assert_eq!(a, b, "LiveIdsLookup mismatch for {encoding:?} elem {idx}");
+                }
+            };
+            check_ids(&live);
+            with_cx(|cx| {
+                live.apply(
+                    &[Edit::Attribute {
+                        element: 30,
+                        attribute: RootAttribute::Name,
+                        value: Some("壁改".to_owned()),
+                    }],
+                    b"ids-enc",
+                    cx,
+                )
+            })
+            .0
+            .unwrap();
+            check_ids(&live);
+            assert!(with_cx(|cx| live.undo(cx)).0.unwrap());
+            check_ids(&live);
+        }
+    }
+}
+
+/// 構造変更（階・要素追加・削除・包含変更）・参照変更・材料変更・型変更（`IfcWallType` 等）・
+/// 属性/プロパティ変更を組み合わせた複合編集で、全文字コード × 1/4 スレッド × 形状有無において
+/// 保持モデル・変換診断全体・依存辺・保存バイト列が従来経路と一致することを検証する
+#[test]
+fn compound_edits_structural_material_type_and_diagnostics_parity() {
+    let base_src = cp932_and_diagnostics_fixture();
+    let initial_spf = base_src.as_bytes().to_vec();
+
+    let step1_structural = vec![
+        // 新しい階（2F）を追加
+        Edit::Space(NewSpace {
+            kind: SpaceKind::Storey,
+            name: Some("2階".to_owned()),
+            parent: Target::Instance(15),
+            placement: None,
+            elevation: Some(3200.0),
+            global_id: None,
+        }),
+        // 新しい壁タイプ（IfcWallType）を追加
+        Edit::ElementType(NewType {
+            class: "IfcWallType".to_owned(),
+            predefined: Some("SHEAR".to_owned()),
+            element_type: Some("RC200".to_owned()),
+            name: Some("耐力壁タイプ".to_owned()),
+            global_id: None,
+        }),
+        // 2階に新しい壁を追加
+        Edit::Element(NewElement {
+            class: "IfcWall".to_owned(),
+            predefined: Some("STANDARD".to_owned()),
+            name: Some("2階外壁".to_owned()),
+            container: Some(Target::Added(0)),
+            placement: Some(NewPlacement {
+                relative_to: Some(Target::Added(0)),
+                local: zumen_building::Transform::translation(0.0, 0.0, 0.0),
+            }),
+            global_id: None,
+        }),
+        // 追加した壁に新しい型と材料を割り当て
+        Edit::Type {
+            element: Target::Added(2),
+            type_of: Some(Target::Added(1)),
+        },
+        Edit::Material {
+            element: Target::Added(2),
+            material: NewMaterial::Single("壁".to_owned()),
+        },
+        // 既存壁 #31 の型を既存 #34 に設定し、材料も割り当て
+        Edit::Type {
+            element: Target::Instance(31),
+            type_of: Some(Target::Instance(34)),
+        },
+        Edit::Material {
+            element: Target::Instance(31),
+            material: NewMaterial::Single("Concrete-New".to_owned()),
+        },
+    ];
+
+    let step2_props_and_attrs = vec![
+        Edit::Attribute {
+            element: 30,
+            attribute: RootAttribute::Description,
+            value: Some("複合編集後の説明".to_owned()),
+        },
+        prop_edit(
+            30,
+            "試験",
+            "試験",
+            "IfcLabel",
+            NewLiteral::Text("複合更新".to_owned()),
+        ),
+        prop_edit(
+            34,
+            "Pset_WallTypeCommon",
+            "Reference",
+            "IfcIdentifier",
+            NewLiteral::Text("WT-01".to_owned()),
+        ),
+        Edit::Attribute {
+            element: 60,
+            attribute: RootAttribute::Name,
+            value: Some("建具枠".to_owned()),
+        },
+    ];
+
+    let step3_recontain_retype_remove = vec![
+        // 既存壁 #30 の型を解除し材料を変更
+        Edit::Type {
+            element: Target::Instance(31),
+            type_of: None,
+        },
+        Edit::Material {
+            element: Target::Instance(30),
+            material: NewMaterial::Single("Steel".to_owned()),
+        },
+        // 既存扉 #32 を削除
+        Edit::Remove {
+            element: Target::Instance(32),
+        },
+    ];
+
+    for encoding in [
+        TextEncoding::Auto,
+        TextEncoding::Iso8859_1,
+        TextEncoding::ShiftJis,
+    ] {
+        for threads in [1usize, 4] {
+            for geometry in [false, true] {
+                let mut live = with_cx(|cx| {
+                    IfcLive::open_with_geometry_and_encoding(
+                        &initial_spf,
+                        geometry,
+                        encoding,
+                        threads,
+                        cx,
+                    )
+                })
+                .0
+                .unwrap();
+
+                let mut history_spfs = vec![initial_spf.clone()];
+                let steps: [(&str, &[Edit], &[u8]); 3] = [
+                    ("step1-structural", &step1_structural, b"cmp-1"),
+                    ("step2-prop-attr", &step2_props_and_attrs, b"cmp-2"),
+                    (
+                        "step3-retype-remove",
+                        &step3_recontain_retype_remove,
+                        b"cmp-3",
+                    ),
+                ];
+
+                for (step_name, edits, seed) in steps {
+                    let prev_spf = history_spfs.last().unwrap();
+                    let mut file = read_file(prev_spf);
+                    file.set_text_encoding(encoding);
+                    let expected = with_cx(|cx| apply(&file, edits, seed, cx)).0.unwrap();
+                    let changed = with_cx(|cx| live.apply(edits, seed, cx)).0.unwrap();
+                    assert_eq!(
+                        changed, expected.changed,
+                        "{encoding:?}/t{threads}/g{geometry}/{step_name}"
+                    );
+                    assert_live_matches_reread(
+                        &live,
+                        &expected.bytes,
+                        encoding,
+                        geometry,
+                        &format!("{encoding:?}/t{threads}/g{geometry}/{step_name}"),
+                    );
+                    history_spfs.push(expected.bytes);
+                }
+
+                // 全段 undo
+                for step_idx in (0..steps.len()).rev() {
+                    assert!(with_cx(|cx| live.undo(cx)).0.unwrap());
+                    assert_live_matches_reread(
+                        &live,
+                        &history_spfs[step_idx],
+                        encoding,
+                        geometry,
+                        &format!("{encoding:?}/t{threads}/g{geometry}/undo-{step_idx}"),
+                    );
+                }
+                assert!(live.is_clean());
+                assert!(!with_cx(|cx| live.undo(cx)).0.unwrap());
+
+                // 全段 redo
+                for (step_idx, expected_spf) in history_spfs
+                    .iter()
+                    .enumerate()
+                    .take(steps.len() + 1)
+                    .skip(1)
+                {
+                    assert!(with_cx(|cx| live.redo(cx)).0.unwrap());
+                    assert_live_matches_reread(
+                        &live,
+                        expected_spf,
+                        encoding,
+                        geometry,
+                        &format!("{encoding:?}/t{threads}/g{geometry}/redo-{step_idx}"),
+                    );
+                }
+                assert!(!with_cx(|cx| live.redo(cx)).0.unwrap());
+            }
+        }
+    }
+}
+
+/// 文字コード切替・手がかり消失再構築・構造複合編集・診断報告における予算超過・中断の原子性を検証する
+#[test]
+fn budget_and_cancel_atomicity_for_encoding_diagnostics_and_compound_edits() {
+    let hint_src = single_hint_fixture();
+    let mut live = with_cx(|cx| {
+        IfcLive::open_with_text_encoding(hint_src.as_bytes(), TextEncoding::Auto, 1, cx)
+    })
+    .0
+    .unwrap();
+    let before_spf = with_cx(|cx| live.save_spf(cx)).0.unwrap();
+    let before_building = live.building().clone();
+    let before_state = live.state_id();
+
+    // 1. report_lift_diagnostics が予算不足・中断で止まったとき、途中まで診断を報告しない
+    for limits in [
+        Limits::default().with(Kind::Work, Limit::Finite(0)),
+        Limits::default().with(Kind::DecodedBytes, Limit::Finite(0)),
+    ] {
+        let mut budget = Budget::new(limits);
+        let mut diag = Diagnostics::new();
+        let cancel = CancelToken::new();
+        let res = live.report_lift_diagnostics(&mut Cx::new(&mut budget, &mut diag, &cancel));
+        assert!(matches!(res, Err(Error::Stopped(Stop::Exceeded(_)))));
+        assert!(
+            diag.iter()
+                .all(|d| d.code() != zumen_base::codes::IFC_TEXT_REPAIRED),
+            "予算停止時に変換診断が途中まで報告された"
+        );
+    }
+    {
+        let mut budget = Budget::new(Limits::default());
+        let mut diag = Diagnostics::new();
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        let res = live.report_lift_diagnostics(&mut Cx::new(&mut budget, &mut diag, &cancel));
+        assert_eq!(res, Err(Error::Stopped(Stop::Cancelled)));
+        assert!(
+            diag.iter()
+                .all(|d| d.code() != zumen_base::codes::IFC_TEXT_REPAIRED)
+        );
+    }
+
+    // 2. set_text_encoding が予算超過・中断で止まっても状態は一切変わらない
+    for (limits, do_cancel) in [
+        (Limits::default().with(Kind::Work, Limit::Finite(1)), false),
+        (
+            Limits::default().with(Kind::DecodedBytes, Limit::Finite(16)),
+            false,
+        ),
+        (Limits::default(), true),
+    ] {
+        let mut budget = Budget::new(limits);
+        let mut diag = Diagnostics::new();
+        let cancel = CancelToken::new();
+        if do_cancel {
+            cancel.cancel();
+        }
+        let res = live.set_text_encoding(
+            TextEncoding::Iso8859_1,
+            &mut Cx::new(&mut budget, &mut diag, &cancel),
+        );
+        assert!(matches!(res, Err(Error::Stopped(_))));
+        assert_eq!(live.text_encoding(), TextEncoding::Auto);
+        assert!(live.reads_shift_jis());
+        assert_eq!(live.state_id(), before_state);
+        assert_eq!(live.building(), &before_building);
+        assert_eq!(with_cx(|cx| live.save_spf(cx)).0.unwrap(), before_spf);
+    }
+
+    // 3. 手がかり消失を伴う編集と構造変更が予算超過・中断で止まっても状態は一切変わらない
+    let rebuild_edits = [
+        Edit::Attribute {
+            element: 30,
+            attribute: RootAttribute::Name,
+            value: Some("PlainWall".to_owned()),
+        },
+        Edit::Material {
+            element: Target::Instance(30),
+            material: NewMaterial::Single("Steel".to_owned()),
+        },
+    ];
+    for (limits, do_cancel) in [
+        (Limits::default().with(Kind::Work, Limit::Finite(10)), false),
+        (
+            Limits::default().with(Kind::DecodedBytes, Limit::Finite(64)),
+            false,
+        ),
+        (
+            Limits::default().with(Kind::Records, Limit::Finite(2)),
+            false,
+        ),
+        (Limits::default(), true),
+    ] {
+        let mut budget = Budget::new(limits);
+        let mut diag = Diagnostics::new();
+        let cancel = CancelToken::new();
+        if do_cancel {
+            cancel.cancel();
+        }
+        let res = live.apply(
+            &rebuild_edits,
+            b"stop-seed",
+            &mut Cx::new(&mut budget, &mut diag, &cancel),
+        );
+        assert!(matches!(res, Err(Error::Stopped(_))));
+        assert!(live.reads_shift_jis());
+        assert_eq!(live.state_id(), before_state);
+        assert_eq!(live.building(), &before_building);
+        assert_eq!(with_cx(|cx| live.save_spf(cx)).0.unwrap(), before_spf);
+    }
+
+    // 4. 正常に手がかり消失＋材料変更を適用したあと、undo/redo の予算 0 停止でも状態不変
+    with_cx(|cx| live.apply(&rebuild_edits, b"ok-seed", cx))
+        .0
+        .unwrap();
+    let after_state = live.state_id();
+    let after_building = live.building().clone();
+    {
+        let mut budget = Budget::new(Limits::default().with(Kind::Work, Limit::Finite(0)));
+        let mut diag = Diagnostics::new();
+        let cancel = CancelToken::new();
+        let res = live.undo(&mut Cx::new(&mut budget, &mut diag, &cancel));
+        assert!(matches!(res, Err(Error::Stopped(Stop::Exceeded(_)))));
+        assert_eq!(live.state_id(), after_state);
+        assert_eq!(live.building(), &after_building);
+    }
+    assert!(with_cx(|cx| live.undo(cx)).0.unwrap());
+    assert_eq!(live.state_id(), before_state);
+    assert!(live.reads_shift_jis());
+    {
+        let mut budget = Budget::new(Limits::default().with(Kind::Work, Limit::Finite(0)));
+        let mut diag = Diagnostics::new();
+        let cancel = CancelToken::new();
+        let res = live.redo(&mut Cx::new(&mut budget, &mut diag, &cancel));
+        assert!(matches!(res, Err(Error::Stopped(Stop::Exceeded(_)))));
+        assert_eq!(live.state_id(), before_state);
+        assert!(live.reads_shift_jis());
+    }
+    assert!(with_cx(|cx| live.redo(cx)).0.unwrap());
+    assert_eq!(live.state_id(), after_state);
+    assert!(!live.reads_shift_jis());
+}
+
+/// ネイティブ 1・4 スレッドと WASI（`wasm32-wasip1`）で、`IfcLive` の全 3 文字コード・手がかり消失・
+/// 構造/材料/型複合編集・`undo`/`redo`・全変換診断の一致をバイト列比較する契約テスト。
+/// 環境変数 `ZUMEN_IFC_LIVE_OUT` を指定すると比較用記録 `live-contract.txt` を出力する。
+#[test]
+fn wasi_live_encoding_and_compound_edits_contract() {
+    use std::fmt::Write as _;
+
+    let run_contract = |threads: usize| -> String {
+        let mut out = String::new();
+        let rich = cp932_and_diagnostics_fixture();
+        let single = single_hint_fixture();
+        for encoding in [
+            TextEncoding::Auto,
+            TextEncoding::Iso8859_1,
+            TextEncoding::ShiftJis,
+        ] {
+            let mut live = with_cx(|cx| {
+                IfcLive::open_with_text_encoding(rich.as_bytes(), encoding, threads, cx)
+            })
+            .0
+            .unwrap();
+            let steps: [Vec<Edit>; 2] = [
+                vec![
+                    Edit::Attribute {
+                        element: 30,
+                        attribute: RootAttribute::Name,
+                        value: Some("外壁改".to_owned()),
+                    },
+                    prop_edit(
+                        30,
+                        "試験",
+                        "試験",
+                        "IfcLabel",
+                        NewLiteral::Text("値改".to_owned()),
+                    ),
+                ],
+                vec![
+                    Edit::ElementType(NewType {
+                        class: "IfcWallType".to_owned(),
+                        predefined: Some("SHEAR".to_owned()),
+                        element_type: None,
+                        name: Some("型A".to_owned()),
+                        global_id: None,
+                    }),
+                    Edit::Type {
+                        element: Target::Instance(30),
+                        type_of: Some(Target::Added(0)),
+                    },
+                    Edit::Material {
+                        element: Target::Instance(30),
+                        material: NewMaterial::Single("Steel".to_owned()),
+                    },
+                ],
+            ];
+            let record_state = |out: &mut String, tag: &str, live: &IfcLive| {
+                let spf = with_cx(|cx| live.save_spf(cx)).0.unwrap();
+                let (res, diag) = with_cx(|cx| live.report_lift_diagnostics(cx));
+                res.unwrap();
+                let hashes = element_hashes(live.building());
+                let _ = writeln!(
+                    out,
+                    "[{encoding:?}/{tag}] sjis={} spf_len={} spf_hash={:?} elem_hashes={hashes:?} diag={:?}",
+                    live.reads_shift_jis(),
+                    spf.len(),
+                    Hash::document(&spf),
+                    diag.into_vec(),
+                );
+            };
+            record_state(&mut out, "init", &live);
+            for (idx, edits) in steps.iter().enumerate() {
+                with_cx(|cx| live.apply(edits, b"wasi-seed", cx)).0.unwrap();
+                record_state(&mut out, &format!("apply-{idx}"), &live);
+            }
+            assert!(with_cx(|cx| live.undo(cx)).0.unwrap());
+            record_state(&mut out, "undo-1", &live);
+            assert!(with_cx(|cx| live.undo(cx)).0.unwrap());
+            record_state(&mut out, "undo-2", &live);
+            assert!(with_cx(|cx| live.redo(cx)).0.unwrap());
+            record_state(&mut out, "redo-1", &live);
+
+            // Auto 手がかり消失も契約記録に含める
+            let mut hint_live = with_cx(|cx| {
+                IfcLive::open_with_text_encoding(single.as_bytes(), encoding, threads, cx)
+            })
+            .0
+            .unwrap();
+            with_cx(|cx| {
+                hint_live.apply(
+                    &[Edit::Attribute {
+                        element: 30,
+                        attribute: RootAttribute::Name,
+                        value: Some("NoHint".to_owned()),
+                    }],
+                    b"wasi-hint",
+                    cx,
+                )
+            })
+            .0
+            .unwrap();
+            record_state(&mut out, "hint-removed", &hint_live);
+        }
+        out
+    };
+
+    let t1 = run_contract(1);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let t4 = run_contract(4);
+        assert_eq!(t1, t4, "1-thread vs 4-thread IfcLive contract mismatch");
+    }
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "WASI とネイティブの契約比較テスト出力先を受け取る"
+    )]
+    if let Ok(dir) = std::env::var("ZUMEN_IFC_LIVE_OUT") {
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(Path::new(&dir).join("live-contract.txt"), t1.as_bytes()).unwrap();
     }
 }

@@ -7,18 +7,14 @@
 
 use super::*;
 use crate::building::{Live, Prepared, Updated};
-use zumen_ifc::{IfcFile, IfcLive, TextEncoding};
+use zumen_ifc::{IfcFile, IfcLive};
 
-/// 文書エンジンを作る。作る途中の診断は返さない。予算か中断で止まったら失敗にし、ほかの理由で作れないか、
-/// 今までの経路と同じ読み方でセットとプロパティの名前を比べられなければ `Live::Refused` を返す。
+/// 文書エンジンを作る。作る途中の診断は返さない。予算か中断で止まったら失敗にし、ほかの理由で作れなければ
+/// `Live::Refused` を返す。
 ///
-/// 文字コードの指定が `auto` で、手がかりから CP932 で読むファイルは、今までの経路が書き戻したファイルの手がかりを
-/// 読み直すので、手がかりの文字列を書き換えると読み方が変わる。文書エンジンは開いたときの読み方を保つので作らない。
-/// 今までの経路で当てた文書は `Live::Absent` から始まるので、手がかりがなくなれば次の `building_apply` で作る
+/// 文字コードの指定（`auto`・`iso_8859_1`・`shift_jis`）は [`IfcFile`] からそのまま引き継ぎ、`auto` で
+/// CP932 の手がかりが変更によって消えた場合も [`IfcLive::apply`] 側で自動的に作り直して従来の再読経路とそろえる
 fn open(file: &IfcFile, cx: &mut Cx<'_>) -> Result<Live, Failed> {
-    if file.text_encoding() == TextEncoding::Auto && IfcLive::file_reads_shift_jis(file) {
-        return Ok(Live::Refused);
-    }
     let mut quiet = Diagnostics::new();
     match IfcLive::from_file(
         file.clone(),

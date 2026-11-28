@@ -73,7 +73,7 @@ B06 は 831,767 レコード・3,222,320 個の値です。この環境の `Reco
 
 ## エスケープに書かれた文字コード
 
-`IfcFile` と `IfcZipFile` の `set_text_encoding()` で、`TextEncoding::Auto`（既定）・`Iso8859_1`・`ShiftJis` を選びます。指定は建物・土木への lift、形の getter、`IdsLookup` と `apply()` の名前の照合で共通です。すでに作った領域モデルは変えません。Rust で書き戻したバイト列を開き直すときも、同じ指定を渡します。`IfcLive` のレコード単位の再取得・再編集への接続は担当外の残件です。
+`IfcFile` と `IfcZipFile` の `set_text_encoding()` で、`TextEncoding::Auto`（既定）・`Iso8859_1`・`ShiftJis` を選びます。指定は建物・土木への lift、形の getter、`IdsLookup` と `apply()` の名前の照合で共通です。すでに作った領域モデルは変えません。Rust で書き戻したバイト列を開き直すときも、同じ指定を渡します。常駐文書エンジン（`IfcLive`）でも、`open_with_text_encoding()`・`open_with_geometry_and_encoding()`・`set_text_encoding()` および `from_file()` / `from_zip_file()` からの引き継ぎを通じて、レコード単位の再取得・再編集・`LiveIdsLookup`・`undo` / `redo`・保存と `building_apply` の全経路へ一貫して接続しています。`TextEncoding::Auto` で CP932 判定されたファイルから最後の手がかり（`\X\80`〜`\X\9F`）を書き換えて取り除いた場合も、自動で再構築して従来の再読経路とモデル・変換診断・保存バイト列を一致させます。
 
 各言語の API は、スキーマのマイナーバージョン 76 から `open.ifc_text_encoding` に `auto`（省略時）・`iso_8859_1`・`shift_jis` を受けます。IFC-SPF と ifcZIP の両方に使え、`building_apply` 後の再読み込みにも指定を保ちます。IFC 以外の入力に指定すると失敗します。指定を変えて読み直すには、同じ入力を別の文書名で `open` します。
 
