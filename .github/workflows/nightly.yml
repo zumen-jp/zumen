@@ -11,6 +11,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  PYTHONUTF8: '1'
 
 jobs:
   ply:
@@ -781,11 +782,7 @@ jobs:
           target: default
           disable-animations: true
           emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect
-          script: |
-            set -eu
-            set -- target/android-aar/zumen-android-*.aar
-            test "$#" -eq 1
-            sh bindings/java/android/run-aar.sh "$1"
+          script: sh -eu -c 'set -- target/android-aar/zumen-android-*.aar; test "$#" -eq 1; sh bindings/java/android/run-aar.sh "$1"'
 
   container-cli:
     name: CLI コンテナー用の Linux x64 バイナリを作る
