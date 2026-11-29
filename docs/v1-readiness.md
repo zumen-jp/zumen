@@ -1,29 +1,25 @@
 # v1.0.0 安定化に向けた技術監査
 
-v0.4.0 から v1.0.0 へ移行し、[決定 0015](https://github.com/zumen-jp/zumen/blob/86192aa34daad415a33dc07f92969aef9a3a1c5e/docs/decisions/0015-add-only-boundary-and-version-floors.md) の長期互換契約を凍結するための技術棚卸し記録です（[#962](https://github.com/zumen-jp/zumen/issues/962)、2026-11-29 時点: パッケージ `0.4.0`・ABI `1`・メッセージスキーマ `1.126`・2D シーン `1.2`・3D シーン `1.1`・図面バイナリ `1.3`・プロファイル書式 `0.1`）。
+v0.4.0 から v1.0.0 へ移行し、[決定 0015](https://github.com/zumen-jp/zumen/blob/86192aa34daad415a33dc07f92969aef9a3a1c5e/docs/decisions/0015-add-only-boundary-and-version-floors.md) の長期互換契約を凍結するための技術棚卸し記録です（[#962](https://github.com/zumen-jp/zumen/issues/962)、2026-11-29 時点: パッケージ `0.4.0`・ABI `1`・メッセージスキーマ `1.127`・2D シーン `1.2`・3D シーン `1.1`・図面バイナリ `1.3`・プロファイル書式 `0.1`）。
 
 ## 1. 全体サマリー
 
-### 今回完了した安全な事前修正（非破壊）
+### 完了した v1.0.0 前の技術整備
 
 - **rustdoc 警告の全面解消**: ワークスペース全体の rustdoc 警告 40 件（12 crate）と、`zumen`（ライブラリ）および `zumen-cli`（バイナリ `zumen`）の文書出力先衝突 1 件を解消し、`RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked` の通過を確認しました。
 - **生成コードの rustdoc エスケープ**: `xtask/src/schema.rs` で `schema/messages.json` の説明文中の `[`・`]`・`<`・`>` をインラインコード外でエスケープするようにし、今後のスキーマ追加でも `crates/zumen-abi/src/messages.rs` に rustdoc 警告が生じないようにしました。
 - **`zumen` crate の型漏れ解消**: `crates/zumen/src/lib.rs` の `Session::take_arrow` が未再公開の `zumen_abi1::ffi::ArrowArrayStream` を返していた問題を解消し、`ArrowArray`・`ArrowArrayStream`・`ArrowSchema` を再公開しました。
 - **公開 crate メタデータの統一**: 全 47 件の公開対象 crate（`publish = true`）へ `rust-version = "1.99"` と `homepage = "https://zumen.dev"` を統一付与し、主要 crate（`zumen`・`zumen-sdk`・`zumen-base`・`zumen-cli`・`zumen-render`・`zumen-scene3d`）の `readme`・`keywords`・`categories` と `README.md` を整備しました。
+- **P0-1 解消（`capabilities.formats` の `ifc` 登録と ID 文書整備）**: `crates/zumen-abi/src/formats.rs` へ `ifc`（`read: true`・`write: true`・`create: true`・`id_rules: 1`）を登録し、`jww` の `family` を台帳と一致する `"jwcad"` へ統一、`crates/zumen-abi/tests/ids/ifc.txt` と 10 形式の `docs/formats/*.md` の `id_rules` 記述および `bindings/conformance/hashes.txt` を更新しました。
+- **P0-2 解消（Rust 公開 API の SemVer 保護と 2 層区分）**: `zumen_base::Kind::ALL` を `&[Kind]` へ変更し、`zumen-base`・`zumen`・`zumen-scene3d`（読み手型のみ再公開へ整理）・`zumen-sdk`・`zumen-abi::plugin`（`DrawingApplyOutput` を sealed 化）・`zumen-json`・`zumen-drawing`（内部トレイト sealed 化）・`zumen-building` および生成された `zumen::messages` 全 104 列挙型・全 400 構造体へ `#[non_exhaustive]` とコンストラクターを整備し、全 47 crate へ 2 層 SemVer 方針を明記しました。
+- **P1-1 解消（スキーマ・`README`・`compat-check` 補強）**: `schema/messages.json` へ `review_adopt_ids_result` を追加し（`table_item` は後方互換のため未使用定義として明記残置）、`schema/README.md` の全 52 op・命名規則・`limit` 表を補完し、`xtask/src/compat.rs` で `response` 本体／出力専用型・`[[detection]]` 個別規則と優先順・マイナーバージョン更新漏れ・`wit/zumen.wit`・`zumen-live` ワイヤ形式（`ZLDP`/`ZLGS`）の検査を有効化しました。
+- **P1-2 確定（`profiles/` は v1.0.0 では `zumen` 内に維持）**: 決定 0004 の分離トリガー（書式 1.0・実務者 PR）が未到達のため、案 A（v1.0.0 では `zumen` 内に維持）を採択しました。
+- **コード署名スクリプト基盤の整備（#957 事前準備）**: `xtask/release/sign_binaries.py` と単体テスト、および `xtask/release/README.md` の Windows（Authenticode）・macOS（Developer ID・公証）署名検証手順を整備しました。
 
-### v1.0.0 凍結前のブロッカー（P0）
+### v1.0.0 公開前に残るブロッカー（利用者操作・承認待ち）
 
-1. **`capabilities.formats` からの `ifc` 欠落**: `ifc` は `open`・`create`・`convert`・`building_apply`・`l1_apply` に対応し `schema/boundary.toml` の `bim` モジュールに載っていますが、`crates/zumen-abi/src/formats.rs` に未登録のため `capabilities` が `ifc`（およびその `id_rules`・`create: true`）を返していません。
-2. **Rust 公開 API の SemVer 保護範囲の確定**: 公開 crate のほぼすべての列挙型・構造体に `#[non_exhaustive]` が付いておらず、`zumen_base::Kind::ALL` は固定長配列 `[Kind; 8]` です。このまま 1.0.0 を出すと、1.1.0 で op・フィールド・列挙値・予算単位を 1 つ足すだけで Rust の破壊的変更になります。
-3. **Windows・macOS のコード署名と公証（#957）**: `.github/workflows/release.yml` で稼働している署名は Maven Central 向けの PGP 署名（`sign_java.py`）と GitHub Artifact Attestations のみで、Windows（Authenticode）と macOS（Developer ID・公証）は未稼働です。
-
-### v1.0.0 前の推奨整理・利用者判断事項（P1）
-
-1. **`schema/messages.json` の軽微整理**: `review_adopt_ids_result` の追加（非破壊・各言語の型補完を改善）と、未使用定義 `table_item` の削除可否（削除する場合は 0.x の例外登録が必要）。
-2. **`xtask/src/compat.rs` の検査ギャップ補強**: `response` 本体・`blob` の役割分類・`boundary.toml` の `detection.rules`・WIT・`id_rules` の扱い。
-3. **公開 crate の安定境界と `zumen::scene3d` の露出範囲**: 全 47 crate のうち公開安定 API とする 8 crate と内部実装の 39 crate の区分、および `zumen::scene3d` の公開範囲。
-4. **`profiles/` 分離の採否（決定 0004）**: v1.0.0 時点では `zumen` 内に維持する案 A を推奨します（第 5 節）。
-5. **`.github/workflows/release.yml` の 0.4.0 専用手順の整理**: `crates_040.py` と `v0.4.0` 向けのジョブ名・分岐の整理。
+1. **Windows・macOS のコード署名・公証の有効化（#957）**: 証明書・Apple Developer Program 資格情報を GitHub `release` 環境へ登録し、`.github/workflows/release.yml` へ `xtask/release/sign_binaries.py` を組み込む承認（および `crates_040.py`・`v0.4.0` 専用分岐の整理と、必要に応じて GHCR 公開ジョブの承認）。
+2. **v1.0.0 バージョン更新とタグ push**: 上記署名有効化後、ワークスペース・全バインディングを `1.0.0` へ更新し、利用者の `v1.0.0` タグ push により公開する。
 
 ## 2. スキーマ契約と後方互換検査
 
@@ -139,11 +135,17 @@ crates.io の依存解決のため `zumen` と `zumen-cli` が依存する内部
 2. 上記 11 件の Rust テストの `include_bytes!("../../../profiles/...")` を最小の合成プロファイル JSON へ置き換え、`zumen` 単独で全テスト・WASI 契約テストが完結するようにする。
 3. `zumen-jp/profiles` を作成して `profiles/` の履歴を移し、`xtask/verify/dtd/profile.py`・`examples/hosts/test_hosts.py`・`examples/jwcad-ext/test_jwcad_ext.py` の参照先と `docs/` のリンクを更新する。
 
-## 6. v1.0.0 公開に向けた利用者確認チェックリスト（#962）
+## 6. v1.0.0 公開に向けた確認チェックリスト（#962）
 
-- [ ] **P0-1**: `capabilities.formats` へ `ifc` を登録し（`read: true`・`write: true`・`create: true`・`id_rules: 1`）、`capabilities.json` と `hashes.txt` を更新する。
-- [ ] **P0-2**: 第 3 節の SemVer 事前整理リスト（`zumen::messages` の `#[non_exhaustive]`、`zumen_base::Kind::ALL` の `&[Kind]` 化、公開 8 crate と内部 39 crate の境界、`zumen::scene3d` の公開範囲）の採否を決定して適用する。
-- [ ] **P0-3**: Windows・macOS のコード署名と公証（#957）を `.github/workflows/release.yml` で有効化する。
-- [ ] **P1-1**: `review_adopt_ids_result` の追加、`table_item` の扱い、`compat.rs` のギャップ補強、`release.yml` の `v0.4.0` 専用分岐の整理を実施する。
-- [ ] **P1-2**: `profiles/` 分離について案 A（v1.0.0 は維持・推奨）または案 B（v1.0.0 で分離）を決定する。
-- [ ] **最終公開**: v1.0.0 のリリースノート（安定契約・対応環境下限・配布先一覧）を作成し、バージョン更新と `v1.0.0` タグ push により公開を完了する。
+- [x] **P0-1**: `capabilities.formats` へ `ifc` を登録し（`read: true`・`write: true`・`create: true`・`id_rules: 1`）、`jww` 系統の整合・IFC 固定 ID・10 形式の `id_rules` 文書・`capabilities.json`・`hashes.txt` を更新する。
+- [x] **P0-2**: 第 3 節の SemVer 事前整理（`zumen::messages` の `#[non_exhaustive]`、`zumen_base::Kind::ALL` の `&[Kind]` 化、公開 8 crate と内部 39 crate の境界明記、`zumen::scene3d` の読み手型への絞り込み、`DrawingApplyOutput` と内部トレイトの sealed 化）を適用する。
+- [ ] **P0-3**: Windows・macOS のコード署名と公証（#957、`xtask/release/sign_binaries.py` 整備済み）の証明書・資格情報を `release` 環境へ登録し、利用者承認のもとで `.github/workflows/release.yml` へ組み込む（あわせて `v0.4.0` 専用分岐の整理と GHCR 公開ジョブ可否を確定する）。
+- [x] **P1-1**: `review_adopt_ids_result` の追加、`table_item` の互換維持方針の明記、`schema/README.md` の全 52 op 補完、`xtask/src/compat.rs` の 4 件のギャップ補強を実施する。
+- [x] **P1-2**: `profiles/` 分離について案 A（v1.0.0 では `zumen` 内に維持）を採択する。
+- [ ] **最終公開**: 下のリリースノート案をもとにバージョンを `1.0.0` へ更新し、利用者の `v1.0.0` タグ push により公開を完了する。
+
+## 7. v1.0.0 リリースノート案
+
+- **安定契約の凍結**: C ABI `1`・メッセージスキーマ `1.x`（52 op、追加のみの後方互換を `cargo xtask compat-check` で継続検証）・2D シーン `1.2`・3D シーン `1.1`・図面バイナリ `1.3`・Wasm Component Model（`wit/zumen.wit`）・文書エンジン表示ワイヤ（`ZLDP`/`ZLGS`）・公開 Rust API 8 crate（`zumen`・`zumen-sdk`・`zumen-base`・`zumen-json`・`zumen-abi`・`zumen-drawing`・`zumen-building`・`zumen-cli`）および形式ごとの `id_rules` を長期互換の対象として固定する。
+- **対応環境下限**: [対応する環境](support.md) に記載の 64 bit OS（Windows 10/11 x64・ARM64、macOS 14 arm64、glibc 2.34 以降の Linux x64・arm64、Android 12 API 31、iOS 17、WebAssembly）、Rust 1.99、Node.js 24、Python 3.12、.NET 8/10、Go 1.26、Java 21、Dart 3.5、Swift 6。
+- **主な配布先**: crates.io、npm（`@zumen-jp/zumen`・`@zumen-jp/view2d`・`@zumen-jp/view3d`・`@zumen-jp/react`）、PyPI（`zumen`）、NuGet（`Zumen`）、Maven Central、pub.dev、Go・SwiftPM ミラー、GitHub Releases（CLI・C/C++ CMake・VBA7 ZIP・Android AAR）、および配布レシピ（[配布レシピの手順](release-recipes.md)）。
