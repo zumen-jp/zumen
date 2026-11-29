@@ -2,7 +2,8 @@
 
 export const repo = 'https://github.com/zumen-jp/zumen';
 export const webEditor = 'https://editor.zumen.dev/';
-export const releaseVersion = '0.4.0';
+export const releaseVersion = '0.5.0';
+export const editorCoreVersion = '0.4.0';
 export const editorVersion = '0.2.0';
 export const editorBytes = '408,286,673';
 export const editorSha256 = '4c9fec9bc4bce3b42af3550b587d765b15f58174e12c19e37f129c46132b367d';
@@ -63,9 +64,14 @@ export interface News {
 
 export const news: News[] = [
   {
+    date: '2026-11-29',
+    tag: 'リリース',
+    html: `v0.5.0 を公開しました。2 つの図面の変更点を調べ、建物・地形・点群を 3D Tiles、GLB、OBJ、STL に書き出せます。C・C++ 用アーカイブと Android AAR も配布しています。<a href="/platforms/#packages">配布先</a>・<a href="${repo}/blob/v0.5.0/docs/releases/0.5.0.md">リリースノート</a>`,
+  },
+  {
     date: '2026-11-22',
     tag: 'リリース',
-    html: `v${releaseVersion} を公開しました。ST-Bridge の読み取りと、ブラウザー向けの WebGPU 表示部品を配布します。Java・Swift・Go・Dart・VBA の導入先は<a href="/platforms/#packages">配布先と使い方</a>に、対応環境と API の変更は<a href="${releasedSource('docs/releases/0.4.0.md')}">リリースノート</a>にまとめています。`,
+    html: `v0.4.0 を公開しました。ST-Bridge の読み取りと、ブラウザー向けの WebGPU 表示部品を配布します。Java・Swift・Go・Dart・VBA の導入先は<a href="/platforms/#packages">配布先と使い方</a>に、対応環境と API の変更は<a href="${repo}/blob/v0.4.0/docs/releases/0.4.0.md">リリースノート</a>にまとめています。`,
   },
   {
     date: '2026-11-17',

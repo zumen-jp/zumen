@@ -1,6 +1,6 @@
 ---
 // zumen-editor の画面とローカル実行構成を示す製図シート。
-import { editorVersion, releaseVersion } from '../../data/site';
+import { editorVersion, editorCoreVersion } from '../../data/site';
 import Sheet from './Sheet.astro';
 
 const axes = [
@@ -84,7 +84,7 @@ const tabs = [
   <!-- 下段: ローカル常駐エンジン -->
   <g>
     <rect class="d-solid" x="54" y="370" width="416" height="52" />
-    <text class="d-name d-cell" x="262" y="396">{`zumen v${releaseVersion}（常駐＋wasm）`}</text>
+    <text class="d-name d-cell" x="262" y="396">{`zumen v${editorCoreVersion}（常駐＋wasm）`}</text>
 
     <rect class="d-solid" x="490" y="370" width="416" height="52" />
     <text class="d-name d-cell" x="698" y="396">zmpdf（純 Rust PDF エンジン）</text>

@@ -12,13 +12,13 @@
 </p>
 
 <p align="center">
-  <b><a href="https://zumen.dev">サイト</a></b>・<a href="https://editor.zumen.dev/">Web エディター</a>・<a href="https://zumen.dev/formats/">対応形式</a>・<a href="#利用方法">利用方法</a>・<a href="#文書">文書</a>・<a href="docs/releases/0.4.0.md">更新内容</a>
+  <b><a href="https://zumen.dev">サイト</a></b>・<a href="https://editor.zumen.dev/">Web エディター</a>・<a href="https://zumen.dev/formats/">対応形式</a>・<a href="#利用方法">利用方法</a>・<a href="#文書">文書</a>・<a href="docs/releases/0.5.0.md">更新内容</a>
 </p>
 
 zumen は、日本の建設のデータ（図面・BIM・土木・点群・納品）を読み書きする、寛容なライセンスのライブラリ群です。Rust の 1 つのコアを、ブラウザー・サーバー・各言語から同じ結果で使います。ファイルは外へ出さずに読みます。
 
 > [!NOTE]
-> [v0.4.0](https://github.com/zumen-jp/zumen/releases/tag/v0.4.0) を公開しています。配布先と使い方は下の[「利用方法」](#利用方法)にあります。引き続き開発中で、1.0 までは、壊す変更をリリースノートに書いたうえで、マイナーバージョンで API を変えることがあります。
+> [v0.5.0](https://github.com/zumen-jp/zumen/releases/tag/v0.5.0) を公開しています。配布先と使い方は下の[「利用方法」](#利用方法)にあります。引き続き開発中で、1.0 までは、壊す変更をリリースノートに書いたうえで、マイナーバージョンで API を変えることがあります。
 
 ## 特長
 
@@ -30,7 +30,7 @@ zumen は、日本の建設のデータ（図面・BIM・土木・点群・納�
 
 ## できること
 
-`main` で動くものです。公開済み v0.4.0 の範囲は、サイトの[対応形式](https://zumen.dev/formats/)をご覧ください。確かめた度合いは形式ごとに違います。実物のファイルとほかの実装で照らしたものも、テストの中で作ったファイルだけで確かめたものもあります。
+`main` で動くものです。公開済み v0.5.0 の範囲は、サイトの[対応形式](https://zumen.dev/formats/)をご覧ください。確かめた度合いは形式ごとに違います。実物のファイルとほかの実装で照らしたものも、テストの中で作ったファイルだけで確かめたものもあります。
 
 | 領域 | 形式 | できること |
 | --- | --- | --- |
@@ -48,14 +48,13 @@ zumen は、日本の建設のデータ（図面・BIM・土木・点群・納�
 
 AI エージェントから図面を調べたり編集したりするときは、[zumen プラグインの導入手順](plugins/zumen/README.md)を参照してください。
 
-v0.4.0 は各言語のパッケージマネージャーまたは GitHub Release から入手できます。
+v0.5.0 は各言語のパッケージマネージャーまたは GitHub Release から入手できます。
 
 ```bash
 cargo add zumen                 # Rust
 npm install @zumen-jp/zumen     # TypeScript・JavaScript（ブラウザー・Node.js）
 pip install zumen               # Python
 dotnet add package Zumen        # .NET
-brew install zumen-jp/tap/zumen # CLI・MCP（macOS・Linux）
 ```
 
 <details>
@@ -111,26 +110,26 @@ try {
 
 | 言語・入口 | 配布先 | 使い方 |
 | --- | --- | --- |
-| Rust | [crates.io の zumen](https://crates.io/crates/zumen/0.4.0) | [API と例](https://docs.rs/zumen/0.4.0/zumen/) |
-| TypeScript・JavaScript | [npm の @zumen-jp/zumen](https://www.npmjs.com/package/@zumen-jp/zumen/v/0.4.0) | [ブラウザー・Node.js](https://github.com/zumen-jp/zumen/blob/v0.4.0/bindings/js/README.md#使い方) |
-| 2D・3D 表示、React | [view2d](https://www.npmjs.com/package/@zumen-jp/view2d/v/0.4.0)・[view3d](https://www.npmjs.com/package/@zumen-jp/view3d/v/0.4.0)・[react](https://www.npmjs.com/package/@zumen-jp/react/v/0.4.0) | [2D](https://github.com/zumen-jp/zumen/blob/v0.4.0/packages/view2d/README.md)・[3D](https://github.com/zumen-jp/zumen/blob/v0.4.0/packages/view3d/README.md)・[React](https://github.com/zumen-jp/zumen/blob/v0.4.0/packages/react/README.md) |
-| Python | [PyPI の zumen](https://pypi.org/project/zumen/0.4.0/) | [Python](https://github.com/zumen-jp/zumen/blob/v0.4.0/bindings/python/README.md#使い方) |
-| .NET | [NuGet の Zumen](https://www.nuget.org/packages/Zumen/0.4.0) | [.NET](https://github.com/zumen-jp/zumen/blob/v0.4.0/bindings/dotnet/README.md#使い方) |
-| CLI・MCP | [GitHub Release](https://github.com/zumen-jp/zumen/releases/tag/v0.4.0)・[Homebrew tap](https://github.com/zumen-jp/homebrew-tap)・[crates.io の zumen-cli](https://crates.io/crates/zumen-cli/0.4.0) | [CLI・MCP](https://github.com/zumen-jp/zumen/blob/v0.4.0/bindings/cli/README.md#使い方) |
-| C・C++ | [GitHub Release の C ABI](https://github.com/zumen-jp/zumen/releases/tag/v0.4.0) | [C・C++](https://github.com/zumen-jp/zumen/blob/v0.4.0/bindings/c/README.md#使い方) |
-| Java・Kotlin | [Maven Central の dev.zumen:zumen](https://central.sonatype.com/artifact/dev.zumen/zumen/0.4.0) | [Java・Android](https://github.com/zumen-jp/zumen/blob/v0.4.0/bindings/java/README.md) |
-| Swift | [SwiftPM の zumen-swift](https://github.com/zumen-jp/zumen-swift/tree/v0.4.0) | [iOS・macOS](https://github.com/zumen-jp/zumen/blob/v0.4.0/bindings/swift/README.md) |
-| Go | [zumen.dev/go](https://pkg.go.dev/zumen.dev/go@v0.4.0) | [Go と wasm](https://github.com/zumen-jp/zumen/blob/v0.4.0/bindings/go/README.md) |
-| Dart・Flutter | [pub.dev の zumen](https://pub.dev/packages/zumen/versions/0.4.0) | [Dart の FFI](https://github.com/zumen-jp/zumen/blob/v0.4.0/bindings/dart/README.md) |
-| VBA7 | [Windows x64 用 ZIP](https://github.com/zumen-jp/zumen/releases/download/v0.4.0/zumen-vba-0.4.0-win-x64.zip) | [Office への導入](https://github.com/zumen-jp/zumen/blob/v0.4.0/bindings/vba/README.md#導入) |
+| Rust | [crates.io の zumen](https://crates.io/crates/zumen/0.5.0) | [API と例](https://docs.rs/zumen/0.5.0/zumen/) |
+| TypeScript・JavaScript | [npm の @zumen-jp/zumen](https://www.npmjs.com/package/@zumen-jp/zumen/v/0.5.0) | [ブラウザー・Node.js](https://github.com/zumen-jp/zumen/blob/v0.5.0/bindings/js/README.md#使い方) |
+| 2D・3D 表示、React | [view2d](https://www.npmjs.com/package/@zumen-jp/view2d/v/0.5.0)・[view3d](https://www.npmjs.com/package/@zumen-jp/view3d/v/0.5.0)・[react](https://www.npmjs.com/package/@zumen-jp/react/v/0.5.0) | [2D](https://github.com/zumen-jp/zumen/blob/v0.5.0/packages/view2d/README.md)・[3D](https://github.com/zumen-jp/zumen/blob/v0.5.0/packages/view3d/README.md)・[React](https://github.com/zumen-jp/zumen/blob/v0.5.0/packages/react/README.md) |
+| Python | [PyPI の zumen](https://pypi.org/project/zumen/0.5.0/) | [Python](https://github.com/zumen-jp/zumen/blob/v0.5.0/bindings/python/README.md#使い方) |
+| .NET | [NuGet の Zumen](https://www.nuget.org/packages/Zumen/0.5.0) | [.NET](https://github.com/zumen-jp/zumen/blob/v0.5.0/bindings/dotnet/README.md#使い方) |
+| CLI・MCP | [GitHub Release](https://github.com/zumen-jp/zumen/releases/tag/v0.5.0)・[crates.io の zumen-cli](https://crates.io/crates/zumen-cli/0.5.0) | [CLI・MCP](https://github.com/zumen-jp/zumen/blob/v0.5.0/bindings/cli/README.md#使い方) |
+| C・C++ | [GitHub Release の C ABI](https://github.com/zumen-jp/zumen/releases/tag/v0.5.0) | [C・C++](https://github.com/zumen-jp/zumen/blob/v0.5.0/bindings/c/README.md#使い方) |
+| Java・Kotlin | [Java バンドル](https://github.com/zumen-jp/zumen/releases/download/v0.5.0/zumen-maven-0.5.0.zip)・[Android AAR](https://github.com/zumen-jp/zumen/releases/download/v0.5.0/zumen-android-0.5.0.aar) | [Java・Android](https://github.com/zumen-jp/zumen/blob/v0.5.0/bindings/java/README.md) |
+| Swift | [SwiftPM ソース](https://github.com/zumen-jp/zumen/releases/download/v0.5.0/zumen-swift-0.5.0-source.tar.gz) | [iOS・macOS](https://github.com/zumen-jp/zumen/blob/v0.5.0/bindings/swift/README.md) |
+| Go | [Go モジュール](https://github.com/zumen-jp/zumen/releases/download/v0.5.0/zumen-go-0.5.0.tar.gz) | [Go と wasm](https://github.com/zumen-jp/zumen/blob/v0.5.0/bindings/go/README.md) |
+| Dart・Flutter | [pub.dev の zumen](https://pub.dev/packages/zumen/versions/0.5.0) | [Dart の FFI](https://github.com/zumen-jp/zumen/blob/v0.5.0/bindings/dart/README.md) |
+| VBA7 | [Windows x64 用 ZIP](https://github.com/zumen-jp/zumen/releases/download/v0.5.0/zumen-vba-0.5.0-win-x64.zip) | [Office への導入](https://github.com/zumen-jp/zumen/blob/v0.5.0/bindings/vba/README.md#導入) |
 
 2D 表示を使う場合は `npm install @zumen-jp/zumen @zumen-jp/view2d` で導入できます。3D 表示には `@zumen-jp/view3d`、React フックを使う場合は `@zumen-jp/react` を追加します。
 
 Dart は `dart pub add zumen` で導入できます。Java と Dart のラッパーには、対象環境に合う同じ版の C ABI ライブラリが必要です。SwiftPM は XCFramework を取得し、Go モジュールは wasm、VBA 用 ZIP は DLL を同梱します。
 
-`main` のリリース経路（`release.yml`）では、これらに加えて C・C++ の CMake・`pkg-config` 同梱アーカイブ（[C・C++](bindings/c/README.md#cmake-と-pkg-config-でリンクする)）、GHCR（`ghcr.io/zumen-jp/zumen`）向けの非 root CLI コンテナーと `--no-default-features` の子プロセス用軽量 CLI（[CLI・MCP](bindings/cli/README.md#cargo-feature-と子プロセス用の軽量-cli)）、Android AAR（[Java・Android](bindings/java/README.md#android-向けの-aar-梱包)）、Homebrew tap（[`zumen-jp/homebrew-tap`](https://github.com/zumen-jp/homebrew-tap)）・winget マニフェストの自動生成（[配布物の検査](xtask/release/README.md)）、Pyodide 用純 Python wheel と conda-forge・vcpkg・Conan 向けの配布レシピ（[配布レシピ](docs/release-recipes.md)）、ホストアプリ連携例と Jw_cad 外部変形（[ホストアプリ連携例](docs/examples.md)）を整備しています。組織全体の案内と共通方針は [`zumen-jp/.github`](https://github.com/zumen-jp/.github) に置いています。
+[v0.5.0 の GitHub Release](https://github.com/zumen-jp/zumen/releases/tag/v0.5.0) では、CMake・`pkg-config` 用アーカイブ、Android AAR、Pyodide 用 wheel、Homebrew・winget 用マニフェストも配布しています。GHCR と各パッケージマネージャーへの反映状況は [#977](https://github.com/zumen-jp/zumen/issues/977) に記録しています。
 
-v0.4.0 のデスクトップ向け配布物は Windows 11・Windows Server 2022 以降（x64・ARM64）、macOS 14 以降（Apple Silicon）、GNU Linux（x64・arm64、カーネル 5.14・glibc 2.34 以降）に対応します。Python の GNU Linux wheel は `manylinux_2_34` です。[対応する環境](docs/support.md)・[v0.3.0 からの移行](docs/releases/0.4.0.md)
+v0.5.0 のデスクトップ向け配布物は Windows 11・Windows Server 2022 以降（x64・ARM64）、macOS 14 以降（Apple Silicon）、GNU Linux（x64・arm64、カーネル 5.14・glibc 2.34 以降）に対応します。Python の GNU Linux wheel は `manylinux_2_34` です。[対応する環境](docs/support.md)・[v0.4.0 からの移行](docs/releases/0.5.0.md)
 
 `main` をソースから試すには、Rust を [rustup](https://rustup.rs/) で入れ（バージョンは `rust-toolchain.toml` で決めてあります）、CLI をビルドして、公開サンプルを開きます。
 

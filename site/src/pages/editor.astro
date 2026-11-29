@@ -8,7 +8,7 @@ import {
   editorReleaseUrl,
   editorSha256,
   editorVersion,
-  releaseVersion,
+  editorCoreVersion,
   webEditor,
 } from '../data/site';
 import Page from '../layouts/Page.astro';
@@ -59,7 +59,7 @@ const comparison = [
   ['導入方法', 'インストール不要（Chrome で開く）', `Windows 11 x64 用 MSI（v${editorVersion}）`],
   ['ライセンス', 'オープンソース（MIT・Apache-2.0）', '無償評価利用（再配布不可）'],
   ['対応形式', 'SXF・JWW・DXF・DWG', 'CAD 全形式 ＋ PDF（zmpdf）・IFC・IDS・BCF・点群・土木・地理・電子納品・表'],
-  ['処理エンジン', 'ブラウザー内 WebAssembly ＋ WebGPU', `64 bit ネイティブ常駐（zumen v${releaseVersion}）＋ zmpdf ＋ WebGPU`],
+  ['処理エンジン', 'ブラウザー内 WebAssembly ＋ WebGPU', `64 bit ネイティブ常駐（zumen v${editorCoreVersion}）＋ zmpdf ＋ WebGPU`],
   ['AI 連携', 'Sign in with ChatGPT または API キー', '利用者自身の Claude 認証（API キー・Bedrock・Vertex AI・Foundry・Claude ログイン）'],
   ['オフライン利用', '図面処理はブラウザー完結', 'AI を使わない操作は完全オフライン・外部通信なし'],
 ];
@@ -67,7 +67,7 @@ const comparison = [
 const releaseSpecs = [
   ['製品・バージョン', `zumen-editor ${editorVersion}（Windows 先行版）`],
   ['対象 OS', 'Windows 11（64 bit / x64、WebGPU 対応環境）'],
-  ['搭載エンジン', `zumen v${releaseVersion}（ネイティブ常駐＋wasm）・zmpdf（純 Rust 製 PDF エンジン）`],
+  ['搭載エンジン', `zumen v${editorCoreVersion}（ネイティブ常駐＋wasm）・zmpdf（純 Rust 製 PDF エンジン）`],
   ['配布形式・容量', `MSI インストーラー（${editorBytes} バイト、未署名）`],
   ['SHA-256', editorSha256],
   ['利用条件', '誰でも無償で評価利用できます。再配布はできません。'],
@@ -107,7 +107,7 @@ const releaseSpecs = [
         </div>
 
         <ul class="editor-whatsnew" aria-label={`v${editorVersion} の主な内容`}>
-          <li>コアを zumen v{releaseVersion}、PDF エンジン zmpdf を最新版へ更新しました。</li>
+          <li>コアを zumen v{editorCoreVersion}、PDF エンジン zmpdf を最新版へ更新しました。</li>
           <li>CAD リボン UI と作図コマンド（スナップ・注記・鏡像など）を拡充しました。</li>
           <li>WebGPU による PDF ベクタ表示と、IFC 平面図の発行に対応しました。</li>
         </ul>
