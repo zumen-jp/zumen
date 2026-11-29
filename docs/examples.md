@@ -68,7 +68,7 @@ Jw_cad 固有の専用サブコマンドを `zumen-cli` コアへ直ちに足す
 
 ### 1. `zumen-jp/examples`（公開リポジトリ）
 
-- **現時点の判断（新設を見送り、`zumen/examples/` に置く）**:
+- **確定した方針（新設を見送り、`zumen/examples/` に置く）**:
   - 現在の連携例はすべて公開パッケージまたは CLI の標準入出力のみを使い、商用のホストアプリ SDK や大きなロックファイル・バイナリ資産を含みません。
   - `zumen/examples/` に置くことで、メッセージスキーマや CLI の変更時に同じ PR で例と自動テストを追従でき、表記チェック（`textlint`）や適合テストと同じ手順で保守できます。
 - **分離・新設へ移行する基準**: 次のいずれかに該当した段階で、利用者の承認を得て `zumen-jp/examples` を新設し、該当テンプレートを移行します。
@@ -78,16 +78,10 @@ Jw_cad 固有の専用サブコマンドを `zumen-cli` コアへ直ちに足す
 
 ### 2. 組織既定の `zumen-jp/.github`（公開リポジトリ）
 
-- **現時点の判断（新設を見送る）**:
-  - 現時点で issue・PR を受け付ける中心リポジトリは `zumen` であり、配布用ミラーリポジトリ（`zumen-swift`・`zumen-go`・`homebrew-tap` など）は issue を閉じて `zumen` へ案内する運用です。
-  - 行動規範（`CODE_OF_CONDUCT.md`）・脆弱性報告（`SECURITY.md`）・貢献案内（`CONTRIBUTING.md`）は中心の `zumen` に集約できているため、組織既定リポジトリを先に設ける必然性はありません。
-- **新設へ移行する基準**: 次の条件を満たした段階で、利用者の承認を得て `zumen-jp/.github` を新設します。
-  1. `zumen-jp` 組織の下に、issue・PR を独立して受け付ける公開リポジトリが複数（たとえば `zumen` に加えて `zumen-jp/examples` や別製品・プラグインのリポジトリ）並立したとき。
-  2. 組織のトップページ（`profile/README.md`）や共通の `CODE_OF_CONDUCT.md`・`SECURITY.md`・`CONTRIBUTING.md`・issue フォームを 1 か所で管理する必要が生じたとき。
+- **確定した方針（[`zumen-jp/.github`](https://github.com/zumen-jp/.github) を新設済み）**:
+  - 配布用の公開鏡リポジトリ（`zumen-go`・`zumen-swift`・`homebrew-tap`）が増えたため、組織トップページの案内（`profile/README.md`）と共通の行動規範（`CODE_OF_CONDUCT.md`）・脆弱性報告窓口（`SECURITY.md`）を 1 か所で保つ [`zumen-jp/.github`](https://github.com/zumen-jp/.github) を作成しました。
+  - issue・PR の受付は引き続き中心リポジトリ `zumen-jp/zumen` に集約し、配布用鏡リポジトリと `.github` リポジトリでは issue・wiki を閉じています。
 
-### 利用者承認・実機確認が要る残件
+### 実機確認の残件
 
-[開発の進め方（利用者に頼むこと）](work.md#利用者に頼むこと)に従い、次は利用者の判断・確認を得て進めます。
-
-- `zumen-jp/examples` および `zumen-jp/.github` のリポジトリ新設（上記の移行基準を踏まえた要否の確定と作成承認）。
-- Jw_cad 実機（外部変形メニューからの `.bat` 実行）、および未確認のホストアプリ実機（Revit・Rhino・QGIS・SketchUp・Unity）での組み込み確認。
+- Jw_cad 実機（外部変形メニューからの `.bat` 実行）、および未確認のホストアプリ実機（Revit・Rhino・QGIS・SketchUp・Unity）での組み込み確認は、対象アプリを備えた端末で必要に応じて実施します。

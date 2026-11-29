@@ -2,7 +2,7 @@
 
 zumen のコアを同じプロセスで動かす実行ファイル `zumen` です（[API のスキーマ](../../schema/README.md)）。API と同じ要求と応答（[schema/messages.json](../../schema/messages.json)）を、書き換えずに運びます。
 
-- crates.io の `zumen-cli` で配り（`cargo install zumen-cli`）、対象ごとの実行ファイルを GitHub の Release に置きます（[配布の手順](../../xtask/release/README.md)）。
+- crates.io の `zumen-cli`（`cargo install zumen-cli`）・Homebrew tap（`brew install zumen-jp/tap/zumen`）で配り、対象ごとの実行ファイルを GitHub の Release に置きます（[配布の手順](../../xtask/release/README.md)）。
 - 依存はワークスペースの crate だけです。引数は標準ライブラリで読み、JSON-RPC と MCP も自前で書きます。
 - `src/tools.json`（MCP の op のツールの一覧）は、`schema/messages.json` から `cargo xtask codegen` で生成します。手で直さないでください。
 
@@ -81,7 +81,7 @@ docker run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges \
   -p 127.0.0.1:24180:24180 ghcr.io/zumen-jp/zumen:<バージョン>
 ```
 
-GHCR への公開と Homebrew tap（`zumen-jp/tap/zumen`）・winget（`zumen-jp.zumen`）の生成・検証手順は[配布の手順](../../xtask/release/README.md)にあります。
+GHCR への公開は `release.yml` のタグ公開ジョブで行います。生成・検証手順と Homebrew tap（`zumen-jp/tap/zumen`）・winget（`zumen-jp.zumen`）の詳細は[配布の手順](../../xtask/release/README.md)にあります。
 
 ## MCP
 

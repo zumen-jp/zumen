@@ -109,7 +109,7 @@ with z.open() as session:
 `);
 ```
 
-bundler を経由しないノートブック環境（JupyterLite など）で wasm の URL だけを渡す場合は、`await load_wasm("https://.../zumen_abi1.wasm")` で `WebAssembly.instantiate` を直接呼ぶこともできます。`zumen_pyodide` wheel の GitHub Release 添付または PyPI 公開・Pyodide 上流登録は、利用者の承認を経て行います。
+bundler を経由しないノートブック環境（JupyterLite など）で wasm の URL だけを渡す場合は、`await load_wasm("https://.../zumen_abi1.wasm")` で `WebAssembly.instantiate` を直接呼ぶこともできます。`zumen_pyodide-<バージョン>-py3-none-any.whl` は `release.yml` で毎回ビルド・実 wasm 検証され、タグ公開時に GitHub Release へ添付されます。PyPI 公開や Pyodide 上流登録を追加で行う場合は、利用者の確認を経て実施します。
 
 ## vcpkg（C・C++）
 
@@ -196,10 +196,9 @@ conan upload "zumen/0.4.0" -r <リモート名> --confirm
 
 ## 利用者の確認が必要な操作
 
-次はいずれもリポジトリ外への公開・書き込みまたはワークフロー権限変更にあたるため、[利用者に頼むこと](work.md#利用者に頼むこと)に従い事前に利用者の承認を得てから進めます。
+次はいずれも外部組織リポジトリへの提出や CLA 同意・外部レジストリ公開にあたるため、[利用者に頼むこと](work.md#利用者に頼むこと)に従い利用者の判断で実施します（`zumen_pyodide` wheel の GitHub Release 添付は `release.yml` に組み込み済みです）。
 
 - `conda-forge/staged-recipes` への PR 提出と `recipe-maintainers` ハンドルの確定
-- Pyodide 用 `zumen_pyodide` wheel の公開先（GitHub Release 添付・PyPI・Pyodide 上流登録）の決定と公開
+- `zumen_pyodide` wheel の PyPI 公開または Pyodide 上流登録
 - `microsoft/vcpkg` への PR 提出、または自前 vcpkg Git レジストリの作成・公開
-- `conan-io/conan-center-index` への PR 提出、または自前 Conan リモートへのアップロード
-- これらの生成・公開を `.github/workflows/release.yml` へ組み込む変更（権限や secrets の追加を含む）
+- `conan-io/conan-center-index` への PR 提出（JFrog CLA 同意が必要）、または自前 Conan リモートへのアップロード

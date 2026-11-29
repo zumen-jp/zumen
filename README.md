@@ -55,6 +55,7 @@ cargo add zumen                 # Rust
 npm install @zumen-jp/zumen     # TypeScript・JavaScript（ブラウザー・Node.js）
 pip install zumen               # Python
 dotnet add package Zumen        # .NET
+brew install zumen-jp/tap/zumen # CLI・MCP（macOS・Linux）
 ```
 
 <details>
@@ -115,7 +116,7 @@ try {
 | 2D・3D 表示、React | [view2d](https://www.npmjs.com/package/@zumen-jp/view2d/v/0.4.0)・[view3d](https://www.npmjs.com/package/@zumen-jp/view3d/v/0.4.0)・[react](https://www.npmjs.com/package/@zumen-jp/react/v/0.4.0) | [2D](https://github.com/zumen-jp/zumen/blob/v0.4.0/packages/view2d/README.md)・[3D](https://github.com/zumen-jp/zumen/blob/v0.4.0/packages/view3d/README.md)・[React](https://github.com/zumen-jp/zumen/blob/v0.4.0/packages/react/README.md) |
 | Python | [PyPI の zumen](https://pypi.org/project/zumen/0.4.0/) | [Python](https://github.com/zumen-jp/zumen/blob/v0.4.0/bindings/python/README.md#使い方) |
 | .NET | [NuGet の Zumen](https://www.nuget.org/packages/Zumen/0.4.0) | [.NET](https://github.com/zumen-jp/zumen/blob/v0.4.0/bindings/dotnet/README.md#使い方) |
-| CLI・MCP | [GitHub Release](https://github.com/zumen-jp/zumen/releases/tag/v0.4.0)・[crates.io の zumen-cli](https://crates.io/crates/zumen-cli/0.4.0) | [CLI・MCP](https://github.com/zumen-jp/zumen/blob/v0.4.0/bindings/cli/README.md#使い方) |
+| CLI・MCP | [GitHub Release](https://github.com/zumen-jp/zumen/releases/tag/v0.4.0)・[Homebrew tap](https://github.com/zumen-jp/homebrew-tap)・[crates.io の zumen-cli](https://crates.io/crates/zumen-cli/0.4.0) | [CLI・MCP](https://github.com/zumen-jp/zumen/blob/v0.4.0/bindings/cli/README.md#使い方) |
 | C・C++ | [GitHub Release の C ABI](https://github.com/zumen-jp/zumen/releases/tag/v0.4.0) | [C・C++](https://github.com/zumen-jp/zumen/blob/v0.4.0/bindings/c/README.md#使い方) |
 | Java・Kotlin | [Maven Central の dev.zumen:zumen](https://central.sonatype.com/artifact/dev.zumen/zumen/0.4.0) | [Java・Android](https://github.com/zumen-jp/zumen/blob/v0.4.0/bindings/java/README.md) |
 | Swift | [SwiftPM の zumen-swift](https://github.com/zumen-jp/zumen-swift/tree/v0.4.0) | [iOS・macOS](https://github.com/zumen-jp/zumen/blob/v0.4.0/bindings/swift/README.md) |
@@ -127,7 +128,7 @@ try {
 
 Dart は `dart pub add zumen` で導入できます。Java と Dart のラッパーには、対象環境に合う同じ版の C ABI ライブラリが必要です。SwiftPM は XCFramework を取得し、Go モジュールは wasm、VBA 用 ZIP は DLL を同梱します。
 
-`main` では、C・C++ の CMake・`pkg-config` 同梱アーカイブ（[C・C++](bindings/c/README.md#cmake-と-pkg-config-でリンクする)）、非 root の CLI コンテナーと `--no-default-features` の子プロセス用軽量 CLI（[CLI・MCP](bindings/cli/README.md#cargo-feature-と子プロセス用の軽量-cli)）、Android AAR 梱包（[Java・Android](bindings/java/README.md#android-向けの-aar-梱包)）、Homebrew tap・winget マニフェストの生成・検証（[配布物の検査](xtask/release/README.md)）、conda-forge・Pyodide・vcpkg・Conan 向けの配布レシピ（[配布レシピ](docs/release-recipes.md)）、ホストアプリ連携例と Jw_cad 外部変形（[ホストアプリ連携例](docs/examples.md)）も整備しています。
+`main` のリリース経路（`release.yml`）では、これらに加えて C・C++ の CMake・`pkg-config` 同梱アーカイブ（[C・C++](bindings/c/README.md#cmake-と-pkg-config-でリンクする)）、GHCR（`ghcr.io/zumen-jp/zumen`）向けの非 root CLI コンテナーと `--no-default-features` の子プロセス用軽量 CLI（[CLI・MCP](bindings/cli/README.md#cargo-feature-と子プロセス用の軽量-cli)）、Android AAR（[Java・Android](bindings/java/README.md#android-向けの-aar-梱包)）、Homebrew tap（[`zumen-jp/homebrew-tap`](https://github.com/zumen-jp/homebrew-tap)）・winget マニフェストの自動生成（[配布物の検査](xtask/release/README.md)）、Pyodide 用純 Python wheel と conda-forge・vcpkg・Conan 向けの配布レシピ（[配布レシピ](docs/release-recipes.md)）、ホストアプリ連携例と Jw_cad 外部変形（[ホストアプリ連携例](docs/examples.md)）を整備しています。組織全体の案内と共通方針は [`zumen-jp/.github`](https://github.com/zumen-jp/.github) に置いています。
 
 v0.4.0 のデスクトップ向け配布物は Windows 11・Windows Server 2022 以降（x64・ARM64）、macOS 14 以降（Apple Silicon）、GNU Linux（x64・arm64、カーネル 5.14・glibc 2.34 以降）に対応します。Python の GNU Linux wheel は `manylinux_2_34` です。[対応する環境](docs/support.md)・[v0.3.0 からの移行](docs/releases/0.4.0.md)
 

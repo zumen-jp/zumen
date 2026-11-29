@@ -15,11 +15,12 @@ v0.4.0 から v1.0.0 へ移行し、[決定 0015](https://github.com/zumen-jp/zu
 - **P1-1 解消（スキーマ・`README`・`compat-check` 補強）**: `schema/messages.json` へ `review_adopt_ids_result` を追加し（`table_item` は後方互換のため未使用定義として明記残置）、`schema/README.md` の全 52 op・命名規則・`limit` 表を補完し、`xtask/src/compat.rs` で `response` 本体／出力専用型・`[[detection]]` 個別規則と優先順・マイナーバージョン更新漏れ・`wit/zumen.wit`・`zumen-live` ワイヤ形式（`ZLDP`/`ZLGS`）の検査を有効化しました。
 - **P1-2 確定（`profiles/` は v1.0.0 では `zumen` 内に維持）**: 決定 0004 の分離トリガー（書式 1.0・実務者 PR）が未到達のため、案 A（v1.0.0 では `zumen` 内に維持）を採択しました。
 - **コード署名スクリプト基盤の整備（#957 事前準備）**: `xtask/release/sign_binaries.py` と単体テスト、および `xtask/release/README.md` の Windows（Authenticode）・macOS（Developer ID・公証）署名検証手順を整備しました。
+- **無料配布チャネルのリリース自動化と組織リポジトリ整備（#958・#959・#960）**: `.github/workflows/release.yml` から v0.4.0 専用の初回公開分岐（`crates_040.py`・`crates-io-after-stbridge`・`pub-dev` の `v0.4.0` 除外）を除き、GHCR マルチアーキテクチャコンテナー（`linux/amd64`・`linux/arm64`、ビルド証明付き）、Android AAR（`arm64-v8a`・`x86_64`）、Homebrew Formula・winget（1.28.0 スキーマ）アーカイブ、Pyodide 純 Python wheel の生成・検証を組み込みました。公開鏡 [`zumen-jp/homebrew-tap`](https://github.com/zumen-jp/homebrew-tap)（v0.4.0 反映済み）と組織既定 [`zumen-jp/.github`](https://github.com/zumen-jp/.github) を新設し、`examples/` は `zumen` 内に維持する方針で確定しました。
 
-### v1.0.0 公開前に残るブロッカー（利用者操作・承認待ち）
+### v1.0.0 公開前に残る判断事項（利用者操作・承認待ち）
 
-1. **Windows・macOS のコード署名・公証の有効化（#957）**: 証明書・Apple Developer Program 資格情報を GitHub `release` 環境へ登録し、`.github/workflows/release.yml` へ `xtask/release/sign_binaries.py` を組み込む承認（および `crates_040.py`・`v0.4.0` 専用分岐の整理と、必要に応じて GHCR 公開ジョブの承認）。
-2. **v1.0.0 バージョン更新とタグ push**: 上記署名有効化後、ワークスペース・全バインディングを `1.0.0` へ更新し、利用者の `v1.0.0` タグ push により公開する。
+1. **Windows・macOS のコード署名・公証の有効化（#957、有償のため後回し）**: 証明書・Apple Developer Program 資格情報を準備できた段階で GitHub `release` 環境へ登録し、`.github/workflows/release.yml` へ `xtask/release/sign_binaries.py` を組み込む（有償資格情報の導入前でも技術面・無料配布経路は完了済み）。
+2. **v1.0.0 バージョン更新とタグ push**: 利用者の判断でワークスペース・全バインディングを `1.0.0` へ更新し、`v1.0.0` タグ push により公開する。
 
 ## 2. スキーマ契約と後方互換検査
 

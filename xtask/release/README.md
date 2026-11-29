@@ -123,13 +123,13 @@ XCFramework の ZIP は 3 つの静的ライブラリとヘッダー、対象別
 
 `zumen-swift-<版>-source.tar.gz` は鏡に置く Swift ソースと `Package.swift` を収めます。マニフェストは同じ版の GitHub Release の ZIP と、そのバイト列から SwiftPM が計算したチェックサムを参照します。試運転ではマニフェストを検査し、コピーで ZIP の展開先を指定して SwiftPM のビルドを行い、macOS・iOS シミュレーターで適合検査を行います。
 
-## Swift と Go の鏡に出す
+## Swift・Go・Homebrew tap の鏡に出す
 
-初回は手動でも進められます。元のリポジトリの GitHub Release から対象のアーカイブを取り、`gh attestation verify <ファイル> --repo zumen-jp/zumen --signer-workflow zumen-jp/zumen/.github/workflows/release.yml --source-ref refs/tags/v<版> --source-digest <タグのコミット>` で照合します。Go はアーカイブの中身、Swift は `zumen-swift-<版>-source/` の中身をそれぞれの公開鏡のルートに置き、コミットと同じ版のタグを送ります。Swift のバイナリは元の GitHub Release が配ります。
+初回は手動でも進められます。元のリポジトリの GitHub Release から対象のアーカイブを取り、`gh attestation verify <ファイル> --repo zumen-jp/zumen --signer-workflow zumen-jp/zumen/.github/workflows/release.yml --source-ref refs/tags/v<版> --source-digest <タグのコミット>` で照合します。Go はアーカイブの中身、Swift は `zumen-swift-<版>-source/` の中身、Homebrew tap は `Formula/zumen.rb` をそれぞれの公開鏡のルートに置き、コミットと同じ版のタグを送ります。Swift と Homebrew のバイナリは元の GitHub Release が配ります。
 
-タグ公開で自動化するときは、本人がリポジトリ変数 `PUBLISH_MIRRORS` に `go`、`swift`、`both` のいずれかを設定します。未設定の間は手動経路を使えます。GitHub の `release` 環境の secret `MIRROR_PUBLISH_TOKEN` には、配布先の公開リポジトリ `zumen-jp/zumen-go`・`zumen-jp/zumen-swift` のうち使うものだけに Contents の読み書きを許した fine-grained personal access token を登録します。この設定と公開先の作成は利用者が決めます。トークンを使うのは計画済みの Git push のステップだけです。
+タグ公開で自動化するときは、本人がリポジトリ変数 `PUBLISH_MIRRORS` に `go`、`swift`、`homebrew`、`both`（`go,swift`）、`all`（`go,swift,homebrew`）、またはカンマ区切りの組み合わせ（例: `go,homebrew`）を設定します。未設定の間は手動経路を使えます。GitHub の `release` 環境の secret `MIRROR_PUBLISH_TOKEN` には、配布先の公開リポジトリ `zumen-jp/zumen-go`・`zumen-jp/zumen-swift`・`zumen-jp/homebrew-tap` のうち使うものだけに Contents の読み書きを許した fine-grained personal access token を登録します。トークンを使うのは計画済みの Git push のステップだけです。
 
-公開ジョブは同じ Actions 実行が検査したアーカイブを使います。初回は空の鏡に `main` を作り、既定のブランチがあればその履歴を引き継ぎます。前の版で配ったファイルを元の Release の証明と照らし、新版で外したものを除きます。鏡に加えた運用ファイルは保ち、配布対象への手元の変更や既存タグとの食い違いは停止して報告します。ブランチとタグは一度の atomic push で送ります。同じ中身を手動でタグ付けした場合や片方の公開後に再実行した場合は、そのタグを照合して完了します。
+公開ジョブは同じ Actions 実行が検査したアーカイブを使います。初回は空の鏡に `main` を作り、既定のブランチがあればその履歴を引き継ぎます。前の版で配ったファイルを元の Release の証明と照らし（`v0.4.0` の Homebrew tap のように専用アーカイブ導入前の版は証明済みの CLI アーカイブ 3 本から `Formula/zumen.rb` を復元して照合します）、新版で外したものを除きます。鏡に加えた運用ファイル（`README.md` やライセンス本文など）は保ち、配布対象への手元の変更や既存タグとの食い違いは停止して報告します。ブランチとタグは一度の atomic push で送ります。同じ中身を手動でタグ付けした場合や片方の公開後に再実行した場合は、そのタグを照合して完了します。
 
 ## NuGet を作る
 
@@ -153,25 +153,27 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 python xtask/release/container.py verify-image ghcr.io/zumen-jp/zumen:local
 ```
 
-`verify-image` は非 root の数値 UID・GID であること、`--read-only`・`--cap-drop=ALL` で起動すること、HTTP JSON-RPC のセッション作成・図面読み込み・シーン取得とブラウザー由来 `Origin` の拒否を確認します。GHCR（`ghcr.io/zumen-jp/zumen`）への公開ジョブ追加（`packages: write`・attestation 付与）は、[利用者に頼むこと](../../docs/work.md#利用者に頼むこと)に従い利用者の承認後に `release.yml` へ反映します。
+`verify-image` は非 root の数値 UID・GID であること、`--read-only`・`--cap-drop=ALL` で起動すること、HTTP JSON-RPC のセッション作成・図面読み込み・シーン取得とブラウザー由来 `Origin` の拒否を確認します。`release.yml` の `container` ジョブは試運転・タグ公開の両方で `linux/amd64` の実実行・適合テストと `linux/amd64,linux/arm64` の OCI 組み立てを検証し、タグ公開時の `ghcr` ジョブ（`release` 環境・`GITHUB_TOKEN` の `packages: write`）が `ghcr.io/zumen-jp/zumen` へマルチアーキテクチャイメージ（`:<版>`・`:v<版>`、安定版では `:<major>.<minor>` と `:latest`）を公開し、`actions/attest-build-provenance` でビルド証明を付与します。
 
 ## Homebrew Formula と winget マニフェストを作る
 
-GitHub Release の CLI アーカイブ（または SHA-256 の JSON）から、Homebrew tap（`zumen-jp/homebrew-tap` の `Formula/zumen.rb`）と winget（`manifests/z/zumen-jp/zumen/<バージョン>/`）の定義を決定的に生成し、構文とハッシュを照合します。
+GitHub Release の CLI アーカイブ（または SHA-256 の JSON）から、Homebrew tap（[`zumen-jp/homebrew-tap`](https://github.com/zumen-jp/homebrew-tap) の `Formula/zumen.rb`）と winget（`manifests/z/zumen-jp/zumen/<バージョン>/`、スキーマ `1.28.0`）の定義を決定的に生成し、構文とハッシュを照合します。
 
 ```bash
 python xtask/release/homebrew.py generate --tag v<バージョン> --assets target/release-packages --out target/homebrew-tap
+python xtask/release/homebrew.py package --tag v<バージョン> --assets target/release-packages --out target/release-packages
 python xtask/release/homebrew.py verify target/homebrew-tap/Formula/zumen.rb --tag v<バージョン>
 
 python xtask/release/winget.py generate --tag v<バージョン> --assets target/release-packages --out target/winget-pkgs
+python xtask/release/winget.py package --tag v<バージョン> --assets target/release-packages --out target/release-packages
 python xtask/release/winget.py verify target/winget-pkgs/manifests/z/zumen-jp/zumen/<バージョン> --tag v<バージョン>
 ```
 
-Homebrew は macOS arm64・Linux x64・Linux arm64 の 3 対象、winget は Windows x64・ARM64 の 2 対象（`InstallerType: zip`・`NestedInstallerType: portable`・下限 `10.0.20348.0`）を生成します。`zumen-jp/homebrew-tap` リポジトリの作成・push と `microsoft/winget-pkgs` への上流 PR 提出は、[利用者に頼むこと](../../docs/work.md#利用者に頼むこと)に従い利用者の確認を経て行います。
+Homebrew は macOS arm64・Linux x64・Linux arm64 の 3 対象、winget は Windows x64・ARM64 の 2 対象（`InstallerType: zip`・`NestedInstallerType: portable`・下限 `10.0.20348.0`）を生成します。`release.yml` と `package-check.yml` では `zumen-homebrew-<バージョン>.tar.gz` と `zumen-winget-<バージョン>.tar.gz` を生成・検証し、タグ公開時は GitHub Release に添付します。Homebrew tap は `zumen-jp/homebrew-tap`（v0.4.0 反映済み）へ `mirrors` ジョブから反映できます。winget は `winget validate --manifest` で確認したうえで `microsoft/winget-pkgs` へ提出します。
 
 ## Android AAR を作る
 
-Android 12（API 31）向けの 2 ABI（`arm64-v8a`・`x86_64`）の `libzumen_abi1.so` と `classes.jar`、`bindings/java/android/AndroidManifest.xml`・`consumer-rules.pro`、ライセンス本文・CycloneDX SBOM を `zumen-android-<バージョン>.aar` にまとめます。
+Android 12（API 31）向けの 2 ABI（`arm64-v8a`・`x86_64`）の `libzumen_abi1.so` と `classes.jar`、`bindings/java/android/AndroidManifest.xml`・`consumer-rules.pro`、ライセンス本文・CycloneDX SBOM を `zumen-android-<バージョン>.aar`（および対応する `.pom`）にまとめます。`release.yml` の `android` ジョブで毎回ビルド・検証し、タグ公開時は GitHub Release に添付してビルド証明を付与します。
 
 ```bash
 python xtask/release/licenses.py --output target/release-licenses --android
@@ -212,7 +214,7 @@ python xtask/release/conan.py verify target/conan-recipes/recipes/zumen --tag v<
 python xtask/release/conan.py verify-cmake target/conan-recipes/recipes/zumen --rid <rid> --library <共有ライブラリ> [--implib <implib>]
 ```
 
-上流リポジトリ（`conda-forge/staged-recipes`・`microsoft/vcpkg`・`conan-io/conan-center-index`）への PR 提出、外部レジストリ・チャネル公開、`zumen_pyodide` wheel の公開、および `release.yml` の公開権限追加は、[利用者に頼むこと](../../docs/work.md#利用者に頼むこと)に従い利用者の承認後に実施します。
+`release.yml` と `package-check.yml` では `zumen_pyodide-<バージョン>-py3-none-any.whl` の生成と実 wasm 橋渡し検証を行い、タグ公開時は GitHub Release へ添付します。上流リポジトリ（`conda-forge/staged-recipes`・`microsoft/vcpkg`・`conan-io/conan-center-index`）への PR 提出と外部レジストリ・チャネル公開（PyPI への `zumen-pyodide` 公開を含む）は、[利用者に頼むこと](../../docs/work.md#利用者に頼むこと)に従い利用者の確認を経て実施します。
 
 ## Windows（Authenticode）と macOS（Developer ID・公証）のコード署名と検証
 

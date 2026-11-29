@@ -46,7 +46,7 @@ Tier 3 では、公式のラッパーを使わずに図面を開く方法を、�
 | 2 | Dart | Dart 3.5（Flutter 3.24） | 現行の Flutter 3 世代 | 毎晩 |
 | 2 | VBA | VBA7（Office 2021 以降、64 bit） | 64 bit の Microsoft 365 と Office LTSC 2024 | DLL は PR ごと。Microsoft 365 の Excel 64 bit で [VBE のコンパイルと全手順を確認](../bindings/vba/README.md#実機の検証結果) |
 
-Tier 2 の v0.4.0 は、Java・Kotlin が [Maven Central](https://central.sonatype.com/artifact/dev.zumen/zumen/0.4.0)、Swift が [SwiftPM](https://github.com/zumen-jp/zumen-swift/tree/v0.4.0)、Go が [zumen.dev/go](https://pkg.go.dev/zumen.dev/go@v0.4.0)、Dart が [pub.dev](https://pub.dev/packages/zumen/versions/0.4.0)、VBA7 が [Windows x64 用 ZIP](https://github.com/zumen-jp/zumen/releases/download/v0.4.0/zumen-vba-0.4.0-win-x64.zip) から入手できます。言語別の導入手順は [利用方法](../README.md#利用方法) にまとめています。
+Tier 2 の v0.4.0 は、Java・Kotlin が [Maven Central](https://central.sonatype.com/artifact/dev.zumen/zumen/0.4.0)、Swift が [SwiftPM](https://github.com/zumen-jp/zumen-swift/tree/v0.4.0)、Go が [zumen.dev/go](https://pkg.go.dev/zumen.dev/go@v0.4.0)、Dart が [pub.dev](https://pub.dev/packages/zumen/versions/0.4.0)、VBA7 が [Windows x64 用 ZIP](https://github.com/zumen-jp/zumen/releases/download/v0.4.0/zumen-vba-0.4.0-win-x64.zip)、CLI の Homebrew は [`zumen-jp/homebrew-tap`](https://github.com/zumen-jp/homebrew-tap) から入手できます。言語別の導入手順は [利用方法](../README.md#利用方法) にまとめています。
 
 ## ブラウザーの下限の根拠
 
@@ -91,7 +91,7 @@ PyPI・npm・GitHub Releases の公式配布に加えて、次のエコシステ
 
 | エコシステム | 対象 | 構成 | 現状 |
 | --- | --- | --- | --- |
-| conda-forge | ArcGIS Pro 3.6 以降・conda 環境（Python 3.12 以降、64 bit） | ソースビルドレシピ（`recipe.yaml`・`meta.yaml`） | 生成・検証済み。自前チャネル運用可、上流 PR は利用者確認待ち |
-| Pyodide | ブラウザー内の Python（WebAssembly `simd128` 対応） | `@zumen-jp/zumen` wasm 橋渡し（`zumen.pyodide`）と純 Python wheel（`zumen_pyodide`） | wheel 生成・wasm 橋渡し検証済み。公開経路は利用者確認待ち |
-| vcpkg | C11・C++17（Windows x64・ARM64、Linux x64・arm64、macOS arm64、動的リンク） | `vcpkg.json`・`portfile.cmake`・`ZumenConfig.cmake`（`Zumen::zumen`・`Zumen::cpp`） | 生成・CMake 結合検証済み。overlay port・自前レジストリ可、上流 PR は利用者確認待ち |
-| Conan 2.x | C11・C++17（Windows x64・ARM64、Linux x64・arm64、macOS arm64、共有ライブラリ） | `conanfile.py`・`conandata.yml`・`test_package/`（`Zumen::zumen`・`Zumen::cpp`） | 生成・`test_package` 結合検証済み。自前リモート可、上流 PR は利用者確認待ち |
+| conda-forge | ArcGIS Pro 3.6 以降・conda 環境（Python 3.12 以降、64 bit） | ソースビルドレシピ（`recipe.yaml`・`meta.yaml`） | 3 OS の CI でビルド・適合ハッシュ検証済み。自前チャネル運用可、上流 PR は任意 |
+| Pyodide | ブラウザー内の Python（WebAssembly `simd128` 対応） | `@zumen-jp/zumen` wasm 橋渡し（`zumen.pyodide`）と純 Python wheel（`zumen_pyodide`） | wheel 生成・wasm 橋渡し検証済み。`release.yml` で GitHub Release へ添付 |
+| vcpkg | C11・C++17（Windows x64・ARM64、Linux x64・arm64、macOS arm64、動的リンク） | `vcpkg.json`・`portfile.cmake`・`ZumenConfig.cmake`（`Zumen::zumen`・`Zumen::cpp`） | 3 OS の CI で CMake 結合・適合ハッシュ検証済み。overlay port・自前レジストリ可、上流 PR は任意 |
+| Conan 2.x | C11・C++17（Windows x64・ARM64、Linux x64・arm64、macOS arm64、共有ライブラリ） | `conanfile.py`・`conandata.yml`・`test_package/`（`Zumen::zumen`・`Zumen::cpp`） | 3 OS の CI で `test_package` 結合・適合ハッシュ検証済み。自前リモート可、上流 PR は任意 |
