@@ -6493,3 +6493,101 @@ fn pure_diff_new_paths_share_budget_and_cancellation() {
         );
     }
 }
+
+/// DWG の寸法・表を除く変更は、開いた図面の図形も足した図形も、書き戻しの参照と同じく差分の経路で当たる。
+/// 表示部品の匿名ブロック（`*D<n>`・`*T<n>`）は残す。弧長寸法の公開サンプルは関連づけのリアクターを持つので、
+/// 今までどおり断る（`dwg_dimension_edits_match_sequential_apply`）
+#[test]
+fn dwg_dimension_and_table_removal_takes_the_diff_path() {
+    for name in [
+        "dim-dstyle-r2010.dwg",
+        "dim-dstyle-r2013.dwg",
+        "dim-dstyle-r2018.dwg",
+        "table-r2000.dwg",
+        "table-r2004.dwg",
+        "table-r2018.dwg",
+        "table-add-r2004.dwg",
+        "table-styled-r2018.dwg",
+    ] {
+        for threads in [1, 4] {
+            let mut pair = DwgPair::open(&dwg_fixture(name), threads);
+            let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
+            let handles: Vec<u64> = model.spaces[0]
+                .elements
+                .iter()
+                .filter(|element| matches!(element.shape, Shape::Dimension(_) | Shape::Table(_)))
+                .filter_map(|element| match element.source.key() {
+                    Some(Key::Handle(handle)) => Some(handle),
+                    _ => None,
+                })
+                .collect();
+            assert!(!handles.is_empty(), "{name}");
+            let removed = handles.len();
+            for handle in handles {
+                pair.apply_with_budgets(Edit::Remove {
+                    target: pair.seen(handle),
+                });
+                assert_eq!(
+                    pair.live.journal.last_is_fast(),
+                    Some(true),
+                    "{name} {handle:X}"
+                );
+            }
+            let saved = fresh_cx(|cx| pair.live.save(cx)).0.unwrap();
+            assert_eq!(
+                display_styles_by_id(&pair.live),
+                display_styles_by_id(&DwgPair::open(&saved, 1).live)
+            );
+            let after = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
+            assert!(
+                !after.spaces[0]
+                    .elements
+                    .iter()
+                    .any(|element| matches!(element.shape, Shape::Dimension(_) | Shape::Table(_))),
+                "{name}"
+            );
+            assert_eq!(
+                after.spaces[0].elements.len() + removed,
+                model.spaces[0].elements.len()
+            );
+
+            // 足した寸法・表も、同じ経路で除ける（足せるのは、足す試験で確かめたバージョン）
+            if !matches!(
+                name,
+                "dim-dstyle-r2018.dwg" | "table-add-r2004.dwg" | "table-r2018.dwg"
+            ) {
+                continue;
+            }
+            let layer = after.layers[0].id;
+            let added = if name.starts_with("dim-") {
+                make_linear_dim_model(layer, 20.0, 10.0)
+            } else {
+                make_table_model(layer, 40.0, 10.0, "N1", "N2")
+            };
+            let applied = pair
+                .apply(Edit::Add {
+                    place: "space/0".to_owned(),
+                    element: Box::new(Placed::Model(added)),
+                })
+                .pop()
+                .unwrap();
+            assert_eq!(pair.live.journal.last_is_fast(), Some(true), "{name} add");
+            pair.apply_with_budgets(Edit::Remove {
+                target: Seen {
+                    id: applied.id.unwrap(),
+                    hash: applied.hash.unwrap(),
+                },
+            });
+            assert_eq!(
+                pair.live.journal.last_is_fast(),
+                Some(true),
+                "{name} add->remove"
+            );
+            let saved = fresh_cx(|cx| pair.live.save(cx)).0.unwrap();
+            assert_eq!(
+                display_styles_by_id(&pair.live),
+                display_styles_by_id(&DwgPair::open(&saved, 1).live)
+            );
+        }
+    }
+}
