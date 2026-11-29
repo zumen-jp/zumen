@@ -534,7 +534,7 @@ jobs:
         run: |
           printf '%s\n' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker buildx create --name zumen-ghcr --driver docker-container --use
-          trap 'docker buildx rm zumen-ghcr || true; docker logout ghcr.io || true' EXIT
+          trap 'docker buildx rm zumen-ghcr || true' EXIT
           epoch=$(git show -s --format=%ct HEAD)
           created=$(date -u -d "@$epoch" +%Y-%m-%dT%H:%M:%SZ)
           tag_args=()
@@ -560,6 +560,9 @@ jobs:
           subject-name: ghcr.io/zumen-jp/zumen
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
+      - name: GHCR からログアウトする
+        if: always() && steps.push.outcome != 'skipped'
+        run: docker logout ghcr.io
 
   mirrors:
     name: ${{ matrix.kind }} の配布用の鏡に出す
