@@ -5,6 +5,7 @@
 //! 書くときは、ページを並べ直して番号を振り直し、2 つのマップとヘッダーを作り直す（決定 0070）。
 
 use core::ops::Range;
+use std::borrow::Cow;
 
 use zumen_base::crc::crc32;
 use zumen_base::{Cx, Diagnostic, Kind, Ref, SpecRef, codes};
@@ -363,23 +364,32 @@ fn section_map(
         let max_size_usize = usize::try_from(max_size).ok().filter(|&s| s > 0);
         let mut full_prefix_pages = 0usize;
         let mut prefix_open = max_size_usize.is_some();
+        // 上で数えた `data` のうち、ページで埋めた所の終わり
+        let mut covered = 0usize;
         for (idx, &(address, offset)) in section.pages.iter().enumerate() {
             let offset = usize::try_from(offset)
                 .ok()
                 .filter(|&offset| offset <= size)
                 .ok_or_else(|| invalid(cx, "data page", page_range(address)))?;
-            // 展開するページの大きさのうち、セクションの残りを超える分を確保の前に数える
-            let excess = usize::try_from(max_size)
-                .unwrap_or(usize::MAX)
-                .saturating_sub(size - offset);
-            if compressed == 2 && excess > 0 {
-                let at = page_range(address);
-                cx.check(Kind::DecodedBytes, excess as u64)
-                    .map_err(|stop| {
-                        stopped_at(cx, stop, Ref::at_bytes(at.start as u64, at.end as u64))
-                    })?;
+            let at = page_range(address);
+            let at = Ref::at_bytes(at.start as u64, at.end as u64);
+            // 圧縮したページは展開する前に、展開してよい大きさで数える
+            if compressed == 2 {
+                let produced = usize::try_from(max_size).unwrap_or(usize::MAX);
+                cx.check(
+                    Kind::DecodedBytes,
+                    page_charge(produced, offset, size, &mut covered),
+                )
+                .map_err(|stop| stopped_at(cx, stop, at.clone()))?;
             }
             let (page, crc_ok) = data_page(src, address, compressed == 2, max_size, cx)?;
+            if compressed != 2 {
+                cx.check(
+                    Kind::DecodedBytes,
+                    page_charge(page.len(), offset, size, &mut covered),
+                )
+                .map_err(|stop| stopped_at(cx, stop, at))?;
+            }
             let len = page.len().min(size - offset);
             if let (Some(to), Some(from)) = (data.get_mut(offset..offset + len), page.get(..len)) {
                 to.copy_from_slice(from);
@@ -408,14 +418,24 @@ fn section_map(
     Ok(sections)
 }
 
-/// データのページのヘッダーを戻して型を確かめ、データを展開する。2 つ目の値は CRC が一致したか
-fn data_page(
-    src: &[u8],
+/// ページが作る `produced` バイトのうち、`data` の `size` として数えていない分。`data` の `offset` から
+/// 埋める所のうち、`covered` より後ろの所は `size` で数えてあるので引き、`covered` を進める
+fn page_charge(produced: usize, offset: usize, size: usize, covered: &mut usize) -> u64 {
+    let end = offset.saturating_add(produced).min(size);
+    let fresh = end.saturating_sub(offset.max(*covered));
+    *covered = (*covered).max(end);
+    produced.saturating_sub(fresh) as u64
+}
+
+/// データのページのヘッダーを戻して型を確かめ、データを展開する。圧縮していないページは `src` を借りる。
+/// 2 つ目の値は CRC が一致したか
+fn data_page<'a>(
+    src: &'a [u8],
     at: u64,
     compressed: bool,
     max_size: u32,
     cx: &mut Cx,
-) -> Result<(Vec<u8>, bool), Error> {
+) -> Result<(Cow<'a, [u8]>, bool), Error> {
     let start = usize::try_from(at).unwrap_or(usize::MAX);
     let head = start
         .checked_add(DATA_PAGE_HEADER)
@@ -443,12 +463,12 @@ fn data_page(
         cx.report(crc_invalid("data page", start..data_start + data.len()));
     }
     if !compressed {
-        return Ok((data.to_vec(), crc_ok));
+        return Ok((Cow::Borrowed(data), crc_ok));
     }
     let size = usize::try_from(max_size).unwrap_or(usize::MAX);
     let unpacked = decompress(data, size)
         .ok_or_else(|| invalid(cx, "data page", start..data_start + data.len()))?;
-    Ok((unpacked, crc_ok))
+    Ok((Cow::Owned(unpacked), crc_ok))
 }
 
 /// ODS の 4 の圧縮（LZ77 の変形）を展開する。展開した大きさが `limit` を超えるか、データが壊れていれば `None`
@@ -643,10 +663,10 @@ fn compress(src: &[u8]) -> Vec<u8> {
     out
 }
 
-/// 3 バイトのハッシュごとの、前に出た位置の鎖
+/// 3 バイトのハッシュごとの、前に出た位置の鎖。位置は `u32` で持つ（ページの大きさは `u32` に収まる）
 struct Chains {
-    head: Vec<usize>,
-    prev: Vec<usize>,
+    head: Vec<u32>,
+    prev: Vec<u32>,
 }
 
 impl Chains {
@@ -654,8 +674,17 @@ impl Chains {
 
     fn new(len: usize) -> Self {
         Self {
-            head: vec![usize::MAX; 1 << Self::BITS],
-            prev: vec![usize::MAX; len],
+            head: vec![u32::MAX; 1 << Self::BITS],
+            prev: vec![u32::MAX; len],
+        }
+    }
+
+    /// `u32` の位置を `usize` に戻す。鎖の終わり（`u32::MAX`）は `usize::MAX`
+    fn position(value: u32) -> usize {
+        if value == u32::MAX {
+            usize::MAX
+        } else {
+            value as usize
         }
     }
 
@@ -671,9 +700,12 @@ impl Chains {
         let Some(key) = Self::hash(src, at) else {
             return;
         };
+        let Ok(here) = u32::try_from(at) else {
+            return;
+        };
         if let (Some(head), Some(prev)) = (self.head.get_mut(key), self.prev.get_mut(at)) {
             *prev = *head;
-            *head = at;
+            *head = here;
         }
     }
 
@@ -684,7 +716,7 @@ impl Chains {
             return best;
         };
         let here = src.get(at..).unwrap_or_default();
-        let mut candidate = self.head.get(key).copied().unwrap_or(usize::MAX);
+        let mut candidate = Self::position(self.head.get(key).copied().unwrap_or(u32::MAX));
         for _ in 0..CHAIN {
             if candidate == usize::MAX || at - candidate > WINDOW {
                 break;
@@ -694,7 +726,7 @@ impl Chains {
             if len > best.0 {
                 best = (len, at - candidate);
             }
-            candidate = self.prev.get(candidate).copied().unwrap_or(usize::MAX);
+            candidate = Self::position(self.prev.get(candidate).copied().unwrap_or(u32::MAX));
         }
         best
     }
@@ -882,23 +914,34 @@ fn emit_pending(
     out.extend_from_slice(literals);
 }
 
-/// `write` が置き換えたセクションをページに分けるときに、データの大きさを超えて広げるバイト数
+/// `compress` が 1 バイトあたりに使う作業領域の上限として数えるバイト数。鎖（`u32`）、一致の並び
+/// （3 バイト以上ごとに 1 件）、出力、埋めたページの確保（伸ばすときの余りを含む）を足した値より大きく取る。
+/// 環境によらず同じ値で数える
+const COMPRESS_WORK_PER_BYTE: u64 = 32;
+
+/// `write` が置き換えたセクションをページに分けるときに、データの大きさを超えて使うバイト数。ページを埋める分と、
+/// 圧縮するページの作業領域（ページは 1 枚ずつ圧縮して捨てるので、いちばん大きいページの分）を足す
 pub(super) fn write_expansion(container: &Container) -> u64 {
-    container
-        .sections
-        .iter()
-        .filter(|section| section.replaced)
-        .map(|section| {
-            let max_size = u64::from(le32(&section.description, 12).unwrap_or_default());
-            let len = section.data.as_ref().map_or(0, |data| data.len() as u64);
-            if max_size == 0 {
-                return 0;
-            }
+    let mut padding = 0u64;
+    let mut work = 0u64;
+    for section in container.sections.iter().filter(|section| section.replaced) {
+        let [max_size, _, compressed] =
+            core::array::from_fn(|i| le32(&section.description, 12 + i * 4).unwrap_or_default());
+        let max_size = u64::from(max_size);
+        let len = section.data.as_ref().map_or(0, |data| data.len() as u64);
+        if max_size == 0 || len == 0 {
+            continue;
+        }
+        padding = padding.saturating_add(
             len.div_ceil(max_size)
                 .saturating_mul(max_size)
-                .saturating_sub(len)
-        })
-        .fold(0, u64::saturating_add)
+                .saturating_sub(len),
+        );
+        if compressed == 2 {
+            work = work.max(max_size.saturating_mul(COMPRESS_WORK_PER_BYTE));
+        }
+    }
+    padding.saturating_add(work)
 }
 
 /// コンテナーを組み直して書く。ページは元の位置の順に並べ、番号を 1 から振り直す。
