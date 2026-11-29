@@ -26,4 +26,18 @@ BCF（BIM Collaboration Format）の bcfzip を [レビューの文書](review.m
 - 2026-11-28（#949）に、mm 単位・16:9・4:3 の透視・平行投影カメラと切断面（`ClippingPlanes`）・選択・可視性を含む BCF 2.1・3.0 の新規出力および外部再保存（`mm-aspect-2.1`・`mm-aspect-3.0`）を Smino.Bcf.Toolkit 3.2.0 と `bcf_read`（`unit: "millimeter"`）で照合し、カメラ位置・方向・視野角・`ViewToWorldScale`・`AspectRatio`・切断面の一致と 2.1 の `bcf.aspect-ratio.dropped` 報告を確認した（`xtask/verify/bcf/check.py` 全 5 ケース・`test_check.py` 29 テスト PASS）。また、ネイティブと `wasm32-unknown-unknown` の適合テスト（`bindings/conformance/cases/bcf_aspect_units.json`）で全 5 単位（`mm`・`cm`・`m`・`inch`・`foot`）と任意縦横比・異常系のハッシュ一致を確認した。
 - 2026-11-28（#956）に、Smino.Bcf.Toolkit 3.2.0 で新規生成した BCF 2.1・3.0 および Apache-2.0 の公開第三者 BCF サンプル 2 点（`samples/bcf/bcf-toolkit-super21.bcfzip`・`samples/bcf/bcf-toolkit-super30.bcfzip`）の読み取りを `xtask/verify/bcf/read_external.py` で照合した（全 14 ケース・比較器 6 テスト PASS）。切断面（`ClippingPlanes`）、6 桁・8 桁 ARGB 色（`Coloring`）、可視性例外（`DefaultVisibility` + `Exceptions`）、文書参照（2.1 `DocumentReference`・3.0 `DocumentReferences`）、独自 `TopicStatus`（`status_label`）、未知 XML 要素・属性の読み取りと編集後の保持、文字コード変種（UTF-8 BOM・UTF-16LE BOM・UTF-16BE BOM・Shift_JIS）の読み取り一致と非 UTF-8 編集拒否（`bcf.encoding.unsupported`）を確認した。BIM 製品の表示と製品から書き出した BCF の再読は未確認。
 - 2026-11-16 に buildingSMART/BCF-XML の `release_3_0` を調べた。根の LICENSE は CC BY-ND 4.0 で、個々の例の別の許諾は未確認のため、buildingSMART の公開 BCF の例は収録していない。代わりに Apache-2.0 の `bimspot/bcf-toolkit` 試験アーカイブ 2 点を `samples/bcf/` に収録した（本文は `licenses/bcf-toolkit-Apache-2.0.txt`）。
-- Autodesk Build の取り込み・書き出しには、[オフラインの検証キット](../../xtask/verify/acc/README.md)を使う（#686・#787）。公開 IFC の要素に合う BCF 2.1 を作り、題・状態・コメントを書き戻して、選択要素・カメラ・画像の保持を zumen で読み直す。Autodesk Build は合成した 4 件すべてを取り込んだ。題・説明は一致し、コメントには作者の表記が加わった。状態は Open・Resolved が未完了、Closed が完了になった。4 件とも元の画像が添付とサムネイルになった。検証 01 と 04 は壁のピンを確認した。製品から書き出した BCF の再読は #686 で追う。[4 件の取り込み結果](https://github.com/zumen-jp/zumen/issues/686#issuecomment-6943687042)。
+- Autodesk Build の取り込み・書き出しには、[オフラインの検証キット](../../xtask/verify/acc/README.md)を使う（#686・#787）。公開 IFC の要素に合う BCF 2.1 を作り、題・状態・コメントを書き戻して、選択要素・カメラ・画像の保持を zumen で読み直す。Autodesk Build は合成した 4 件すべてを取り込んだ。題・説明は一致し、コメントには作者の表記が加わった。状態は Open・Resolved が未完了、Closed が完了になった。4 件とも元の画像が添付とサムネイルになった。検証 01 と 04 は壁のピンを確認した。[4 件の取り込み結果](https://github.com/zumen-jp/zumen/issues/686#issuecomment-6943687042)。
+
+### Autodesk Build の書き出し
+
+2026-11-29 に検証 01〜04 を Autodesk Build の指摘一覧で選び、通知から BCF 2.1 を取得しました。`bcf_read` は 4 件を読み、診断は 0 件でした。検証キットによる元の値との比較は 32 項目のうち 11 項目が一致し、21 項目に差がありました。
+
+| 項目 | 4 件の書き出しを再読した結果 |
+| --- | --- |
+| 件名・説明 | 4 件とも一致 |
+| 状態 | 元の `Open / Resolved / Closed / Open` が `open / open / closed / open` になった。既定の対応表は大文字・小文字を区別するため、再読時の状態は 4 件とも `open`、元の小文字の文字列は `status_label` に残った |
+| コメント | 各 1 件が 3 件になった。元のコメント本文を含むコメントが各指摘に残った |
+| 視点・画像 | 各 1 視点が 3 視点になった。12 視点すべてで元と透視カメラの位置・方向・上方向・視野角が一致した。各指摘の PNG は 2 ファイルになり、8 枚とも対応する元画像とバイトが一致した |
+| 選択要素 | 検証 01〜03 の選択は書き出した 3 視点ともに含まれなかった。選択がなかった検証 04 も空だった |
+
+製品内のピンを画面で確認した範囲は検証 01・04 です。画面のピンと、書き出した BCF の視点・選択は別々に確認しています。[照合方法](../../xtask/verify/acc/README.md)

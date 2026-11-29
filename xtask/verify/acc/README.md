@@ -67,4 +67,4 @@ python -I xtask/verify/acc/make.py observe target/debug/zumen.exe ../acc-check .
 
 ## 確かめた範囲
 
-キットの生成と zumen による往復の比較は `synthetic` です。ネイティブ CLI で流し、BCF 2.1 の値と画像を比較します。wasm との一致や Autodesk Build の読みをこの検査で確かめたとは扱いません。製品での結果は #686 に記録し、`docs/formats/bcf.md` の「確かめた度合い」を更新します。
+キットの生成と zumen による往復の比較は `synthetic` です。ネイティブ CLI で流し、BCF 2.1 の値と画像を比較します。wasm との一致や Autodesk Build の読みをこの検査で確かめたとは扱いません。2026-11-29 に Autodesk Build の合成 4 件の書き出しを受け取り、同じキットの `observe` で BCF 2.1 の指摘 4 件、診断 0 件、32 項目の比較のうち差 21 件を確認しました。元の画像・カメラを含む個別の結果は[形式文書](../../../docs/formats/bcf.md#autodesk-build-の書き出し)にあります。
