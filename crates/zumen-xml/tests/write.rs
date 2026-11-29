@@ -409,3 +409,53 @@ fn shared_budgets_stop_before_output_and_restore_depth() {
         full
     );
 }
+
+#[test]
+fn attribute_and_text_edits_preserve_original_bytes_and_attribute_whitespace() {
+    for encoding in [
+        Encoding::Utf8,
+        Encoding::ShiftJis,
+        Encoding::Utf16Le,
+        Encoding::Utf16Be,
+    ] {
+        let doc = read(&input(encoding, SOURCE));
+        let element = index(&doc, "項目");
+        let change = Edit::SetAttribute {
+            element,
+            attribute: 0,
+            value: "日'\"<&>\r\n\t",
+        };
+        let cancel = CancelToken::new();
+        let (bytes, _, _) = write(&doc, &[change], Limits::default(), &cancel);
+        let bytes = bytes.unwrap();
+        let expected = SOURCE.replace(
+            "code='x'",
+            "code='日&apos;&quot;&lt;&amp;&gt;&#13;&#10;&#9;'",
+        );
+        assert_eq!(bytes, input(encoding, &expected));
+        let reread = read(&bytes);
+        let attr = &reread.element(element as usize).unwrap().attributes()[0];
+        assert_eq!(reread.value(attr), "日'\"<&>\r\n\t");
+        let change_text = Edit::SetText {
+            element,
+            value: "新",
+        };
+        let (both, _, _) = write(&doc, &[change, change_text], Limits::default(), &cancel);
+        assert_eq!(value(&read(&both.unwrap()), "項目"), "新");
+        for edits in [
+            &[change, change][..],
+            &[Edit::SetAttribute {
+                element: 0,
+                attribute: 0,
+                value: "uri",
+            }],
+            &[Edit::SetAttribute {
+                element,
+                attribute: 9,
+                value: "",
+            }],
+        ] {
+            assert!(write(&doc, edits, Limits::default(), &cancel).0.is_err());
+        }
+    }
+}

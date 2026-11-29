@@ -21,6 +21,7 @@ mod write;
 
 use core::ops::Range;
 use std::borrow::Cow;
+use zumen_base::{Cx, Kind, Stop};
 
 pub use parse::read;
 pub use write::{Edit, NewElement, write};
@@ -245,6 +246,69 @@ impl Document {
     /// `local` は [`Document::parsed_local_name`] とバイトで比べる。非 ASCII の文字列は [`Document::local_name_text`] で比べる
     pub fn is(&self, name: &Name, namespace: Option<&str>, local: &[u8]) -> bool {
         self.parsed_local_name(name) == local && self.namespace(name).as_deref() == namespace
+    }
+
+    /// 名前空間の宣言の復号にかかる量を数えて、展開名を照らす。
+    pub fn is_checked(
+        &self,
+        name: &Name,
+        namespace: &str,
+        local: &[u8],
+        cx: &mut Cx<'_>,
+    ) -> Result<bool, Stop> {
+        cx.check(Kind::Work, 1)?;
+        if self.parsed_local_name(name) != local {
+            return Ok(false);
+        }
+        if let Some(Namespace::Declared(range)) = name.namespace() {
+            let len = range.len() as u64;
+            cx.check(Kind::Work, len)?;
+            cx.check(Kind::DecodedBytes, len.saturating_mul(3))?;
+        }
+        Ok(self.namespace(name).as_deref() == Some(namespace))
+    }
+
+    /// 根から指定の要素までの経路を照らす。名前は末端から根の順に渡す。
+    pub fn has_path(
+        &self,
+        element: &Element,
+        namespace: &str,
+        leaf_to_root: &[&[u8]],
+        cx: &mut Cx<'_>,
+    ) -> Result<bool, Stop> {
+        let mut current = Some(element);
+        for local in leaf_to_root {
+            let Some(node) = current else {
+                return Ok(false);
+            };
+            if !self.is_checked(node.name(), namespace, local, cx)? {
+                return Ok(false);
+            }
+            current = node.parent().and_then(|i| self.element(i));
+        }
+        Ok(current.is_none())
+    }
+
+    /// 接頭辞のない属性を探す。属性数と元の値の長さを予算に数える。
+    pub fn plain_attribute_value(
+        &self,
+        element: &Element,
+        name: &[u8],
+        cx: &mut Cx<'_>,
+    ) -> Result<Option<String>, Stop> {
+        for attr in element.attributes() {
+            cx.check(Kind::Work, 1)?;
+            if attr.name().prefix().is_none()
+                && attr.name().namespace().is_none()
+                && self.parsed_local_name(attr.name()) == name
+            {
+                let len = attr.raw().len() as u64;
+                cx.check(Kind::Work, len)?;
+                cx.check(Kind::DecodedBytes, len.saturating_mul(3))?;
+                return Ok(Some(self.value(attr)));
+            }
+        }
+        Ok(None)
     }
 
     /// 文字の範囲を文字にする。文字コードを戻し、改行を `\n` にそろえ、定義済みの実体と文字の参照を戻す。

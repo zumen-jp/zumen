@@ -82,6 +82,26 @@ impl Writer {
     }
 
     pub(super) fn text(&self, value: &str, cx: &mut Cx<'_>, at: &Ref) -> Result<Vec<u8>, Error> {
+        self.escaped(value, false, cx, at)
+    }
+
+    /// XML 1.0 §3.3.3。再読時にも空白文字と両方の引用符を元の値に戻せるようにする。
+    pub(super) fn attribute_value(
+        &self,
+        value: &str,
+        cx: &mut Cx<'_>,
+        at: &Ref,
+    ) -> Result<Vec<u8>, Error> {
+        self.escaped(value, true, cx, at)
+    }
+
+    fn escaped(
+        &self,
+        value: &str,
+        attribute: bool,
+        cx: &mut Cx<'_>,
+        at: &Ref,
+    ) -> Result<Vec<u8>, Error> {
         spend(cx, Kind::Work, value.len() as u64, at)?;
         spend(
             cx,
@@ -104,6 +124,10 @@ impl Writer {
                 '&' => escaped.push_str("&amp;"),
                 '<' => escaped.push_str("&lt;"),
                 '>' => escaped.push_str("&gt;"),
+                '\'' if attribute => escaped.push_str("&apos;"),
+                '"' if attribute => escaped.push_str("&quot;"),
+                '\t' if attribute => escaped.push_str("&#9;"),
+                '\n' if attribute => escaped.push_str("&#10;"),
                 '\r' => escaped.push_str("&#13;"),
                 '\n' => escaped.push_str(self.newline),
                 c => escaped.push(c),

@@ -28,6 +28,15 @@ pub enum Edit<'a> {
         /// 文字参照にする前の値。
         value: &'a str,
     },
+    /// 既存の属性の値だけを置き換える。名前空間の宣言は対象外。
+    SetAttribute {
+        /// 元の文書の要素番号。
+        element: u64,
+        /// その要素の開始タグに現れる順（0 から）。
+        attribute: usize,
+        /// 文字参照にする前の値。
+        value: &'a str,
+    },
     /// 親の末尾に要素を足す。
     Append {
         /// 元の文書の親の番号。
@@ -38,9 +47,12 @@ pub enum Edit<'a> {
 }
 
 impl Edit<'_> {
-    fn element(&self) -> u64 {
+    fn target(&self) -> (u64, Option<usize>) {
         match self {
-            Self::SetText { element, .. } | Self::Append { element, .. } => *element,
+            Self::SetText { element, .. } | Self::Append { element, .. } => (*element, None),
+            Self::SetAttribute {
+                element, attribute, ..
+            } => (*element, Some(*attribute)),
         }
     }
 }
@@ -63,13 +75,13 @@ pub fn write(doc: &Document, edits: &[Edit<'_>], cx: &mut Cx<'_>) -> Result<Vec<
         &at,
     )?;
     let mut order: Vec<_> = edits.iter().enumerate().collect();
-    order.sort_unstable_by_key(|(index, edit)| (edit.element(), *index));
+    order.sort_unstable_by_key(|(index, edit)| (edit.target(), *index));
     let mut patches = Vec::new();
-    for group in order.chunk_by(|a, b| a.1.element() == b.1.element()) {
+    for group in order.chunk_by(|a, b| a.1.target() == b.1.target()) {
         let Some((_, first)) = group.first() else {
             continue;
         };
-        let number = first.element();
+        let (number, _) = first.target();
         let Some(element) = usize::try_from(number).ok().and_then(|n| doc.element(n)) else {
             cx.report(Diagnostic::new(codes::XML_EDIT_TARGET_MISSING).with("index", number));
             return Err(Error::Rejected);
@@ -79,7 +91,20 @@ pub fn write(doc: &Document, edits: &[Edit<'_>], cx: &mut Cx<'_>) -> Result<Vec<
             Edit::SetText { value, .. } if group.len() == 1 => {
                 replace(doc, element, value, &writer, &mut patches, cx)?
             }
-            Edit::SetText { .. } => return Err(invalid(cx, codes::XML_EDIT_RANGE_INVALID, &at)),
+            Edit::SetAttribute {
+                attribute, value, ..
+            } if group.len() == 1 => {
+                let attr = element
+                    .attributes()
+                    .get(*attribute)
+                    .filter(|attr| !matches!(attr.name().namespace(), Some(Namespace::Xmlns)))
+                    .ok_or_else(|| invalid(cx, codes::XML_EDIT_RANGE_INVALID, &at))?;
+                let bytes = writer.attribute_value(value, cx, &at)?;
+                patch(&mut patches, attr.raw(), bytes, cx, &at)?;
+            }
+            Edit::SetAttribute { .. } | Edit::SetText { .. } => {
+                return Err(invalid(cx, codes::XML_EDIT_RANGE_INVALID, &at));
+            }
             Edit::Append { .. } => {
                 let mut bytes = Vec::new();
                 let closing = closing(doc, element, &writer, cx)?;
