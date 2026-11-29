@@ -55,6 +55,7 @@ cargo add zumen                 # Rust
 npm install @zumen-jp/zumen     # TypeScript・JavaScript（ブラウザー・Node.js）
 pip install zumen               # Python
 dotnet add package Zumen        # .NET
+brew install zumen-jp/tap/zumen # CLI・MCP（macOS・Linux）
 ```
 
 <details>
@@ -115,11 +116,11 @@ try {
 | 2D・3D 表示、React | [view2d](https://www.npmjs.com/package/@zumen-jp/view2d/v/0.5.0)・[view3d](https://www.npmjs.com/package/@zumen-jp/view3d/v/0.5.0)・[react](https://www.npmjs.com/package/@zumen-jp/react/v/0.5.0) | [2D](https://github.com/zumen-jp/zumen/blob/v0.5.0/packages/view2d/README.md)・[3D](https://github.com/zumen-jp/zumen/blob/v0.5.0/packages/view3d/README.md)・[React](https://github.com/zumen-jp/zumen/blob/v0.5.0/packages/react/README.md) |
 | Python | [PyPI の zumen](https://pypi.org/project/zumen/0.5.0/) | [Python](https://github.com/zumen-jp/zumen/blob/v0.5.0/bindings/python/README.md#使い方) |
 | .NET | [NuGet の Zumen](https://www.nuget.org/packages/Zumen/0.5.0) | [.NET](https://github.com/zumen-jp/zumen/blob/v0.5.0/bindings/dotnet/README.md#使い方) |
-| CLI・MCP | [GitHub Release](https://github.com/zumen-jp/zumen/releases/tag/v0.5.0)・[crates.io の zumen-cli](https://crates.io/crates/zumen-cli/0.5.0) | [CLI・MCP](https://github.com/zumen-jp/zumen/blob/v0.5.0/bindings/cli/README.md#使い方) |
+| CLI・MCP | [GitHub Release](https://github.com/zumen-jp/zumen/releases/tag/v0.5.0)・[Homebrew tap](https://github.com/zumen-jp/homebrew-tap)・[crates.io の zumen-cli](https://crates.io/crates/zumen-cli/0.5.0) | [CLI・MCP](https://github.com/zumen-jp/zumen/blob/v0.5.0/bindings/cli/README.md#使い方) |
 | C・C++ | [GitHub Release の C ABI](https://github.com/zumen-jp/zumen/releases/tag/v0.5.0) | [C・C++](https://github.com/zumen-jp/zumen/blob/v0.5.0/bindings/c/README.md#使い方) |
 | Java・Kotlin | [Java バンドル](https://github.com/zumen-jp/zumen/releases/download/v0.5.0/zumen-maven-0.5.0.zip)・[Android AAR](https://github.com/zumen-jp/zumen/releases/download/v0.5.0/zumen-android-0.5.0.aar) | [Java・Android](https://github.com/zumen-jp/zumen/blob/v0.5.0/bindings/java/README.md) |
-| Swift | [SwiftPM ソース](https://github.com/zumen-jp/zumen/releases/download/v0.5.0/zumen-swift-0.5.0-source.tar.gz) | [iOS・macOS](https://github.com/zumen-jp/zumen/blob/v0.5.0/bindings/swift/README.md) |
-| Go | [Go モジュール](https://github.com/zumen-jp/zumen/releases/download/v0.5.0/zumen-go-0.5.0.tar.gz) | [Go と wasm](https://github.com/zumen-jp/zumen/blob/v0.5.0/bindings/go/README.md) |
+| Swift | [SwiftPM の zumen-swift](https://github.com/zumen-jp/zumen-swift/tree/v0.5.0) | [iOS・macOS](https://github.com/zumen-jp/zumen/blob/v0.5.0/bindings/swift/README.md) |
+| Go | [zumen.dev/go](https://pkg.go.dev/zumen.dev/go@v0.5.0) | [Go と wasm](https://github.com/zumen-jp/zumen/blob/v0.5.0/bindings/go/README.md) |
 | Dart・Flutter | [pub.dev の zumen](https://pub.dev/packages/zumen/versions/0.5.0) | [Dart の FFI](https://github.com/zumen-jp/zumen/blob/v0.5.0/bindings/dart/README.md) |
 | VBA7 | [Windows x64 用 ZIP](https://github.com/zumen-jp/zumen/releases/download/v0.5.0/zumen-vba-0.5.0-win-x64.zip) | [Office への導入](https://github.com/zumen-jp/zumen/blob/v0.5.0/bindings/vba/README.md#導入) |
 
