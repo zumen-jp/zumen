@@ -20,7 +20,7 @@ pub use db::{AcadDb, Data, DataType, Line, Object, Origin, Section, Value, ViewE
 #[cfg(feature = "drawing")]
 pub use drawing::{
     AcadLive, CopyFrom, LiveFormat, LiveKind, LiveRow, Lowered, NewDxfTemplate, Relocate, Reseat,
-    dimension_spans, lift as lift_drawing, live, lower_to_dxf, lower_to_dxf_with,
+    SourceLayout, dimension_spans, lift as lift_drawing, live, lower_to_dxf, lower_to_dxf_with,
     lower_to_dxf_with_report, mtext_spans, single,
 };
 pub use dwg::{Dwg, DwgFile, DwgTxn, Locator};

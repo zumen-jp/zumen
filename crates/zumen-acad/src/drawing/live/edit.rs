@@ -4971,7 +4971,8 @@ fn apply_structural(
             .map(|_| crate::CopyFrom { place, from: None })
             .collect()
     }
-    let before_bytes = state.backing.save(cx)?;
+    // 読み直すバイト列は、出所の位置を合わせている保存で作る。診断の場所が、直前に返した保存の位置になる
+    let before_bytes = state.backing.save_for_sources(cx)?;
     let (applied, mut after_state, approx_bytes) = match format {
         LiveFormat::AsciiDxf | LiveFormat::BinaryDxf => {
             let mut quiet = Diagnostics::new();

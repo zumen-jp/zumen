@@ -44,6 +44,68 @@ pub(super) fn save_compact(
     point_size: Option<f64>,
     cx: &mut Cx<'_>,
 ) -> Result<Vec<u8>, Error> {
+    let plan = plan(
+        file,
+        record_of_handle,
+        has_duplicate_handle,
+        staged,
+        removed_records,
+        removed_by_block,
+        added,
+        control_ops,
+        new_seed,
+        point_mode,
+        point_size,
+        cx,
+    )?;
+    let CompactPlan::Write {
+        changes,
+        removed,
+        added,
+        seed,
+        values,
+    } = plan
+    else {
+        return write_unchanged(file, cx);
+    };
+    match &file.container {
+        Some(container) => write_r2004_compact(
+            file, container, &changes, &removed, &added, seed, values, cx,
+        ),
+        None => write_r2000_compact(file, &changes, &removed, &added, seed, values, cx),
+    }
+}
+
+/// 後ろに足す保存が書くオブジェクト。保存と、保存したときの出所の位置（`DwgSourceLayout`）の両方が使う
+pub(super) enum CompactPlan {
+    /// 元のバイト列をそのまま返す
+    Unchanged,
+    /// 変更・追加したオブジェクトを、`changes`（レコード番号の順）、`added` の順に後ろへ足す
+    Write {
+        changes: BTreeMap<usize, Vec<u8>>,
+        removed: BTreeSet<usize>,
+        added: Vec<(u64, Vec<u8>, Option<u64>)>,
+        seed: Option<u64>,
+        values: Values,
+    },
+}
+
+/// ブロックと表のコントロールの付け替えまで済ませ、後ろに足すオブジェクトを決める。検証と予算は保存と同じ
+#[allow(clippy::too_many_arguments)]
+pub(super) fn plan(
+    file: &DwgFile,
+    record_of_handle: impl Fn(u64) -> Option<usize>,
+    has_duplicate_handle: bool,
+    staged: &BTreeMap<usize, Vec<u8>>,
+    removed_records: &BTreeSet<usize>,
+    removed_by_block: &BTreeMap<u64, BTreeSet<u64>>,
+    added: &[(u64, Vec<u8>, Option<u64>)],
+    control_ops: &[DwgControlOp],
+    new_seed: Option<u64>,
+    point_mode: Option<i16>,
+    point_size: Option<f64>,
+    cx: &mut Cx<'_>,
+) -> Result<CompactPlan, Error> {
     cx.check(Kind::Work, 1).map_err(|stop| stopped(cx, stop))?;
     let values = Values {
         point_mode,
@@ -59,7 +121,7 @@ pub(super) fn save_compact(
         && new_seed.is_none()
         && !values.any()
     {
-        return write_unchanged(file, cx);
+        return Ok(CompactPlan::Unchanged);
     }
     if file.release == Release::R2007 {
         cx.report(Diagnostic::new(codes::DWG_EDIT_UNSUPPORTED).with("version", "AC1021"));
@@ -206,30 +268,15 @@ pub(super) fn save_compact(
         && new_seed.is_none()
         && !values.any()
     {
-        return write_unchanged(file, cx);
+        return Ok(CompactPlan::Unchanged);
     }
-
-    match &file.container {
-        Some(container) => write_r2004_compact(
-            file,
-            container,
-            &changes,
-            removed_records,
-            &added_copy,
-            new_seed,
-            values,
-            cx,
-        ),
-        None => write_r2000_compact(
-            file,
-            &changes,
-            removed_records,
-            &added_copy,
-            new_seed,
-            values,
-            cx,
-        ),
-    }
+    Ok(CompactPlan::Write {
+        changes,
+        removed: removed_records.clone(),
+        added: added_copy,
+        seed: new_seed,
+        values,
+    })
 }
 
 fn write_unchanged(file: &DwgFile, cx: &mut Cx<'_>) -> Result<Vec<u8>, Error> {
@@ -615,7 +662,7 @@ mod tests {
     };
     use zumen_sdk::{Codec, Error, Lift};
 
-    use crate::{AcadLive, Dwg};
+    use crate::{AcadLive, Dwg, SourceLayout};
 
     fn fresh_cx<T>(run: impl FnOnce(&mut Cx<'_>) -> T) -> (T, Diagnostics, [u64; Kind::ALL.len()]) {
         let mut budget = Budget::default();
@@ -684,6 +731,31 @@ mod tests {
             }
         }
         drawing
+    }
+
+    /// 文書エンジンの図面モデルが、保存を読み直して変換した `model` と出所のバイト位置まで同じで、
+    /// オブジェクトの診断と変換の診断を続けたものが、読み直しの診断 `diag` と同じこと
+    fn assert_reads_back(
+        live: &AcadLive,
+        model: &zumen_drawing::Drawing2D,
+        diag: &Diagnostics,
+        label: &str,
+    ) {
+        let (objects, _, _) = fresh_cx(|cx| live.dwg_object_diagnostics(cx));
+        let (drawing, lifted, _) = fresh_cx(|cx| live.drawing(cx));
+        assert_eq!(
+            drawing.as_ref().ok(),
+            Some(model),
+            "{label}: live model mismatch"
+        );
+        assert!(objects.is_ok(), "{label}: live object diagnostics failed");
+        let mut got = objects.unwrap_or_default();
+        got.extend(lifted.iter().cloned());
+        assert_eq!(
+            got,
+            diag.iter().cloned().collect::<Vec<_>>(),
+            "{label}: live diagnostics mismatch"
+        );
     }
 
     fn first_movable(drawing: &zumen_drawing::Drawing2D) -> Option<(Seen, LayerId)> {
@@ -946,6 +1018,42 @@ mod tests {
                 compact_diag.iter().cloned().collect::<Vec<_>>(),
                 full_diag.iter().cloned().collect::<Vec<_>>(),
                 "{label}: diagnostics mismatch"
+            );
+
+            // 出所を合わせる保存を選ぶと、文書エンジンの図面モデルと診断の場所は、その保存を読み直したときと
+            // バイト位置まで同じ。取り消し・やり直しのあとも保つ
+            // R2000 と R2013 の見本では、2 つの保存で要素の出所のバイト位置が違う（ほかは同じ位置に並ぶ）
+            if matches!(label, "r2000" | "r2013") {
+                assert_ne!(
+                    compact_model, full_model,
+                    "{label}: byte offsets should differ"
+                );
+            }
+            let mut sourced = live_1t.clone();
+            for (layout, model, diag) in [
+                (SourceLayout::Full, &full_model, &full_diag),
+                (SourceLayout::Compact, &compact_model, &compact_diag),
+            ] {
+                sourced.set_source_layout(layout);
+                assert_reads_back(&sourced, model, diag, &format!("{label} {layout:?}"));
+            }
+            assert_eq!(sourced.source_layout(), SourceLayout::Compact);
+            assert!(fresh_cx(|cx| sourced.undo(cx)).0.unwrap());
+            let undone = fresh_cx(|cx| sourced.save_compact(cx)).0.unwrap();
+            let (undone_model, undone_diag, _) = fresh_cx(|cx| Dwg::read(&undone, cx)?.lift(cx));
+            let undone_model = undone_model.unwrap();
+            assert_reads_back(
+                &sourced,
+                &undone_model,
+                &undone_diag,
+                &format!("{label} undo"),
+            );
+            assert!(fresh_cx(|cx| sourced.redo(cx)).0.unwrap());
+            assert_reads_back(
+                &sourced,
+                &compact_model,
+                &compact_diag,
+                &format!("{label} redo"),
             );
 
             // 追記保存した結果をさらに開き直して再編集・再追記保存できること

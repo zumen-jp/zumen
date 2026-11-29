@@ -2465,6 +2465,7 @@ pub fn open_from_dwg_file(
         next_born_record: source_records,
         steps: Vec::new(),
         step_cursor: 0,
+        compact_sources: false,
     };
 
     let finish_inputs = EntityPassInputs {

@@ -1099,6 +1099,18 @@ pub struct DwgLiveBacking {
     pub steps: Vec<DwgStepPatch>,
     /// 有効な段階数
     pub step_cursor: usize,
+    /// 出所と診断の場所を、後ろに足す保存（[`Self::save_compact`]）のバイト位置に合わせるか。
+    /// 偽なら全体を書く保存（[`Self::save`]）の位置に合わせる
+    pub compact_sources: bool,
+}
+
+/// 後ろに足す保存へ渡す、開いてから今までの差分を畳んだもの
+struct CompactParts {
+    staged: BTreeMap<usize, Vec<u8>>,
+    removed_records: BTreeSet<usize>,
+    added: Vec<(u64, Vec<u8>, Option<u64>)>,
+    control_ops: Vec<DwgControlOp>,
+    new_seed: Option<u64>,
 }
 
 /// DWG レコードの現在値 `(kind, section, encoded, values)`
@@ -1395,9 +1407,30 @@ impl DwgLiveBacking {
     }
 
     /// 保持した形状を復号し直さず、保存と同じ変更列から出所だけを得る。
+    /// [`Self::compact_sources`] が真なら、後ろに足す保存のバイト位置に合わせる
     pub fn source_mapper(&self, cx: &mut Cx<'_>) -> Result<Option<DwgSourceMapper>, Error> {
         if self.step_cursor == 0 {
             return Ok(None);
+        }
+        if self.compact_sources && !self.touches_born_block() {
+            let parts = self.compact_parts();
+            let mut layout = DwgSourceLayout::new(&self.base_file, cx)?;
+            self.single.compact_layout_with_headers(
+                &mut layout,
+                &parts.staged,
+                &parts.removed_records,
+                &self.removed_base_by_block,
+                &parts.added,
+                &parts.control_ops,
+                parts.new_seed,
+                self.point_mode_override,
+                self.point_size_override,
+                cx,
+            )?;
+            return Ok(Some(DwgSourceMapper {
+                by_handle: layout.source_spans(cx)?,
+                by_base_span: layout.base_span_shifts(cx)?,
+            }));
         }
         let active = self.steps.get(..self.step_cursor).unwrap_or_default();
         let has_table_ops = active.iter().any(|s| !s.step_table_name_ops.is_empty());
@@ -1471,17 +1504,39 @@ impl DwgLiveBacking {
                 cx,
             );
         }
-        let touches_born_block = active.iter().any(|step| {
+        if self.touches_born_block() {
+            return self.save(cx);
+        }
+        let parts = self.compact_parts();
+        self.single.save_compact_with_headers(
+            &self.base_file,
+            &parts.staged,
+            &parts.removed_records,
+            &self.removed_base_by_block,
+            &parts.added,
+            &parts.control_ops,
+            parts.new_seed,
+            self.point_mode_override,
+            self.point_size_override,
+            cx,
+        )
+    }
+
+    /// 開いてから足したブロックの中を変えたか。後ろに足す保存は、そのときは全体を書く保存と同じにする
+    fn touches_born_block(&self) -> bool {
+        let active = self.steps.get(..self.step_cursor).unwrap_or_default();
+        active.iter().any(|step| {
             step.step_removed_by_block
                 .keys()
                 .any(|&bh| self.single.record_of_handle(bh).is_none())
                 || step.step_added.iter().any(|&(_, _, adopt)| {
                     adopt.is_some_and(|bh| self.single.record_of_handle(bh).is_none())
                 })
-        });
-        if touches_born_block {
-            return self.save(cx);
-        }
+        })
+    }
+
+    /// 開いてから今までの差分を、後ろに足す保存へ渡す形に畳む
+    fn compact_parts(&self) -> CompactParts {
         let source_records = self.source_records();
         let mut staged: BTreeMap<usize, Vec<u8>> = BTreeMap::new();
         for (&rec, patch) in &self.patched {
@@ -1524,18 +1579,13 @@ impl DwgLiveBacking {
             (base, Some(cur)) if base != Some(cur) => Some(cur),
             _ => None,
         };
-        self.single.save_compact_with_headers(
-            &self.base_file,
-            &staged,
-            &removed_records,
-            &self.removed_base_by_block,
-            &added,
-            &control_ops,
+        CompactParts {
+            staged,
+            removed_records,
+            added,
+            control_ops,
             new_seed,
-            self.point_mode_override,
-            self.point_size_override,
-            cx,
-        )
+        }
     }
 }
 
@@ -1596,6 +1646,22 @@ impl LiveBacking {
                 Ok(out)
             }
             Self::Dwg(dwg) => dwg.save_compact(cx),
+        }
+    }
+
+    /// 出所の位置を合わせている保存。DWG で後ろに足す保存の位置に合わせているときは [`Self::save_compact`]、
+    /// ほかは [`Self::save`]
+    pub fn save_for_sources(&self, cx: &mut Cx<'_>) -> Result<Vec<u8>, Error> {
+        match self {
+            Self::Dwg(dwg) if dwg.compact_sources => dwg.save_compact(cx),
+            _ => self.save(cx),
+        }
+    }
+
+    /// 出所と診断の場所を、後ろに足す保存の位置に合わせるかを決める。DXF は両方の保存が同じバイト列なので変わらない
+    pub fn set_compact_sources(&mut self, compact: bool) {
+        if let Self::Dwg(dwg) = self {
+            dwg.compact_sources = compact;
         }
     }
 

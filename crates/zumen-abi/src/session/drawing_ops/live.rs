@@ -4,11 +4,14 @@
 //! [`JwwLive`]・[`SxfLive`]）を作って持ち続け、変更を差分で当てる。保存したバイト列・適用の結果・診断は
 //! 今までの経路と同じで、予算の使い方と止まる所は文書エンジンの仕事に従う。当てたら、文書の正は文書エンジンと
 //! それが保存したバイト列になり、ファイルモデルは読み直さない（[`Resident::commit_live`]）。
+//!
+//! `apply` の `save` が compact なら、DWG は後ろに足す保存（[`AcadLive::save_compact`]）で書く。保存したバイト列と
+//! 文書のハッシュは今までの経路と違うことがあり、出所と診断の場所は、そのバイト列の位置に合わせる（[`on_acad`]）。
 
 use super::*;
 use crate::packed::Packed;
 use crate::session::resident::{Live, Resident, Saved, SavedKind};
-use zumen_acad::{AcadLive, LiveFormat};
+use zumen_acad::{AcadLive, LiveFormat, SourceLayout};
 use zumen_drawing::Changes;
 use zumen_jww::JwwLive;
 use zumen_sxf::SxfLive;
@@ -243,7 +246,7 @@ impl Session {
             _ => None,
         };
         let result = match &mut live {
-            Live::Acad(engine) => on_acad(engine, objects, drawing, &changes, cx),
+            Live::Acad(engine) => on_acad(engine, objects, drawing, &changes, request.save, cx),
             Live::Jww(engine) => on_jww(engine, &changes, cx),
             Live::Sxf(engine) => on_sxf(engine, file.sxf_archive(), &changes, cx),
             Live::Absent | Live::Refused => {
@@ -334,12 +337,16 @@ fn dwg_object_diagnostics(engine: &AcadLive, cx: &mut Cx<'_>) -> Result<Diagnost
     }
 }
 
-/// DXF・DWG を [`AcadLive`] で当てる。`objects` は、DWG のオブジェクトの表を作ったときの診断（[`dwg_objects`]）
+/// DXF・DWG を [`AcadLive`] で当てる。`objects` は、DWG のオブジェクトの表を作ったときの診断（[`dwg_objects`]）。
+///
+/// DWG で `save` が compact なら後ろに足す保存で書き、保存できたら、出所と診断の場所をその保存のバイト位置に
+/// 合わせる。続く読み取りと次の `apply` の診断は、返した blob のバイト位置を使う
 fn on_acad(
     engine: &mut AcadLive,
     objects: Option<Diagnostics>,
     drawing: &Drawing2D,
     changes: &Changes,
+    save: Option<messages::ApplySave>,
     cx: &mut Cx<'_>,
 ) -> Result<Done, Fault> {
     // 文書エンジンは、読み直して参照の経路で当てたときだけ、オブジェクトの表と同じ診断を返す。そこで、文書エンジンの
@@ -357,7 +364,14 @@ fn on_acad(
     moved(cx, &reported);
     // 文書エンジンは、断ったときと止まったときに状態を変えない
     let applied = applied.map_err(|error| Fault::refused(cx, error))?;
-    finish(engine, applied, dwg, drawing, changes, cx).map_err(|Failed| Fault::Lost)
+    let layout = match save {
+        Some(messages::ApplySave::Compact) if dwg => SourceLayout::Compact,
+        _ => SourceLayout::Full,
+    };
+    let done =
+        finish(engine, applied, dwg, layout, drawing, changes, cx).map_err(|Failed| Fault::Lost)?;
+    engine.set_source_layout(layout);
+    Ok(done)
 }
 
 /// JWW を [`JwwLive`] で当てる。保存・ハッシュは、今までの経路の書き出し・ハッシュと同じ順にする
@@ -415,11 +429,16 @@ fn finish(
     engine: &AcadLive,
     applied: Vec<Applied>,
     dwg: bool,
+    layout: SourceLayout,
     drawing: &Drawing2D,
     changes: &Changes,
     cx: &mut Cx<'_>,
 ) -> Result<Done, Failed> {
-    let bytes = engine.save(cx).map_err(|error| engine_failed(cx, error))?;
+    let saved = match layout {
+        SourceLayout::Full => engine.save(cx),
+        SourceLayout::Compact => engine.save_compact(cx),
+    };
+    let bytes = saved.map_err(|error| engine_failed(cx, error))?;
     let hash = Hash::document_checked(&bytes, cx).map_err(|stop| stopped(cx, stop))?;
     let mut lifted = None;
     let mut ids_shifted = false;

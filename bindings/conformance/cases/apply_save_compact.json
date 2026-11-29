@@ -1,0 +1,407 @@
+{
+  "description": "apply の save で、末尾に書き足す保存（compact）を選ぶ。R2000 と R2018 の DWG で、足す・除く・全体を書き直す保存を挟んだあとの ID・ハッシュと、続く読み取りの出所のバイトの位置を、どの形態でも同じバイト列で返すことを確かめる。DXF は compact を選んでも、full と同じバイト列になる。",
+  "steps": [
+    {
+      "push": {
+        "file": "samples/dwg/zumen-layout-r2000.dwg",
+        "name": "compact-r2000.dwg"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "compact-r2000.dwg"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "apply",
+        "save": "compact",
+        "edits": [
+          {
+            "kind": "add",
+            "place": "space/0",
+            "geometry": {
+              "shape": "line",
+              "start": [
+                0,
+                1
+              ],
+              "end": [
+                10,
+                1
+              ]
+            }
+          }
+        ],
+        "doc": "compact-r2000.dwg"
+      },
+      "expect": {
+        "/result/applied/0/id": "space/0/h397",
+        "/result/applied/0/hash": "v2:f101f2217877509d8d81491f92d5b744"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "fields": [
+          "kind",
+          "hash",
+          "source"
+        ],
+        "place": "space/0",
+        "offset": 0,
+        "limit": 6,
+        "doc": "compact-r2000.dwg"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing",
+        "doc": "compact-r2000.dwg"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "apply",
+        "save": "compact",
+        "edits": [
+          {
+            "kind": "remove",
+            "id": "space/0/h397",
+            "hash": "v2:f101f2217877509d8d81491f92d5b744"
+          }
+        ],
+        "doc": "compact-r2000.dwg"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "fields": [
+          "kind",
+          "hash",
+          "source"
+        ],
+        "place": "space/0",
+        "offset": 0,
+        "limit": 6,
+        "doc": "compact-r2000.dwg"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing",
+        "doc": "compact-r2000.dwg"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "apply",
+        "save": "full",
+        "edits": [
+          {
+            "kind": "add",
+            "place": "space/0",
+            "geometry": {
+              "shape": "line",
+              "start": [
+                0,
+                2
+              ],
+              "end": [
+                10,
+                2
+              ]
+            }
+          }
+        ],
+        "doc": "compact-r2000.dwg"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "fields": [
+          "kind",
+          "hash",
+          "source"
+        ],
+        "place": "space/0",
+        "offset": 0,
+        "limit": 6,
+        "doc": "compact-r2000.dwg"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing",
+        "doc": "compact-r2000.dwg"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "apply",
+        "save": "compact",
+        "edits": [
+          {
+            "kind": "add",
+            "place": "space/0",
+            "geometry": {
+              "shape": "line",
+              "start": [
+                0,
+                1
+              ],
+              "end": [
+                10,
+                1
+              ]
+            }
+          }
+        ],
+        "doc": "compact-r2000.dwg"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "fields": [
+          "kind",
+          "hash",
+          "source"
+        ],
+        "place": "space/0",
+        "offset": 0,
+        "limit": 6,
+        "doc": "compact-r2000.dwg"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing",
+        "doc": "compact-r2000.dwg"
+      }
+    },
+    {
+      "push": {
+        "file": "samples/dwg/zumen-arcdim-r2018.dwg",
+        "name": "compact-r2018.dwg"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "compact-r2018.dwg"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "apply",
+        "save": "compact",
+        "edits": [
+          {
+            "kind": "add",
+            "place": "space/0",
+            "geometry": {
+              "shape": "line",
+              "start": [
+                0,
+                1
+              ],
+              "end": [
+                10,
+                1
+              ]
+            }
+          }
+        ],
+        "doc": "compact-r2018.dwg"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "fields": [
+          "kind",
+          "hash",
+          "source"
+        ],
+        "place": "space/0",
+        "offset": 0,
+        "limit": 6,
+        "doc": "compact-r2018.dwg"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing",
+        "doc": "compact-r2018.dwg"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "apply",
+        "save": "compact",
+        "edits": [
+          {
+            "kind": "add",
+            "place": "space/0",
+            "geometry": {
+              "shape": "line",
+              "start": [
+                0,
+                2
+              ],
+              "end": [
+                10,
+                2
+              ]
+            }
+          }
+        ],
+        "doc": "compact-r2018.dwg"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "fields": [
+          "kind",
+          "hash",
+          "source"
+        ],
+        "place": "space/0",
+        "offset": 0,
+        "limit": 6,
+        "doc": "compact-r2018.dwg"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing",
+        "doc": "compact-r2018.dwg"
+      }
+    },
+    {
+      "push": {
+        "file": "samples/dxf/text_alignments.dxf",
+        "name": "compact.dxf"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "compact.dxf"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "apply",
+        "save": "compact",
+        "edits": [
+          {
+            "kind": "add",
+            "place": "space/0",
+            "geometry": {
+              "shape": "line",
+              "start": [
+                0,
+                1
+              ],
+              "end": [
+                10,
+                1
+              ]
+            }
+          }
+        ],
+        "doc": "compact.dxf"
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "push": {
+        "file": "samples/dxf/text_alignments.dxf",
+        "name": "full.dxf"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "full.dxf"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "apply",
+        "save": "full",
+        "edits": [
+          {
+            "kind": "add",
+            "place": "space/0",
+            "geometry": {
+              "shape": "line",
+              "start": [
+                0,
+                1
+              ],
+              "end": [
+                10,
+                1
+              ]
+            }
+          }
+        ],
+        "doc": "full.dxf"
+      }
+    },
+    {
+      "take": 0
+    }
+  ]
+}

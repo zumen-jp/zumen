@@ -1970,7 +1970,15 @@ export interface ApplyRequest extends RequestCommon {
   hash?: string;
   /** 変更。並べた順に当てる */
   edits: Edit[];
+  /** 書き戻すときの保存の仕方。省略時は full。マイナーバージョン 127 から */
+  save?: ApplySave;
 }
+
+/** apply の書き戻しの保存の仕方。full は全体を書く保存で、今までと同じバイト列を返す。compact は、DWG（R2007 を除く）を文書エンジンで当てるときだけ、後ろに足す保存で書く。変更・追加したオブジェクトを後ろに足し、変えないページは圧縮し直さないので、大きな図面で短い。blob と文書のハッシュは full と違うことがあり、読み直した図面モデル・ID・要素のハッシュ・診断は、出所と診断の場所のバイト範囲を除いて full と同じ。そのバイト範囲は、続く読み取りも含めて、返した blob のもの。ほかの形式と、文書エンジンで当てない DWG は full と同じ */
+export type ApplySave =
+  | "full"
+  | "compact"
+  | (string & {});
 
 /** 当てた変更の結果。書き戻したファイルは blobs の file で返す */
 export interface ApplyResult {
