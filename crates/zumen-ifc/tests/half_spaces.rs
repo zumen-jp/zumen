@@ -354,7 +354,7 @@ fn charges_all_budgets_and_restores_depth_after_limits_and_cancellation() {
         for id in ids {
             let node = leaf(&shape, id);
             let (_, _, full) = with(Limits::default(), |cx| file.half_space(node, cx));
-            for kind in Kind::ALL {
+            for &kind in Kind::ALL {
                 let cap = if kind == Kind::Depth {
                     depth(id)
                 } else {
@@ -660,9 +660,12 @@ fn exports_raw_values_diagnostics_and_budget_contracts() {
                 json_item(&mut out, &value);
                 contract += &format!(
                     "{name}:{id}:ok:{value:?}:{diag:?}:{:?}\n",
-                    Kind::ALL.map(|k| budget.used(k))
+                    Kind::ALL
+                        .iter()
+                        .map(|&k| budget.used(k))
+                        .collect::<Vec<_>>()
                 );
-                for kind in Kind::ALL {
+                for &kind in Kind::ALL {
                     let used = if kind == Kind::Depth {
                         if id > 100 { 3 } else { depth(id) }
                     } else {
@@ -676,7 +679,7 @@ fn exports_raw_values_diagnostics_and_budget_contracts() {
                         contract += &format!(
                             "{name}:{id}:{kind:?}:{cap}:{:?}:{d:?}:{:?}\n",
                             r.err(),
-                            Kind::ALL.map(|k| b.used(k))
+                            Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>()
                         );
                     }
                 }
@@ -720,7 +723,7 @@ fn exports_raw_values_diagnostics_and_budget_contracts() {
             contract += &format!(
                 "{version}:{to}:{:?}:{d:?}:{:?}\n",
                 r.err(),
-                Kind::ALL.map(|k| b.used(k))
+                Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>()
             );
         }
     }

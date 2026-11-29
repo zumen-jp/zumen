@@ -195,6 +195,7 @@ fn counts<P>(elements: &[Element<P>], cx: &mut Cx<'_>) -> Result<ElementCounts, 
             Shape::Symbol(_) => &mut counts.symbols,
             Shape::Hatch(_) => &mut counts.hatches,
             Shape::Point(_) => &mut counts.points,
+            _ => continue,
         };
         *count += 1;
     }

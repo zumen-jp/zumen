@@ -15,6 +15,7 @@ pub struct IndexedPolygon {
 }
 
 /// 添字で定義した面の種類。三角形と多角形の元の構造を区別する
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum IndexedFaces {
     /// 3 個の添字で定義した三角形

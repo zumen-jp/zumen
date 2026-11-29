@@ -124,6 +124,7 @@ pub struct ColorCode {
 }
 
 /// 色の符号の系統
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColorSystem {
     /// AutoCAD の色の番号（ACI、DXF の 62）。1〜255
@@ -221,6 +222,7 @@ pub enum PatternBasis {
 }
 
 /// 線幅
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum LineWeight {
     /// 用紙の上の幅

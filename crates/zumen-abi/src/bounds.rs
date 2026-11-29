@@ -111,6 +111,7 @@ pub(crate) fn bbox<P: Planar>(shape: &Shape<P>) -> Option<Extent> {
                 } => {
                     b.points([*origin, *feature, *leader_end]);
                 }
+                _ => {}
             }
             if let Some(position) = dimension.text.position {
                 b.point(position);
@@ -129,6 +130,7 @@ pub(crate) fn bbox<P: Planar>(shape: &Shape<P>) -> Option<Extent> {
                 b.add(rx + tx - ox, ry + ty - oy);
             }
             UnderlayFrame::Scaled { origin, .. } => b.point(*origin),
+            _ => {}
         },
         Shape::Symbol(symbol) => b.symbol(symbol),
         // 範囲は位置だけで決める（決定 0160）
@@ -138,9 +140,11 @@ pub(crate) fn bbox<P: Planar>(shape: &Shape<P>) -> Option<Extent> {
                 match &hatch_loop.boundary {
                     Boundary::Polyline { vertices, closed } => b.vertices(vertices, *closed),
                     Boundary::Edges(edges) => edges.iter().for_each(|edge| b.edge(edge)),
+                    _ => {}
                 }
             }
         }
+        _ => {}
     }
     b.0
 }
@@ -271,6 +275,7 @@ impl Bounds {
                 }
                 self.clothoid(origin.xy(), a, *angle, *counterclockwise, [s0, s1]);
             }
+            _ => {}
         }
     }
 
@@ -377,6 +382,7 @@ impl Bounds {
             CalloutContent::Text(text) => self.point(text.point),
             CalloutContent::Symbol { symbol, .. } => self.symbol(symbol),
             CalloutContent::None => {}
+            _ => {}
         }
     }
 

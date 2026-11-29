@@ -21,6 +21,7 @@ pub struct Element<P> {
 }
 
 /// 要素の形と意味
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Shape<P> {
     /// 線分
@@ -89,6 +90,7 @@ pub struct Polyline<P> {
 }
 
 /// 辺と曲線。角度は度で、反時計回り
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Edge<P> {
     /// 線分

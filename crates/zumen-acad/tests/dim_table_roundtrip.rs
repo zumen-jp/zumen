@@ -229,6 +229,7 @@ fn cell_texts(table: &Table<ModelPoint>) -> Vec<Option<&str>> {
             CellContent::Empty => None,
             CellContent::Text { content, .. } => Some(content.as_str()),
             CellContent::Symbol(_) => Some("<sym>"),
+            _ => Some("<other>"),
         })
         .collect()
 }

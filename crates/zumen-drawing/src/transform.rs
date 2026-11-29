@@ -21,8 +21,17 @@ use crate::{
     Text, Vertex,
 };
 
+mod sealed {
+    use crate::{ModelPoint, PaperPoint};
+
+    pub trait Sealed {}
+
+    impl Sealed for ModelPoint {}
+    impl Sealed for PaperPoint {}
+}
+
 /// 変換で写せる点
-pub trait Point: Copy {
+pub trait Point: Copy + sealed::Sealed {
     /// 座標
     fn xy(self) -> [f64; 2];
     /// 同じ空間（用紙）の、座標が `xy` の点

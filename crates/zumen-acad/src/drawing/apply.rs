@@ -915,6 +915,10 @@ impl<'e> Plan<'e> {
                 set_point_style(current, self, style, cx);
                 Ok(())
             }
+            _ => {
+                self.reject(unsupported(change.name(), "unknown", current.target), cx);
+                Ok(())
+            }
         }
     }
 
@@ -989,6 +993,13 @@ fn set_point_style(current: &Current<'_>, plan: &mut Plan<'_>, style: &PointStyl
         PointMark::Plus => 2,
         PointMark::Cross => 3,
         PointMark::Tick => 4,
+        _ => {
+            plan.reject(
+                unsupported("point_style", "point_style", current.target),
+                cx,
+            );
+            return;
+        }
     };
     let mode = mark | if style.circle { 32 } else { 0 } | if style.square { 64 } else { 0 };
     let mode = vec![Value {
@@ -1606,6 +1617,7 @@ fn change_element<'e>(
             | Edit::SetPointStyle { .. },
             _,
         ) => None,
+        _ => None,
     };
     if planned.is_none() {
         plan.reject(
@@ -1780,6 +1792,7 @@ fn results(
                     .flatten()
                     .map(|handle| format!("text-style/h{handle:X}")),
             ),
+            _ => ResultTarget::Removed,
         })
         .collect()
 }

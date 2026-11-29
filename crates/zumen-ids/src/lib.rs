@@ -2,6 +2,12 @@
 //!
 //! IDS はプロファイルに写さず、照合の入力としてそのまま読む。facet は建物モデルのコンポーネントで確かめ、コンポーネントにない IFC の属性は、
 //! 呼び手が渡す [`Lookup`] で引く（`zumen-ifc` が EXPRESS で引く）。この crate は IFC を知らない。
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は `zumen`・`zumen-cli` の内部実装の依存として公開している。
+//! 直接依存する Rust API は安定化の対象外であり、マイナーバージョン間で互換性なく変更することがある。
+//! Rust からは `zumen`（プラグインは `zumen-sdk`・`zumen-abi`）を使う。
 
 mod check;
 mod pattern;

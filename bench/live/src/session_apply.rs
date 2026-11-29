@@ -32,7 +32,7 @@ const BUDGET: &str = r#""budget":{"input_bytes":"unlimited","decoded_bytes":"unl
 
 fn limits() -> Limits {
     let mut limits = Limits::default();
-    for kind in Kind::ALL {
+    for &kind in Kind::ALL {
         if kind != Kind::Depth {
             limits = limits.with(kind, Limit::Unlimited);
         }

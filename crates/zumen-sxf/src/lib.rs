@@ -5,6 +5,12 @@
 //! 交換構造の読み取りは `zumen-step` が行い、SFC のフィーチャのコメントのマーカーと診断を [`Dialect`] で渡す（決定 0207）。
 //! 値は元のバイト列の範囲で持ち、文字列のエスケープと文字コードは戻さない。戻すのは図面モデルへの変換で行う。
 //! SFC と P21 は図面モデル（L2）に変換できる（決定 0121・0132）。
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は `zumen`・`zumen-cli` の内部実装の依存として公開している。
+//! 直接依存する Rust API は安定化の対象外であり、マイナーバージョン間で互換性なく変更することがある。
+//! Rust からは `zumen`（プラグインは `zumen-sdk`・`zumen-abi`）を使う。
 
 #[cfg(feature = "drawing")]
 mod drawing;
@@ -137,13 +143,13 @@ impl FileModel for SxfFile {
 
     fn record(&self, index: usize) -> Option<RecordInfo<'_>> {
         let record = self.records.get(index)?;
-        Some(RecordInfo {
-            kind: self.kind(record),
-            bytes: Some(ByteRange {
+        Some(RecordInfo::new(
+            self.kind(record),
+            Some(ByteRange {
                 start: record.span().start as u64,
                 end: record.span().end as u64,
             }),
-        })
+        ))
     }
 }
 

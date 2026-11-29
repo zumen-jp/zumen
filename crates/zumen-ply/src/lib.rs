@@ -3,6 +3,12 @@
 //! L1 は、ヘッダーの要素と性質の表と、要素ごとの値の列で持つ。ASCII・リトルエンディアン・ビッグエンディアンの本体を
 //! 読む。点群の領域モデルには、`vertex` の要素だけを移す。持ち主の決めた仕様はないので、広く使われる書き方
 //! （`docs/formats/ply.md`）に従う。
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は `zumen`・`zumen-cli` の内部実装の依存として公開している。
+//! 直接依存する Rust API は安定化の対象外であり、マイナーバージョン間で互換性なく変更することがある。
+//! Rust からは `zumen`（プラグインは `zumen-sdk`・`zumen-abi`）を使う。
 
 use zumen_base::{Diagnostic, Kind, Ref, codes};
 use zumen_pointcloud::{Octree, PointCloud, Points};
@@ -115,13 +121,13 @@ impl FileModel for PlyFile {
 
     fn record(&self, index: usize) -> Option<RecordInfo<'_>> {
         let element = self.elements.get(index)?;
-        Some(RecordInfo {
-            kind: element.name.as_bytes(),
-            bytes: Some(zumen_base::ByteRange {
+        Some(RecordInfo::new(
+            element.name.as_bytes(),
+            Some(zumen_base::ByteRange {
                 start: element.span.0,
                 end: element.span.1,
             }),
-        })
+        ))
     }
 }
 

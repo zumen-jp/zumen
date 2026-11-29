@@ -198,13 +198,14 @@ pub(crate) fn lift_drawing(file: &TiffFile, cx: &mut Cx) -> Result<Drawing2D, Er
         });
     }
 
-    let mut drawing = Drawing2D {
-        spaces,
-        layers: vec![
+    let mut drawing = {
+        let mut drawing_out = Drawing2D::new();
+        drawing_out.spaces = spaces;
+        drawing_out.layers = vec![
             make_layer(LAYER_IMAGE, "画像"),
             make_layer(LAYER_BOUNDS, "境界"),
-        ],
-        ..Drawing2D::default()
+        ];
+        drawing_out
     };
     drawing
         .settle_extensions(drafts, cx)

@@ -260,7 +260,7 @@ fn snapshot(outcome: &Outcome) -> String {
             }
         }
     }
-    for kind in Kind::ALL {
+    for &kind in Kind::ALL {
         out.push_str(&format!(
             "budget {} {}\n",
             kind.name(),
@@ -383,7 +383,7 @@ pub fn verify_contracts() -> Result<String, String> {
                 "case {} {stage:?}\n{baseline_snapshot}",
                 case.name
             ));
-            for kind in Kind::ALL {
+            for &kind in Kind::ALL {
                 // Depth の used は終わりの深さなので、成功する最小の上限を探す。
                 let boundary = if kind == Kind::Depth {
                     minimum_depth(&case.src, stage)?
@@ -422,7 +422,7 @@ pub fn verify_contracts() -> Result<String, String> {
             for signal in [Stop::Cancelled, Stop::TimedOut] {
                 let stopped = run(&case.src, stage, Limits::default(), Some(signal));
                 assert_eq!(stopped.result, Err(Error::Stopped(signal)));
-                for kind in Kind::ALL {
+                for &kind in Kind::ALL {
                     assert_eq!(stopped.budget.used(kind), 0);
                 }
                 out.push_str(&format!("signal {signal:?}\n{}", snapshot(&stopped)));

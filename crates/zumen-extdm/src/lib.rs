@@ -4,6 +4,12 @@
 //! L1 は 84 バイトの固定長のレコード（第 96 条）の列で、行ごとに元のバイトの範囲を持つ。ヘッダーのレコード
 //! （インデックス・図郭・グループヘッダー・要素・グリッドヘッダー・不整三角網ヘッダー）が持つ数から、後に続く実データの
 //! レコードを分ける（`docs/formats/extdm.md`）。
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は `zumen`・`zumen-cli` の内部実装の依存として公開している。
+//! 直接依存する Rust API は安定化の対象外であり、マイナーバージョン間で互換性なく変更することがある。
+//! Rust からは `zumen`（プラグインは `zumen-sdk`・`zumen-abi`）を使う。
 
 mod lift;
 mod record;
@@ -64,13 +70,13 @@ impl FileModel for ExtDmFile {
 
     fn record(&self, index: usize) -> Option<RecordInfo<'_>> {
         let line = self.records.get(index)?;
-        Some(RecordInfo {
-            kind: line.kind.unwrap_or(b""),
-            bytes: Some(ByteRange {
+        Some(RecordInfo::new(
+            line.kind.unwrap_or(b""),
+            Some(ByteRange {
                 start: line.range.start as u64,
                 end: line.range.end as u64,
             }),
-        })
+        ))
     }
 }
 

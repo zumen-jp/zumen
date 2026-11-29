@@ -717,7 +717,14 @@ mod tests {
                 &mut out,
                 &mut Cx::new(&mut budget, &mut diagnostics, &cancel),
             );
-            (result, out, Kind::ALL.map(|kind| budget.used(kind)))
+            (
+                result,
+                out,
+                Kind::ALL
+                    .iter()
+                    .map(|&kind| budget.used(kind))
+                    .collect::<Vec<_>>(),
+            )
         };
         let normal = run(Limits::default());
         assert!(normal.0.is_ok());

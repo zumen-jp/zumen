@@ -250,34 +250,33 @@ fn view_fixture() -> Drawing2D {
         source: Ref::at_record(102).with_key(Key::Handle(0xA2)),
     };
 
-    Drawing2D {
-        layers,
-        spaces: vec![ModelSpace {
-            id: SpaceId(0),
-            unit: Unit::Millimeter,
-            axes: Axes::EastNorth,
-            order: (0..elements.len()).collect(),
-            elements,
+    let mut drawing = Drawing2D::new();
+    drawing.layers = layers;
+    drawing.spaces = vec![ModelSpace {
+        id: SpaceId(0),
+        unit: Unit::Millimeter,
+        axes: Axes::EastNorth,
+        order: (0..elements.len()).collect(),
+        elements,
+    }];
+    drawing.sheets = vec![Sheet {
+        id: SheetId(0),
+        name: Some("Layout1".into()),
+        size: None,
+        elements: vec![Element {
+            source: Ref::at_record(200).with_key(Key::Handle(0xF1)),
+            layer: LayerId(1),
+            style: Style::BLOCK,
+            shape: Shape::Line {
+                start: paper(0.0, 0.0),
+                end: paper(5.0, 5.0),
+            },
         }],
-        sheets: vec![Sheet {
-            id: SheetId(0),
-            name: Some("Layout1".into()),
-            size: None,
-            elements: vec![Element {
-                source: Ref::at_record(200).with_key(Key::Handle(0xF1)),
-                layer: LayerId(1),
-                style: Style::BLOCK,
-                shape: Shape::Line {
-                    start: paper(0.0, 0.0),
-                    end: paper(5.0, 5.0),
-                },
-            }],
-            views: vec![view0, view1, view2],
-            order: vec![SheetItem::Element(0), SheetItem::View(0)],
-            source: Ref::at_record(90).with_key(Key::Handle(0x51)),
-        }],
-        ..Drawing2D::default()
-    }
+        views: vec![view0, view1, view2],
+        order: vec![SheetItem::Element(0), SheetItem::View(0)],
+        source: Ref::at_record(90).with_key(Key::Handle(0x51)),
+    }];
+    drawing
 }
 
 #[test]
@@ -863,15 +862,16 @@ fn entities_geometry_covers_all_14_drawing2d_shapes_and_extended_variants() {
         }),
     };
 
-    let drawing = Drawing2D {
-        spaces: vec![ModelSpace {
+    let drawing = {
+        let mut drawing_out = Drawing2D::new();
+        drawing_out.spaces = vec![ModelSpace {
             id: SpaceId(0),
             unit: Unit::Millimeter,
             axes: Axes::EastNorth,
             order: (0..elements.len()).collect(),
             elements,
-        }],
-        sheets: vec![Sheet {
+        }];
+        drawing_out.sheets = vec![Sheet {
             id: SheetId(0),
             name: Some("P1".into()),
             size: Some([PaperLength(297.0), PaperLength(210.0)]),
@@ -879,8 +879,8 @@ fn entities_geometry_covers_all_14_drawing2d_shapes_and_extended_variants() {
             views: Vec::new(),
             order: vec![SheetItem::Element(0)],
             source: Ref::default(),
-        }],
-        ..Drawing2D::default()
+        }];
+        drawing_out
     };
 
     let mut session = open_drawing(&drawing);

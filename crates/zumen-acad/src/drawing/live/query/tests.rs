@@ -144,11 +144,7 @@ fn row_targets_follow_keyless_id_shifts_and_history() {
     }
 }
 
-type Probe = (
-    Result<Option<Seen>, Error>,
-    Vec<Diagnostic>,
-    [u64; Kind::ALL.len()],
-);
+type Probe = (Result<Option<Seen>, Error>, Vec<Diagnostic>, Vec<u64>);
 
 fn probe(
     live: &AcadLive,
@@ -166,7 +162,10 @@ fn probe(
     (
         result,
         diagnostics.into_vec(),
-        Kind::ALL.map(|kind| budget.used(kind)),
+        Kind::ALL
+            .iter()
+            .map(|&kind| budget.used(kind))
+            .collect::<Vec<_>>(),
     )
 }
 
@@ -368,12 +367,7 @@ fn row_targets_after_dwg_add_use_no_input_budget() {
     );
 }
 
-type SelectionProbe = (
-    Result<(), Error>,
-    Vec<RowId>,
-    Vec<Diagnostic>,
-    [u64; Kind::ALL.len()],
-);
+type SelectionProbe = (Result<(), Error>, Vec<RowId>, Vec<Diagnostic>, Vec<u64>);
 
 fn select_probe(
     live: &AcadLive,
@@ -397,7 +391,10 @@ fn select_probe(
         result,
         rows,
         diagnostics.into_vec(),
-        Kind::ALL.map(|kind| budget.used(kind)),
+        Kind::ALL
+            .iter()
+            .map(|&kind| budget.used(kind))
+            .collect::<Vec<_>>(),
     )
 }
 

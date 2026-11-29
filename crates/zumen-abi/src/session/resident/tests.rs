@@ -71,7 +71,7 @@ fn outcome<'d>(
 }
 
 /// 止まる所の前後を含む上限の組。単位ごとに、変換が使う量の前後と途中を試す
-fn limit_sets(spent: &[u64; Kind::ALL.len()]) -> Vec<Limits> {
+fn limit_sets(spent: &[u64]) -> Vec<Limits> {
     let mut sets = vec![Limits::default()];
     for (kind, &spent) in Kind::ALL.iter().zip(spent) {
         let values: Vec<u64> = if *kind == Kind::Depth {
@@ -99,7 +99,10 @@ fn resident_lift_matches_converting_again_at_every_stop_point() {
         let first = outcome(&Limits::default(), 16, &cancel, |cx| file.lift(cx));
         assert!(first.0.is_ok(), "{name}");
         assert!(file.lifted.get().is_some(), "{name}");
-        let spent = Kind::ALL.map(|kind| first.1.used(kind));
+        let spent = Kind::ALL
+            .iter()
+            .map(|&kind| first.1.used(kind))
+            .collect::<Vec<_>>();
         for limits in limit_sets(&spent) {
             for max_places in [0, 1, 16] {
                 let expected = outcome(&limits, max_places, &cancel, |cx| {

@@ -305,9 +305,11 @@ pub(crate) fn geometry_of<P: Spot>(shape: &Shape<P>) -> Option<Geometry> {
                     code: key.code.clone(),
                     scale: *scale,
                 }),
+                _ => None,
             },
             construction: dot.construction.then_some(true),
         }),
+        _ => return None,
     })
 }
 
@@ -438,6 +440,7 @@ pub(super) fn hatch_edge_of<P: Spot>(edge: &Edge<P>) -> Option<HatchEdge> {
             *start,
             *end,
         )?),
+        _ => return None,
     })
 }
 
@@ -451,6 +454,7 @@ fn underlay_geometry<P: Spot>(underlay: &Underlay<P>) -> Option<UnderlayGeometry
         DrawingUnderlayKind::Pdf => UnderlayKind::Pdf,
         DrawingUnderlayKind::Dwf => UnderlayKind::Dwf,
         DrawingUnderlayKind::Dgn => UnderlayKind::Dgn,
+        _ => return None,
     };
     let frame = match &underlay.frame {
         DrawingUnderlayFrame::Pixels {
@@ -492,6 +496,7 @@ fn underlay_geometry<P: Spot>(underlay: &Underlay<P>) -> Option<UnderlayGeometry
                 rotation: *rotation,
             })
         }
+        _ => return None,
     };
     let clip = match underlay.clip.as_ref() {
         Some(clip) => Some(clip_geometry(clip)?),
@@ -548,6 +553,7 @@ fn callout_geometry<P: Spot>(callout: &Callout<P>) -> Option<CalloutGeometry> {
             CalloutContent::None => None,
             CalloutContent::Text(text) => Some(text.point),
             CalloutContent::Symbol { symbol, .. } => Some(symbol.position),
+            _ => None,
         });
     let length_of = |value: Length| -> Option<f64> {
         match origin {
@@ -568,6 +574,7 @@ fn callout_geometry<P: Spot>(callout: &Callout<P>) -> Option<CalloutGeometry> {
             None,
             Some(symbol.key.name.clone()),
         ),
+        _ => return None,
     };
     Some(CalloutGeometry {
         branches: callout
@@ -651,6 +658,7 @@ fn table_geometry<P: Spot>(table: &Table<P>) -> Option<TableGeometry> {
                     Some(key.name.clone()),
                     (key.namespace != BLOCK).then(|| key.namespace.to_string()),
                 ),
+                _ => return None,
             };
             Some(TableCell {
                 content,
@@ -970,6 +978,7 @@ fn dimension_geometry<P: Spot>(dimension: &Dimension<P>) -> Option<DimensionGeom
                 Axis::Y => DimensionAxis::Y,
             });
         }
+        _ => return None,
     }
     Some(geometry)
 }
@@ -2125,6 +2134,7 @@ pub(crate) fn origin_of<P: Copy>(shape: &Shape<P>) -> Option<P> {
                         _ => None,
                     })
                 }
+                _ => None,
             }),
         Shape::Line { start, .. } => Some(*start),
         Shape::Circle { center, .. }
@@ -2150,16 +2160,17 @@ pub(crate) fn origin_of<P: Copy>(shape: &Shape<P>) -> Option<P> {
         }),
         Shape::Point(dot) => Some(dot.position),
         Shape::Table(table) => Some(table.position),
-        Shape::Dimension(dimension) => Some(match dimension.kind {
+        Shape::Dimension(dimension) => match dimension.kind {
             Kind::Linear { first, .. }
             | Kind::Aligned { first, .. }
-            | Kind::ArcLength { first, .. } => first,
-            Kind::Angular { vertex, .. } => vertex,
-            Kind::AngularLines { first, .. } => first[0],
-            Kind::Radius { center, .. } => center,
-            Kind::Diameter { chord, .. } => chord,
-            Kind::Ordinate { origin, .. } => origin,
-        }),
+            | Kind::ArcLength { first, .. } => Some(first),
+            Kind::Angular { vertex, .. } => Some(vertex),
+            Kind::AngularLines { first, .. } => Some(first[0]),
+            Kind::Radius { center, .. } => Some(center),
+            Kind::Diameter { chord, .. } => Some(chord),
+            Kind::Ordinate { origin, .. } => Some(origin),
+            _ => None,
+        },
         _ => None,
     }
 }

@@ -241,11 +241,11 @@ impl Utf8Builder {
             .checked_add(bytes.len())
             .and_then(|n| i32::try_from(n).ok())
         else {
-            return Err(Stop::Exceeded(Exceeded {
-                kind: Kind::DecodedBytes,
-                limit: i32::MAX as u64,
-                requested: (self.data.len() as u64).saturating_add(bytes.len() as u64),
-            }));
+            return Err(Stop::Exceeded(Exceeded::new(
+                Kind::DecodedBytes,
+                i32::MAX as u64,
+                (self.data.len() as u64).saturating_add(bytes.len() as u64),
+            )));
         };
         self.validity.push(value.is_some(), cx)?;
         self.data.extend_from_slice(bytes);

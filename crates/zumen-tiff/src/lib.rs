@@ -2,6 +2,12 @@
 //! ならびに指定ページの RGBA8 PNG 復号（#877）。
 //!
 //! 読み取りだけを行い、書き出しは行わない。仕様の詳細は `docs/formats/tiff.md` にある。
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は `zumen`・`zumen-cli` の内部実装の依存として公開している。
+//! 直接依存する Rust API は安定化の対象外であり、マイナーバージョン間で互換性なく変更することがある。
+//! Rust からは `zumen`（プラグインは `zumen-sdk`・`zumen-abi`）を使う。
 
 mod decompress;
 mod geotiff;
@@ -111,10 +117,7 @@ impl FileModel for TiffFile {
 
     fn record(&self, index: usize) -> Option<RecordInfo<'_>> {
         let rec = self.records.get(index)?;
-        Some(RecordInfo {
-            kind: rec.kind,
-            bytes: Some(rec.bytes),
-        })
+        Some(RecordInfo::new(rec.kind, Some(rec.bytes)))
     }
 }
 

@@ -287,6 +287,7 @@ pub(crate) fn anchor<P: Copy>(shape: &Shape<P>) -> Option<P> {
             zumen_drawing::DimensionKind::Radius { center, .. } => Some(*center),
             zumen_drawing::DimensionKind::Diameter { chord, .. } => Some(*chord),
             zumen_drawing::DimensionKind::Ordinate { origin, .. } => Some(*origin),
+            _ => None,
         },
         Shape::Table(table) => Some(table.position),
         _ => None,

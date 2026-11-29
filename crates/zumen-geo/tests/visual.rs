@@ -528,6 +528,7 @@ pub fn snapshot() -> Vec<u8> {
                             |error| match error {
                                 zumen_scene3d::Error::Stopped(stop) => Failure::Stopped(stop),
                                 zumen_scene3d::Error::Invalid(reason) => Failure::Invalid(reason),
+                                _ => Failure::Invalid("unknown"),
                             },
                         )?);
                         Ok(bytes)
@@ -541,7 +542,7 @@ pub fn snapshot() -> Vec<u8> {
             let baseline = baseline.unwrap();
             out.extend(format!("{three} {} {diag:?}\n", baseline.len()).bytes());
             out.extend(&baseline);
-            for kind in Kind::ALL {
+            for &kind in Kind::ALL {
                 let used = budget.used(kind);
                 out.extend(format!("\n{kind:?}:{used}\n").bytes());
                 if kind == Kind::Depth {

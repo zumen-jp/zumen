@@ -174,6 +174,7 @@ impl fmt::Display for Hash {
 }
 
 /// 決まった並びのバイト列を受ける所
+#[doc(hidden)]
 pub struct Canon<'a> {
     hasher: blake3::Hasher,
     /// まだ `hasher` に渡していないバイト列。値ごとの数バイトを 1 つずつ渡すと遅いので、貯めてから渡す。
@@ -254,12 +255,18 @@ impl<'a> Canon<'a> {
     }
 }
 
+mod sealed {
+    pub trait Sealed {}
+}
+
 /// 決まった並びのバイト列にできる値
-pub trait Encode {
+#[doc(hidden)]
+pub trait Encode: sealed::Sealed {
     /// 値のバイト列を書き足す
     fn encode(&self, out: &mut Canon<'_>);
 }
 
+impl sealed::Sealed for bool {}
 impl Encode for bool {
     fn encode(&self, out: &mut Canon<'_>) {
         out.tag(u8::from(*self));
@@ -268,6 +275,7 @@ impl Encode for bool {
 
 macro_rules! integers {
     ($($ty:ty),*) => {$(
+        impl sealed::Sealed for $ty {}
         impl Encode for $ty {
             fn encode(&self, out: &mut Canon<'_>) {
                 out.bytes(&self.to_le_bytes());
@@ -278,12 +286,14 @@ macro_rules! integers {
 
 integers!(u8, u16, u32, u64, i64);
 
+impl sealed::Sealed for usize {}
 impl Encode for usize {
     fn encode(&self, out: &mut Canon<'_>) {
         (*self as u64).encode(out);
     }
 }
 
+impl sealed::Sealed for f64 {}
 impl Encode for f64 {
     fn encode(&self, out: &mut Canon<'_>) {
         let bits = if self.is_nan() {
@@ -297,6 +307,7 @@ impl Encode for f64 {
     }
 }
 
+impl sealed::Sealed for [u8] {}
 impl Encode for [u8] {
     fn encode(&self, out: &mut Canon<'_>) {
         self.len().encode(out);
@@ -304,24 +315,28 @@ impl Encode for [u8] {
     }
 }
 
+impl sealed::Sealed for str {}
 impl Encode for str {
     fn encode(&self, out: &mut Canon<'_>) {
         self.as_bytes().encode(out);
     }
 }
 
+impl sealed::Sealed for String {}
 impl Encode for String {
     fn encode(&self, out: &mut Canon<'_>) {
         self.as_str().encode(out);
     }
 }
 
+impl sealed::Sealed for &str {}
 impl Encode for &str {
     fn encode(&self, out: &mut Canon<'_>) {
         (*self).encode(out);
     }
 }
 
+impl<T: Encode> sealed::Sealed for Vec<T> {}
 impl<T: Encode> Encode for Vec<T> {
     fn encode(&self, out: &mut Canon<'_>) {
         self.len().encode(out);
@@ -334,6 +349,7 @@ impl<T: Encode> Encode for Vec<T> {
     }
 }
 
+impl<T: Encode, const N: usize> sealed::Sealed for [T; N] {}
 impl<T: Encode, const N: usize> Encode for [T; N] {
     fn encode(&self, out: &mut Canon<'_>) {
         for item in self {
@@ -345,6 +361,7 @@ impl<T: Encode, const N: usize> Encode for [T; N] {
     }
 }
 
+impl<T: Encode> sealed::Sealed for Option<T> {}
 impl<T: Encode> Encode for Option<T> {
     fn encode(&self, out: &mut Canon<'_>) {
         match self {
@@ -357,12 +374,14 @@ impl<T: Encode> Encode for Option<T> {
     }
 }
 
+impl<T: Encode + ?Sized> sealed::Sealed for Box<T> {}
 impl<T: Encode + ?Sized> Encode for Box<T> {
     fn encode(&self, out: &mut Canon<'_>) {
         (**self).encode(out);
     }
 }
 
+impl<A: Encode, B: Encode> sealed::Sealed for (A, B) {}
 impl<A: Encode, B: Encode> Encode for (A, B) {
     fn encode(&self, out: &mut Canon<'_>) {
         self.0.encode(out);
@@ -371,6 +390,7 @@ impl<A: Encode, B: Encode> Encode for (A, B) {
 }
 
 /// 出所は、形式が持つキーだけを入れる。位置は、前のレコードが増えると変わる
+impl sealed::Sealed for Ref {}
 impl Encode for Ref {
     fn encode(&self, out: &mut Canon<'_>) {
         match self.key() {
@@ -383,6 +403,7 @@ impl Encode for Ref {
                 out.tag(2);
                 number.encode(out);
             }
+            Some(_) => out.tag(u8::MAX),
         }
     }
 }
@@ -390,6 +411,7 @@ impl Encode for Ref {
 /// フィールドを分解して並べる。フィールドが増えると、ここで型が合わなくなる
 macro_rules! records {
     ($($ty:ident $(<$p:ident>)? { $($field:ident),* $(,)? })*) => {$(
+        impl$(<$p: Encode>)? sealed::Sealed for $ty$(<$p>)? {}
         impl$(<$p: Encode>)? Encode for $ty$(<$p>)? {
             fn encode(&self, out: &mut Canon<'_>) {
                 let $ty { $($field),* } = self;
@@ -402,6 +424,7 @@ macro_rules! records {
 /// 中身のない列挙は、宣言の順の番号を並べる
 macro_rules! units {
     ($($ty:ident { $($variant:ident),* $(,)? })*) => {$(
+        impl sealed::Sealed for $ty {}
         impl Encode for $ty {
             fn encode(&self, out: &mut Canon<'_>) {
                 let tags = [$($ty::$variant),*];
@@ -418,6 +441,7 @@ macro_rules! units {
 /// 1 つの値を持つ型
 macro_rules! newtypes {
     ($($ty:ident),*) => {$(
+        impl sealed::Sealed for $ty {}
         impl Encode for $ty {
             fn encode(&self, out: &mut Canon<'_>) {
                 self.0.encode(out);
@@ -507,6 +531,7 @@ records! {
     Font { name, kind }
 }
 
+impl<T: Encode> sealed::Sealed for Inherit<T> {}
 impl<T: Encode> Encode for Inherit<T> {
     fn encode(&self, out: &mut Canon<'_>) {
         match self {
@@ -520,6 +545,7 @@ impl<T: Encode> Encode for Inherit<T> {
     }
 }
 
+impl sealed::Sealed for MarkContent {}
 impl Encode for MarkContent {
     fn encode(&self, out: &mut Canon<'_>) {
         match self {
@@ -537,6 +563,7 @@ impl Encode for MarkContent {
     }
 }
 
+impl sealed::Sealed for LineWeight {}
 impl Encode for LineWeight {
     fn encode(&self, out: &mut Canon<'_>) {
         match self {
@@ -549,6 +576,7 @@ impl Encode for LineWeight {
     }
 }
 
+impl sealed::Sealed for Length {}
 impl Encode for Length {
     fn encode(&self, out: &mut Canon<'_>) {
         match self {
@@ -564,6 +592,7 @@ impl Encode for Length {
     }
 }
 
+impl<P: Encode> sealed::Sealed for Shape<P> {}
 impl<P: Encode> Encode for Shape<P> {
     fn encode(&self, out: &mut Canon<'_>) {
         match self {
@@ -630,6 +659,7 @@ impl<P: Encode> Encode for Shape<P> {
     }
 }
 
+impl sealed::Sealed for PointLook {}
 impl Encode for PointLook {
     fn encode(&self, out: &mut Canon<'_>) {
         match self {
@@ -643,6 +673,7 @@ impl Encode for PointLook {
     }
 }
 
+impl<P: Encode> sealed::Sealed for DimensionKind<P> {}
 impl<P: Encode> Encode for DimensionKind<P> {
     fn encode(&self, out: &mut Canon<'_>) {
         match self {
@@ -738,6 +769,7 @@ impl<P: Encode> Encode for DimensionKind<P> {
     }
 }
 
+impl sealed::Sealed for Label {}
 impl Encode for Label {
     fn encode(&self, out: &mut Canon<'_>) {
         match self {
@@ -752,6 +784,7 @@ impl Encode for Label {
     }
 }
 
+impl<P: Encode> sealed::Sealed for UnderlayFrame<P> {}
 impl<P: Encode> Encode for UnderlayFrame<P> {
     fn encode(&self, out: &mut Canon<'_>) {
         match self {
@@ -787,6 +820,7 @@ impl<P: Encode> Encode for UnderlayFrame<P> {
     }
 }
 
+impl sealed::Sealed for CellData {}
 impl Encode for CellData {
     fn encode(&self, out: &mut Canon<'_>) {
         match self {
@@ -814,6 +848,7 @@ impl Encode for CellData {
     }
 }
 
+impl sealed::Sealed for CellContent {}
 impl Encode for CellContent {
     fn encode(&self, out: &mut Canon<'_>) {
         match self {
@@ -831,6 +866,7 @@ impl Encode for CellContent {
     }
 }
 
+impl<P: Encode> sealed::Sealed for CalloutContent<P> {}
 impl<P: Encode> Encode for CalloutContent<P> {
     fn encode(&self, out: &mut Canon<'_>) {
         match self {
@@ -848,6 +884,7 @@ impl<P: Encode> Encode for CalloutContent<P> {
     }
 }
 
+impl sealed::Sealed for Arrowhead {}
 impl Encode for Arrowhead {
     fn encode(&self, out: &mut Canon<'_>) {
         match self {
@@ -860,6 +897,7 @@ impl Encode for Arrowhead {
     }
 }
 
+impl<P: Encode> sealed::Sealed for Boundary<P> {}
 impl<P: Encode> Encode for Boundary<P> {
     fn encode(&self, out: &mut Canon<'_>) {
         match self {
@@ -876,6 +914,7 @@ impl<P: Encode> Encode for Boundary<P> {
     }
 }
 
+impl<P: Encode> sealed::Sealed for Edge<P> {}
 impl<P: Encode> Encode for Edge<P> {
     fn encode(&self, out: &mut Canon<'_>) {
         match self {
@@ -938,6 +977,7 @@ impl<P: Encode> Encode for Edge<P> {
     }
 }
 
+impl sealed::Sealed for Fill {}
 impl Encode for Fill {
     fn encode(&self, out: &mut Canon<'_>) {
         match self {
@@ -954,6 +994,7 @@ impl Encode for Fill {
     }
 }
 
+impl sealed::Sealed for HeightMeaning {}
 impl Encode for HeightMeaning {
     fn encode(&self, out: &mut Canon<'_>) {
         match self {
@@ -968,6 +1009,7 @@ impl Encode for HeightMeaning {
     }
 }
 
+impl<P: Encode> sealed::Sealed for Placement<P> {}
 impl<P: Encode> Encode for Placement<P> {
     fn encode(&self, out: &mut Canon<'_>) {
         match self {
@@ -991,6 +1033,7 @@ impl<P: Encode> Encode for Placement<P> {
     }
 }
 
+impl sealed::Sealed for Rotation {}
 impl Encode for Rotation {
     fn encode(&self, out: &mut Canon<'_>) {
         match self {
@@ -1006,6 +1049,7 @@ impl Encode for Rotation {
     }
 }
 
+impl sealed::Sealed for BackgroundFill {}
 impl Encode for BackgroundFill {
     fn encode(&self, out: &mut Canon<'_>) {
         match self {
@@ -1018,6 +1062,7 @@ impl Encode for BackgroundFill {
     }
 }
 
+impl sealed::Sealed for Piece {}
 impl Encode for Piece {
     fn encode(&self, out: &mut Canon<'_>) {
         match self {
@@ -1043,6 +1088,7 @@ impl Encode for Piece {
     }
 }
 
+impl<T: Encode> sealed::Sealed for Scaled<T> {}
 impl<T: Encode> Encode for Scaled<T> {
     fn encode(&self, out: &mut Canon<'_>) {
         match self {
@@ -1058,6 +1104,7 @@ impl<T: Encode> Encode for Scaled<T> {
     }
 }
 
+impl sealed::Sealed for FontKind {}
 impl Encode for FontKind {
     fn encode(&self, out: &mut Canon<'_>) {
         match self {
@@ -1233,6 +1280,7 @@ mod tests {
         use std::cell::Cell;
 
         struct Count<'a>(&'a Cell<usize>);
+        impl sealed::Sealed for Count<'_> {}
         impl Encode for Count<'_> {
             fn encode(&self, out: &mut Canon<'_>) {
                 self.0.set(self.0.get() + 1);

@@ -6,6 +6,12 @@
 //! IFC2X3・IFC4・IFC4X3 のファイルは、建物モデル（L2）に変換できる（決定 0215）。IFC4X3 の線形は、土木の領域モデル
 //! に移せる（決定 0235）。
 //! 利用者が渡す EXPRESS に照らして、インスタンスをチェックできる（決定 0216）。
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は `zumen`・`zumen-cli` の内部実装の依存として公開している。
+//! 直接依存する Rust API は安定化の対象外であり、マイナーバージョン間で互換性なく変更することがある。
+//! Rust からは `zumen`（プラグインは `zumen-sdk`・`zumen-abi`）を使う。
 
 use core::ops::Range;
 use std::collections::BTreeMap;
@@ -244,13 +250,13 @@ impl FileModel for IfcFile {
 
     fn record(&self, index: usize) -> Option<RecordInfo<'_>> {
         let record = self.records.get(index)?;
-        Some(RecordInfo {
-            kind: self.kind(record),
-            bytes: Some(ByteRange {
+        Some(RecordInfo::new(
+            self.kind(record),
+            Some(ByteRange {
                 start: record.span().start as u64,
                 end: record.span().end as u64,
             }),
-        })
+        ))
     }
 }
 

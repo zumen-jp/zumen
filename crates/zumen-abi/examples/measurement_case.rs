@@ -165,8 +165,9 @@ pub fn fixture() -> (binary::Source, Drawing2D) {
             shape,
         })
         .collect::<Vec<_>>();
-    let drawing = Drawing2D {
-        spaces: vec![
+    let drawing = {
+        let mut drawing_out = Drawing2D::new();
+        drawing_out.spaces = vec![
             ModelSpace {
                 id: SpaceId(0),
                 unit: Unit::Millimeter,
@@ -181,8 +182,8 @@ pub fn fixture() -> (binary::Source, Drawing2D) {
                 elements: Vec::new(),
                 order: Vec::new(),
             },
-        ],
-        ..Drawing2D::default()
+        ];
+        drawing_out
     };
     (
         binary::Source {

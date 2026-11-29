@@ -48,8 +48,9 @@ pub fn fixture() -> (binary::Source, Drawing2D) {
             }
         })
         .collect::<Vec<_>>();
-    let drawing = Drawing2D {
-        layers: ["color", "custom"]
+    let drawing = {
+        let mut drawing_out = Drawing2D::new();
+        drawing_out.layers = ["color", "custom"]
             .into_iter()
             .enumerate()
             .map(|(id, name)| Layer {
@@ -61,15 +62,15 @@ pub fn fixture() -> (binary::Source, Drawing2D) {
                 description: None,
                 source: Ref::at_record(id as u64 + 20).with_key(Key::Handle(id as u64 + 0x20)),
             })
-            .collect(),
-        spaces: vec![ModelSpace {
+            .collect();
+        drawing_out.spaces = vec![ModelSpace {
             id: SpaceId(0),
             unit: Unit::Millimeter,
             axes: Axes::EastNorth,
             order: (0..elements.len()).collect(),
             elements,
-        }],
-        ..Drawing2D::default()
+        }];
+        drawing_out
     };
     (
         binary::Source {

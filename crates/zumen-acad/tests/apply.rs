@@ -4871,6 +4871,7 @@ fn e1_changes_have_no_edit_for_views() {
         | Change::RemoveDimensionStyle { .. } => "dimension style",
         Change::AddSymbol { .. } => "symbol",
         Change::SetPointStyle { .. } => "point style",
+        _ => "other",
     };
     let file = testkit::read::<Dxf>(&src()).0.unwrap();
     let changes = by_source::convert(

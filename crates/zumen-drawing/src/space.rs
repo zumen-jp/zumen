@@ -6,6 +6,7 @@ pub use zumen_crs::Axes;
 use crate::{Element, LayerId, SheetId, SpaceId};
 
 /// 文書の長さの単位。分からないものを mm とみなさない
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unit {
     /// ミリメートル

@@ -1733,7 +1733,10 @@ mod tests {
                 boundary_record.push_str(&format!(
                     "{kind:?} {available} {:?} {:?} {:?}\n",
                     result.as_ref().map(|record| record.is_some()),
-                    Kind::ALL.map(|kind| budget.used(kind)),
+                    Kind::ALL
+                        .iter()
+                        .map(|&kind| budget.used(kind))
+                        .collect::<Vec<_>>(),
                     diagnostics.iter().collect::<Vec<_>>()
                 ));
             }
@@ -1751,7 +1754,10 @@ mod tests {
         println!(
             "live-record-budget hash={:?} used={:?} boundaries={:?}",
             Hash::document(format!("{expected:?}").as_bytes()),
-            Kind::ALL.map(|kind| measured.used(kind)),
+            Kind::ALL
+                .iter()
+                .map(|&kind| measured.used(kind))
+                .collect::<Vec<_>>(),
             Hash::document(boundary_record.as_bytes())
         );
     }
@@ -1856,7 +1862,10 @@ mod tests {
             .unwrap();
             (
                 record,
-                Kind::ALL.map(|kind| budget.used(kind)),
+                Kind::ALL
+                    .iter()
+                    .map(|&kind| budget.used(kind))
+                    .collect::<Vec<_>>(),
                 budget.used(Kind::DecodedBytes),
             )
         };

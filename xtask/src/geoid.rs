@@ -560,6 +560,7 @@ fn param_text(value: &Value) -> String {
         Value::Float(v) => v.to_string(),
         Value::Text(v) => v.clone(),
         Value::Key(v) => (*v).to_owned(),
+        _ => format!("{value:?}"),
     }
 }
 

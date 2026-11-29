@@ -580,7 +580,7 @@ fn write_budgets(out: &mut Writer, file: &IfcFile, ids: &[u64]) {
         assert!(diag.is_empty());
         out.begin_array();
         out.uint(id);
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             out.uint(budget.used(kind));
         }
         out.end_array();

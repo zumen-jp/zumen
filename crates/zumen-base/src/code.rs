@@ -7,6 +7,7 @@ use core::cmp::Ordering;
 use core::hash::{Hash, Hasher};
 
 /// 診断の重さ。code ごとに決まる。
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Severity {
     /// 何も失っていない。別の表現に置き換えた、既定値を仮定した、など
@@ -18,6 +19,7 @@ pub enum Severity {
 }
 
 /// 変換の結果の段のうち、`native` 以外のもの。
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Fidelity {
     /// 別の表現で同じ意味
@@ -31,6 +33,7 @@ pub enum Fidelity {
 }
 
 /// 診断の値の型
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ParamType {
     /// 符号のない整数

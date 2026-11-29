@@ -8,6 +8,12 @@
 //!   そうでなければ調査の終わりの日（なければ始まりの日）から仮定し、`crs.height-realization.assumed` を返す。
 //! - 読まない要素（ほかの試験・判定表・削孔の記録・調査会社など）は、名前ごとに `boring.element.unsupported` を返す。
 //!   調査会社の技術者の名前は返さない。
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は `zumen`・`zumen-cli` の内部実装の依存として公開している。
+//! 直接依存する Rust API は安定化の対象外であり、マイナーバージョン間で互換性なく変更することがある。
+//! Rust からは `zumen`（プラグインは `zumen-sdk`・`zumen-abi`）を使う。
 
 use zumen_base::{Cx, Diagnostic, Kind, Ref, Stop, codes};
 use zumen_crs::{GeoPoint, Height, HeightDatum, Realization};

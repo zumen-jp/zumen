@@ -138,14 +138,14 @@ fn names_and_doctype_stop_at_all_budget_boundaries() {
     );
     let (result, _, baseline) = read(&src, Limits::default());
     let doc = result.unwrap();
-    for kind in Kind::ALL {
+    for &kind in Kind::ALL {
         if kind == Kind::Depth {
             continue;
         }
         let used = baseline.used(kind);
         let (result, _, exact) = read(&src, Limits::default().with(kind, Limit::Finite(used)));
         assert_eq!(result.unwrap(), doc);
-        for other in Kind::ALL {
+        for &other in Kind::ALL {
             assert_eq!(exact.used(other), baseline.used(other));
         }
         if used != 0 {

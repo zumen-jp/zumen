@@ -835,11 +835,11 @@ impl JwwLive {
                     WorkerOutcome::Compact { space, compact } => {
                         let row_idx = rows_vec.len();
                         let Some(row_id) = RowId::from_index(row_idx) else {
-                            let stop = zumen_sdk::Stop::Exceeded(zumen_base::Exceeded {
-                                kind: Kind::Elements,
-                                limit: u64::from(u32::MAX - 1),
-                                requested: (row_idx as u64).saturating_add(1),
-                            });
+                            let stop = zumen_sdk::Stop::Exceeded(zumen_base::Exceeded::new(
+                                Kind::Elements,
+                                u64::from(u32::MAX - 1),
+                                (row_idx as u64).saturating_add(1),
+                            ));
                             cx.report(stop.to_diagnostic().at(Ref::at_record(index as u64)));
                             return Err(Error::Stopped(stop));
                         };
@@ -877,11 +877,11 @@ impl JwwLive {
                         let (space, full) = *boxed;
                         let row_idx = rows_vec.len();
                         let Some(row_id) = RowId::from_index(row_idx) else {
-                            let stop = zumen_sdk::Stop::Exceeded(zumen_base::Exceeded {
-                                kind: Kind::Elements,
-                                limit: u64::from(u32::MAX - 1),
-                                requested: (row_idx as u64).saturating_add(1),
-                            });
+                            let stop = zumen_sdk::Stop::Exceeded(zumen_base::Exceeded::new(
+                                Kind::Elements,
+                                u64::from(u32::MAX - 1),
+                                (row_idx as u64).saturating_add(1),
+                            ));
                             cx.report(stop.to_diagnostic().at(Ref::at_record(index as u64)));
                             return Err(Error::Stopped(stop));
                         };
@@ -1218,7 +1218,10 @@ impl JwwLive {
                         bounds_slice,
                         &mut Cx::new(&mut b, &mut d, cancel),
                     );
-                    (res, Kind::ALL.map(|k| b.used(k)))
+                    (
+                        res,
+                        Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>(),
+                    )
                 });
                 let disp_pair = {
                     let mut b = Budget::default();
@@ -1235,11 +1238,14 @@ impl JwwLive {
                         disp.clear_dirty();
                         Ok(disp)
                     })();
-                    (res, Kind::ALL.map(|k| b.used(k)))
+                    (
+                        res,
+                        Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>(),
+                    )
                 };
                 let spat_pair = spat_handle
                     .join()
-                    .unwrap_or((Err(zumen_sdk::Stop::Cancelled), [0u64; Kind::ALL.len()]));
+                    .unwrap_or((Err(zumen_sdk::Stop::Cancelled), vec![0u64; Kind::ALL.len()]));
                 (disp_pair, spat_pair)
             });
             jww_spend_used(cx.budget, &disp_used);
@@ -2063,6 +2069,10 @@ impl JwwLive {
                     cx.report(unsupported(change.name(), "point_style"));
                     None
                 }
+                _ => {
+                    cx.report(unsupported(change.name(), "unknown"));
+                    None
+                }
             };
             match step {
                 Some(s) => staged.push(s),
@@ -2452,9 +2462,10 @@ impl JwwLive {
         if !self.header_valid {
             cx.report(Diagnostic::new(codes::JWW_HEADER_INVALID).at(Ref::at_record(0)));
         }
-        let mut out = Drawing2D {
-            layers: build_layers(&self.header),
-            ..Drawing2D::default()
+        let mut out = {
+            let mut drawing_out = Drawing2D::new();
+            drawing_out.layers = build_layers(&self.header);
+            drawing_out
         };
         let mut drafts = build_edit_state_drafts(&self.header);
         let mut seen_line_types: BTreeSet<u8> = BTreeSet::new();
@@ -4420,8 +4431,8 @@ fn jww_budget_has_room(budget: &Budget, kind: Kind, need: u64) -> bool {
     }
 }
 
-fn jww_spend_used(budget: &mut Budget, used: &[u64; Kind::ALL.len()]) {
-    for (kind, &amount) in Kind::ALL.into_iter().zip(used) {
+fn jww_spend_used(budget: &mut Budget, used: &[u64]) {
+    for (kind, &amount) in Kind::ALL.iter().copied().zip(used) {
         if kind != Kind::Depth && amount > 0 {
             let _ = budget.spend(kind, amount);
         }
@@ -4575,14 +4586,12 @@ fn reapply_display_for_jww(
 fn pack_jww_color_own(c: &Color) -> u32 {
     match (c.rgb, c.code) {
         (Some(rgb), _) => display_color::rgb(rgb),
-        (None, Some(code)) => display_color::code(
-            match code.system {
-                ColorSystem::Aci => display_color::ACI,
-                ColorSystem::Sxf => display_color::SXF,
-                ColorSystem::Jww => display_color::JWW,
-            },
-            code.value,
-        ),
+        (None, Some(code)) => match code.system {
+            ColorSystem::Aci => display_color::code(display_color::ACI, code.value),
+            ColorSystem::Sxf => display_color::code(display_color::SXF, code.value),
+            ColorSystem::Jww => display_color::code(display_color::JWW, code.value),
+            _ => display_color::LAYER,
+        },
         (None, None) => display_color::LAYER,
     }
 }
@@ -4736,6 +4745,7 @@ fn shape_counts(
             zumen_drawing::UnderlayFrame::Corners { .. }
             | zumen_drawing::UnderlayFrame::Pixels { .. } => [4, 0, 0, 0],
             zumen_drawing::UnderlayFrame::Scaled { .. } => [1, 0, 0, 0],
+            _ => [0, 0, 0, 0],
         },
         Shape::Hatch(hatch) => count_hatch_primitives(hatch),
         Shape::Dimension(dim) => [1, 0, u32::from(dim.text.position.is_some()), 0],
@@ -4783,6 +4793,7 @@ fn count_hatch_primitives(hatch: &zumen_drawing::Hatch<ModelPoint>) -> [u32; 4] 
                     }
                 }
             }
+            _ => {}
         }
     }
     [segs, arcs, 0, 0]
@@ -4898,6 +4909,7 @@ fn write_display_shape(
                 let p = to_paper(origin);
                 w.push_segment(p, p);
             }
+            _ => {}
         },
         Shape::Hatch(hatch) => {
             for lp in &hatch.loops {
@@ -4973,6 +4985,7 @@ fn write_display_shape(
                             }
                         }
                     }
+                    _ => {}
                 }
             }
         }
@@ -5124,6 +5137,7 @@ fn model_element_bounds(shape: &Shape<ModelPoint>) -> [f64; 4] {
             zumen_drawing::UnderlayFrame::Scaled { origin, .. } => {
                 [origin.x, origin.y, origin.x, origin.y]
             }
+            _ => EMPTY_BOUNDS,
         },
         Shape::Hatch(hatch) => {
             let mut acc: Option<[f64; 4]> = None;
@@ -5190,6 +5204,7 @@ fn model_element_bounds(shape: &Shape<ModelPoint>) -> [f64; 4] {
                             }
                         }
                     }
+                    _ => {}
                 }
             }
             acc.unwrap_or(EMPTY_BOUNDS)

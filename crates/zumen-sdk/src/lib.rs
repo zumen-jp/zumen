@@ -9,6 +9,10 @@
 //! - [`Signature`] は、形式の判定の規則。コーデックがデータとして持つ
 //! - [`Registration`] は、形式を台帳と同じキーと権利でレジストリに知らせる記述（[`detect`] で判定する）
 //! - [`testkit`] は、往復・決定性・レコードの範囲・予算で止まる所・書き戻し原子性・ID の契約を確かめるテストのツール
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は公開安定 API の 1 つで、Rust SemVer に従い 1.x 系で後方互換を保つ。
 
 pub mod conversion;
 pub mod ranged;
@@ -65,6 +69,7 @@ pub trait Lower<M>: Codec {
 }
 
 /// L2 の領域モデルから書き出した結果（[`Lower::lower`]）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Lowered<F> {
     /// 書いたファイルモデル（L1）
@@ -75,6 +80,23 @@ pub struct Lowered<F> {
     pub elements: u64,
     /// 採用・変更・棄却した項目の忠実度集計と、上限までの明細
     pub report: conversion::ConversionReport,
+}
+
+impl<F> Lowered<F> {
+    /// 書き出した結果を作る
+    pub fn new(
+        file: F,
+        bytes: Vec<u8>,
+        elements: u64,
+        report: conversion::ConversionReport,
+    ) -> Self {
+        Self {
+            file,
+            bytes,
+            elements,
+            report,
+        }
+    }
 }
 
 /// L1: 形式の系統のモデルと、その符号化の 1 つ（決定 0008）
@@ -123,6 +145,7 @@ pub trait Transaction {
 }
 
 /// 形式に依存しない、レコードのヘッダー
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RecordInfo<'a> {
     /// 形式が決めるレコードの種類（DXF なら `LINE` など）。生のバイト列
@@ -131,7 +154,15 @@ pub struct RecordInfo<'a> {
     pub bytes: Option<ByteRange>,
 }
 
+impl<'a> RecordInfo<'a> {
+    /// レコードのヘッダーを作る
+    pub const fn new(kind: &'a [u8], bytes: Option<ByteRange>) -> Self {
+        Self { kind, bytes }
+    }
+}
+
 /// 形式の判定の規則（決定 0007 の形式の判定）。TypeScript の判定も、このデータから作る
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Signature {
     /// `offset` から `bytes` が続く

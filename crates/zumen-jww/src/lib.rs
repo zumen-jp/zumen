@@ -2,6 +2,12 @@
 //!
 //! JWW は、ヘッダーのフィールドと、MFC の CArchive で書いた図形の一覧・ブロックの定義の一覧と、バージョン 700 からは画像の一覧を持つ。
 //! ヘッダー・図形・ブロックの定義・画像を、レコードとして元のバイト範囲のまま読む。値は戻さず、戻すのは図面モデルへの変換で行う。
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は `zumen`・`zumen-cli` の内部実装の依存として公開している。
+//! 直接依存する Rust API は安定化の対象外であり、マイナーバージョン間で互換性なく変更することがある。
+//! Rust からは `zumen`（プラグインは `zumen-sdk`・`zumen-abi`）を使う。
 
 #[cfg(feature = "drawing")]
 mod drawing;
@@ -172,13 +178,13 @@ impl FileModel for JwwFile {
 
     fn record(&self, index: usize) -> Option<RecordInfo<'_>> {
         let record = self.records.get(index)?;
-        Some(RecordInfo {
-            kind: self.kind_name(record),
-            bytes: Some(ByteRange {
+        Some(RecordInfo::new(
+            self.kind_name(record),
+            Some(ByteRange {
                 start: record.span.start as u64,
                 end: record.span.end as u64,
             }),
-        })
+        ))
     }
 }
 

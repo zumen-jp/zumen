@@ -2,6 +2,12 @@
 //!
 //! 読むのは 2.0 系（2.0.0〜2.0.2）と 2.1 系（2.1.0・2.1.1）。L1 は XML の要素の木で、元のバイト列のまま書き戻せる。
 //! 建物モデルへの移し方は [`lift`] と `docs/formats/stbridge.md` にある。仕様書と XML Schema は同梱しない。
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は `zumen`・`zumen-cli` の内部実装の依存として公開している。
+//! 直接依存する Rust API は安定化の対象外であり、マイナーバージョン間で互換性なく変更することがある。
+//! Rust からは `zumen`（プラグインは `zumen-sdk`・`zumen-abi`）を使う。
 
 use zumen_base::{ByteRange, Cx, Diagnostic, Kind, Ref, codes};
 use zumen_sdk::{Codec, Error, FileModel, RecordInfo, Signature};
@@ -219,13 +225,13 @@ impl FileModel for StbFile {
     fn record(&self, index: usize) -> Option<RecordInfo<'_>> {
         let element = self.xml.element(index)?;
         let span = element.span();
-        Some(RecordInfo {
-            kind: self.xml.local_name(element.name()),
-            bytes: Some(ByteRange {
+        Some(RecordInfo::new(
+            self.xml.local_name(element.name()),
+            Some(ByteRange {
                 start: span.start as u64,
                 end: span.end as u64,
             }),
-        })
+        ))
     }
 }
 

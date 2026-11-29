@@ -38,6 +38,7 @@ impl Extension {
 }
 
 /// 形式固有の情報が付く先（決定 0156）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
     /// 図面全体
@@ -51,6 +52,7 @@ pub enum Target {
 }
 
 /// 形式固有の情報が依存する、読んだときの付く先のハッシュ（決定 0156）
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Basis {
     /// 図面全体。共通のフィールドには依存しない
@@ -60,6 +62,7 @@ pub enum Basis {
 }
 
 /// 読み取りの途中の付く先。要素の ID は図面がそろってから決まるので、要素は空間か用紙の中の添字で指す
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Position {
     /// 図面全体
@@ -117,6 +120,7 @@ pub struct Field {
 }
 
 /// 形式固有の情報の値の型
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum FieldValue {
     /// 文字列

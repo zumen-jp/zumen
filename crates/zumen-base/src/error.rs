@@ -3,6 +3,7 @@
 use crate::cx::Stop;
 
 /// 読み書きが失敗した理由。詳しいことは、診断として文脈に足してある
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     /// 予算の上限か、中断の合図で止めた

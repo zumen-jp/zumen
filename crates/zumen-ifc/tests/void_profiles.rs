@@ -306,7 +306,7 @@ fn all_budget_limits_and_cancellation_restore_the_callers_depth() {
         for id in [200, 201, 210, 211] {
             let node = leaf(&shape, id);
             let (_, _, full) = with(Limits::default(), |cx| profile(&file, node, cx));
-            for kind in Kind::ALL {
+            for &kind in Kind::ALL {
                 let cap = if kind == Kind::Depth {
                     if id < 210 { 5 } else { 3 }
                 } else {
@@ -652,9 +652,9 @@ fn exports_attributes_sources_diagnostics_and_all_budget_kinds() {
                 out.end_object();
                 contract += &format!(
                     "{name}:{id}:ok:{debug}:{d:?}:{:?}\n",
-                    Kind::ALL.map(|k| b.used(k))
+                    Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>()
                 );
-                for kind in Kind::ALL {
+                for &kind in Kind::ALL {
                     let used = if kind == Kind::Depth {
                         if id == 200 || id == 201 { 5 } else { 3 }
                     } else {
@@ -668,7 +668,7 @@ fn exports_attributes_sources_diagnostics_and_all_budget_kinds() {
                         contract += &format!(
                             "{name}:{id}:{kind:?}:{cap}:{:?}:{d:?}:{:?}\n",
                             r.err(),
-                            Kind::ALL.map(|k| b.used(k))
+                            Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>()
                         );
                     }
                 }
@@ -706,7 +706,7 @@ fn exports_attributes_sources_diagnostics_and_all_budget_kinds() {
                 contract += &format!(
                     "{version}:{at}:{to}:{:?}:{d:?}:{:?}\n",
                     r.err(),
-                    Kind::ALL.map(|k| b.used(k))
+                    Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>()
                 );
             }
         }

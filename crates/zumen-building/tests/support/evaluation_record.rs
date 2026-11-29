@@ -38,7 +38,7 @@ fn mesh(out: &mut Vec<u8>, mesh: &Mesh) {
     }
 }
 fn observations(out: &mut Vec<u8>, budget: &Budget, diagnostics: Diagnostics) {
-    for kind in Kind::ALL {
+    for &kind in Kind::ALL {
         number(out, budget.used(kind));
     }
     text(out, &format!("{diagnostics:?}"));

@@ -29,6 +29,7 @@ pub struct GeometricContext {
 }
 
 /// 表示する投影の種類。投影や切断そのものは行わない
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TargetView {
     /// 接続を示す図

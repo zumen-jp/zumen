@@ -222,7 +222,7 @@ fn boundary(file: &IfcFile, id: u64, kind: Kind) -> u64 {
 fn shared_limits_cancel_and_expiry_return_no_partial_value() {
     for version in VERSIONS {
         let file = read(&source(version));
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             let cap = boundary(&file, 80, kind);
             let (r, _, b) = with(Limits::default().with(kind, Limit::Finite(cap)), |cx| {
                 file.material_presentation(80, cx)
@@ -369,14 +369,14 @@ fn exports_material_values_sources_diagnostics_and_boundaries() {
         )
         .unwrap();
         let mut contract = format!("{value:?}\n");
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             let required = boundary(&file, id, kind);
             for cap in [required.saturating_sub(1), required] {
                 let (r, d, b) = with(Limits::default().with(kind, Limit::Finite(cap)), |cx| {
                     file.material_presentation(id, cx)
                 });
                 contract.push_str(&format!("{kind:?}={cap}: {r:?}; {d:?}; "));
-                for k in Kind::ALL {
+                for &k in Kind::ALL {
                     contract.push_str(&format!("{k:?}={};", b.used(k)));
                 }
                 contract.push('\n');

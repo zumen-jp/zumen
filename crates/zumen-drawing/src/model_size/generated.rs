@@ -1,6 +1,9 @@
 // 生成したファイル。手で直さない。`cargo xtask codegen` が、図面モデルの型と schema/drawing.toml から作る（#559）。
 
+use super::sealed::Sealed;
 use super::{ModelSize, largest};
+
+impl Sealed for crate::space::Affine {}
 
 impl ModelSize for crate::space::Affine {
     const SIZE: u64 = <[f64; 6] as ModelSize>::SIZE;
@@ -10,6 +13,8 @@ impl ModelSize for crate::space::Affine {
         0_u64.saturating_add(m.heap_bytes())
     }
 }
+
+impl Sealed for crate::style::Arrowhead {}
 
 impl ModelSize for crate::style::Arrowhead {
     const SIZE: u64 = 8 + largest(&[0, <crate::symbol::SymbolKey as ModelSize>::SIZE]);
@@ -21,6 +26,8 @@ impl ModelSize for crate::style::Arrowhead {
         }
     }
 }
+
+impl<P: ModelSize> Sealed for crate::symbol::Attribute<P> {}
 
 impl<P: ModelSize> ModelSize for crate::symbol::Attribute<P> {
     const SIZE: u64 = <String as ModelSize>::SIZE
@@ -52,6 +59,8 @@ impl<P: ModelSize> ModelSize for crate::symbol::Attribute<P> {
     }
 }
 
+impl Sealed for crate::symbol::AttributeDefinition {}
+
 impl ModelSize for crate::symbol::AttributeDefinition {
     const SIZE: u64 = <crate::symbol::Attribute<crate::space::ModelPoint> as ModelSize>::SIZE
         + <String as ModelSize>::SIZE
@@ -76,6 +85,8 @@ impl ModelSize for crate::symbol::AttributeDefinition {
     }
 }
 
+impl Sealed for crate::callout::AttributeValue {}
+
 impl ModelSize for crate::callout::AttributeValue {
     const SIZE: u64 = <zumen_base::Ref as ModelSize>::SIZE + <String as ModelSize>::SIZE;
 
@@ -87,13 +98,19 @@ impl ModelSize for crate::callout::AttributeValue {
     }
 }
 
+impl Sealed for zumen_crs::Axes {}
+
 impl ModelSize for zumen_crs::Axes {
     const SIZE: u64 = 8 + largest(&[0, 0]);
 }
 
+impl Sealed for crate::dimension::Axis {}
+
 impl ModelSize for crate::dimension::Axis {
     const SIZE: u64 = 8 + largest(&[0, 0]);
 }
+
+impl Sealed for crate::text::Background {}
 
 impl ModelSize for crate::text::Background {
     const SIZE: u64 = <Option<crate::text::BackgroundFill> as ModelSize>::SIZE
@@ -116,6 +133,8 @@ impl ModelSize for crate::text::Background {
     }
 }
 
+impl Sealed for crate::text::BackgroundFill {}
+
 impl ModelSize for crate::text::BackgroundFill {
     const SIZE: u64 = 8 + largest(&[<crate::style::Color as ModelSize>::SIZE, 0]);
 
@@ -127,6 +146,8 @@ impl ModelSize for crate::text::BackgroundFill {
     }
 }
 
+impl Sealed for crate::extension::Basis {}
+
 impl ModelSize for crate::extension::Basis {
     const SIZE: u64 = 8 + largest(&[0, <crate::hash::Hash as ModelSize>::SIZE]);
 
@@ -137,6 +158,8 @@ impl ModelSize for crate::extension::Basis {
         }
     }
 }
+
+impl Sealed for crate::table::Border {}
 
 impl ModelSize for crate::table::Border {
     const SIZE: u64 = <Option<crate::style::Inherit<crate::style::Color>> as ModelSize>::SIZE
@@ -155,6 +178,8 @@ impl ModelSize for crate::table::Border {
             .saturating_add(visible.heap_bytes())
     }
 }
+
+impl Sealed for crate::table::Borders {}
 
 impl ModelSize for crate::table::Borders {
     const SIZE: u64 = <crate::table::Border as ModelSize>::SIZE
@@ -183,6 +208,8 @@ impl ModelSize for crate::table::Borders {
     }
 }
 
+impl<P: ModelSize> Sealed for crate::hatch::Boundary<P> {}
+
 impl<P: ModelSize> ModelSize for crate::hatch::Boundary<P> {
     const SIZE: u64 = 8 + largest(&[
         <Vec<crate::shape::Vertex<P>> as ModelSize>::SIZE + <bool as ModelSize>::SIZE,
@@ -199,6 +226,8 @@ impl<P: ModelSize> ModelSize for crate::hatch::Boundary<P> {
     }
 }
 
+impl<P: ModelSize> Sealed for crate::callout::Branch<P> {}
+
 impl<P: ModelSize> ModelSize for crate::callout::Branch<P> {
     const SIZE: u64 = <Vec<Vec<P>> as ModelSize>::SIZE
         + <Option<P> as ModelSize>::SIZE
@@ -213,6 +242,8 @@ impl<P: ModelSize> ModelSize for crate::callout::Branch<P> {
     }
 }
 
+impl Sealed for zumen_base::ByteRange {}
+
 impl ModelSize for zumen_base::ByteRange {
     const SIZE: u64 = <u64 as ModelSize>::SIZE + <u64 as ModelSize>::SIZE;
 
@@ -223,6 +254,8 @@ impl ModelSize for zumen_base::ByteRange {
             .saturating_add(end.heap_bytes())
     }
 }
+
+impl<P: ModelSize> Sealed for crate::callout::Callout<P> {}
 
 impl<P: ModelSize> ModelSize for crate::callout::Callout<P> {
     const SIZE: u64 = <Vec<crate::callout::Branch<P>> as ModelSize>::SIZE
@@ -263,6 +296,8 @@ impl<P: ModelSize> ModelSize for crate::callout::Callout<P> {
     }
 }
 
+impl<P: ModelSize> Sealed for crate::callout::CalloutContent<P> {}
+
 impl<P: ModelSize> ModelSize for crate::callout::CalloutContent<P> {
     const SIZE: u64 = 8 + largest(&[
         0,
@@ -281,6 +316,8 @@ impl<P: ModelSize> ModelSize for crate::callout::CalloutContent<P> {
         }
     }
 }
+
+impl Sealed for crate::table::Cell {}
 
 impl ModelSize for crate::table::Cell {
     const SIZE: u64 = <crate::table::CellContent as ModelSize>::SIZE
@@ -309,6 +346,8 @@ impl ModelSize for crate::table::Cell {
     }
 }
 
+impl Sealed for crate::table::CellContent {}
+
 impl ModelSize for crate::table::CellContent {
     const SIZE: u64 = 8 + largest(&[
         0,
@@ -326,6 +365,8 @@ impl ModelSize for crate::table::CellContent {
         }
     }
 }
+
+impl Sealed for crate::table::CellData {}
 
 impl ModelSize for crate::table::CellData {
     const SIZE: u64 = 8 + largest(&[
@@ -346,6 +387,8 @@ impl ModelSize for crate::table::CellData {
         }
     }
 }
+
+impl Sealed for crate::table::CellFormat {}
 
 impl ModelSize for crate::table::CellFormat {
     const SIZE: u64 = <Option<String> as ModelSize>::SIZE
@@ -377,6 +420,8 @@ impl ModelSize for crate::table::CellFormat {
     }
 }
 
+impl Sealed for crate::table::CellValue {}
+
 impl ModelSize for crate::table::CellValue {
     const SIZE: u64 = <crate::table::CellData as ModelSize>::SIZE
         + <crate::table::ValueUnit as ModelSize>::SIZE
@@ -391,6 +436,8 @@ impl ModelSize for crate::table::CellValue {
     }
 }
 
+impl Sealed for crate::underlay::Clip {}
+
 impl ModelSize for crate::underlay::Clip {
     const SIZE: u64 = <Vec<[f64; 2]> as ModelSize>::SIZE + <bool as ModelSize>::SIZE;
 
@@ -401,6 +448,8 @@ impl ModelSize for crate::underlay::Clip {
             .saturating_add(inverted.heap_bytes())
     }
 }
+
+impl Sealed for crate::style::Color {}
 
 impl ModelSize for crate::style::Color {
     const SIZE: u64 =
@@ -414,6 +463,8 @@ impl ModelSize for crate::style::Color {
     }
 }
 
+impl Sealed for crate::style::ColorCode {}
+
 impl ModelSize for crate::style::ColorCode {
     const SIZE: u64 = <crate::style::ColorSystem as ModelSize>::SIZE + <u32 as ModelSize>::SIZE;
 
@@ -425,9 +476,13 @@ impl ModelSize for crate::style::ColorCode {
     }
 }
 
+impl Sealed for crate::style::ColorSystem {}
+
 impl ModelSize for crate::style::ColorSystem {
     const SIZE: u64 = 8 + largest(&[0, 0, 0]);
 }
+
+impl Sealed for zumen_crs::Crs {}
 
 impl ModelSize for zumen_crs::Crs {
     const SIZE: u64 = 8 + largest(&[
@@ -445,9 +500,13 @@ impl ModelSize for zumen_crs::Crs {
             Self::Plane(f0) => 0_u64.saturating_add(f0.heap_bytes()),
             Self::Jgd2000(f0) => 0_u64.saturating_add(f0.heap_bytes()),
             Self::Tokyo(f0) => 0_u64.saturating_add(f0.heap_bytes()),
+            #[allow(unreachable_patterns)]
+            _ => 0,
         }
     }
 }
+
+impl Sealed for crate::table::DateTime {}
 
 impl ModelSize for crate::table::DateTime {
     const SIZE: u64 = <u16 as ModelSize>::SIZE
@@ -479,6 +538,8 @@ impl ModelSize for crate::table::DateTime {
     }
 }
 
+impl<P: ModelSize> Sealed for crate::dimension::Dimension<P> {}
+
 impl<P: ModelSize> ModelSize for crate::dimension::Dimension<P> {
     const SIZE: u64 = <crate::dimension::DimensionKind<P> as ModelSize>::SIZE
         + <Option<crate::dimension::Measured> as ModelSize>::SIZE
@@ -506,6 +567,8 @@ impl<P: ModelSize> ModelSize for crate::dimension::Dimension<P> {
     }
 }
 
+impl Sealed for crate::dimension_display::DimensionDisplayRecord {}
+
 impl ModelSize for crate::dimension_display::DimensionDisplayRecord {
     const SIZE: u64 = <crate::dimension_display::DimensionDisplayTarget as ModelSize>::SIZE
         + <crate::dimension_display::DimensionDisplayValues as ModelSize>::SIZE;
@@ -517,6 +580,8 @@ impl ModelSize for crate::dimension_display::DimensionDisplayRecord {
             .saturating_add(values.heap_bytes())
     }
 }
+
+impl Sealed for crate::dimension_display::DimensionDisplayTarget {}
 
 impl ModelSize for crate::dimension_display::DimensionDisplayTarget {
     const SIZE: u64 = 8 + largest(&[
@@ -533,6 +598,8 @@ impl ModelSize for crate::dimension_display::DimensionDisplayTarget {
         }
     }
 }
+
+impl Sealed for crate::dimension_display::DimensionDisplayValues {}
 
 impl ModelSize for crate::dimension_display::DimensionDisplayValues {
     const SIZE: u64 = <Option<f64> as ModelSize>::SIZE
@@ -581,6 +648,8 @@ impl ModelSize for crate::dimension_display::DimensionDisplayValues {
             .saturating_add(text_gap.heap_bytes())
     }
 }
+
+impl<P: ModelSize> Sealed for crate::dimension::DimensionKind<P> {}
 
 impl<P: ModelSize> ModelSize for crate::dimension::DimensionKind<P> {
     const SIZE: u64 = 8 + largest(&[
@@ -688,6 +757,8 @@ impl<P: ModelSize> ModelSize for crate::dimension::DimensionKind<P> {
     }
 }
 
+impl Sealed for crate::style::DimensionStyle {}
+
 impl ModelSize for crate::style::DimensionStyle {
     const SIZE: u64 = <String as ModelSize>::SIZE
         + <[crate::style::Arrowhead; 2] as ModelSize>::SIZE
@@ -718,6 +789,8 @@ impl ModelSize for crate::style::DimensionStyle {
     }
 }
 
+impl<P: ModelSize> Sealed for crate::dimension::DimensionText<P> {}
+
 impl<P: ModelSize> ModelSize for crate::dimension::DimensionText<P> {
     const SIZE: u64 = <Option<P> as ModelSize>::SIZE
         + <bool as ModelSize>::SIZE
@@ -739,6 +812,8 @@ impl<P: ModelSize> ModelSize for crate::dimension::DimensionText<P> {
     }
 }
 
+impl Sealed for crate::callout::Dogleg {}
+
 impl ModelSize for crate::callout::Dogleg {
     const SIZE: u64 = <[f64; 2] as ModelSize>::SIZE + <crate::space::Length as ModelSize>::SIZE;
 
@@ -749,6 +824,8 @@ impl ModelSize for crate::callout::Dogleg {
             .saturating_add(length.heap_bytes())
     }
 }
+
+impl Sealed for crate::Drawing2D {}
 
 impl ModelSize for crate::Drawing2D {
     const SIZE: u64 = <Vec<crate::space::ModelSpace> as ModelSize>::SIZE
@@ -809,6 +886,8 @@ impl ModelSize for crate::Drawing2D {
             .saturating_add(view_line_types.heap_bytes())
     }
 }
+
+impl<P: ModelSize> Sealed for crate::shape::Edge<P> {}
 
 impl<P: ModelSize> ModelSize for crate::shape::Edge<P> {
     const SIZE: u64 = 8 + largest(&[
@@ -883,6 +962,8 @@ impl<P: ModelSize> ModelSize for crate::shape::Edge<P> {
     }
 }
 
+impl<P: ModelSize> Sealed for crate::shape::Element<P> {}
+
 impl<P: ModelSize> ModelSize for crate::shape::Element<P> {
     const SIZE: u64 = <zumen_base::Ref as ModelSize>::SIZE
         + <crate::style::LayerId as ModelSize>::SIZE
@@ -903,6 +984,8 @@ impl<P: ModelSize> ModelSize for crate::shape::Element<P> {
             .saturating_add(shape.heap_bytes())
     }
 }
+
+impl Sealed for crate::extension::Extension {}
 
 impl ModelSize for crate::extension::Extension {
     const SIZE: u64 = <std::borrow::Cow<'static, str> as ModelSize>::SIZE
@@ -937,6 +1020,8 @@ impl ModelSize for crate::extension::Extension {
     }
 }
 
+impl Sealed for crate::extension::Field {}
+
 impl ModelSize for crate::extension::Field {
     const SIZE: u64 = <std::borrow::Cow<'static, str> as ModelSize>::SIZE
         + <Option<i16> as ModelSize>::SIZE
@@ -950,6 +1035,8 @@ impl ModelSize for crate::extension::Field {
             .saturating_add(value.heap_bytes())
     }
 }
+
+impl Sealed for crate::extension::FieldValue {}
 
 impl ModelSize for crate::extension::FieldValue {
     const SIZE: u64 = 8 + largest(&[
@@ -973,6 +1060,8 @@ impl ModelSize for crate::extension::FieldValue {
     }
 }
 
+impl Sealed for crate::hatch::Fill {}
+
 impl ModelSize for crate::hatch::Fill {
     const SIZE: u64 = 8 + largest(&[
         0,
@@ -989,13 +1078,19 @@ impl ModelSize for crate::hatch::Fill {
     }
 }
 
+impl Sealed for crate::text::Fit {}
+
 impl ModelSize for crate::text::Fit {
     const SIZE: u64 = 8 + largest(&[0, 0]);
 }
 
+impl Sealed for crate::text::Flow {}
+
 impl ModelSize for crate::text::Flow {
     const SIZE: u64 = 8 + largest(&[0, 0, 0]);
 }
+
+impl Sealed for crate::text::Font {}
 
 impl ModelSize for crate::text::Font {
     const SIZE: u64 = <String as ModelSize>::SIZE + <crate::text::FontKind as ModelSize>::SIZE;
@@ -1007,6 +1102,8 @@ impl ModelSize for crate::text::Font {
             .saturating_add(kind.heap_bytes())
     }
 }
+
+impl Sealed for crate::text::FontKind {}
 
 impl ModelSize for crate::text::FontKind {
     const SIZE: u64 = 8 + largest(&[
@@ -1033,6 +1130,8 @@ impl ModelSize for crate::text::FontKind {
         }
     }
 }
+
+impl Sealed for crate::text::Format {}
 
 impl ModelSize for crate::text::Format {
     const SIZE: u64 = <Option<crate::text::Scaled<crate::space::Length>> as ModelSize>::SIZE
@@ -1072,6 +1171,8 @@ impl ModelSize for crate::text::Format {
             .saturating_add(strike.heap_bytes())
     }
 }
+
+impl<P: ModelSize> Sealed for crate::text::FormattedText<P> {}
 
 impl<P: ModelSize> ModelSize for crate::text::FormattedText<P> {
     const SIZE: u64 = <String as ModelSize>::SIZE
@@ -1121,6 +1222,8 @@ impl<P: ModelSize> ModelSize for crate::text::FormattedText<P> {
     }
 }
 
+impl Sealed for zumen_crs::Georeference {}
+
 impl ModelSize for zumen_crs::Georeference {
     const SIZE: u64 =
         <zumen_crs::Crs as ModelSize>::SIZE + <zumen_crs::MapConversion as ModelSize>::SIZE;
@@ -1132,6 +1235,8 @@ impl ModelSize for zumen_crs::Georeference {
             .saturating_add(conversion.heap_bytes())
     }
 }
+
+impl Sealed for crate::hatch::Gradient {}
 
 impl ModelSize for crate::hatch::Gradient {
     const SIZE: u64 = <String as ModelSize>::SIZE
@@ -1157,6 +1262,8 @@ impl ModelSize for crate::hatch::Gradient {
     }
 }
 
+impl Sealed for crate::symbol::Grid {}
+
 impl ModelSize for crate::symbol::Grid {
     const SIZE: u64 = <u32 as ModelSize>::SIZE
         + <u32 as ModelSize>::SIZE
@@ -1178,6 +1285,8 @@ impl ModelSize for crate::symbol::Grid {
     }
 }
 
+impl Sealed for crate::hash::Hash {}
+
 impl ModelSize for crate::hash::Hash {
     const SIZE: u64 = <[u8; 16] as ModelSize>::SIZE;
 
@@ -1186,6 +1295,8 @@ impl ModelSize for crate::hash::Hash {
         0_u64.saturating_add(f0.heap_bytes())
     }
 }
+
+impl<P: ModelSize> Sealed for crate::hatch::Hatch<P> {}
 
 impl<P: ModelSize> ModelSize for crate::hatch::Hatch<P> {
     const SIZE: u64 = <Vec<crate::hatch::HatchLoop<P>> as ModelSize>::SIZE
@@ -1210,6 +1321,8 @@ impl<P: ModelSize> ModelSize for crate::hatch::Hatch<P> {
             .saturating_add(seeds.heap_bytes())
     }
 }
+
+impl<P: ModelSize> Sealed for crate::hatch::HatchLoop<P> {}
 
 impl<P: ModelSize> ModelSize for crate::hatch::HatchLoop<P> {
     const SIZE: u64 = <crate::hatch::Boundary<P> as ModelSize>::SIZE
@@ -1238,6 +1351,8 @@ impl<P: ModelSize> ModelSize for crate::hatch::HatchLoop<P> {
     }
 }
 
+impl Sealed for crate::text::Height {}
+
 impl ModelSize for crate::text::Height {
     const SIZE: u64 =
         <crate::space::Length as ModelSize>::SIZE + <crate::text::HeightMeaning as ModelSize>::SIZE;
@@ -1249,6 +1364,8 @@ impl ModelSize for crate::text::Height {
             .saturating_add(meaning.heap_bytes())
     }
 }
+
+impl Sealed for crate::text::HeightMeaning {}
 
 impl ModelSize for crate::text::HeightMeaning {
     const SIZE: u64 = 8 + largest(&[0, 0, 0, <std::borrow::Cow<'static, str> as ModelSize>::SIZE]);
@@ -1263,9 +1380,13 @@ impl ModelSize for crate::text::HeightMeaning {
     }
 }
 
+impl Sealed for crate::text::Horizontal {}
+
 impl ModelSize for crate::text::Horizontal {
     const SIZE: u64 = 8 + largest(&[0, 0, 0, 0]);
 }
+
+impl<T: ModelSize> Sealed for crate::style::Inherit<T> {}
 
 impl<T: ModelSize> ModelSize for crate::style::Inherit<T> {
     const SIZE: u64 = 8 + largest(&[0, 0, <T as ModelSize>::SIZE]);
@@ -1279,9 +1400,13 @@ impl<T: ModelSize> ModelSize for crate::style::Inherit<T> {
     }
 }
 
+impl Sealed for crate::hatch::Islands {}
+
 impl ModelSize for crate::hatch::Islands {
     const SIZE: u64 = 8 + largest(&[0, 0, 0]);
 }
+
+impl Sealed for zumen_base::Key {}
 
 impl ModelSize for zumen_base::Key {
     const SIZE: u64 = 8 + largest(&[<u64 as ModelSize>::SIZE, <u64 as ModelSize>::SIZE]);
@@ -1290,13 +1415,19 @@ impl ModelSize for zumen_base::Key {
         match self {
             Self::Handle(f0) => 0_u64.saturating_add(f0.heap_bytes()),
             Self::Instance(f0) => 0_u64.saturating_add(f0.heap_bytes()),
+            #[allow(unreachable_patterns)]
+            _ => 0,
         }
     }
 }
 
+impl Sealed for crate::shape::KnotParameterization {}
+
 impl ModelSize for crate::shape::KnotParameterization {
     const SIZE: u64 = 8 + largest(&[0, 0, 0, 0]);
 }
+
+impl Sealed for crate::dimension::Label {}
 
 impl ModelSize for crate::dimension::Label {
     const SIZE: u64 = 8 + largest(&[
@@ -1315,6 +1446,8 @@ impl ModelSize for crate::dimension::Label {
         }
     }
 }
+
+impl Sealed for crate::style::Layer {}
 
 impl ModelSize for crate::style::Layer {
     const SIZE: u64 = <crate::style::LayerId as ModelSize>::SIZE
@@ -1346,6 +1479,8 @@ impl ModelSize for crate::style::Layer {
     }
 }
 
+impl Sealed for crate::style::LayerId {}
+
 impl ModelSize for crate::style::LayerId {
     const SIZE: u64 = <u32 as ModelSize>::SIZE;
 
@@ -1354,6 +1489,8 @@ impl ModelSize for crate::style::LayerId {
         0_u64.saturating_add(f0.heap_bytes())
     }
 }
+
+impl Sealed for crate::style::LayerState {}
 
 impl ModelSize for crate::style::LayerState {
     const SIZE: u64 = <bool as ModelSize>::SIZE
@@ -1376,6 +1513,8 @@ impl ModelSize for crate::style::LayerState {
     }
 }
 
+impl Sealed for crate::style::LayerStyle {}
+
 impl ModelSize for crate::style::LayerStyle {
     const SIZE: u64 = <Option<crate::style::Color> as ModelSize>::SIZE
         + <Option<crate::style::LineTypeId> as ModelSize>::SIZE
@@ -1396,6 +1535,8 @@ impl ModelSize for crate::style::LayerStyle {
             .saturating_add(transparency.heap_bytes())
     }
 }
+
+impl<P: ModelSize> Sealed for crate::dimension::Leader<P> {}
 
 impl<P: ModelSize> ModelSize for crate::dimension::Leader<P> {
     const SIZE: u64 = <Vec<P> as ModelSize>::SIZE
@@ -1421,6 +1562,8 @@ impl<P: ModelSize> ModelSize for crate::dimension::Leader<P> {
     }
 }
 
+impl Sealed for crate::space::Length {}
+
 impl ModelSize for crate::space::Length {
     const SIZE: u64 = 8 + largest(&[
         <crate::space::PaperLength as ModelSize>::SIZE,
@@ -1435,6 +1578,8 @@ impl ModelSize for crate::space::Length {
     }
 }
 
+impl Sealed for crate::text::LineSpacing {}
+
 impl ModelSize for crate::text::LineSpacing {
     const SIZE: u64 = <f64 as ModelSize>::SIZE + <bool as ModelSize>::SIZE;
 
@@ -1445,6 +1590,8 @@ impl ModelSize for crate::text::LineSpacing {
             .saturating_add(exact.heap_bytes())
     }
 }
+
+impl Sealed for crate::style::LineType {}
 
 impl ModelSize for crate::style::LineType {
     const SIZE: u64 = <crate::style::LineTypeId as ModelSize>::SIZE
@@ -1467,6 +1614,8 @@ impl ModelSize for crate::style::LineType {
     }
 }
 
+impl Sealed for crate::style::LineTypeDefinition {}
+
 impl ModelSize for crate::style::LineTypeDefinition {
     const SIZE: u64 = <String as ModelSize>::SIZE
         + <Vec<f64> as ModelSize>::SIZE
@@ -1488,6 +1637,8 @@ impl ModelSize for crate::style::LineTypeDefinition {
     }
 }
 
+impl Sealed for crate::style::LineTypeId {}
+
 impl ModelSize for crate::style::LineTypeId {
     const SIZE: u64 = <u32 as ModelSize>::SIZE;
 
@@ -1496,6 +1647,8 @@ impl ModelSize for crate::style::LineTypeId {
         0_u64.saturating_add(f0.heap_bytes())
     }
 }
+
+impl Sealed for crate::style::LineTypeMark {}
 
 impl ModelSize for crate::style::LineTypeMark {
     const SIZE: u64 = <usize as ModelSize>::SIZE
@@ -1524,6 +1677,8 @@ impl ModelSize for crate::style::LineTypeMark {
     }
 }
 
+impl Sealed for crate::style::LineWeight {}
+
 impl ModelSize for crate::style::LineWeight {
     const SIZE: u64 = 8 + largest(&[<crate::space::PaperLength as ModelSize>::SIZE, 0]);
 
@@ -1534,6 +1689,8 @@ impl ModelSize for crate::style::LineWeight {
         }
     }
 }
+
+impl Sealed for zumen_crs::MapConversion {}
 
 impl ModelSize for zumen_crs::MapConversion {
     const SIZE: u64 = <f64 as ModelSize>::SIZE
@@ -1562,6 +1719,8 @@ impl ModelSize for zumen_crs::MapConversion {
     }
 }
 
+impl Sealed for crate::style::MarkContent {}
+
 impl ModelSize for crate::style::MarkContent {
     const SIZE: u64 = 8 + largest(&[
         <Option<crate::text::Font> as ModelSize>::SIZE + <u16 as ModelSize>::SIZE,
@@ -1580,9 +1739,13 @@ impl ModelSize for crate::style::MarkContent {
     }
 }
 
+impl Sealed for crate::style::MarkRotation {}
+
 impl ModelSize for crate::style::MarkRotation {
     const SIZE: u64 = 8 + largest(&[0, 0, 0]);
 }
+
+impl Sealed for crate::point::MarkerKey {}
 
 impl ModelSize for crate::point::MarkerKey {
     const SIZE: u64 =
@@ -1596,6 +1759,8 @@ impl ModelSize for crate::point::MarkerKey {
     }
 }
 
+impl Sealed for crate::dimension::Measured {}
+
 impl ModelSize for crate::dimension::Measured {
     const SIZE: u64 =
         <f64 as ModelSize>::SIZE + <std::borrow::Cow<'static, str> as ModelSize>::SIZE;
@@ -1608,6 +1773,8 @@ impl ModelSize for crate::dimension::Measured {
     }
 }
 
+impl Sealed for crate::space::ModelLength {}
+
 impl ModelSize for crate::space::ModelLength {
     const SIZE: u64 = <crate::SpaceId as ModelSize>::SIZE + <f64 as ModelSize>::SIZE;
 
@@ -1618,6 +1785,8 @@ impl ModelSize for crate::space::ModelLength {
             .saturating_add(value.heap_bytes())
     }
 }
+
+impl Sealed for crate::space::ModelPoint {}
 
 impl ModelSize for crate::space::ModelPoint {
     const SIZE: u64 =
@@ -1631,6 +1800,8 @@ impl ModelSize for crate::space::ModelPoint {
             .saturating_add(y.heap_bytes())
     }
 }
+
+impl Sealed for crate::space::ModelSpace {}
 
 impl ModelSize for crate::space::ModelSpace {
     const SIZE: u64 = <crate::SpaceId as ModelSize>::SIZE
@@ -1656,6 +1827,8 @@ impl ModelSize for crate::space::ModelSpace {
     }
 }
 
+impl Sealed for crate::space::PaperLength {}
+
 impl ModelSize for crate::space::PaperLength {
     const SIZE: u64 = <f64 as ModelSize>::SIZE;
 
@@ -1664,6 +1837,8 @@ impl ModelSize for crate::space::PaperLength {
         0_u64.saturating_add(f0.heap_bytes())
     }
 }
+
+impl Sealed for crate::space::PaperPoint {}
 
 impl ModelSize for crate::space::PaperPoint {
     const SIZE: u64 =
@@ -1678,9 +1853,13 @@ impl ModelSize for crate::space::PaperPoint {
     }
 }
 
+impl Sealed for crate::callout::PathKind {}
+
 impl ModelSize for crate::callout::PathKind {
     const SIZE: u64 = 8 + largest(&[0, 0, 0]);
 }
+
+impl Sealed for crate::hatch::Pattern {}
 
 impl ModelSize for crate::hatch::Pattern {
     const SIZE: u64 = <String as ModelSize>::SIZE
@@ -1709,9 +1888,13 @@ impl ModelSize for crate::hatch::Pattern {
     }
 }
 
+impl Sealed for crate::style::PatternBasis {}
+
 impl ModelSize for crate::style::PatternBasis {
     const SIZE: u64 = 8 + largest(&[0, 0]);
 }
+
+impl Sealed for crate::hatch::PatternLine {}
 
 impl ModelSize for crate::hatch::PatternLine {
     const SIZE: u64 = <f64 as ModelSize>::SIZE
@@ -1734,9 +1917,13 @@ impl ModelSize for crate::hatch::PatternLine {
     }
 }
 
+impl Sealed for crate::hatch::PatternOrigin {}
+
 impl ModelSize for crate::hatch::PatternOrigin {
     const SIZE: u64 = 8 + largest(&[0, 0, 0]);
 }
+
+impl Sealed for crate::text::Piece {}
 
 impl ModelSize for crate::text::Piece {
     const SIZE: u64 = 8 + largest(&[
@@ -1767,6 +1954,8 @@ impl ModelSize for crate::text::Piece {
     }
 }
 
+impl<P: ModelSize> Sealed for crate::text::Placement<P> {}
+
 impl<P: ModelSize> ModelSize for crate::text::Placement<P> {
     const SIZE: u64 = 8 + largest(&[
         <P as ModelSize>::SIZE
@@ -1793,6 +1982,8 @@ impl<P: ModelSize> ModelSize for crate::text::Placement<P> {
     }
 }
 
+impl<P: ModelSize> Sealed for crate::point::Point<P> {}
+
 impl<P: ModelSize> ModelSize for crate::point::Point<P> {
     const SIZE: u64 = <P as ModelSize>::SIZE
         + <f64 as ModelSize>::SIZE
@@ -1814,6 +2005,8 @@ impl<P: ModelSize> ModelSize for crate::point::Point<P> {
     }
 }
 
+impl Sealed for crate::point::PointLook {}
+
 impl ModelSize for crate::point::PointLook {
     const SIZE: u64 = 8 + largest(&[
         0,
@@ -1830,9 +2023,13 @@ impl ModelSize for crate::point::PointLook {
     }
 }
 
+impl Sealed for crate::point::PointMark {}
+
 impl ModelSize for crate::point::PointMark {
     const SIZE: u64 = 8 + largest(&[0, 0, 0, 0, 0]);
 }
+
+impl Sealed for crate::point::PointSize {}
 
 impl ModelSize for crate::point::PointSize {
     const SIZE: u64 = 8 + largest(&[<f64 as ModelSize>::SIZE, <f64 as ModelSize>::SIZE]);
@@ -1844,6 +2041,8 @@ impl ModelSize for crate::point::PointSize {
         }
     }
 }
+
+impl Sealed for crate::point::PointStyle {}
 
 impl ModelSize for crate::point::PointStyle {
     const SIZE: u64 = <crate::point::PointMark as ModelSize>::SIZE
@@ -1865,6 +2064,8 @@ impl ModelSize for crate::point::PointStyle {
             .saturating_add(size.heap_bytes())
     }
 }
+
+impl<P: ModelSize> Sealed for crate::shape::Polyline<P> {}
 
 impl<P: ModelSize> ModelSize for crate::shape::Polyline<P> {
     const SIZE: u64 = <Vec<crate::shape::Vertex<P>> as ModelSize>::SIZE
@@ -1890,6 +2091,8 @@ impl<P: ModelSize> ModelSize for crate::shape::Polyline<P> {
     }
 }
 
+impl Sealed for crate::underlay::Resource {}
+
 impl ModelSize for crate::underlay::Resource {
     const SIZE: u64 = <String as ModelSize>::SIZE + <zumen_base::Ref as ModelSize>::SIZE;
 
@@ -1900,6 +2103,8 @@ impl ModelSize for crate::underlay::Resource {
             .saturating_add(definition.heap_bytes())
     }
 }
+
+impl Sealed for crate::text::Rotation {}
 
 impl ModelSize for crate::text::Rotation {
     const SIZE: u64 = 8 + largest(&[<f64 as ModelSize>::SIZE, <[f64; 2] as ModelSize>::SIZE]);
@@ -1912,6 +2117,8 @@ impl ModelSize for crate::text::Rotation {
     }
 }
 
+impl<T: ModelSize> Sealed for crate::text::Scaled<T> {}
+
 impl<T: ModelSize> ModelSize for crate::text::Scaled<T> {
     const SIZE: u64 = 8 + largest(&[<T as ModelSize>::SIZE, <f64 as ModelSize>::SIZE]);
 
@@ -1922,6 +2129,8 @@ impl<T: ModelSize> ModelSize for crate::text::Scaled<T> {
         }
     }
 }
+
+impl<P: ModelSize> Sealed for crate::shape::Shape<P> {}
 
 impl<P: ModelSize> ModelSize for crate::shape::Shape<P> {
     const SIZE: u64 = 8 + largest(&[
@@ -1965,6 +2174,8 @@ impl<P: ModelSize> ModelSize for crate::shape::Shape<P> {
     }
 }
 
+impl Sealed for crate::space::Sheet {}
+
 impl ModelSize for crate::space::Sheet {
     const SIZE: u64 = <crate::SheetId as ModelSize>::SIZE
         + <Option<String> as ModelSize>::SIZE
@@ -1995,6 +2206,8 @@ impl ModelSize for crate::space::Sheet {
     }
 }
 
+impl Sealed for crate::SheetId {}
+
 impl ModelSize for crate::SheetId {
     const SIZE: u64 = <u32 as ModelSize>::SIZE;
 
@@ -2003,6 +2216,8 @@ impl ModelSize for crate::SheetId {
         0_u64.saturating_add(f0.heap_bytes())
     }
 }
+
+impl Sealed for crate::space::SheetItem {}
 
 impl ModelSize for crate::space::SheetItem {
     const SIZE: u64 = 8 + largest(&[<usize as ModelSize>::SIZE, <usize as ModelSize>::SIZE]);
@@ -2015,6 +2230,8 @@ impl ModelSize for crate::space::SheetItem {
     }
 }
 
+impl Sealed for crate::SpaceId {}
+
 impl ModelSize for crate::SpaceId {
     const SIZE: u64 = <u32 as ModelSize>::SIZE;
 
@@ -2023,6 +2240,8 @@ impl ModelSize for crate::SpaceId {
         0_u64.saturating_add(f0.heap_bytes())
     }
 }
+
+impl Sealed for crate::text::Span {}
 
 impl ModelSize for crate::text::Span {
     const SIZE: u64 =
@@ -2035,6 +2254,8 @@ impl ModelSize for crate::text::Span {
             .saturating_add(format.heap_bytes())
     }
 }
+
+impl<P: ModelSize> Sealed for crate::shape::Spline<P> {}
 
 impl<P: ModelSize> ModelSize for crate::shape::Spline<P> {
     const SIZE: u64 = <u32 as ModelSize>::SIZE
@@ -2078,9 +2299,13 @@ impl<P: ModelSize> ModelSize for crate::shape::Spline<P> {
     }
 }
 
+impl Sealed for crate::text::StackKind {}
+
 impl ModelSize for crate::text::StackKind {
     const SIZE: u64 = 8 + largest(&[0, 0, 0]);
 }
+
+impl Sealed for crate::style::Style {}
 
 impl ModelSize for crate::style::Style {
     const SIZE: u64 = <crate::style::Inherit<crate::style::Color> as ModelSize>::SIZE
@@ -2105,6 +2330,8 @@ impl ModelSize for crate::style::Style {
             .saturating_add(transparency.heap_bytes())
     }
 }
+
+impl<P: ModelSize> Sealed for crate::symbol::Symbol<P> {}
 
 impl<P: ModelSize> ModelSize for crate::symbol::Symbol<P> {
     const SIZE: u64 = <crate::symbol::SymbolKey as ModelSize>::SIZE
@@ -2136,6 +2363,8 @@ impl<P: ModelSize> ModelSize for crate::symbol::Symbol<P> {
     }
 }
 
+impl Sealed for crate::symbol::SymbolDefinition {}
+
 impl ModelSize for crate::symbol::SymbolDefinition {
     const SIZE: u64 = <crate::symbol::SymbolKey as ModelSize>::SIZE
         + <crate::space::ModelSpace as ModelSize>::SIZE
@@ -2166,6 +2395,8 @@ impl ModelSize for crate::symbol::SymbolDefinition {
     }
 }
 
+impl Sealed for crate::symbol::SymbolKey {}
+
 impl ModelSize for crate::symbol::SymbolKey {
     const SIZE: u64 =
         <std::borrow::Cow<'static, str> as ModelSize>::SIZE + <String as ModelSize>::SIZE;
@@ -2177,6 +2408,8 @@ impl ModelSize for crate::symbol::SymbolKey {
             .saturating_add(name.heap_bytes())
     }
 }
+
+impl<P: ModelSize> Sealed for crate::table::Table<P> {}
 
 impl<P: ModelSize> ModelSize for crate::table::Table<P> {
     const SIZE: u64 = <P as ModelSize>::SIZE
@@ -2211,6 +2444,8 @@ impl<P: ModelSize> ModelSize for crate::table::Table<P> {
     }
 }
 
+impl Sealed for crate::table::TableFormats {}
+
 impl ModelSize for crate::table::TableFormats {
     const SIZE: u64 = <bool as ModelSize>::SIZE
         + <bool as ModelSize>::SIZE
@@ -2235,6 +2470,8 @@ impl ModelSize for crate::table::TableFormats {
     }
 }
 
+impl Sealed for crate::extension::Target {}
+
 impl ModelSize for crate::extension::Target {
     const SIZE: u64 = 8 + largest(&[
         0,
@@ -2252,6 +2489,8 @@ impl ModelSize for crate::extension::Target {
         }
     }
 }
+
+impl<P: ModelSize> Sealed for crate::text::Text<P> {}
 
 impl<P: ModelSize> ModelSize for crate::text::Text<P> {
     const SIZE: u64 = <String as ModelSize>::SIZE
@@ -2289,6 +2528,8 @@ impl<P: ModelSize> ModelSize for crate::text::Text<P> {
     }
 }
 
+impl Sealed for crate::style::TextStyle {}
+
 impl ModelSize for crate::style::TextStyle {
     const SIZE: u64 = <String as ModelSize>::SIZE
         + <Option<crate::style::TextStyleDefinition> as ModelSize>::SIZE
@@ -2306,6 +2547,8 @@ impl ModelSize for crate::style::TextStyle {
             .saturating_add(source.heap_bytes())
     }
 }
+
+impl Sealed for crate::style::TextStyleDefinition {}
 
 impl ModelSize for crate::style::TextStyleDefinition {
     const SIZE: u64 = <Option<crate::text::Font> as ModelSize>::SIZE
@@ -2340,6 +2583,8 @@ impl ModelSize for crate::style::TextStyleDefinition {
     }
 }
 
+impl Sealed for crate::TitleBlock {}
+
 impl ModelSize for crate::TitleBlock {
     const SIZE: u64 =
         <Vec<crate::TitleItem> as ModelSize>::SIZE + <zumen_base::Ref as ModelSize>::SIZE;
@@ -2351,6 +2596,8 @@ impl ModelSize for crate::TitleBlock {
             .saturating_add(source.heap_bytes())
     }
 }
+
+impl Sealed for crate::TitleItem {}
 
 impl ModelSize for crate::TitleItem {
     const SIZE: u64 = <Option<std::borrow::Cow<'static, str>> as ModelSize>::SIZE
@@ -2373,6 +2620,8 @@ impl ModelSize for crate::TitleItem {
     }
 }
 
+impl Sealed for crate::style::Transparency {}
+
 impl ModelSize for crate::style::Transparency {
     const SIZE: u64 = <u8 as ModelSize>::SIZE;
 
@@ -2381,6 +2630,8 @@ impl ModelSize for crate::style::Transparency {
         0_u64.saturating_add(alpha.heap_bytes())
     }
 }
+
+impl<P: ModelSize> Sealed for crate::underlay::Underlay<P> {}
 
 impl<P: ModelSize> ModelSize for crate::underlay::Underlay<P> {
     const SIZE: u64 = <crate::underlay::UnderlayKind as ModelSize>::SIZE
@@ -2408,6 +2659,8 @@ impl<P: ModelSize> ModelSize for crate::underlay::Underlay<P> {
             .saturating_add(visible.heap_bytes())
     }
 }
+
+impl<P: ModelSize> Sealed for crate::underlay::UnderlayFrame<P> {}
 
 impl<P: ModelSize> ModelSize for crate::underlay::UnderlayFrame<P> {
     const SIZE: u64 = 8 + largest(&[
@@ -2449,17 +2702,25 @@ impl<P: ModelSize> ModelSize for crate::underlay::UnderlayFrame<P> {
     }
 }
 
+impl Sealed for crate::underlay::UnderlayKind {}
+
 impl ModelSize for crate::underlay::UnderlayKind {
     const SIZE: u64 = 8 + largest(&[0, 0, 0, 0]);
 }
+
+impl Sealed for crate::space::Unit {}
 
 impl ModelSize for crate::space::Unit {
     const SIZE: u64 = 8 + largest(&[0, 0, 0, 0, 0, 0]);
 }
 
+impl Sealed for crate::table::ValueUnit {}
+
 impl ModelSize for crate::table::ValueUnit {
     const SIZE: u64 = 8 + largest(&[0, 0, 0, 0, 0, 0, 0]);
 }
+
+impl<P: ModelSize> Sealed for crate::shape::Vertex<P> {}
 
 impl<P: ModelSize> ModelSize for crate::shape::Vertex<P> {
     const SIZE: u64 = <P as ModelSize>::SIZE + <f64 as ModelSize>::SIZE;
@@ -2472,9 +2733,13 @@ impl<P: ModelSize> ModelSize for crate::shape::Vertex<P> {
     }
 }
 
+impl Sealed for crate::text::Vertical {}
+
 impl ModelSize for crate::text::Vertical {
     const SIZE: u64 = 8 + largest(&[0, 0, 0, 0]);
 }
+
+impl Sealed for crate::space::View {}
 
 impl ModelSize for crate::space::View {
     const SIZE: u64 = <crate::SpaceId as ModelSize>::SIZE
@@ -2505,6 +2770,8 @@ impl ModelSize for crate::space::View {
             .saturating_add(paper_unit.heap_bytes())
     }
 }
+
+impl Sealed for crate::ViewLineTypes {}
 
 impl ModelSize for crate::ViewLineTypes {
     const SIZE: u64 = 8 + largest(&[0, 0, 0]);

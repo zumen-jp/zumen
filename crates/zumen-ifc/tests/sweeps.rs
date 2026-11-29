@@ -325,7 +325,7 @@ fn shares_budgets_and_restores_incoming_depth_on_every_exit() {
         for id in [30, 31, 32] {
             let node = leaf(&shape, id);
             let (_, _, full) = with(Limits::default(), |cx| file.swept_disk(node, cx));
-            for kind in Kind::ALL {
+            for &kind in Kind::ALL {
                 let cap = if kind == Kind::Depth {
                     2
                 } else {
@@ -494,9 +494,12 @@ fn exports_values_diagnostics_and_all_budget_kinds_for_comparison() {
             json_item(&mut out, &value.unwrap());
             contract += &format!(
                 "{version}:{id}:ok:{diag:?}:{:?}\n",
-                Kind::ALL.map(|k| budget.used(k))
+                Kind::ALL
+                    .iter()
+                    .map(|&k| budget.used(k))
+                    .collect::<Vec<_>>()
             );
-            for kind in Kind::ALL {
+            for &kind in Kind::ALL {
                 let used = if kind == Kind::Depth {
                     2
                 } else {
@@ -510,7 +513,10 @@ fn exports_values_diagnostics_and_all_budget_kinds_for_comparison() {
                     contract += &format!(
                         "{version}:{id}:{kind:?}:{cap}:{:?}:{diag:?}:{:?}\n",
                         result.err(),
-                        Kind::ALL.map(|k| budget.used(k))
+                        Kind::ALL
+                            .iter()
+                            .map(|&k| budget.used(k))
+                            .collect::<Vec<_>>()
                     );
                 }
             }
@@ -527,7 +533,10 @@ fn exports_values_diagnostics_and_all_budget_kinds_for_comparison() {
             contract += &format!(
                 "{version}:{to}:{:?}:{diag:?}:{:?}\n",
                 result.err(),
-                Kind::ALL.map(|k| budget.used(k))
+                Kind::ALL
+                    .iter()
+                    .map(|&k| budget.used(k))
+                    .collect::<Vec<_>>()
             );
         }
     }

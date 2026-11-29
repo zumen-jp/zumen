@@ -3,6 +3,12 @@
 //! プロファイルの JSON を読み、`extends` を解いて、配置をたどって解いた図面モデルの値（決定 0159）を、規則と
 //! 語彙と比べる。指摘は診断と同じ形の値で返し、重要度は規則の `level` にする。照合できない値は、重要度
 //! `info` の `profile.<種類>.unsupported` の指摘にし、黙って通さない。
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は `zumen`・`zumen-cli` の内部実装の依存として公開している。
+//! 直接依存する Rust API は安定化の対象外であり、マイナーバージョン間で互換性なく変更することがある。
+//! Rust からは `zumen`（プラグインは `zumen-sdk`・`zumen-abi`）を使う。
 
 #[cfg(feature = "building")]
 pub mod building;
@@ -1443,6 +1449,7 @@ fn shape_summary<P>(shape: &Shape<P>) -> Summary<'_> {
             ..Summary::default()
         },
         Shape::Symbol(_) | Shape::Underlay(_) => Summary::default(),
+        _ => Summary::default(),
     }
 }
 

@@ -11,6 +11,10 @@
 //! - `zumen scene-info`: シーンの blob のセクションを要約する（`scene.rs`）
 //!
 //! 実行ファイルの `zumen` は [`run`] を呼ぶだけ。
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は公開安定 CLI の 1 つで、Rust SemVer に従い 1.x 系で後方互換を保つ。
 
 mod host;
 #[cfg(feature = "http")]

@@ -79,27 +79,26 @@ fn layer(id: u32, name: &str, color: Option<Color>) -> Layer {
 }
 
 fn base_drawing(unit: Unit, axes: Axes, elements: Vec<Element<ModelPoint>>) -> Drawing2D {
-    Drawing2D {
-        spaces: vec![ModelSpace {
-            id: SpaceId(0),
-            unit,
-            axes,
-            elements,
-            order: Vec::new(),
-        }],
-        layers: vec![
-            layer(0, "0", Some(aci(7))),
-            layer(1, "WALL", Some(aci(1))),
-            layer(2, "TEXT", Some(aci(3))),
-        ],
-        line_types: vec![LineType {
-            id: LineTypeId(0),
-            name: "Continuous".to_owned(),
-            definition: None,
-            source: Ref::default(),
-        }],
-        ..Drawing2D::default()
-    }
+    let mut drawing = Drawing2D::new();
+    drawing.spaces = vec![ModelSpace {
+        id: SpaceId(0),
+        unit,
+        axes,
+        elements,
+        order: Vec::new(),
+    }];
+    drawing.layers = vec![
+        layer(0, "0", Some(aci(7))),
+        layer(1, "WALL", Some(aci(1))),
+        layer(2, "TEXT", Some(aci(3))),
+    ];
+    drawing.line_types = vec![LineType {
+        id: LineTypeId(0),
+        name: "Continuous".to_owned(),
+        definition: None,
+        source: Ref::default(),
+    }];
+    drawing
 }
 
 fn line_elem(
@@ -548,8 +547,9 @@ fn supports_cross_space_model_to_sheet_diff_and_pagination() {
             line_elem(Ref::at_record(3), 0, aci(7), 0.0, 20.0, 100.0, 20.0),
         ],
     );
-    let sheet_doc = Drawing2D {
-        sheets: vec![Sheet {
+    let sheet_doc = {
+        let mut drawing_out = Drawing2D::new();
+        drawing_out.sheets = vec![Sheet {
             id: SheetId(0),
             name: Some("S".to_owned()),
             size: Some([PaperLength(420.0), PaperLength(297.0)]),
@@ -585,9 +585,9 @@ fn supports_cross_space_model_to_sheet_diff_and_pagination() {
             views: Vec::new(),
             order: Vec::new(),
             source: Ref::default(),
-        }],
-        layers: vec![layer(0, "0", Some(aci(7)))],
-        ..Drawing2D::default()
+        }];
+        drawing_out.layers = vec![layer(0, "0", Some(aci(7)))];
+        drawing_out
     };
 
     let mut page1_opts = DiffOptions {

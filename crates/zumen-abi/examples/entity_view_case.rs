@@ -176,16 +176,17 @@ pub fn fixture() -> (binary::Source, Drawing2D) {
         source: Ref::at_record(102).with_key(Key::Handle(0xA2)),
     };
 
-    let drawing = Drawing2D {
-        layers,
-        spaces: vec![ModelSpace {
+    let drawing = {
+        let mut drawing_out = Drawing2D::new();
+        drawing_out.layers = layers;
+        drawing_out.spaces = vec![ModelSpace {
             id: SpaceId(0),
             unit: Unit::Millimeter,
             axes: Axes::EastNorth,
             order: (0..elements.len()).collect(),
             elements,
-        }],
-        sheets: vec![Sheet {
+        }];
+        drawing_out.sheets = vec![Sheet {
             id: SheetId(0),
             name: Some("Layout1".into()),
             size: Some([PaperLength(297.0), PaperLength(210.0)]),
@@ -193,8 +194,8 @@ pub fn fixture() -> (binary::Source, Drawing2D) {
             views: vec![view0, view1, view2],
             order: vec![SheetItem::View(0), SheetItem::View(1), SheetItem::View(2)],
             source: Ref::at_record(50).with_key(Key::Handle(0x51)),
-        }],
-        ..Drawing2D::default()
+        }];
+        drawing_out
     };
 
     (

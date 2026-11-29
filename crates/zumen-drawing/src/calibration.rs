@@ -55,6 +55,7 @@ pub struct SplitPaperPoint {
 }
 
 /// 校正を使えなかった理由。図面や校正の値は変更しない。
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MeasurementError {
     /// 始点か終点が、校正とは異なる用紙にある。

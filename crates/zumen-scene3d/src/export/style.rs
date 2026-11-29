@@ -154,6 +154,7 @@ fn walk_representation(
                         Err(_) => {}
                     }
                 }
+                _ => {}
             }
             if matches!(outcome, ColorOutcome::Conflict) {
                 break;

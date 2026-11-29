@@ -78,6 +78,7 @@ impl fmt::Display for GlobalId {
 }
 
 /// 要素の ID
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Id {
     /// GlobalId（22 文字）

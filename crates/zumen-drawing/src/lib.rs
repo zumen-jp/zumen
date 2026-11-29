@@ -20,6 +20,10 @@
 //! キー（[`SymbolKey`]）で指し、配置と属性を持つ（[`Symbol`]）。定義の中身は、定義ごとの空間に置く（[`SymbolDefinition`]）。ハッチングは、境界の輪と、塗り・パターン・
 //! グラデーションの区別を持つ（[`Hatch`]）。表は、行と列の大きさとセルの結合・内容を持つ（[`Table`]）。アンダーレイは、資源を参照名で指し、置き方と切り抜きを持つ（[`Underlay`]）。
 //! どの要素も、元の形式のレコードを指す出所（[`Ref`]）を持つ。要素の ID とハッシュは [`id`] と [`struct@Hash`] で作る（決定 0156）。
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は公開安定 API の 1 つで、Rust SemVer に従い 1.x 系で後方互換を保つ。
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -63,7 +67,9 @@ pub use dimension_display::{
     ResolvedDimensionDisplay,
 };
 pub use extension::{Basis, Draft, Extension, Field, FieldValue, Position, Target};
-pub use hash::{Canon, Encode, Hash};
+pub use hash::Hash;
+#[doc(hidden)]
+pub use hash::{Canon, Encode};
 pub use hatch::{
     Boundary, Fill, Gradient, Hatch, HatchLoop, Islands, Pattern, PatternLine, PatternOrigin,
 };
@@ -95,6 +101,7 @@ pub use walk::{Clipping, Item, Origin, Step, Visit, VisitRef, WalkVisitor};
 pub use zumen_crs::{Crs, Georeference, MapConversion, Zone};
 
 /// 図面。実寸の空間と用紙を、順序のある一覧で持つ
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Drawing2D {
     /// 実寸の空間
@@ -134,6 +141,7 @@ pub struct Drawing2D {
 }
 
 /// ビュー内の線種の長さ。図形の位置と線幅の縮尺には影響しない
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ViewLineTypes {
     /// モデルの単位で解いた長さをビューの縮尺に合わせる
@@ -145,6 +153,11 @@ pub enum ViewLineTypes {
 }
 
 impl Drawing2D {
+    /// 空の図面を作る
+    pub fn new() -> Self {
+        Self::default()
+    }
+
     /// ID のレイヤ
     pub fn layer(&self, id: LayerId) -> Option<&Layer> {
         self.layers.iter().find(|layer| layer.id == id)

@@ -288,6 +288,7 @@ pub struct ExtractedTitleBlock {
 }
 
 /// 抽出時に検出した異常・曖昧さの理由。
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum IssueReason {
     /// 表・罫線格子に接する、または交差する斜め線
@@ -365,6 +366,7 @@ pub struct ExtractOutput {
 }
 
 /// 抽出を開始または完了できなかった失敗。
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExtractError {
     /// 許容差が正の有限値でないか、整数格子の間隔が 0 に丸められる

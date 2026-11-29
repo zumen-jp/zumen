@@ -1065,6 +1065,7 @@ fn exports_metadata_for_other_readers() {
                             values.string(usage_name);
                         }
                         P::Unsupported { .. } => panic!(),
+                        _ => panic!(),
                     }
                     values.end_object();
                 }
@@ -1139,7 +1140,7 @@ fn exports_metadata_for_other_readers() {
                 Hash::element(&b, b.find(e.id()).unwrap())
             ));
         }
-        for k in Kind::ALL {
+        for &k in Kind::ALL {
             contract.push_str(&format!("{k:?}={};", budget.used(k)))
         }
         for kind in [Kind::Work, Kind::Elements, Kind::DecodedBytes] {
@@ -1151,7 +1152,10 @@ fn exports_metadata_for_other_readers() {
                 contract.push_str(&format!(
                     "\n{kind:?}/{limit}: {:?}/{diag:?}/{:?}\n",
                     result.map(|b| Hash::document_values(&b)),
-                    Kind::ALL.map(|k| budget.used(k))
+                    Kind::ALL
+                        .iter()
+                        .map(|&k| budget.used(k))
+                        .collect::<Vec<_>>()
                 ));
             }
         }
@@ -1166,7 +1170,10 @@ fn exports_metadata_for_other_readers() {
             });
             contract.push_str(&format!(
                 "{result:?}/{diag:?}/{:?}\n",
-                Kind::ALL.map(|k| budget.used(k))
+                Kind::ALL
+                    .iter()
+                    .map(|&k| budget.used(k))
+                    .collect::<Vec<_>>()
             ));
         }
         std::fs::write(dir.join(format!("{name}.ifc")), src).unwrap();
@@ -1199,6 +1206,7 @@ fn write_literal(w: &mut Writer, v: &Literal) {
             w.end_array();
         }
         Literal::Element(_) => panic!(),
+        _ => panic!(),
     }
 }
 fn write_typed(w: &mut Writer, v: Option<&zumen_building::TypedValue>) {

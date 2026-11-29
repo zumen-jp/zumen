@@ -358,7 +358,7 @@ fn budgets_every_kind_and_signals_without_changing_existing_ids_or_hashes() {
             .unwrap();
         let (r, _, full) = with(Limits::default(), |cx| file.grid_axes(100, cx));
         assert!(r.is_ok());
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             let limit = if kind == Kind::Depth {
                 (0..32)
                     .find(|&n| {
@@ -671,7 +671,7 @@ fn write_grid(out: &mut Writer, file: &IfcFile, id: u64) {
     out.end_array();
     out.key("budget");
     out.begin_array();
-    for kind in Kind::ALL {
+    for &kind in Kind::ALL {
         out.uint(budget.used(kind))
     }
     out.end_array();
@@ -694,7 +694,10 @@ fn contract_line(file: &IfcFile, label: &str, limits: Limits, signal: u8) -> Str
     };
     format!(
         "{label}\t{status}\t{diag:?}\t{:?}\n",
-        Kind::ALL.map(|kind| budget.used(kind))
+        Kind::ALL
+            .iter()
+            .map(|&kind| budget.used(kind))
+            .collect::<Vec<_>>()
     )
 }
 fn contract_export() -> String {
@@ -709,7 +712,7 @@ fn contract_export() -> String {
             Limits::default(),
             0,
         ));
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             let limit = if kind == Kind::Depth {
                 (0..32)
                     .find(|&n| {

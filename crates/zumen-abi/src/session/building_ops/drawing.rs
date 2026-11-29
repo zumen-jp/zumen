@@ -40,6 +40,7 @@ impl Session {
                     binary::WriteError::TooLarge => {
                         fail(cx, Diagnostic::new(codes::DRAWING_BINARY_SIZE_EXCEEDED))
                     }
+                    _ => fail(cx, Diagnostic::new(codes::DRAWING_BINARY_SIZE_EXCEEDED)),
                 })?;
             Ok((output, bytes))
         })?;

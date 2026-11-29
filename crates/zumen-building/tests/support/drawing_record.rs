@@ -83,7 +83,7 @@ fn case(out: &mut Vec<u8>, building: &Building, options: Options<'_>) {
             }
             Err(error) => text(out, &format!("{error:?}")),
         }
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             number(out, budget.used(kind));
         }
         text(out, &format!("{diagnostics:?}"));

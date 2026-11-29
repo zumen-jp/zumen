@@ -137,7 +137,7 @@ fn snapshot(
     budget: &Budget,
 ) -> String {
     let mut out = format!("{result:?}\n{diagnostics:?}\n");
-    for kind in Kind::ALL {
+    for &kind in Kind::ALL {
         out.push_str(&format!("{} {}\n", kind.name(), budget.used(kind)));
     }
     out.push_str(&format!("{:?}\n", budget.exceeded()));
@@ -153,7 +153,7 @@ pub fn verify_contracts() -> String {
         verify_values(result.as_ref().unwrap());
         let baseline = snapshot(&result, &diagnostics, &budget);
         out.push_str(&format!("read_first {read_first}\n{baseline}"));
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             let boundary = if kind == Kind::Depth {
                 (0..64)
                     .find(|n| {

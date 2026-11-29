@@ -1918,13 +1918,14 @@ impl SingleCatalog {
         let symbols = lifter
             .definitions(&self.db, &block_keys, &mut self.out, &mut cx)
             .unwrap_or_default();
-        let mut tmp = Drawing2D {
-            layers: self.out.layers,
-            line_types: self.out.line_types,
-            dimension_styles: self.out.dimension_styles,
-            text_styles: self.out.text_styles,
-            symbols,
-            ..Drawing2D::default()
+        let mut tmp = {
+            let mut drawing_out = Drawing2D::new();
+            drawing_out.layers = self.out.layers;
+            drawing_out.line_types = self.out.line_types;
+            drawing_out.dimension_styles = self.out.dimension_styles;
+            drawing_out.text_styles = self.out.text_styles;
+            drawing_out.symbols = symbols;
+            drawing_out
         };
         let _ = tmp.add_named_text_styles(&mut cx);
         CatalogShell {

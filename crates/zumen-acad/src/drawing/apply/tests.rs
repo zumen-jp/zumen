@@ -231,9 +231,10 @@ mod hash_budget_tests {
             external: None,
             source: Ref::at_record(1),
         };
-        let drawing = Drawing2D {
-            symbols: vec![definition],
-            ..Drawing2D::default()
+        let drawing = {
+            let mut drawing_out = Drawing2D::new();
+            drawing_out.symbols = vec![definition];
+            drawing_out
         };
         let cancel = CancelToken::new();
         for limit in [0, 1] {
@@ -299,9 +300,10 @@ mod hash_budget_tests {
                 source: Ref::at_record(u64::from(number) + 20).with_key(Key::Handle(5)),
             })
             .collect();
-        let drawing = Drawing2D {
-            sheets,
-            ..Drawing2D::default()
+        let drawing = {
+            let mut drawing_out = Drawing2D::new();
+            drawing_out.sheets = sheets;
+            drawing_out
         };
         let mut budget = Budget::default();
         let mut diagnostics = Diagnostics::new();
@@ -342,15 +344,16 @@ mod hash_budget_tests {
                 line_type_generation: false,
             }),
         };
-        let drawing = Drawing2D {
-            spaces: vec![ModelSpace {
+        let drawing = {
+            let mut drawing_out = Drawing2D::new();
+            drawing_out.spaces = vec![ModelSpace {
                 id: SpaceId(0),
                 unit: Unit::Unknown,
                 axes: Axes::EastNorth,
                 elements: vec![element],
                 order: vec![0],
-            }],
-            ..Drawing2D::default()
+            }];
+            drawing_out
         };
         let mut diagnostics = Diagnostics::new();
         let cancel = CancelToken::new();
@@ -418,15 +421,16 @@ mod hash_budget_tests {
                 end: point,
             },
         };
-        let drawing = Drawing2D {
-            spaces: vec![ModelSpace {
+        let drawing = {
+            let mut drawing_out = Drawing2D::new();
+            drawing_out.spaces = vec![ModelSpace {
                 id: MODEL,
                 unit: Unit::Unknown,
                 axes: Axes::EastNorth,
                 elements: vec![element.clone(), element],
                 order: vec![0, 1],
-            }],
-            ..Drawing2D::default()
+            }];
+            drawing_out
         };
         let mut budget = Budget::default();
         let mut diagnostics = Diagnostics::new();
@@ -580,9 +584,10 @@ mod index_tests {
         ];
         let door = SpaceId(2);
         let window = SpaceId(3);
-        let drawing = Drawing2D {
-            spaces: vec![space(MODEL, model)],
-            symbols: vec![
+        let drawing = {
+            let mut drawing_out = Drawing2D::new();
+            drawing_out.spaces = vec![space(MODEL, model)];
+            drawing_out.symbols = vec![
                 symbol(
                     "DOOR",
                     door,
@@ -595,8 +600,8 @@ mod index_tests {
                     vec![line(at(window, 0.0), at(window, 1.0), Ref::at_record(10))],
                     keyed(9, 0x1F),
                 ),
-            ],
-            sheets: vec![Sheet {
+            ];
+            drawing_out.sheets = vec![Sheet {
                 id: SheetId(1),
                 name: None,
                 size: None,
@@ -604,8 +609,8 @@ mod index_tests {
                 views: Vec::new(),
                 order: Vec::new(),
                 source: keyed(11, 0x22),
-            }],
-            ..Drawing2D::default()
+            }];
+            drawing_out
         };
         let cancel = CancelToken::new();
         let mut budget = Budget::default();

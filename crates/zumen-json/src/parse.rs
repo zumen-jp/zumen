@@ -11,10 +11,18 @@ pub const MAX_DEPTH: usize = 64;
 const BOM: &str = "\u{feff}";
 
 /// JSON として読めないこと
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SyntaxError {
     /// 問題を見つけたバイトの位置
     pub offset: u64,
+}
+
+impl SyntaxError {
+    /// 問題を見つけたバイトの位置
+    pub const fn offset(&self) -> u64 {
+        self.offset
+    }
 }
 
 /// UTF-8 のバイト列から、1 つの JSON の値を読む。

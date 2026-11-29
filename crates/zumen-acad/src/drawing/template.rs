@@ -609,26 +609,25 @@ mod tests {
             order: vec![],
             source: Ref::default(),
         };
-        Drawing2D {
-            spaces: vec![space(0)],
-            sheets: vec![sheet],
-            symbols: vec![
-                definition(0, "部品A", false, false),
-                definition(1, "A<B", false, false),
-                definition(2, "a_b", false, false),
-                definition(3, "*U5", true, false),
-                definition(4, "\u{1F600}", false, false),
-                definition(5, "外部", false, true),
-                // 無名の定義は、名前が `*` で始まらなくても名前を付ける。`*` で始まる名前も同じ
-                definition(6, "名前", true, false),
-                definition(7, "*D1", false, false),
-                // 符号化はできても別の文字に戻る名前（決定 0192 の ¥・‾・−）にも名前を付ける
-                definition(8, "A\u{A5}B", false, false),
-                definition(9, "A\u{203E}B", false, false),
-                definition(10, "A\u{2212}B", false, false),
-            ],
-            ..Drawing2D::default()
-        }
+        let mut drawing = Drawing2D::new();
+        drawing.spaces = vec![space(0)];
+        drawing.sheets = vec![sheet];
+        drawing.symbols = vec![
+            definition(0, "部品A", false, false),
+            definition(1, "A<B", false, false),
+            definition(2, "a_b", false, false),
+            definition(3, "*U5", true, false),
+            definition(4, "\u{1F600}", false, false),
+            definition(5, "外部", false, true),
+            // 無名の定義は、名前が `*` で始まらなくても名前を付ける。`*` で始まる名前も同じ
+            definition(6, "名前", true, false),
+            definition(7, "*D1", false, false),
+            // 符号化はできても別の文字に戻る名前（決定 0192 の ¥・‾・−）にも名前を付ける
+            definition(8, "A\u{A5}B", false, false),
+            definition(9, "A\u{203E}B", false, false),
+            definition(10, "A\u{2212}B", false, false),
+        ];
+        drawing
     }
 
     fn read(template: &NewDxfTemplate) -> AcadDb {
@@ -956,8 +955,9 @@ mod tests {
         // 使う。1 から探すと、k 個目は n + k 個の名前を試すので、全体で n の 2 乗になる
         let variant = |index: usize| if index.is_multiple_of(2) { "a" } else { "A" };
         let place = |count: usize| {
-            let drawing = Drawing2D {
-                symbols: (1..=count)
+            let drawing = {
+                let mut drawing_out = Drawing2D::new();
+                drawing_out.symbols = (1..=count)
                     .map(|repeat| definition(0, &format!("a?{repeat}"), false, false))
                     .chain((0..count).map(|index| SymbolDefinition {
                         key: SymbolKey {
@@ -966,8 +966,8 @@ mod tests {
                         },
                         ..definition(0, "a", false, false)
                     }))
-                    .collect(),
-                ..Drawing2D::default()
+                    .collect();
+                drawing_out
             };
             let Names {
                 blocks: names,
@@ -1032,8 +1032,9 @@ mod tests {
                 for word in words {
                     let mut next: Vec<&str> = sequence.clone();
                     next.push(word);
-                    let drawing = Drawing2D {
-                        symbols: next
+                    let drawing = {
+                        let mut drawing_out = Drawing2D::new();
+                        drawing_out.symbols = next
                             .iter()
                             .enumerate()
                             .map(|(at, name)| SymbolDefinition {
@@ -1043,8 +1044,8 @@ mod tests {
                                 },
                                 ..definition(0, name, false, false)
                             })
-                            .collect(),
-                        ..Drawing2D::default()
+                            .collect();
+                        drawing_out
                     };
                     let Names {
                         blocks: names,
@@ -1075,16 +1076,17 @@ mod tests {
     #[test]
     fn definitions_with_the_same_key_write_one_part_for_the_first() {
         // K・K（外部参照）・L（外部参照）・L・M・M（PR #654 の確かめで、K・K・L・L・M_1・M_1 になった並び）
-        let drawing = Drawing2D {
-            symbols: vec![
+        let drawing = {
+            let mut drawing_out = Drawing2D::new();
+            drawing_out.symbols = vec![
                 definition(1, "K", false, false),
                 definition(2, "K", false, true),
                 definition(3, "L", false, true),
                 definition(4, "L", false, false),
                 definition(5, "M", false, false),
                 definition(6, "M", false, false),
-            ],
-            ..Drawing2D::default()
+            ];
+            drawing_out
         };
         let template = NewDxfTemplate::new(&drawing);
         assert_eq!(
@@ -1097,12 +1099,13 @@ mod tests {
         let duplicates: Vec<_> = (0..6).filter(|at| template.duplicate(*at)).collect();
         assert_eq!(duplicates, [1, 3, 5]);
         // 外部参照の定義どうしが重なっても、部品は書かない
-        let drawing = Drawing2D {
-            symbols: vec![
+        let drawing = {
+            let mut drawing_out = Drawing2D::new();
+            drawing_out.symbols = vec![
                 definition(1, "X", false, true),
                 definition(2, "X", false, true),
-            ],
-            ..Drawing2D::default()
+            ];
+            drawing_out
         };
         let template = NewDxfTemplate::new(&drawing);
         assert_eq!(record_names(&template), ["*Model_Space", "*Paper_Space"]);

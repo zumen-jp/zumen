@@ -142,6 +142,7 @@ fn gets_five_profiles_raw_axes_angles_units_and_sources_through_shared_maps() {
                 AreaProfileKind::ArbitraryClosed { boundary } =>
                     id == 34 && result.boundary.as_ref().unwrap().root == boundary,
                 AreaProfileKind::ArbitraryWithVoids { .. } => false,
+                _ => false,
             });
         }
     }
@@ -360,7 +361,7 @@ fn charges_shared_budgets_and_restores_depth_on_success_stop_and_cancel() {
         for id in 30..=34 {
             let node = leaf(&shape, id);
             let (_, _, full) = with(Limits::default(), |cx| file.revolved_area(node, cx));
-            for kind in Kind::ALL {
+            for &kind in Kind::ALL {
                 let cap = if kind == Kind::Depth {
                     if id == 34 { 3 } else { 2 }
                 } else {
@@ -480,6 +481,7 @@ fn json_item(out: &mut Writer, value: &RevolvedArea<'_>) {
         AreaProfileKind::RectangleHollow { .. } => "rectangle-hollow",
         AreaProfileKind::ArbitraryClosed { .. } => "arbitrary-closed",
         AreaProfileKind::ArbitraryWithVoids { .. } => "arbitrary-with-voids",
+        _ => "unknown",
     });
     out.key("profile_position");
     if let Some(position) = &def.profile.position {
@@ -550,9 +552,12 @@ fn exports_values_diagnostics_and_all_budget_kinds_for_comparison() {
             json_item(&mut out, &value.unwrap());
             contract += &format!(
                 "{version}:{id}:ok:{diag:?}:{:?}\n",
-                Kind::ALL.map(|k| budget.used(k))
+                Kind::ALL
+                    .iter()
+                    .map(|&k| budget.used(k))
+                    .collect::<Vec<_>>()
             );
-            for kind in Kind::ALL {
+            for &kind in Kind::ALL {
                 let used = if kind == Kind::Depth {
                     if id == 34 { 3 } else { 2 }
                 } else {
@@ -566,7 +571,10 @@ fn exports_values_diagnostics_and_all_budget_kinds_for_comparison() {
                     contract += &format!(
                         "{version}:{id}:{kind:?}:{cap}:{:?}:{diag:?}:{:?}\n",
                         result.err(),
-                        Kind::ALL.map(|k| budget.used(k))
+                        Kind::ALL
+                            .iter()
+                            .map(|&k| budget.used(k))
+                            .collect::<Vec<_>>()
                     );
                 }
             }
@@ -584,7 +592,10 @@ fn exports_values_diagnostics_and_all_budget_kinds_for_comparison() {
             contract += &format!(
                 "{version}:{to}:{:?}:{diag:?}:{:?}\n",
                 result.err(),
-                Kind::ALL.map(|k| budget.used(k))
+                Kind::ALL
+                    .iter()
+                    .map(|&k| budget.used(k))
+                    .collect::<Vec<_>>()
             );
         }
     }

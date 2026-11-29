@@ -1,5 +1,11 @@
 //! 3D のシーン（L3）。配置は schema/scene3d.toml、座標は Z が上のプロジェクト空間。
 //! メッシュの頂点を共有し、f64 の塊の原点と f32 の局所座標・変換を持つ。
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は `zumen`・`zumen-cli` の内部実装の依存として公開している。
+//! 直接依存する Rust API は安定化の対象外であり、マイナーバージョン間で互換性なく変更することがある。
+//! Rust からは `zumen`（プラグインは `zumen-sdk`・`zumen-abi`）を使う。
 
 mod building;
 pub mod export;
@@ -119,6 +125,7 @@ pub struct PointData {
 }
 
 /// 読み書きで止めた理由。
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     /// バッファーや値が契約を満たさない。理由は入力の内容を含まない固定の語

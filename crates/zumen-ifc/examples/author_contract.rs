@@ -255,7 +255,7 @@ fn author(out: &mut Vec<u8>, src: &[u8], edits: &[Edit]) -> Vec<u8> {
             }
             Err(error) => text(out, &format!("{error:?}")),
         }
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             number(out, budget.used(kind));
         }
         text(out, &format!("{diagnostics:?}"));

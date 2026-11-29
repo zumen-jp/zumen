@@ -67,7 +67,7 @@ fn case(out: &mut Vec<u8>, run: impl Fn(&mut Cx<'_>) -> Result<Report, Failure>)
             }
             Err(error) => text(out, &format!("{error:?}")),
         }
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             number(out, budget.used(kind));
         }
         text(out, &format!("{diagnostics:?}"));
@@ -236,7 +236,7 @@ pub fn record() -> Vec<u8> {
                     &mut Cx::new(&mut budget, &mut Diagnostics::new(), &CancelToken::new()),
                 );
                 text(&mut out, &format!("{result:?}"));
-                for kind in Kind::ALL {
+                for &kind in Kind::ALL {
                     number(&mut out, budget.used(kind));
                 }
             }

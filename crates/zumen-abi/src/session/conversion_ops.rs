@@ -462,6 +462,7 @@ fn conversion_fidelity(
         Core::Approximated => messages::ConversionFidelity::Approximated,
         Core::Drawn => messages::ConversionFidelity::Drawn,
         Core::Dropped => messages::ConversionFidelity::Dropped,
+        _ => messages::ConversionFidelity::Dropped,
     }
 }
 

@@ -5,6 +5,12 @@
 //!   モデルは語彙を知らない。
 //! - 座標は元の座標系の空間のまま持つ。使うときに、要求で名指した系に直す。
 //! - 立体と面の集まりは、`zumen-geom3d` の面の集まり（`Shape::FaceSet`）にし、評価しないで持つ。
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は `zumen`・`zumen-cli` の内部実装の依存として公開している。
+//! 直接依存する Rust API は安定化の対象外であり、マイナーバージョン間で互換性なく変更することがある。
+//! Rust からは `zumen`（プラグインは `zumen-sdk`・`zumen-abi`）を使う。
 
 use zumen_base::Ref;
 use zumen_crs::{Crs, GeoPoint, MapPoint, VerticalCrs};

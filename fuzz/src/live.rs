@@ -1158,7 +1158,10 @@ impl Trace {
         }
         let result = run(&mut Cx::new(&mut budget, &mut diagnostics, &token));
         let status = result.as_ref().map(|_| ());
-        let used = Kind::ALL.map(|kind| budget.used(kind));
+        let used = Kind::ALL
+            .iter()
+            .map(|&kind| budget.used(kind))
+            .collect::<Vec<_>>();
         self.bytes
             .push(format!("{status:?}\n{diagnostics:?}\n{used:?}").into_bytes());
         result

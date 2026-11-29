@@ -186,8 +186,9 @@ pub fn fixture() -> (binary::Source, Drawing2D) {
             source: Ref::at_record(index as u64).with_key(Key::Handle(index as u64 + 1)),
         })
         .collect();
-    let mut drawing = Drawing2D {
-        spaces: vec![
+    let mut drawing = {
+        let mut drawing_out = Drawing2D::new();
+        drawing_out.spaces = vec![
             ModelSpace {
                 id: SpaceId(0),
                 unit: Unit::Meter,
@@ -202,8 +203,8 @@ pub fn fixture() -> (binary::Source, Drawing2D) {
                 elements: Vec::new(),
                 order: Vec::new(),
             },
-        ],
-        ..Drawing2D::default()
+        ];
+        drawing_out
     };
     for (index, name) in ["part", "unused"].into_iter().enumerate() {
         let space = SpaceId(index as u32 + 1);

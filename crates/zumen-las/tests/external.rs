@@ -459,7 +459,10 @@ fn stops_deterministically_at_input_elements_and_work_budgets() {
             (
                 stop,
                 diag.into_vec(),
-                Kind::ALL.map(|item| budget.used(item)),
+                Kind::ALL
+                    .iter()
+                    .map(|&item| budget.used(item))
+                    .collect::<Vec<_>>(),
             )
         };
         assert_eq!(run(), run());

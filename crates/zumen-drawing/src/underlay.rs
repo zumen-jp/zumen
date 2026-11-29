@@ -22,6 +22,7 @@ pub struct Underlay<P> {
 }
 
 /// アンダーレイの資源の種類
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnderlayKind {
     /// 画素の画像
@@ -44,6 +45,7 @@ pub struct Resource {
 }
 
 /// アンダーレイの置き方
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum UnderlayFrame<P> {
     /// 画素の格子。元の形式が持つ画素の数と、左下・右下・左上の角

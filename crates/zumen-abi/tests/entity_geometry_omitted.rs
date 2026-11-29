@@ -77,8 +77,9 @@ fn omitted_geometry_is_reported_with_kind_and_record() {
         x,
         y,
     };
-    let drawing = Drawing2D {
-        spaces: vec![ModelSpace {
+    let drawing = {
+        let mut drawing_out = Drawing2D::new();
+        drawing_out.spaces = vec![ModelSpace {
             id: SpaceId(0),
             unit: Unit::Millimeter,
             axes: Axes::EastNorth,
@@ -115,8 +116,8 @@ fn omitted_geometry_is_reported_with_kind_and_record() {
                 },
             ],
             order: vec![0, 1, 2],
-        }],
-        ..Drawing2D::default()
+        }];
+        drawing_out
     };
     let source = binary::Source {
         format: "test-omitted-geometry".into(),

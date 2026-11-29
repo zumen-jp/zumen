@@ -687,6 +687,7 @@ impl Draft<'_> {
             FaceModelKind::FaceSurface => {
                 (b"IFCFACEBASEDSURFACEMODEL".as_slice(), Item::List(roots))
             }
+            _ => (b"IFCFACEBASEDSURFACEMODEL".as_slice(), Item::List(roots)),
         };
         self.add(Stmt {
             name: name.to_vec(),
@@ -876,6 +877,7 @@ impl Draft<'_> {
                     ],
                 })
             }
+            _ => 0,
         }
     }
 
@@ -982,6 +984,7 @@ fn faces_size(faces: &NewFaces) -> u64 {
                 + match &set.faces {
                     IndexedFaces::Triangles { indices, .. } => indices.len(),
                     IndexedFaces::Polygons { indices, .. } => indices.len(),
+                    _ => 0,
                 }
         }
     };
@@ -1039,6 +1042,7 @@ fn graph_ok(graph: &FaceGraph) -> bool {
                 FaceModelKind::FacetedSolid => closed == Some(true),
                 FaceModelKind::ShellSurface => closed.is_some(),
                 FaceModelKind::FaceSurface => true,
+                _ => false,
             }
         })
         && (graph.kind != FaceModelKind::FacetedSolid || graph.roots.len() == 1);
@@ -1114,6 +1118,7 @@ fn indexed_rejected(set: &IndexedFaceSet, version: Version) -> Option<&'static s
                                 .all(|hole| hole.len() >= 3 && in_range(hole, count))
                     })
             }
+            _ => false,
         };
     (!ok).then_some("faces")
 }

@@ -3,6 +3,12 @@
 //! L1 は、ヘッダー・可変長のレコード（VLR・EVLR）と、点のレコードのバイト列で持つ。入力は範囲で読める（[`Ranged`]）。
 //! ヘッダーを読んでから、VLR・点・EVLR の範囲を求める。LAZ の点は自前の展開器で展開して持つ（#510）。
 //! COPC は、要る八分木の節の範囲だけを [`copc::read`] で読める（#473）。
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は `zumen`・`zumen-cli` の内部実装の依存として公開している。
+//! 直接依存する Rust API は安定化の対象外であり、マイナーバージョン間で互換性なく変更することがある。
+//! Rust からは `zumen`（プラグインは `zumen-sdk`・`zumen-abi`）を使う。
 
 pub mod copc;
 mod laz;
@@ -100,10 +106,10 @@ impl FileModel for LasFile {
 
     fn record(&self, index: usize) -> Option<RecordInfo<'_>> {
         let vlr = self.vlrs.get(index)?;
-        Some(RecordInfo {
-            kind: if vlr.extended { b"EVLR" } else { b"VLR" },
-            bytes: Some(vlr.span),
-        })
+        Some(RecordInfo::new(
+            if vlr.extended { b"EVLR" } else { b"VLR" },
+            Some(vlr.span),
+        ))
     }
 }
 

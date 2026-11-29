@@ -83,7 +83,10 @@ pub fn exercise(data: &[u8]) {
         (
             result,
             format!("{diagnostics:?}"),
-            Kind::ALL.map(|kind| budget.used(kind)),
+            Kind::ALL
+                .iter()
+                .map(|&kind| budget.used(kind))
+                .collect::<Vec<_>>(),
         )
     };
     assert_eq!(run(limits, false), run(limits, false));

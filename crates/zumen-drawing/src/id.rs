@@ -138,9 +138,9 @@ impl Origin {
         match (source.key(), source.record(), source.bytes()) {
             (Some(Key::Handle(handle)), _, _) => Self::Handle(handle),
             (Some(Key::Instance(number)), _, _) => Self::Instance(number),
-            (None, Some(record), _) => Self::Record(record),
-            (None, None, Some(bytes)) => Self::Bytes(bytes.start),
-            (None, None, None) => Self::Index(index),
+            (_, Some(record), _) => Self::Record(record),
+            (_, None, Some(bytes)) => Self::Bytes(bytes.start),
+            (_, None, None) => Self::Index(index),
         }
     }
 }

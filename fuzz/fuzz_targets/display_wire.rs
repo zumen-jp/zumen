@@ -267,13 +267,30 @@ fn run(data: &[u8], limits: Limits) -> Vec<Vec<u8>> {
     let mut diagnostics = Diagnostics::new();
     let cancel = CancelToken::new();
     let result = inspect(data, &mut Cx::new(&mut budget, &mut diagnostics, &cancel));
-    let mut record =
-        vec![format!("{result:?} {:?}", Kind::ALL.map(|k| budget.used(k))).into_bytes()];
+    let mut record = vec![
+        format!(
+            "{result:?} {:?}",
+            Kind::ALL
+                .iter()
+                .map(|&k| budget.used(k))
+                .collect::<Vec<_>>()
+        )
+        .into_bytes(),
+    ];
 
     let mut gs_budget = Budget::new(limits);
     let mut gs_diag = Diagnostics::new();
     let gs_result = inspect_glyph_shapes(data, &mut Cx::new(&mut gs_budget, &mut gs_diag, &cancel));
-    record.push(format!("{gs_result:?} {:?}", Kind::ALL.map(|k| gs_budget.used(k))).into_bytes());
+    record.push(
+        format!(
+            "{gs_result:?} {:?}",
+            Kind::ALL
+                .iter()
+                .map(|&k| gs_budget.used(k))
+                .collect::<Vec<_>>()
+        )
+        .into_bytes(),
+    );
 
     // 最大 256 行の合成。線分・三角形・実字形と字形定義に任意の f32 ビット列を詰めて v1/v2・ZLGS を検証する。
     let mut display = Display::default();
@@ -336,7 +353,16 @@ fn run(data: &[u8], limits: Limits) -> Vec<Vec<u8>> {
                 }
                 Err(error) => record.push(format!("{error:?}").into_bytes()),
             }
-            record.push(format!("{:?}", Kind::ALL.map(|k| budget.used(k))).into_bytes());
+            record.push(
+                format!(
+                    "{:?}",
+                    Kind::ALL
+                        .iter()
+                        .map(|&k| budget.used(k))
+                        .collect::<Vec<_>>()
+                )
+                .into_bytes(),
+            );
         }
         let mut g_budget = Budget::new(limits);
         let mut g_diag = Diagnostics::new();

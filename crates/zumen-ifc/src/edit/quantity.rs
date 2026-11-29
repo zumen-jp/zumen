@@ -111,6 +111,7 @@ fn entity(kind: QuantityKind) -> &'static [u8] {
         QuantityKind::Count => b"IFCQUANTITYCOUNT",
         QuantityKind::Weight => b"IFCQUANTITYWEIGHT",
         QuantityKind::Time => b"IFCQUANTITYTIME",
+        _ => b"IFCQUANTITYLENGTH",
     }
 }
 

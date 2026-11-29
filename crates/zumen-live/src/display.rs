@@ -911,11 +911,11 @@ impl Display {
     /// 予算と中断を確かめながら、行の数だけ場所の表を用意する
     pub fn with_rows_with_cx(cx: &mut Cx<'_>, rows: usize) -> Result<Self, Stop> {
         if rows > NO_OWNER as usize {
-            return Err(Stop::Exceeded(Exceeded {
-                kind: Kind::Elements,
-                limit: u64::from(NO_OWNER),
-                requested: rows as u64,
-            }));
+            return Err(Stop::Exceeded(Exceeded::new(
+                Kind::Elements,
+                u64::from(NO_OWNER),
+                rows as u64,
+            )));
         }
         let slot_bytes = (rows as u64).saturating_mul(core::mem::size_of::<Slot>() as u64);
         cx.check(Kind::Work, 1)?;
@@ -1000,11 +1000,11 @@ impl Display {
     ) -> Result<u32, Stop> {
         let next = self.glyph_shapes.len();
         if next >= u32::MAX as usize {
-            return Err(Stop::Exceeded(Exceeded {
-                kind: Kind::Elements,
-                limit: u64::from(u32::MAX),
-                requested: (next as u64).saturating_add(1),
-            }));
+            return Err(Stop::Exceeded(Exceeded::new(
+                Kind::Elements,
+                u64::from(u32::MAX),
+                (next as u64).saturating_add(1),
+            )));
         }
         if shape.bounds.is_none() {
             shape.compute_bounds();
@@ -1350,17 +1350,17 @@ impl Display {
             let requested = (old_len as u64).saturating_add(u64::from(c));
             let n = old_len
                 .checked_add(c as usize)
-                .ok_or(Stop::Exceeded(Exceeded {
-                    kind: Kind::Elements,
-                    limit: u64::from(u32::MAX),
+                .ok_or(Stop::Exceeded(Exceeded::new(
+                    Kind::Elements,
+                    u64::from(u32::MAX),
                     requested,
-                }))?;
+                )))?;
             if n > u32::MAX as usize {
-                return Err(Stop::Exceeded(Exceeded {
-                    kind: Kind::Elements,
-                    limit: u64::from(u32::MAX),
+                return Err(Stop::Exceeded(Exceeded::new(
+                    Kind::Elements,
+                    u64::from(u32::MAX),
                     requested,
-                }));
+                )));
             }
             *dst = n;
         }
@@ -1376,11 +1376,11 @@ impl Display {
             false
         } else {
             if self.mixed_slots.len() >= u32::MAX as usize {
-                return Err(Stop::Exceeded(Exceeded {
-                    kind: Kind::Elements,
-                    limit: u64::from(u32::MAX),
-                    requested: (self.mixed_slots.len() as u64).saturating_add(1),
-                }));
+                return Err(Stop::Exceeded(Exceeded::new(
+                    Kind::Elements,
+                    u64::from(u32::MAX),
+                    (self.mixed_slots.len() as u64).saturating_add(1),
+                )));
             }
             true
         };
@@ -1618,11 +1618,11 @@ impl Display {
         write_fn: impl FnOnce(&mut DisplayWriter<'_>),
     ) -> Result<u32, Stop> {
         if self.slots.len() >= NO_OWNER as usize {
-            return Err(Stop::Exceeded(Exceeded {
-                kind: Kind::Elements,
-                limit: u64::from(NO_OWNER),
-                requested: (self.slots.len() as u64).saturating_add(1),
-            }));
+            return Err(Stop::Exceeded(Exceeded::new(
+                Kind::Elements,
+                u64::from(NO_OWNER),
+                (self.slots.len() as u64).saturating_add(1),
+            )));
         }
         let row = self.slots.len() as u32;
         let total = counts

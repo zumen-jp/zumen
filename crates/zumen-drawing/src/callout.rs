@@ -64,6 +64,7 @@ pub enum PathKind {
 }
 
 /// 引出線つきの注記の中身
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum CalloutContent<P> {
     /// 注記を持たない

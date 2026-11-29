@@ -122,34 +122,32 @@ fn text_p(rec: u64, h: u64, x: f64, y: f64, height: f64, content: &str) -> Eleme
 
 fn model_drawing(elements: Vec<Element<ModelPoint>>) -> Drawing2D {
     let order = (0..elements.len()).collect();
-    Drawing2D {
-        spaces: vec![ModelSpace {
-            id: SpaceId(0),
-            unit: Unit::Millimeter,
-            axes: Axes::EastNorth,
-            elements,
-            order,
-        }],
-        ..Drawing2D::default()
-    }
+    let mut drawing = Drawing2D::new();
+    drawing.spaces = vec![ModelSpace {
+        id: SpaceId(0),
+        unit: Unit::Millimeter,
+        axes: Axes::EastNorth,
+        elements,
+        order,
+    }];
+    drawing
 }
 
 fn sheet_drawing(size: Option<[f64; 2]>, elements: Vec<Element<PaperPoint>>) -> Drawing2D {
     let order = (0..elements.len())
         .map(zumen_drawing::SheetItem::Element)
         .collect();
-    Drawing2D {
-        sheets: vec![Sheet {
-            id: SheetId(0),
-            name: Some("Layout1".to_owned()),
-            size: size.map(|[w, h]| [PaperLength(w), PaperLength(h)]),
-            elements,
-            views: Vec::new(),
-            order,
-            source: Ref::default(),
-        }],
-        ..Drawing2D::default()
-    }
+    let mut drawing = Drawing2D::new();
+    drawing.sheets = vec![Sheet {
+        id: SheetId(0),
+        name: Some("Layout1".to_owned()),
+        size: size.map(|[w, h]| [PaperLength(w), PaperLength(h)]),
+        elements,
+        views: Vec::new(),
+        order,
+        source: Ref::default(),
+    }];
+    drawing
 }
 
 fn run_extract(

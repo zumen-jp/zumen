@@ -54,6 +54,7 @@ pub struct Options<'a> {
 }
 
 /// 面積を測る境界。指定を省略して法令や用途を推定しない。
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Boundary {
     /// 元の領域の形を使う。
@@ -65,6 +66,7 @@ pub enum Boundary {
 }
 
 /// 元の領域の境界の解釈。明示した値は自動判定に優先する。
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InputBoundary {
     /// 頂点と壁芯の距離から推定する。
@@ -89,6 +91,7 @@ pub struct Area<'a> {
 }
 
 /// 結果に残す計測の操作と条件。
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Method {
     /// 名指した表現の有限の曲線長。
@@ -115,6 +118,7 @@ pub enum Method {
 }
 
 /// 元の境界の解釈の出所。
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BoundaryEvidence {
     /// 形のまま測り、壁芯か内法かを判定していない。
@@ -156,6 +160,7 @@ pub struct Source {
 }
 
 /// 値を計算した形の出所。
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SourceBasis {
     /// 元の寸法・曲線の定義。浮動小数点の計算自体の誤差は含む。

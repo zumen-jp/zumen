@@ -1269,7 +1269,7 @@ fn the_document_engine_keeps_its_state_on_refused_or_stopped_edits() {
         with(|cx| perform(&mut expected_next, phase, cx)).0.unwrap();
         let expected_bytes = with(|cx| expected_next.save(cx)).0.unwrap();
 
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             let used = measured.used(kind);
             if used == 0 {
                 continue;

@@ -38,6 +38,7 @@ pub struct DetailedProperty {
 }
 
 /// プロパティの値の構成。省略を空の列や 0 と区別する
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum PropertyDetailValue {
     /// 単一の値

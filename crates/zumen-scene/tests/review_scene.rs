@@ -51,57 +51,56 @@ fn drawing() -> Drawing2D {
         // 同じハンドルでも、確定した用紙の ID とそのビューは区別する。
         source: Ref::default().with_key(Key::Handle(0x22)),
     };
-    Drawing2D {
-        spaces: vec![
-            ModelSpace {
-                id: MODEL,
-                unit: Unit::Meter,
-                axes: Axes::EastNorth,
-                elements: vec![Element {
-                    source: Ref::at_record(0).with_key(Key::Handle(0xA1)),
-                    layer: LayerId(0),
-                    style: Style {
-                        color: Inherit::Own(Color {
-                            code: None,
-                            rgb: Some([0, 0, 0]),
-                        }),
-                        ..Style::BLOCK
+    let mut drawing = Drawing2D::new();
+    drawing.spaces = vec![
+        ModelSpace {
+            id: MODEL,
+            unit: Unit::Meter,
+            axes: Axes::EastNorth,
+            elements: vec![Element {
+                source: Ref::at_record(0).with_key(Key::Handle(0xA1)),
+                layer: LayerId(0),
+                style: Style {
+                    color: Inherit::Own(Color {
+                        code: None,
+                        rgb: Some([0, 0, 0]),
+                    }),
+                    ..Style::BLOCK
+                },
+                shape: Shape::Line {
+                    start: ModelPoint {
+                        space: MODEL,
+                        x: 0.0,
+                        y: 0.0,
                     },
-                    shape: Shape::Line {
-                        start: ModelPoint {
-                            space: MODEL,
-                            x: 0.0,
-                            y: 0.0,
-                        },
-                        end: ModelPoint {
-                            space: MODEL,
-                            x: 1.0,
-                            y: 2.0,
-                        },
+                    end: ModelPoint {
+                        space: MODEL,
+                        x: 1.0,
+                        y: 2.0,
                     },
-                }],
-                order: Vec::new(),
-            },
-            ModelSpace {
-                id: SpaceId(1),
-                unit: Unit::Unknown,
-                axes: Axes::EastNorth,
-                elements: Vec::new(),
-                order: Vec::new(),
-            },
-        ],
-        sheets: vec![sheet(0), sheet(1)],
-        layers: vec![Layer {
-            id: LayerId(0),
-            name: "0".into(),
-            state: None,
-            style: None,
-            follows_placement: false,
-            description: None,
-            source: Ref::default(),
-        }],
-        ..Drawing2D::default()
-    }
+                },
+            }],
+            order: Vec::new(),
+        },
+        ModelSpace {
+            id: SpaceId(1),
+            unit: Unit::Unknown,
+            axes: Axes::EastNorth,
+            elements: Vec::new(),
+            order: Vec::new(),
+        },
+    ];
+    drawing.sheets = vec![sheet(0), sheet(1)];
+    drawing.layers = vec![Layer {
+        id: LayerId(0),
+        name: "0".into(),
+        state: None,
+        style: None,
+        follows_placement: false,
+        description: None,
+        source: Ref::default(),
+    }];
+    drawing
 }
 
 fn options(origin: Origin) -> ReviewOptions {

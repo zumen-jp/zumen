@@ -124,6 +124,7 @@ pub fn encode_display_color(color: Option<Color>) -> u32 {
             ColorSystem::Aci => display_color::ACI,
             ColorSystem::Sxf => display_color::SXF,
             ColorSystem::Jww => display_color::JWW,
+            _ => return display_color::LAYER,
         };
         return display_color::code(system, code.value);
     }
@@ -749,6 +750,7 @@ impl<'d, 'f, 'g, 'c, 'x> Expander<'d, 'f, 'g, 'c, 'x> {
                 );
                 scratch.approximated = true;
             }
+            _ => {}
         }
         self.segments(points.len(), source)?;
         Ok(points)
@@ -890,6 +892,7 @@ impl<'d, 'f, 'g, 'c, 'x> Expander<'d, 'f, 'g, 'c, 'x> {
                     }
                     points
                 }
+                _ => Vec::new(),
             };
             if points.len() > 1 && points.first() == points.last() {
                 points.pop();
@@ -1692,11 +1695,10 @@ impl<'d, 'f, 'g, 'c, 'x> Expander<'d, 'f, 'g, 'c, 'x> {
                 };
                 self.emit_formatted(visit, text, content_style, source, scratch)?;
             }
-            CalloutContent::Symbol { values, .. } => {
-                if !values.is_empty() {
-                    self.report(codes::SCENE_CALLOUT_VALUE_DROPPED, source);
-                }
+            CalloutContent::Symbol { values, .. } if !values.is_empty() => {
+                self.report(codes::SCENE_CALLOUT_VALUE_DROPPED, source);
             }
+            _ => {}
         }
         Ok(())
     }
@@ -1846,6 +1848,7 @@ impl<'d, 'f, 'g, 'c, 'x> Expander<'d, 'f, 'g, 'c, 'x> {
                 scratch.push_segment(p, p, style);
             }
             Shape::Underlay(_) | Shape::Symbol(_) => {}
+            _ => {}
         }
         Ok(())
     }
@@ -1973,11 +1976,11 @@ impl<'d> WalkVisitor<'d> for BuildWalk<'d, '_, '_, '_> {
         self.approximated |= scratch.approximated;
         let counts = scratch.counts().ok_or_else(|| {
             (
-                Stop::Exceeded(zumen_base::Exceeded {
-                    kind: Kind::Elements,
-                    limit: u64::from(u32::MAX),
-                    requested: u64::MAX,
-                }),
+                Stop::Exceeded(zumen_base::Exceeded::new(
+                    Kind::Elements,
+                    u64::from(u32::MAX),
+                    u64::MAX,
+                )),
                 source.clone(),
             )
         })?;
@@ -2354,11 +2357,11 @@ impl LiveDisplay {
         expander.emit_element(&visit, element, false, &parted, style, &mut scratch)?;
         let counts = scratch.counts().ok_or_else(|| {
             (
-                Stop::Exceeded(zumen_base::Exceeded {
-                    kind: Kind::Elements,
-                    limit: u64::from(u32::MAX),
-                    requested: u64::MAX,
-                }),
+                Stop::Exceeded(zumen_base::Exceeded::new(
+                    Kind::Elements,
+                    u64::from(u32::MAX),
+                    u64::MAX,
+                )),
                 element.source.clone(),
             )
         })?;

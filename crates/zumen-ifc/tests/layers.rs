@@ -364,7 +364,7 @@ fn charges_every_budget_kind_and_restores_depth_on_failure_and_cancel() {
         assert!(r.is_ok());
         assert!(d.is_empty());
         assert_eq!(b.used(Kind::Depth), 0);
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             let used = if kind == Kind::Depth {
                 (0..16)
                     .find(|&cap| {
@@ -475,7 +475,10 @@ fn exports_raw_layers_sources_precedence_and_budget_contract() {
                 |cx: &mut Cx| file.item_presentation(leaf(&s, item), Some(leaf(&s, rep)), cx);
             let (v, d, b) = with(Limits::default(), call);
             let v = v.unwrap();
-            contract += &format!("{name}:ok:{v:?}:{d:?}:{:?}\n", Kind::ALL.map(|k| b.used(k)));
+            contract += &format!(
+                "{name}:ok:{v:?}:{d:?}:{:?}\n",
+                Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>()
+            );
             let mut o = Writer::new();
             o.begin_object();
             o.key("file");
@@ -542,7 +545,7 @@ fn exports_raw_layers_sources_precedence_and_budget_contract() {
             o.end_array();
             o.end_object();
             std::fs::write(folder.join(format!("{name}.json")), o.into_bytes()).unwrap();
-            for kind in Kind::ALL {
+            for &kind in Kind::ALL {
                 let used = if kind == Kind::Depth {
                     (0..16)
                         .find(|&cap| {
@@ -559,7 +562,7 @@ fn exports_raw_layers_sources_precedence_and_budget_contract() {
                     contract += &format!(
                         "{name}:{kind:?}:{cap}:{:?}:{d:?}:{:?}\n",
                         r.err(),
-                        Kind::ALL.map(|k| b.used(k))
+                        Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>()
                     );
                 }
             }
@@ -587,7 +590,7 @@ fn exports_raw_layers_sources_precedence_and_budget_contract() {
             contract += &format!(
                 "{version}:{to}:{:?}:{d:?}:{:?}\n",
                 r.err(),
-                Kind::ALL.map(|k| b.used(k))
+                Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>()
             );
         }
     }

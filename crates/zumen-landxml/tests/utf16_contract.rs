@@ -395,7 +395,7 @@ fn snapshot(outcome: &Outcome) -> String {
             }
         }
     }
-    for kind in Kind::ALL {
+    for &kind in Kind::ALL {
         out.push_str(&format!(
             "budget {} {}\n",
             kind.name(),
@@ -667,7 +667,7 @@ pub fn verify_contracts() -> Result<String, String> {
             if case.expected.is_some() {
                 continue;
             }
-            for kind in Kind::ALL {
+            for &kind in Kind::ALL {
                 let used = if kind == Kind::Depth {
                     minimum_depth(&case, *stage)?
                 } else {
@@ -707,7 +707,8 @@ pub fn verify_contracts() -> Result<String, String> {
                 assert!(matches!(stopped.result, Err(Error::Stopped(reason)) if reason == signal));
                 assert!(
                     Kind::ALL
-                        .into_iter()
+                        .iter()
+                        .copied()
                         .all(|kind| stopped.budget.used(kind) == 0)
                 );
                 out.push_str(&format!("signal {signal:?}\n{}", snapshot(&stopped)));

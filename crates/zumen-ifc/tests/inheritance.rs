@@ -221,7 +221,7 @@ fn paths_are_complete_and_bounded_and_restore_depth_on_error() {
         assert_eq!(b.used(Kind::Depth), 0);
     }
     let (_, _, baseline) = with(Limits::default(), |cx| g.surface_appearance(&p, cx));
-    for kind in Kind::ALL {
+    for &kind in Kind::ALL {
         let required = if kind == Kind::Depth {
             p.len() as u64
         } else {
@@ -271,11 +271,11 @@ fn exports_mapping_choices_and_budget_usage() {
             let actual = selected(&g, &PATH);
             assert_eq!(actual, expected);
             contract.push_str(&format!("{name}: {r:?}; {d:?}; "));
-            for kind in Kind::ALL {
+            for &kind in Kind::ALL {
                 contract.push_str(&format!("{kind:?}={};", b.used(kind)));
             }
             contract.push('\n');
-            for kind in Kind::ALL {
+            for &kind in Kind::ALL {
                 let required = if kind == Kind::Depth {
                     p.len() as u64
                 } else {
@@ -287,7 +287,7 @@ fn exports_mapping_choices_and_budget_usage() {
                             g.surface_appearance(&p, cx)
                         });
                     contract.push_str(&format!("{kind:?}={cap}: {result:?}; {diagnostics:?}; "));
-                    for k in Kind::ALL {
+                    for &k in Kind::ALL {
                         contract.push_str(&format!("{k:?}={};", usage.used(k)));
                     }
                     contract.push('\n');

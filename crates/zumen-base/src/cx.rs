@@ -17,6 +17,7 @@ pub struct Cx<'a> {
 }
 
 /// 処理を止める理由
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stop {
     /// 予算の上限を超えた
@@ -233,17 +234,17 @@ impl Cx<'_> {
         if !self.plain() {
             return (operation(self), None);
         }
-        let before = Kind::ALL.map(|kind| self.budget.used(kind));
+        let before = Kind::ALL_ARRAY.map(|kind| self.budget.used(kind));
         let depth_room = room(self.budget, Kind::Depth);
         let mut diagnostics = Diagnostics::with_max_places(self.diag.max_places());
         let result = operation(&mut Cx::new(self.budget, &mut diagnostics, self.cancel));
         for diagnostic in diagnostics.iter() {
             self.diag.report(diagnostic.clone());
         }
-        let after = Kind::ALL.map(|kind| self.budget.used(kind));
+        let after = Kind::ALL_ARRAY.map(|kind| self.budget.used(kind));
         let mut spent = [0; Kind::ALL.len()];
         let mut recordable = result.is_ok() && self.budget.exceeded().is_none();
-        for (index, kind) in Kind::ALL.into_iter().enumerate() {
+        for (index, &kind) in Kind::ALL.iter().enumerate() {
             let (Some(&before), Some(&after), Some(slot)) =
                 (before.get(index), after.get(index), spent.get_mut(index))
             else {
@@ -290,13 +291,14 @@ impl Cx<'_> {
             return false;
         }
         let fits = Kind::ALL
-            .into_iter()
+            .iter()
+            .copied()
             .zip(replay.spent)
             .all(|(kind, spent)| room(self.budget, kind).is_none_or(|room| spent <= room));
         if !fits {
             return false;
         }
-        for (kind, spent) in Kind::ALL.into_iter().zip(replay.spent) {
+        for (kind, spent) in Kind::ALL.iter().copied().zip(replay.spent) {
             if spent > 0 && self.budget.spend(kind, spent).is_err() {
                 // 上で残りを確かめたので、ここには来ない。来ても、使った量は処理を通した場合を超えない
                 return false;
@@ -1128,10 +1130,10 @@ mod tests {
         let cancel = CancelToken::new();
         // 処理を通して使う量を測る。入力順の収集の分も work に入る。深さは 2 まで
         let (mut budget, mut diag) = started(Limits::default(), 16);
-        let used = Kind::ALL.map(|kind| budget.used(kind));
+        let used = Kind::ALL_ARRAY.map(|kind| budget.used(kind));
         mixed(&mut Cx::new(&mut budget, &mut diag, &cancel)).unwrap();
         assert!(budget.used(Kind::Work) > 5 + 5);
-        for (kind, used) in Kind::ALL.into_iter().zip(used) {
+        for (kind, used) in Kind::ALL.iter().copied().zip(used) {
             let spent = budget.used(kind) - used;
             if spent == 0 {
                 continue;
@@ -1244,7 +1246,7 @@ mod kani_proofs {
         };
 
         let mut limits = Limits::default();
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             let lim = if kani::any() {
                 Limit::Unlimited
             } else {
@@ -1269,7 +1271,7 @@ mod kani_proofs {
         let applied = Cx::new(&mut budget, &mut diag, &cancel).replay(&replay);
         if applied {
             assert_eq!(budget.exceeded(), None);
-            for (kind, s) in Kind::ALL.into_iter().zip(spent) {
+            for (kind, s) in Kind::ALL.iter().copied().zip(spent) {
                 assert_eq!(budget.used(kind), before.used(kind).saturating_add(s));
             }
         } else {

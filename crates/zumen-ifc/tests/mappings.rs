@@ -288,7 +288,7 @@ fn budgets_before_allocation_and_cancellation_restore_callers_depth() {
         for id in [40, 41, 42, 43, 46] {
             let node = leaf(&shape, id);
             let (_, _, full) = get(&file, id);
-            for kind in Kind::ALL {
+            for &kind in Kind::ALL {
                 let cap = if kind == Kind::Depth {
                     2
                 } else {
@@ -460,9 +460,9 @@ fn exports_raw_attributes_diagnostics_and_budget_contracts() {
                 json_item(&mut out, &v);
                 contract += &format!(
                     "{name}:{id}:ok:{v:?}:{d:?}:{:?}\n",
-                    Kind::ALL.map(|k| b.used(k))
+                    Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>()
                 );
-                for kind in Kind::ALL {
+                for &kind in Kind::ALL {
                     let used = if kind == Kind::Depth { 2 } else { b.used(kind) };
                     for cap in [0, used.saturating_sub(1), used] {
                         let (r, d, b) =
@@ -472,7 +472,7 @@ fn exports_raw_attributes_diagnostics_and_budget_contracts() {
                         contract += &format!(
                             "{name}:{id}:{kind:?}:{cap}:{:?}:{d:?}:{:?}\n",
                             r.err(),
-                            Kind::ALL.map(|k| b.used(k))
+                            Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>()
                         );
                     }
                 }
@@ -508,7 +508,7 @@ fn exports_raw_attributes_diagnostics_and_budget_contracts() {
             contract += &format!(
                 "{version}:{to}:{:?}:{d:?}:{:?}\n",
                 r.err(),
-                Kind::ALL.map(|k| b.used(k))
+                Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>()
             );
         }
     }

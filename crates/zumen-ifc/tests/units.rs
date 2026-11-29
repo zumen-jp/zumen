@@ -728,7 +728,10 @@ fn write_unit(out: &mut Writer, u: &Unit) {
 fn snapshot(src: &str, limits: Limits, signal: u8) -> String {
     let file = read(src);
     let (r, d, b) = lift(&file, limits, signal);
-    format!("{r:?}\n{d:?}\n{:?}\n", Kind::ALL.map(|k| b.used(k)))
+    format!(
+        "{r:?}\n{d:?}\n{:?}\n",
+        Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>()
+    )
 }
 
 #[test]
@@ -766,7 +769,7 @@ fn writes_units_for_other_readers() {
             out.string(&format!("{d:?}"));
             out.key("budgets");
             out.begin_array();
-            for k in Kind::ALL {
+            for &k in Kind::ALL {
                 out.uint(b.used(k))
             }
             out.end_array();
@@ -790,7 +793,7 @@ fn writes_units_for_other_readers() {
                 let src = source(version, bad, conversion);
                 contract += &snapshot(&src, Limits::default(), 0);
                 let (_, _, b) = lift(&read(&src), Limits::default(), 0);
-                for kind in Kind::ALL {
+                for &kind in Kind::ALL {
                     for limit in [0, b.used(kind).saturating_sub(1), b.used(kind)] {
                         contract +=
                             &snapshot(&src, Limits::default().with(kind, Limit::Finite(limit)), 0);
@@ -806,7 +809,7 @@ fn writes_units_for_other_readers() {
                 let src = mixed_source(version, &mixed, base);
                 contract += &snapshot(&src, Limits::default(), 0);
                 let (_, _, b) = lift(&read(&src), Limits::default(), 0);
-                for kind in Kind::ALL {
+                for &kind in Kind::ALL {
                     for limit in [0, b.used(kind).saturating_sub(1), b.used(kind)] {
                         contract +=
                             &snapshot(&src, Limits::default().with(kind, Limit::Finite(limit)), 0);

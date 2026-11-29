@@ -63,16 +63,15 @@ fn line(x: f64, handle: u64) -> Element<ModelPoint> {
 
 /// 線分の図面。`lines` は線分の始点の X とハンドル
 fn drawing(lines: &[(f64, u64)]) -> Drawing2D {
-    Drawing2D {
-        spaces: vec![ModelSpace {
-            id: SpaceId(0),
-            unit: Unit::Millimeter,
-            axes: Axes::EastNorth,
-            elements: lines.iter().map(|&(x, h)| line(x, h)).collect(),
-            order: Vec::new(),
-        }],
-        ..Drawing2D::default()
-    }
+    let mut drawing = Drawing2D::new();
+    drawing.spaces = vec![ModelSpace {
+        id: SpaceId(0),
+        unit: Unit::Millimeter,
+        axes: Axes::EastNorth,
+        elements: lines.iter().map(|&(x, h)| line(x, h)).collect(),
+        order: Vec::new(),
+    }];
+    drawing
 }
 
 /// 図面の要素の ID とハッシュ（決定 0156）

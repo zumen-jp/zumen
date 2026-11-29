@@ -60,17 +60,18 @@ pub(crate) fn layer_item(
             .and_then(|line_type| line_types.get(&line_type).cloned()),
         line_weight: style
             .and_then(|style| style.line_weight)
-            .map(|weight| match weight {
-                LineWeight::Width(width) => messages::LineWeightChange {
+            .and_then(|weight| match weight {
+                LineWeight::Width(width) => Some(messages::LineWeightChange {
                     inherit: None,
                     mm: Some(width.0),
                     default: None,
-                },
-                LineWeight::Default => messages::LineWeightChange {
+                }),
+                LineWeight::Default => Some(messages::LineWeightChange {
                     inherit: None,
                     mm: None,
                     default: Some(true),
-                },
+                }),
+                _ => None,
             }),
     }
 }

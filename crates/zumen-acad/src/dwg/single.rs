@@ -3041,7 +3041,7 @@ mod tests {
                 .cloned();
             assert_eq!(obj.as_ref(), Some(&expected));
             assert!(d.is_empty());
-            Kind::ALL.map(|k| b.used(k))
+            Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>()
         };
         let mut cold = super::DwgDecodeScratch::new();
         let cold_used = measure(&mut cold);

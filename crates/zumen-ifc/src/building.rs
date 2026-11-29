@@ -1921,6 +1921,7 @@ impl<'f> Lifter<'f> {
                         QuantityKind::Weight => "IfcMassMeasure",
                         QuantityKind::Time => "IfcTimeMeasure",
                         QuantityKind::Count => "IfcCountMeasure",
+                        _ => "",
                     };
                     self.document_unit(unit_kind, type_name, record, cx)
                 }

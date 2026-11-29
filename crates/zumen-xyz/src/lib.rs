@@ -2,6 +2,12 @@
 //!
 //! 決まった仕様はないので、行ごとの数の列を推定で読む（`docs/formats/xyz.md`）。見分けるマーカーがないので、判定の
 //! 規則を持たず、`open` で形式を名指したときだけ読む。
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は `zumen`・`zumen-cli` の内部実装の依存として公開している。
+//! 直接依存する Rust API は安定化の対象外であり、マイナーバージョン間で互換性なく変更することがある。
+//! Rust からは `zumen`（プラグインは `zumen-sdk`・`zumen-abi`）を使う。
 
 use zumen_base::{Diagnostic, Kind, Ref, codes};
 use zumen_pointcloud::{Octree, PointCloud, Points};
@@ -28,10 +34,10 @@ impl FileModel for XyzFile {
 
     fn record(&self, index: usize) -> Option<RecordInfo<'_>> {
         let (start, end) = *self.spans.get(index)?;
-        Some(RecordInfo {
-            kind: b"point",
-            bytes: Some(zumen_base::ByteRange { start, end }),
-        })
+        Some(RecordInfo::new(
+            b"point",
+            Some(zumen_base::ByteRange { start, end }),
+        ))
     }
 }
 

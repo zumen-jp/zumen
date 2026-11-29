@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use zumen_base::{Cx, Kind};
 
 /// 型と幅を持つ列。バイト列は元の blob を借用する。
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug)]
 pub struct Column<'a> {
     /// 列の定義
@@ -61,6 +62,7 @@ impl<'a> Column<'a> {
 }
 
 /// 1 つの共有メッシュの列。
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug)]
 pub struct MeshView<'a> {
     /// 局所座標
@@ -72,6 +74,7 @@ pub struct MeshView<'a> {
 }
 
 /// 1 つの塊の点の列と元の節のキー。属性のない列は空。
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug)]
 pub struct PointView<'a> {
     /// 段・北・東・高さの位置。点を持たない塊は None
@@ -87,6 +90,7 @@ pub struct PointView<'a> {
 }
 
 /// 要素の文字列と階への参照。
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ElementView<'a> {
     /// 建物モデルの ID
@@ -100,6 +104,7 @@ pub struct ElementView<'a> {
 }
 
 /// 検査済みのシーン。未知のセクションは保持せず読み飛ばす。
+#[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct Reader<'a> {
     /// メジャーバージョン

@@ -33,6 +33,7 @@ pub enum Placed {
 }
 
 /// 図面モデルの要素 1 つへの変更
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Edit {
     /// 指した要素の値（レイヤ・スタイル・形）を、この要素で置き換える。形の種類は変えない。要素の出所は使わない

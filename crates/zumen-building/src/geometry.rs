@@ -13,6 +13,7 @@ pub use material::*;
 pub use presentation::SurfaceAppearance;
 
 /// 形の参照を検査する途中のエラー。幾何の妥当性の検査ではない
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GeometryError {
     /// このグラフにない項目を参照した
@@ -110,6 +111,7 @@ pub struct GeometrySource {
 }
 
 /// 形の構造。子の所有権は再帰せず、共有する項目を参照する
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum GeometryLinks {
     /// 要素の表現の一覧
@@ -148,6 +150,7 @@ pub enum GeometryLinks {
 }
 
 /// 評価前の形の元値。単位換算・写像・形の評価は行わない
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum GeometryDefinition {
     /// 構造だけを持つ項目

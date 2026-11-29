@@ -240,7 +240,7 @@ fn charges_boundaries_before_allocating_and_restores_shared_depth() {
         let file = read(&source(version));
         let call = |cx: &mut Cx| file.representation_context(10, cx);
         let (_, _, b) = with(Limits::default(), call);
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             let used = if kind == Kind::Depth { 2 } else { b.used(kind) };
             assert!(
                 with(Limits::default().with(kind, Limit::Finite(used)), call)
@@ -378,6 +378,7 @@ fn json(out: &mut Writer, value: &ContextGeometry) {
             TargetView::Elevation => "ELEVATION_VIEW",
             TargetView::UserDefined => "USERDEFINED",
             TargetView::NotDefined => "NOTDEFINED",
+            _ => "UNKNOWN",
         });
         out.key("name");
         text(out, v.user_defined_target_view.as_deref());
@@ -423,9 +424,9 @@ fn exports_values_diagnostics_and_budget_boundaries() {
             json(&mut out, &v);
             contract += &format!(
                 "{name}:{id}:ok:{v:?}:{d:?}:{:?}\n",
-                Kind::ALL.map(|k| b.used(k))
+                Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>()
             );
-            for kind in Kind::ALL {
+            for &kind in Kind::ALL {
                 let used = if kind == Kind::Depth {
                     if v.source.parent.is_some() { 2 } else { 1 }
                 } else {
@@ -436,7 +437,7 @@ fn exports_values_diagnostics_and_budget_boundaries() {
                     contract += &format!(
                         "{name}:{id}:{kind:?}:{cap}:{:?}:{d:?}:{:?}\n",
                         r.err(),
-                        Kind::ALL.map(|k| b.used(k))
+                        Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>()
                     );
                 }
             }
@@ -476,7 +477,7 @@ fn exports_values_diagnostics_and_budget_boundaries() {
             contract += &format!(
                 "{version}:invalid:{i}:{:?}:{d:?}:{:?}\n",
                 r.err(),
-                Kind::ALL.map(|k| b.used(k))
+                Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>()
             );
         }
     }

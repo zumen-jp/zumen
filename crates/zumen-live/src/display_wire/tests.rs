@@ -1,12 +1,18 @@
 use super::*;
 use zumen_base::{Budget, CancelToken, Diagnostics, Limit, Limits};
 
-fn context<T>(limits: Limits, run: impl FnOnce(&mut Cx<'_>) -> T) -> (T, [u64; Kind::ALL.len()]) {
+fn context<T>(limits: Limits, run: impl FnOnce(&mut Cx<'_>) -> T) -> (T, Vec<u64>) {
     let mut budget = Budget::new(limits);
     let mut diagnostics = Diagnostics::new();
     let cancel = CancelToken::new();
     let result = run(&mut Cx::new(&mut budget, &mut diagnostics, &cancel));
-    (result, Kind::ALL.map(|kind| budget.used(kind)))
+    (
+        result,
+        Kind::ALL
+            .iter()
+            .map(|&kind| budget.used(kind))
+            .collect::<Vec<_>>(),
+    )
 }
 
 fn append(display: &mut Display, i: u32) {

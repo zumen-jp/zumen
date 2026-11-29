@@ -169,6 +169,7 @@ impl<'f> Reader<'f, '_, '_> {
                 CurveKind::Composite { .. } | CurveKind::Trimmed { .. } => None,
                 // 未対応の子も既存の curve() が種類・件数・出所を診断する。
                 CurveKind::Unsupported(_) => return Err(Error::Unsupported),
+                _ => return Err(Error::Unsupported),
             };
             if dimension.is_some_and(|dimension| dimension != 3) {
                 return Err(self.invalid("sweep-dimension"));

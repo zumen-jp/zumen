@@ -530,7 +530,7 @@ fn write_shape(file: &IfcFile, id: u64, curve_ids: &[u64], name: &str) -> Vec<u8
     );
     out.key("budgets");
     out.begin_array();
-    for kind in Kind::ALL {
+    for &kind in Kind::ALL {
         out.uint(budget.used(kind));
     }
     out.end_array();
@@ -648,7 +648,7 @@ fn write_shape(file: &IfcFile, id: u64, curve_ids: &[u64], name: &str) -> Vec<u8
         out.uint(id);
         out.key("budgets");
         out.begin_array();
-        for k in Kind::ALL {
+        for &k in Kind::ALL {
             out.uint(budget.used(k));
         }
         out.end_array();

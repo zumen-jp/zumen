@@ -1257,6 +1257,7 @@ fn check_point_style_change(
         PointMark::Plus => 2,
         PointMark::Cross => 3,
         PointMark::Tick => 4,
+        _ => return None,
     };
     let mode_int = mark | if style.circle { 32 } else { 0 } | if style.square { 64 } else { 0 };
     let mode_vals = vec![Value {

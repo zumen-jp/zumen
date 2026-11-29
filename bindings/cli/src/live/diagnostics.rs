@@ -65,6 +65,7 @@ pub(super) fn encode(diagnostics: &Diagnostics, cx: &mut Cx<'_>) -> Result<Vec<u
             Severity::Info => "info",
             Severity::Warning => "warning",
             Severity::Error => "error",
+            _ => "error",
         });
         if let Some(fidelity) = diagnostic.fidelity() {
             out.key("fidelity");
@@ -73,6 +74,7 @@ pub(super) fn encode(diagnostics: &Diagnostics, cx: &mut Cx<'_>) -> Result<Vec<u
                 Fidelity::Approximated => "approximated",
                 Fidelity::Drawn => "drawn",
                 Fidelity::Dropped => "dropped",
+                _ => "dropped",
             });
         }
         out.key("count");
@@ -87,6 +89,7 @@ pub(super) fn encode(diagnostics: &Diagnostics, cx: &mut Cx<'_>) -> Result<Vec<u
                 Value::Float(value) => out.float(*value),
                 Value::Text(value) => out.string(value),
                 Value::Key(value) => out.string(value),
+                _ => out.string(&format!("{value:?}")),
             }
         }
         out.end_object();
@@ -144,6 +147,7 @@ fn reference(out: &mut Writer, value: &Ref) {
                 out.key("instance");
                 out.uint(value);
             }
+            _ => {}
         }
     }
     out.end_object();

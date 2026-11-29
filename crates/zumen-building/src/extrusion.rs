@@ -59,6 +59,7 @@ pub struct AreaProfile {
 }
 
 /// 断面の定義。長さは併せて取得した単位に従う
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum AreaProfileKind {
     /// 閉じた外輪。元の STEP 番号ではなく同じ CurveGraph の参照

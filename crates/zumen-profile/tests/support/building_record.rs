@@ -18,7 +18,7 @@ fn case<T: std::fmt::Debug>(out: &mut Vec<u8>, run: impl Fn(&mut Cx<'_>) -> Resu
     ))
     .unwrap();
     let mut cases = vec![(Limits::default(), false), (Limits::default(), true)];
-    for kind in Kind::ALL {
+    for &kind in Kind::ALL {
         for limit in [0, budget.used(kind).saturating_sub(1), budget.used(kind)] {
             cases.push((Limits::default().with(kind, Limit::Finite(limit)), false));
         }
@@ -31,7 +31,7 @@ fn case<T: std::fmt::Debug>(out: &mut Vec<u8>, run: impl Fn(&mut Cx<'_>) -> Resu
         }
         let result = run(&mut Cx::new(&mut budget, &mut diagnostics, &cancel));
         text(out, &format!("{result:?}"));
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             out.extend_from_slice(&budget.used(kind).to_le_bytes());
         }
         text(out, &format!("{diagnostics:?}"));

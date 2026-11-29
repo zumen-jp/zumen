@@ -303,6 +303,7 @@ impl<'f> Reader<'f, '_, '_> {
                         );
                         return Err(Error::Unsupported);
                     }
+                    _ => return Err(Error::Unsupported),
                 };
                 if !two {
                     return Err(self.invalid("dimension"));

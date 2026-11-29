@@ -291,6 +291,7 @@ impl Index {
             let basis = match extension.basis {
                 Basis::Document => None,
                 Basis::Hash(hash) => Some(hash.to_string()),
+                _ => None,
             };
             output.push(m::EntityExtension {
                 namespace: copied(&extension.namespace, cx)?,

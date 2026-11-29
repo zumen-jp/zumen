@@ -3,6 +3,12 @@
 //! 平面図は 1 つ目の空間（x を東、y を北）、縦断図は 2 つ目の空間（x を追加距離、y を標高）、横断図は 3 つ目から
 //! の空間（x を離れ、y を標高）に置き、図ごとの用紙にビューで置く。縦断図のビューは縦横で尺度が違うので、
 //! 縦断図の欄と文字は、用紙の要素にする。
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は `zumen`・`zumen-cli` の内部実装の依存として公開している。
+//! 直接依存する Rust API は安定化の対象外であり、マイナーバージョン間で互換性なく変更することがある。
+//! Rust からは `zumen`（プラグインは `zumen-sdk`・`zumen-abi`）を使う。
 
 use zumen_base::{Cx, Diagnostic, Diagnostics, Kind, Ref, Stop, codes};
 use zumen_civil::station::Notation;
@@ -113,8 +119,9 @@ pub fn drawing(
     for value in &model.roadways {
         omitted_value("roadway", &value.source, cx)?;
     }
-    let mut drawing = Drawing2D {
-        layers: LAYERS
+    let mut drawing = {
+        let mut drawing_out = Drawing2D::new();
+        drawing_out.layers = LAYERS
             .iter()
             .map(|(id, name)| Layer {
                 id: *id,
@@ -125,8 +132,8 @@ pub fn drawing(
                 description: None,
                 source: Ref::default(),
             })
-            .collect(),
-        ..Drawing2D::default()
+            .collect();
+        drawing_out
     };
     let mut accounted = 0u64;
     for layer in &drawing.layers {

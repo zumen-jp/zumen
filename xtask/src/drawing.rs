@@ -1366,6 +1366,9 @@ fn render_model_size_type(out: &mut String, ty: &Type, size: &str) {
                     }
                 }
             }
+            if !ty.path.starts_with("crate::") {
+                body.push_str("#[allow(unreachable_patterns)]\n_ => 0,\n");
+            }
             body.push('}');
             Some(body)
         }
@@ -1374,13 +1377,13 @@ fn render_model_size_type(out: &mut String, ty: &Type, size: &str) {
         None => {
             let _ = write!(
                 out,
-                "\nimpl{bounds} ModelSize for {target} {{\nconst SIZE: u64 = {size};\n}}\n"
+                "\nimpl{bounds} Sealed for {target} {{}}\n\nimpl{bounds} ModelSize for {target} {{\nconst SIZE: u64 = {size};\n}}\n"
             );
         }
         Some(heap) => {
             let _ = write!(
                 out,
-                "\nimpl{bounds} ModelSize for {target} {{\nconst SIZE: u64 = {size};\n\nfn heap_bytes(&self) -> u64 {{\n{heap}\n}}\n}}\n"
+                "\nimpl{bounds} Sealed for {target} {{}}\n\nimpl{bounds} ModelSize for {target} {{\nconst SIZE: u64 = {size};\n\nfn heap_bytes(&self) -> u64 {{\n{heap}\n}}\n}}\n"
             );
         }
     }
@@ -1389,6 +1392,7 @@ fn render_model_size_type(out: &mut String, ty: &Type, size: &str) {
 fn render_model_size(types: &[Type], defs: &BTreeMap<String, Def>) -> String {
     let mut out = String::from(
         "// 生成したファイル。手で直さない。`cargo xtask codegen` が、図面モデルの型と schema/drawing.toml から作る（#559）。\n\n\
+         use super::sealed::Sealed;\n\
          use super::{ModelSize, largest};\n",
     );
     for ty in types {
@@ -1508,6 +1512,13 @@ fn render_type(out: &mut String, ty: &Type, size: &str) {
                         ));
                     }
                 }
+            }
+            if !ty.path.starts_with("crate::") {
+                let _ = writeln!(
+                    pack,
+                    "#[allow(unreachable_patterns)]\n_ => out.uint({}),",
+                    variants.len()
+                );
             }
             pack.push_str("}\n");
             let count = variants.len();

@@ -654,15 +654,16 @@ mod tests {
                 });
                 elements.push(marker);
             }
-            let drawing = Drawing2D {
-                spaces: vec![ModelSpace {
+            let drawing = {
+                let mut drawing_out = Drawing2D::new();
+                drawing_out.spaces = vec![ModelSpace {
                     id: space,
                     unit: Unit::Millimeter,
                     axes: Axes::EastNorth,
                     order: (0..elements.len()).collect(),
                     elements,
-                }],
-                ..Default::default()
+                }];
+                drawing_out
             };
             let lowered = lower_to_jww(&drawing, 16, &mut cx).unwrap();
             let mut file = Jww::read(&lowered.bytes, &mut cx).unwrap();

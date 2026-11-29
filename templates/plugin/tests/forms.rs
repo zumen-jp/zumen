@@ -501,8 +501,9 @@ fn the_codec_reads_lifts_applies_and_lowers() {
 
     // 単位換算（m → mm）・未対応形・用紙空間の棄却を Lower で確かめる
     let space = SpaceId(0);
-    let mixed = Drawing2D {
-        spaces: vec![ModelSpace {
+    let mixed = {
+        let mut drawing_out = Drawing2D::new();
+        drawing_out.spaces = vec![ModelSpace {
             id: space,
             unit: Unit::Meter,
             axes: Axes::EastNorth,
@@ -539,8 +540,8 @@ fn the_codec_reads_lifts_applies_and_lowers() {
                     },
                 },
             ],
-        }],
-        sheets: vec![Sheet {
+        }];
+        drawing_out.sheets = vec![Sheet {
             id: SheetId(0),
             name: None,
             source: Ref::default(),
@@ -564,8 +565,8 @@ fn the_codec_reads_lifts_applies_and_lowers() {
                 },
             }],
             views: vec![],
-        }],
-        layers: vec![Layer {
+        }];
+        drawing_out.layers = vec![Layer {
             id: LayerId(0),
             name: "0".to_string(),
             state: None,
@@ -573,8 +574,8 @@ fn the_codec_reads_lifts_applies_and_lowers() {
             follows_placement: false,
             source: Ref::default(),
             description: None,
-        }],
-        ..Drawing2D::default()
+        }];
+        drawing_out
     };
     let (lowered, diags) = testkit::lower::<Lines, Drawing2D>(&mixed, 100);
     let lowered = lowered.unwrap();

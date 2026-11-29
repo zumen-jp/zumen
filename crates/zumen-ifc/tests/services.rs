@@ -411,7 +411,7 @@ fn exports_services_values_and_diagnostics_for_other_readers() {
         std::fs::write(dir.join(format!("{name}.ifc")), src).unwrap();
         std::fs::write(dir.join(format!("{name}.json")), json(&b)).unwrap();
         let mut contract = format!("{b:?}\n{d:?}\n");
-        for k in Kind::ALL {
+        for &k in Kind::ALL {
             contract.push_str(&format!("{k:?}={};", budget.used(k)))
         }
         for k in [Kind::DecodedBytes, Kind::Elements, Kind::Work] {
@@ -420,7 +420,7 @@ fn exports_services_values_and_diagnostics_for_other_readers() {
                 Lift::<Building>::lift(&file, cx)
             });
             contract.push_str(&format!("\n{k:?}={cap}: {r:?}; {d:?}; "));
-            for k in Kind::ALL {
+            for &k in Kind::ALL {
                 contract.push_str(&format!("{k:?}={};", b.used(k)))
             }
         }

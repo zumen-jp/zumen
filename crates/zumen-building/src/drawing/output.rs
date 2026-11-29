@@ -39,6 +39,7 @@ impl Source {
 }
 
 /// 切り出した線の役割。線幅・線種などの慣習はプロファイルが決める。
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Role {
     /// 面で切った線。
@@ -70,6 +71,7 @@ impl Role {
 }
 
 /// 格子上で縮んだため図面の線にできなかった項目の種類。診断 `building.line.dropped` の `reason` と一致する。
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DropKind {
     /// 投影した 3D の辺。
@@ -229,15 +231,16 @@ pub(super) fn write(
     let sheet = d::SheetId(0);
     // 表・用紙・ビューなどの固定部分。線の領域と文字列は別に数える。
     cx.check(Kind::DecodedBytes, 8192)?;
-    let mut drawing = Drawing2D {
-        spaces: vec![d::ModelSpace {
+    let mut drawing = {
+        let mut drawing_out = Drawing2D::new();
+        drawing_out.spaces = vec![d::ModelSpace {
             id: space,
             unit,
             axes: d::Axes::EastNorth,
             elements: Vec::new(),
             order: Vec::new(),
-        }],
-        layers: [
+        }];
+        drawing_out.layers = [
             Role::Cut,
             Role::Visible,
             Role::Hidden,
@@ -253,8 +256,8 @@ pub(super) fn write(
             description: None,
             source: Ref::default(),
         })
-        .into(),
-        sheets: vec![d::Sheet {
+        .into();
+        drawing_out.sheets = vec![d::Sheet {
             id: sheet,
             name: None,
             size: paper.size,
@@ -272,8 +275,8 @@ pub(super) fn write(
             }],
             order: vec![d::SheetItem::View(0)],
             source: Ref::default(),
-        }],
-        ..Drawing2D::default()
+        }];
+        drawing_out
     };
     let mut lines = Vec::new();
     let mut counts = std::collections::BTreeMap::<(Id, Role), u64>::new();

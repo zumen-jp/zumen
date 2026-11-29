@@ -23,6 +23,7 @@ use zumen_sdk::conversion::ConversionReport;
 use zumen_sdk::{Apply, Codec, Error, Lift, Lower, Registration};
 
 /// 形式のプラグイン
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug)]
 pub struct Plugin {
     /// 形式の登録。キーは、コアの形式とぶつからない、プラグインの台帳のキー
@@ -36,6 +37,7 @@ pub struct Plugin {
 }
 
 /// 読んで作る L2 のモデル
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug)]
 pub enum Reader {
     /// 図面の形式。図面モデルにする
@@ -56,8 +58,15 @@ pub struct DrawingApplied {
     pub ids_shifted: Option<bool>,
 }
 
+mod sealed {
+    pub trait Sealed {}
+
+    impl Sealed for Vec<zumen_drawing::Applied> {}
+    impl Sealed for (Vec<zumen_drawing::Applied>, bool) {}
+}
+
 /// 図面のその場編集（[`Apply<zumen_drawing::Changes>`]）の戻り値を共通の形にする
-pub trait DrawingApplyOutput {
+pub trait DrawingApplyOutput: sealed::Sealed {
     /// 変更ごとの結果と、明示された `ids_shifted`（なければ `None`）を返す
     fn into_drawing_applied(self) -> (Vec<zumen_drawing::Applied>, Option<bool>);
 }
@@ -118,6 +127,7 @@ pub struct BuildingLowered {
 }
 
 /// その場編集のフック
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug)]
 pub enum Applier {
     /// 図面のその場編集（`apply`）
@@ -128,6 +138,7 @@ pub enum Applier {
 }
 
 /// L2 モデルからの変換書き出しのフック
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug)]
 pub enum Lowerer {
     /// 図面モデルからの変換書き出し（`convert`・`convert_estimate`）

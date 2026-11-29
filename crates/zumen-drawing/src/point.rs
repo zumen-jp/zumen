@@ -16,6 +16,7 @@ pub struct Point<P> {
 }
 
 /// 点の描き方
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum PointLook {
     /// 文書の点の表し方（[`crate::Drawing2D::point_style`]）に従う
@@ -52,6 +53,7 @@ pub struct PointStyle {
 }
 
 /// 点の基本の形
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PointMark {
     /// 小さな点
@@ -67,6 +69,7 @@ pub enum PointMark {
 }
 
 /// 点の大きさ
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PointSize {
     /// 点のある空間の長さ

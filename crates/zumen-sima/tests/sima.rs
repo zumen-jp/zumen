@@ -1023,8 +1023,9 @@ fn preserves_clothoids_major_arcs_circles_axes_and_rejects_nonplanar_crs() {
 
     // 3. Axes::NorthEast の Drawing2D 円弧を .sim に書き出したとき右カーブ符号が合うこと
     let ne_space = SpaceId(0);
-    let ne_dwg = Drawing2D {
-        spaces: vec![ModelSpace {
+    let ne_dwg = {
+        let mut drawing_out = Drawing2D::new();
+        drawing_out.spaces = vec![ModelSpace {
             id: ne_space,
             unit: Unit::Meter,
             axes: Axes::NorthEast,
@@ -1054,8 +1055,8 @@ fn preserves_clothoids_major_arcs_circles_axes_and_rejects_nonplanar_crs() {
                 }),
             }],
             order: vec![0],
-        }],
-        ..Drawing2D::default()
+        }];
+        drawing_out
     };
     let mut budget = Budget::default();
     let mut diags = Diagnostics::new();
@@ -1162,8 +1163,9 @@ fn guards_extreme_floats_clothoid_precision_and_discontinuous_routes() {
     );
 
     // 2. lower_drawing_to_sima の Edge::Clothoid 端点精度（A=60, s=-120..0, Δφ=2.0 rad）
-    let clothoid_dwg = Drawing2D {
-        spaces: vec![ModelSpace {
+    let clothoid_dwg = {
+        let mut drawing_out = Drawing2D::new();
+        drawing_out.spaces = vec![ModelSpace {
             id: SpaceId(0),
             unit: Unit::Meter,
             axes: Axes::EastNorth,
@@ -1200,8 +1202,8 @@ fn guards_extreme_floats_clothoid_precision_and_discontinuous_routes() {
                 }),
             }],
             order: vec![0],
-        }],
-        ..Drawing2D::default()
+        }];
+        drawing_out
     };
     let mut budget = Budget::new(Limits::default().with(Kind::Segments, Limit::Finite(1000)));
     let mut c_diags = Diagnostics::new();

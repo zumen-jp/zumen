@@ -194,7 +194,7 @@ fn conversion_and_mapping_stop_at_exact_budget_boundaries() {
     let (result, diag, baseline) = read(&src, Limits::default());
     let document = result.unwrap();
     assert!(diag.is_empty());
-    for kind in Kind::ALL {
+    for &kind in Kind::ALL {
         if kind == Kind::Depth {
             continue;
         }
@@ -202,7 +202,7 @@ fn conversion_and_mapping_stop_at_exact_budget_boundaries() {
         let (result, diag, exact) = read(&src, Limits::default().with(kind, Limit::Finite(used)));
         assert_eq!(result.unwrap(), document);
         assert!(diag.is_empty());
-        for other in Kind::ALL {
+        for &other in Kind::ALL {
             assert_eq!(exact.used(other), baseline.used(other));
         }
         if used > 0 {

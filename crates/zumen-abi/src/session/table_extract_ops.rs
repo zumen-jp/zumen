@@ -265,6 +265,12 @@ fn map_extract_error(from: &str, error: ExtractError, cx: &mut Cx<'_>) -> Failed
                 .with("id", from)
                 .with("reason", zumen_base::Value::Key("allocation")),
         ),
+        _ => fail(
+            cx,
+            Diagnostic::new(codes::DRAWING_TABLE_EXTRACT_FAILED)
+                .with("id", from)
+                .with("reason", zumen_base::Value::Key("unknown")),
+        ),
     }
 }
 

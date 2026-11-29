@@ -319,11 +319,11 @@ impl<R: TableRow> VersionedTable<R> {
         cx.check(Kind::Elements, count as u64)?;
         if count >= u32::MAX as usize {
             // RowId::NONE と重なる行数は要素予算が Unlimited でも受け付けない
-            return Err(Stop::Exceeded(zumen_base::Exceeded {
-                kind: Kind::Elements,
-                limit: u64::from(u32::MAX - 1),
-                requested: count as u64,
-            }));
+            return Err(Stop::Exceeded(zumen_base::Exceeded::new(
+                Kind::Elements,
+                u64::from(u32::MAX - 1),
+                count as u64,
+            )));
         }
         let per_row =
             R::INLINE_BYTES + core::mem::size_of::<bool>() + core::mem::size_of::<[f64; 4]>();
@@ -386,11 +386,11 @@ impl<R: TableRow> VersionedTable<R> {
         cx.check(Kind::Elements, count as u64)?;
         if count >= u32::MAX as usize {
             // RowId::NONE と重なる行数は要素予算が Unlimited でも受け付けない
-            return Err(Stop::Exceeded(zumen_base::Exceeded {
-                kind: Kind::Elements,
-                limit: u64::from(u32::MAX - 1),
-                requested: count as u64,
-            }));
+            return Err(Stop::Exceeded(zumen_base::Exceeded::new(
+                Kind::Elements,
+                u64::from(u32::MAX - 1),
+                count as u64,
+            )));
         }
         let per_row =
             R::INLINE_BYTES + core::mem::size_of::<bool>() + core::mem::size_of::<[f64; 4]>();

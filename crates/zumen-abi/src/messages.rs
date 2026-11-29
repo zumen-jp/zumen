@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use zumen_json::{self as json, FromJson, Invalid, ObjectReader, Problem, ToJson, Value, Writer};
 
 /// 要求。op の値で形が決まる
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum Request {
@@ -378,6 +379,7 @@ impl ToJson for Request {
 }
 
 /// どの op の要求にも置けるフィールド
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct RequestCommon {
     /// メッセージのスキーマのメジャーバージョン。今は 1
@@ -393,6 +395,17 @@ pub struct RequestCommon {
 }
 
 impl RequestCommon {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(v: u64) -> Self {
+        Self {
+            v,
+            budget: None,
+            partial: None,
+            max_places: None,
+            time_limit_ms: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let v = object.required("v", |value| json::uint(value, 1, 9007199254740991))?;
         let budget = object.optional("budget", Budget::from_json)?;
@@ -434,6 +447,7 @@ impl RequestCommon {
 }
 
 /// 予算の単位ごとの上限（決定 0010）
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Budget {
     /// 受け取ったバイト数
@@ -455,6 +469,20 @@ pub struct Budget {
 }
 
 impl Budget {
+    /// 既定の値で作る
+    pub fn new() -> Self {
+        Self {
+            input_bytes: None,
+            decoded_bytes: None,
+            model_bytes: None,
+            records: None,
+            elements: None,
+            depth: None,
+            segments: None,
+            work: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let input_bytes = object.optional("input_bytes", Limit::from_json)?;
         let decoded_bytes = object.optional("decoded_bytes", Limit::from_json)?;
@@ -530,6 +558,7 @@ impl ToJson for Budget {
 }
 
 /// 1 つの単位の上限。上限をなくすときは unlimited と書く
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Limit {
     /// この量までは使える
@@ -561,6 +590,7 @@ impl ToJson for Limit {
 }
 
 /// コアのバージョンと、使える op・形式を尋ねる
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CapabilitiesRequest {
     /// `request_common` のフィールド
@@ -568,6 +598,11 @@ pub struct CapabilitiesRequest {
 }
 
 impl CapabilitiesRequest {
+    /// 必須のフィールドを指定して作る
+    pub fn new(request_common: RequestCommon) -> Self {
+        Self { request_common }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "capabilities")?;
@@ -599,6 +634,7 @@ impl ToJson for CapabilitiesRequest {
 }
 
 /// コアのバージョンと、使える op・形式（決定 0015）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CapabilitiesResult {
     /// パッケージのバージョン（semver）
@@ -661,6 +697,7 @@ impl ToJson for CapabilitiesResult {
 }
 
 /// メッセージのスキーマのバージョン。メジャーバージョンは要求と応答の v、マイナーバージョンは op・フィールド・列挙の値を足すたびに上げる
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SchemaVersion {
     /// メジャーバージョン
@@ -702,6 +739,7 @@ impl ToJson for SchemaVersion {
 }
 
 /// 読み書きできる形式
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Format {
     /// 形式の名前（dxf・sfc など）
@@ -771,6 +809,7 @@ impl ToJson for Format {
 }
 
 /// 入力を読んで、文書を作る。形式は入力から判定する
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct OpenRequest {
     /// `request_common` のフィールド
@@ -792,6 +831,20 @@ pub struct OpenRequest {
 }
 
 impl OpenRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, input: String) -> Self {
+        Self {
+            request_common,
+            input,
+            doc: None,
+            size: None,
+            format: None,
+            saf: None,
+            ifc_text_encoding: None,
+            pointcloud: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "open")?;
@@ -865,6 +918,7 @@ impl ToJson for OpenRequest {
 }
 
 /// COPC の八分木の節を選ぶ条件。pointcloud の op の同じ名前のフィールドと同じ規則で節を選ぶ
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OpenPointcloud {
     /// 節を選ぶ範囲。書かなければ全体
@@ -876,6 +930,15 @@ pub struct OpenPointcloud {
 }
 
 impl OpenPointcloud {
+    /// 既定の値で作る
+    pub fn new() -> Self {
+        Self {
+            region: None,
+            tolerance: None,
+            limit: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let region = object.optional("region", PointcloudBox::from_json)?;
         let tolerance = object.optional("tolerance", json::number)?;
@@ -921,6 +984,7 @@ impl ToJson for OpenPointcloud {
 }
 
 /// IFC の文字列の読み方。auto はファイル内に CP932 の手がかりがあれば読み替える。iso_8859_1 は従来の ISO 8859-1 と Unicode、shift_jis は手がかりなしでも CP932 として読める文字列を読み替える。どの指定も元のバイト列を保つ
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum IfcTextEncoding {
     /// `auto`
@@ -968,6 +1032,7 @@ impl ToJson for IfcTextEncoding {
 }
 
 /// 作った文書
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct OpenResult {
     /// 文書の名前
@@ -1044,6 +1109,7 @@ impl ToJson for OpenResult {
 }
 
 /// 入力の範囲と、その範囲を渡す入力の名前
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct InputRange {
     /// 範囲を渡す入力の名前。\<入力の名前\>#\<start\>-\<end\>
@@ -1090,6 +1156,7 @@ impl ToJson for InputRange {
 }
 
 /// 文書と入力を捨てる。名指ししたものが 1 つでもなければ、何も捨てない
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CloseRequest {
     /// `request_common` のフィールド
@@ -1101,6 +1168,15 @@ pub struct CloseRequest {
 }
 
 impl CloseRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon) -> Self {
+        Self {
+            request_common,
+            docs: None,
+            inputs: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "close")?;
@@ -1146,6 +1222,7 @@ impl ToJson for CloseRequest {
 }
 
 /// 捨てたこと。中身はない
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CloseResult {}
 
@@ -1175,6 +1252,7 @@ impl ToJson for CloseResult {
 }
 
 /// 診断の文を、カタログから組み立てる（決定 0009）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DescribeRequest {
     /// `request_common` のフィールド
@@ -1186,6 +1264,15 @@ pub struct DescribeRequest {
 }
 
 impl DescribeRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, diagnostics: Vec<Diagnostic>) -> Self {
+        Self {
+            request_common,
+            catalog: None,
+            diagnostics,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "describe")?;
@@ -1231,6 +1318,7 @@ impl ToJson for DescribeRequest {
 }
 
 /// 診断の文
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DescribeResult {
     /// 診断ごとの文。要求の diagnostics と同じ順。カタログにない code は、code と値をそのまま書く
@@ -1267,6 +1355,7 @@ impl ToJson for DescribeResult {
 }
 
 /// 開いた文書を図面モデル（L2、決定 0022）に変換し、その要約を返す。ネイティブと wasm の出力の一致を、適合テストで比べるためにも使う（決定 0007）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DrawingRequest {
     /// `request_common` のフィールド
@@ -1276,6 +1365,14 @@ pub struct DrawingRequest {
 }
 
 impl DrawingRequest {
+    /// 必須のフィールドを指定して作る
+    pub fn new(request_common: RequestCommon, doc: String) -> Self {
+        Self {
+            request_common,
+            doc,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "drawing")?;
@@ -1313,6 +1410,7 @@ impl ToJson for DrawingRequest {
 }
 
 /// 図面モデルの要約。移さなかった図形と値は、診断で返す
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DrawingResult {
     /// 文書のハッシュ。open に渡したバイト列から作る。変更の一覧の前提条件に使う（v2: と 32 桁の 16 進、決定 0156）
@@ -1385,6 +1483,7 @@ impl ToJson for DrawingResult {
 }
 
 /// 図面の実寸から地図の東・北・高さ（m）への相似の変換。東は scale * (x_axis_abscissa * x - x_axis_ordinate * y) + eastings、北は scale * (x_axis_ordinate * x + x_axis_abscissa * y) + northings、高さは scale * z + orthogonal_height
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct MapConversion {
     /// 東への移動（m）
@@ -1453,6 +1552,7 @@ impl ToJson for MapConversion {
 }
 
 /// 地図の座標系と、図面の実寸から地図への相似の変換
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Georeference {
     /// 地図の座標系の EPSG のコード
@@ -1494,6 +1594,7 @@ impl ToJson for Georeference {
 }
 
 /// 地図の投影座標（m）。東（easting）と北（northing）を名前で分ける
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct MapPoint2 {
     /// 東方向の座標（m。平面直角座標系の Y）
@@ -1503,6 +1604,11 @@ pub struct MapPoint2 {
 }
 
 impl MapPoint2 {
+    /// 必須のフィールドを指定して作る
+    pub fn new(easting: f64, northing: f64) -> Self {
+        Self { easting, northing }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let easting = object.required("easting", json::number)?;
         let northing = object.required("northing", json::number)?;
@@ -1535,6 +1641,7 @@ impl ToJson for MapPoint2 {
 }
 
 /// 図面の実寸の点と、対応する地図の投影座標の組
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct GeoreferenceControlPoint {
     /// 図面の実寸の点
@@ -1544,6 +1651,11 @@ pub struct GeoreferenceControlPoint {
 }
 
 impl GeoreferenceControlPoint {
+    /// 必須のフィールドを指定して作る
+    pub fn new(drawing: Point2, map: MapPoint2) -> Self {
+        Self { drawing, map }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let drawing = object.required("drawing", Point2::from_json)?;
         let map = object.required("map", MapPoint2::from_json)?;
@@ -1576,6 +1688,7 @@ impl ToJson for GeoreferenceControlPoint {
 }
 
 /// 開いた図面の GEODATA、または対応点と地図の平面直角座標系から、図面の実寸から地図への相似の変換を求め、必要なら図面の点を地図の座標へ写す。マイナーバージョン 112 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct GeoreferenceRequest {
     /// `request_common` のフィールド
@@ -1593,6 +1706,18 @@ pub struct GeoreferenceRequest {
 }
 
 impl GeoreferenceRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon) -> Self {
+        Self {
+            request_common,
+            doc: None,
+            expected_hash: None,
+            crs: None,
+            control_points: None,
+            points: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "georeference")?;
@@ -1658,6 +1783,7 @@ impl ToJson for GeoreferenceRequest {
 }
 
 /// 図面の実寸から地図への相似の変換と、対応点の残差・写した地図の点
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GeoreferenceResult {
     /// doc を渡したときの元の文書のハッシュ
@@ -1724,6 +1850,7 @@ impl ToJson for GeoreferenceResult {
 }
 
 /// 2 次元の座標
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Point2 {
     /// X 座標
@@ -1733,6 +1860,11 @@ pub struct Point2 {
 }
 
 impl Point2 {
+    /// 必須のフィールドを指定して作る
+    pub fn new(x: f64, y: f64) -> Self {
+        Self { x, y }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let x = object.required("x", json::number)?;
         let y = object.required("y", json::number)?;
@@ -1765,6 +1897,7 @@ impl ToJson for Point2 {
 }
 
 /// 原点と相対座標を分けた点。両成分の正確な和を位置とし、先に足して丸めない。座標の単位は使う所に従う（measure_distance では用紙の mm、measure では from の空間か用紙の単位）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SplitPoint2 {
     /// 用紙の原点
@@ -1774,6 +1907,11 @@ pub struct SplitPoint2 {
 }
 
 impl SplitPoint2 {
+    /// 必須のフィールドを指定して作る
+    pub fn new(origin: Point2, offset: Point2) -> Self {
+        Self { origin, offset }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let origin = object.required("origin", Point2::from_json)?;
         let offset = object.required("offset", Point2::from_json)?;
@@ -1806,6 +1944,7 @@ impl ToJson for SplitPoint2 {
 }
 
 /// 用紙の閉じた矩形で使う距離の校正。重なる領域は ID で明示的に選ぶ。マイナーバージョン 68 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CalibrationItem {
     /// 文書内で重複しない校正の ID
@@ -1890,6 +2029,7 @@ impl ToJson for CalibrationItem {
 }
 
 /// 開いた文書を図面モデルに変換し、用紙の距離の校正をモデルの順に返す。マイナーバージョン 68 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CalibrationsRequest {
     /// `request_common` のフィールド
@@ -1907,6 +2047,18 @@ pub struct CalibrationsRequest {
 }
 
 impl CalibrationsRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, doc: String) -> Self {
+        Self {
+            request_common,
+            doc,
+            from: None,
+            offset: None,
+            limit: None,
+            expected_hash: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "calibrations")?;
@@ -1968,6 +2120,7 @@ impl ToJson for CalibrationsRequest {
 }
 
 /// 距離の校正の一覧の一部
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CalibrationsResult {
     /// 元の文書のハッシュ。ZMDR から開いたときは、埋め込まれた元の文書のハッシュ（Source.hash）
@@ -2030,6 +2183,7 @@ impl ToJson for CalibrationsResult {
 }
 
 /// 用紙と校正を明示的に選び、始点と終点の校正後の距離を求める。両点は校正の閉領域内にある必要がある。マイナーバージョン 68 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct MeasureDistanceRequest {
     /// `request_common` のフィールド
@@ -2049,6 +2203,26 @@ pub struct MeasureDistanceRequest {
 }
 
 impl MeasureDistanceRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(
+        request_common: RequestCommon,
+        doc: String,
+        from: String,
+        calibration: String,
+        start: SplitPoint2,
+        end: SplitPoint2,
+    ) -> Self {
+        Self {
+            request_common,
+            doc,
+            from,
+            calibration,
+            start,
+            end,
+            expected_hash: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "measure_distance")?;
@@ -2108,6 +2282,7 @@ impl ToJson for MeasureDistanceRequest {
 }
 
 /// 選んだ用紙と校正による距離
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct MeasureDistanceResult {
     /// 元の文書のハッシュ。ZMDR から開いたときは、埋め込まれた元の文書のハッシュ（Source.hash）
@@ -2176,6 +2351,7 @@ impl ToJson for MeasureDistanceResult {
 }
 
 /// モデル空間の要素の長さ・周長・面積、2 要素または点の間の最短距離を測る。線幅と表示用の変換は含めない
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct MeasureRequest {
     /// `request_common` のフィールド
@@ -2197,6 +2373,26 @@ pub struct MeasureRequest {
 }
 
 impl MeasureRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(
+        request_common: RequestCommon,
+        doc: String,
+        from: String,
+        quantity: MeasureQuantity,
+        first: MeasureTarget,
+    ) -> Self {
+        Self {
+            request_common,
+            doc,
+            from,
+            quantity,
+            first,
+            second: None,
+            tolerance: None,
+            expected_hash: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "measure")?;
@@ -2264,6 +2460,7 @@ impl ToJson for MeasureRequest {
 }
 
 /// 長さ、閉じた経路の周長、向き付き線積分の絶対値の面積、境界間の最短距離。面積は自己交差を塗り規則で統合しない
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum MeasureQuantity {
     /// `length`
@@ -2315,6 +2512,7 @@ impl ToJson for MeasureQuantity {
 }
 
 /// 同じモデル空間内の要素または座標
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum MeasureTarget {
@@ -2365,6 +2563,7 @@ impl ToJson for MeasureTarget {
 }
 
 /// 計測する要素。元の公開 ID を使う
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct MeasureElement {
     /// 同じ空間の entities が返した要素の ID
@@ -2372,6 +2571,11 @@ pub struct MeasureElement {
 }
 
 impl MeasureElement {
+    /// 必須のフィールドを指定して作る
+    pub fn new(id: String) -> Self {
+        Self { id }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "element")?;
         let id = object.required("id", json::string)?;
@@ -2404,6 +2608,7 @@ impl ToJson for MeasureElement {
 }
 
 /// 距離の計測で使う空間の座標
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct MeasurePoint {
     /// 空間の長さの単位の点
@@ -2411,6 +2616,11 @@ pub struct MeasurePoint {
 }
 
 impl MeasurePoint {
+    /// 必須のフィールドを指定して作る
+    pub fn new(position: Point2) -> Self {
+        Self { position }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "point")?;
         let position = object.required("position", Point2::from_json)?;
@@ -2443,6 +2653,7 @@ impl ToJson for MeasurePoint {
 }
 
 /// 距離の計測で使う、原点と相対座標を分けた座標。distance で、もう一方も点のときだけ使える。マイナーバージョン 102 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct MeasureSplitPoint {
     /// 原点と相対座標を分けた点。成分ごとの差を正確に求めてから一度だけ丸める
@@ -2450,6 +2661,11 @@ pub struct MeasureSplitPoint {
 }
 
 impl MeasureSplitPoint {
+    /// 必須のフィールドを指定して作る
+    pub fn new(position: SplitPoint2) -> Self {
+        Self { position }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "split_point")?;
         let position = object.required("position", SplitPoint2::from_json)?;
@@ -2482,6 +2698,7 @@ impl ToJson for MeasureSplitPoint {
 }
 
 /// 要素から求めた計測値。近似値かどうか、単位と出所の空間を明示する
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct MeasureResult {
     /// 元の文書のハッシュ
@@ -2586,6 +2803,7 @@ impl ToJson for MeasureResult {
 }
 
 /// 同じ実寸の空間の 2 要素の交点・接点・重なりを求める。文書を変更しない。マイナーバージョン 90 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct IntersectRequest {
     /// `request_common` のフィールド
@@ -2605,6 +2823,25 @@ pub struct IntersectRequest {
 }
 
 impl IntersectRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(
+        request_common: RequestCommon,
+        doc: String,
+        from: String,
+        first: MeasureElement,
+        second: MeasureElement,
+    ) -> Self {
+        Self {
+            request_common,
+            doc,
+            from,
+            first,
+            second,
+            tolerance: None,
+            expected_hash: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "intersect")?;
@@ -2666,6 +2903,7 @@ impl ToJson for IntersectRequest {
 }
 
 /// 交点または接点。格子点の座標
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct IntersectionPoint {
     /// 空間の長さの単位の点
@@ -2716,6 +2954,7 @@ impl ToJson for IntersectionPoint {
 }
 
 /// 重なりの形。segment は線分、arc は反時計回りの円弧、circle は円全体
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum IntersectionOverlapKind {
     /// `segment`
@@ -2763,6 +3002,7 @@ impl ToJson for IntersectionOverlapKind {
 }
 
 /// 2 要素が長さを持って重なる区間。区間の組ごとに返し、つながる区間をつながない
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct IntersectionOverlap {
     /// 重なりの形
@@ -2833,6 +3073,7 @@ impl ToJson for IntersectionOverlap {
 }
 
 /// 2 要素の交わり。first と second を入れ替えても同じ結果を返す
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct IntersectResult {
     /// 元の文書のハッシュ
@@ -2911,6 +3152,7 @@ impl ToJson for IntersectResult {
 }
 
 /// 同じ実寸の空間の要素の線が囲む閉領域を検出する、または閉じた要素どうしの和・積・差・排他的論理和を求める。文書を変更しない。マイナーバージョン 91 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct RegionsRequest {
     /// `request_common` のフィールド
@@ -2934,6 +3176,27 @@ pub struct RegionsRequest {
 }
 
 impl RegionsRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(
+        request_common: RequestCommon,
+        doc: String,
+        from: String,
+        operation: RegionOperation,
+        subject: Vec<MeasureElement>,
+    ) -> Self {
+        Self {
+            request_common,
+            doc,
+            from,
+            operation,
+            subject,
+            clip: None,
+            fill: None,
+            tolerance: None,
+            expected_hash: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "regions")?;
@@ -3011,6 +3274,7 @@ impl ToJson for RegionsRequest {
 }
 
 /// 閉領域の求め方。detect は subject の線が囲むすべての有限の面、union・intersection・difference・xor は subject と clip の和・積・差（subject から clip を除く）・排他的論理和
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum RegionOperation {
     /// `detect`
@@ -3072,6 +3336,7 @@ impl ToJson for RegionOperation {
 }
 
 /// 閉じた要素の内部を決める規則。even_odd は境界を横切る回数が奇数の部分、non_zero は符号を付けた周回数が 0 でない部分
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum RegionFill {
     /// `even_odd`
@@ -3115,6 +3380,7 @@ impl ToJson for RegionFill {
 }
 
 /// 外周と穴で表した閉領域。最後の点から最初の点へ閉じる
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClosedRegion {
     /// 反時計回りの外周。格子点の座標で、辞書順で最小の点から始める
@@ -3165,6 +3431,7 @@ impl ToJson for ClosedRegion {
 }
 
 /// 交点を格子点へ丸めて元の要素の線を曲げた点
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct RegionRounding {
     /// 曲げた要素の公開 ID
@@ -3206,6 +3473,7 @@ impl ToJson for RegionRounding {
 }
 
 /// 閉領域を作らなかった入力の種類。degenerate は点や一直線に縮んだ要素か長さ 0 の線、open は閉領域の境界に使わなかった線の部分
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum RegionDiscardKind {
     /// `degenerate`
@@ -3249,6 +3517,7 @@ impl ToJson for RegionDiscardKind {
 }
 
 /// 閉領域を作らなかった入力
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct RegionDiscard {
     /// 元の要素の公開 ID
@@ -3309,6 +3578,7 @@ impl ToJson for RegionDiscard {
 }
 
 /// 閉領域。要素の順序を入れ替えても同じ領域を返す
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct RegionsResult {
     /// 元の文書のハッシュ
@@ -3395,6 +3665,7 @@ impl ToJson for RegionsResult {
 }
 
 /// 指定した空間・用紙・範囲から、明示的な表（ACAD_TABLE）と罫線表、および明示的な表題欄属性（SXF・ATTRIB）と罫線・文字による表題欄を構造化して抽出する。文書を変更しない。マイナーバージョン 123 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExtractTablesRequest {
     /// `request_common` のフィールド
@@ -3416,6 +3687,20 @@ pub struct ExtractTablesRequest {
 }
 
 impl ExtractTablesRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, doc: String, from: String) -> Self {
+        Self {
+            request_common,
+            doc,
+            from,
+            region: None,
+            tolerance: None,
+            include: None,
+            expected_hash: None,
+            format: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "extract_tables")?;
@@ -3489,6 +3774,7 @@ impl ToJson for ExtractTablesRequest {
 }
 
 /// extract_tables で抽出する対象の種類。tables は表、title_blocks は表題欄
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TableExtractTarget {
     /// `tables`
@@ -3532,6 +3818,7 @@ impl ToJson for TableExtractTarget {
 }
 
 /// 抽出した表の由来。explicit は ACAD_TABLE などの明示的な表要素、ruled は直交する線分・折れ線と文字から幾何抽出した罫線表
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ExtractedTableKind {
     /// `explicit`
@@ -3575,6 +3862,7 @@ impl ToJson for ExtractedTableKind {
 }
 
 /// 抽出した表題欄の由来。sxf_attribute は SXF の図面表題欄属性、symbol_attribute は記号配置の明示的な属性（ATTRIB）、ruled は用紙枠・外枠・罫線格子と文字から幾何抽出した表題欄
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ExtractedTitleBlockKind {
     /// `sxf_attribute`
@@ -3622,6 +3910,7 @@ impl ToJson for ExtractedTitleBlockKind {
 }
 
 /// 罫線表題欄が用紙枠または外枠のどの位置に接しているか
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TitleBlockAnchor {
     /// `bottom_right`
@@ -3703,6 +3992,7 @@ impl ToJson for TitleBlockAnchor {
 }
 
 /// 抽出した表の 1 セル。結合セルは左上の起点セルだけを返す
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExtractedTableCell {
     /// 0 始まりの行番号（上から下）
@@ -3802,6 +4092,7 @@ impl ToJson for ExtractedTableCell {
 }
 
 /// 抽出した 1 つの表
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExtractedTable {
     /// 表の由来（明示的か罫線抽出か）
@@ -3887,6 +4178,7 @@ impl ToJson for ExtractedTable {
 }
 
 /// 抽出した表題欄の 1 項目
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExtractedTitleBlockItem {
     /// 形式が明示する共通キー（SXF の表題欄属性のみ）。幾何抽出や ATTRIB から推測しない
@@ -3985,6 +4277,7 @@ impl ToJson for ExtractedTitleBlockItem {
 }
 
 /// 抽出した 1 つの表題欄
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExtractedTitleBlock {
     /// 表題欄の由来
@@ -4086,6 +4379,7 @@ impl ToJson for ExtractedTitleBlock {
 }
 
 /// extract_tables で format に arrow または tsv を指定したときの表ごとの blob 番号。tables・cells・title_block_items の順に登録する
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExtractedTableBlobs {
     /// 抽出した表一覧の blob 番号
@@ -4138,6 +4432,7 @@ impl ToJson for ExtractedTableBlobs {
 }
 
 /// 抽出した表と表題欄の結果
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExtractTablesResult {
     /// 元の文書のハッシュ
@@ -4263,6 +4558,7 @@ impl ToJson for ExtractTablesResult {
 }
 
 /// 同じ実寸の空間の要素のオフセット・トリム・延長・面取り・フィレットの結果の形を求める。文書を変更しない。結果は apply の remove・replace・add で当てる。形の種類が変わるときは replace でなく remove と add にする。マイナーバージョン 92 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConstructRequest {
     /// `request_common` のフィールド
@@ -4296,6 +4592,32 @@ pub struct ConstructRequest {
 }
 
 impl ConstructRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(
+        request_common: RequestCommon,
+        doc: String,
+        from: String,
+        operation: ConstructOperation,
+        target: MeasureElement,
+    ) -> Self {
+        Self {
+            request_common,
+            doc,
+            from,
+            operation,
+            target,
+            second: None,
+            boundaries: None,
+            pick: None,
+            end: None,
+            distance: None,
+            distances: None,
+            radius: None,
+            tolerance: None,
+            expected_hash: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "construct")?;
@@ -4401,6 +4723,7 @@ impl ToJson for ConstructRequest {
 }
 
 /// offset は distance だけ平行に移した新しい形、trim は pick を含む区間を最初に当たる境界の間で削った残り、extend は end の端点を最初に当たる境界まで延ばした形、chamfer は target と second の角を distances で切る線分、fillet は radius の接する円弧
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ConstructOperation {
     /// `offset`
@@ -4462,6 +4785,7 @@ impl ToJson for ConstructOperation {
 }
 
 /// 延長する端点。start は始点を逆向きへ、end は終点を進む向きへ延ばす
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ConstructEnd {
     /// `start`
@@ -4505,6 +4829,7 @@ impl ToJson for ConstructEnd {
 }
 
 /// 元の要素を置き換える形。空なら要素を消す。2 つなら 1 つ目で置き換えて 2 つ目を足す。円をトリムした円弧のように種類が変わる形は、元の要素を消して足す
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConstructReplacement {
     /// 置き換える要素の公開 ID
@@ -4548,6 +4873,7 @@ impl ToJson for ConstructReplacement {
 }
 
 /// トリムと延長で採用した境界と切断点
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConstructCut {
     /// 境界の要素の公開 ID
@@ -4604,6 +4930,7 @@ impl ToJson for ConstructCut {
 }
 
 /// 作図の結果の形。文書は変わらない
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConstructResult {
     /// 元の文書のハッシュ
@@ -4686,6 +5013,7 @@ impl ToJson for ConstructResult {
 }
 
 /// 文書の点の表し方。フィールドの意味は point_style_edit と同じ
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PointStyleSummary {
     /// 基本の形
@@ -4748,6 +5076,7 @@ impl ToJson for PointStyleSummary {
 }
 
 /// 実寸の空間の要約
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpaceSummary {
     /// 空間の ID（space/0）。entities の要素の ID の始まりと同じ（決定 0156）
@@ -4808,6 +5137,7 @@ impl ToJson for SpaceSummary {
 }
 
 /// 用紙の要約
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SheetSummary {
     /// 用紙の ID。LAYOUT がハンドルを持てば sheet/h22、なければ読んだ順の番号（sheet/0）。entities の要素の ID の始まりと同じ（決定 0156）
@@ -4892,6 +5222,7 @@ impl ToJson for SheetSummary {
 }
 
 /// 実寸の単位
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Unit {
     /// `millimeter`
@@ -4958,6 +5289,7 @@ impl ToJson for Unit {
 }
 
 /// 種類ごとの要素の数
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ElementCounts {
     /// 線分
@@ -5080,6 +5412,7 @@ impl ToJson for ElementCounts {
 }
 
 /// 2D のビュー。変換行列と切り抜きを保ち、尺度・向き・見えるモデル範囲を決定的に求める
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ViewDetail {
     /// 対象の実寸の空間の公開 ID
@@ -5177,6 +5510,7 @@ impl ToJson for ViewDetail {
 }
 
 /// 点を囲む、軸に沿った長方形
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Extent {
     /// X の最小
@@ -5233,6 +5567,7 @@ impl ToJson for Extent {
 }
 
 /// 開いた文書を図面モデル（L2、決定 0022）に変換し、要素の一覧を返す。実寸の空間、用紙の順に、それぞれの要素を入力の順に並べる（決定 0117）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct EntitiesRequest {
     /// `request_common` のフィールド
@@ -5264,6 +5599,25 @@ pub struct EntitiesRequest {
 }
 
 impl EntitiesRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, doc: String) -> Self {
+        Self {
+            request_common,
+            doc,
+            offset: None,
+            limit: None,
+            fields: None,
+            region: None,
+            place: None,
+            view: None,
+            ids: None,
+            layers: None,
+            kinds: None,
+            source: None,
+            format: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "entities")?;
@@ -5368,6 +5722,7 @@ impl ToJson for EntitiesRequest {
 }
 
 /// 元の要素の出所による条件。空のオブジェクトなら制限しない。出所を持たない要素は指定した条件を満たさない
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EntitySourceFilter {
     /// L1 のレコード番号と完全に一致する
@@ -5381,6 +5736,16 @@ pub struct EntitySourceFilter {
 }
 
 impl EntitySourceFilter {
+    /// 既定の値で作る
+    pub fn new() -> Self {
+        Self {
+            record: None,
+            bytes: None,
+            handle: None,
+            instance: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let record = object.optional("record", |value| json::uint(value, 0, 9007199254740991))?;
         let bytes = object.optional("bytes", ByteRange::from_json)?;
@@ -5432,6 +5797,7 @@ impl ToJson for EntitySourceFilter {
 }
 
 /// 要素の一覧の一部。移さなかった図形と値は、診断で返す
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct EntitiesResult {
     /// offset から limit 個までの要素
@@ -5494,6 +5860,7 @@ impl ToJson for EntitiesResult {
 }
 
 /// 図面モデルの要素
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entity {
     /// 空間か用紙と、出所で作る ID（space/0/h2F、space/0/r12、sheet/1/b4096 など）。出所の部分は、形式が持つキー（ハンドル）があればキーで作り、書き戻しても前の要素が増えても変わらない。同じバイト列には、どのバージョンでも同じ ID を返す（決定 0117・0156）
@@ -5598,6 +5965,7 @@ impl ToJson for Entity {
 }
 
 /// entities で返す要素のフィールド（決定 0118）
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum EntityField {
     /// `id`
@@ -5679,6 +6047,7 @@ impl ToJson for EntityField {
 }
 
 /// 要素自身が持つスタイル。継承は解かず、色表の RGB も補わない。色・線種・線幅の形は restyle と同じ。透過性は読むだけで、restyle の指定には含めない
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct EntityStyle {
     /// 色の符号・図面内 RGB、または継承元
@@ -5743,6 +6112,7 @@ impl ToJson for EntityStyle {
 }
 
 /// 透過性。inherit または alpha の一方を返す
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EntityTransparency {
     /// 継承元
@@ -5788,6 +6158,7 @@ impl ToJson for EntityTransparency {
 }
 
 /// 要素に付く形式固有の情報。元の順序を保ち、失効した値も current を偽にして返す。書き戻す操作ではない
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct EntityExtension {
     /// 値の型を定める名前空間
@@ -5874,6 +6245,7 @@ impl ToJson for EntityExtension {
 }
 
 /// 拡張のフィールド。同じキーの重複と並びを保つ
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct EntityExtensionField {
     /// 元のキー
@@ -5922,6 +6294,7 @@ impl ToJson for EntityExtensionField {
 }
 
 /// 拡張の値。整数・ハンドル・バイト列は文字列で正確に返し、実数と点は有限値だけを返す
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum EntityExtensionValue {
@@ -5987,6 +6360,7 @@ impl ToJson for EntityExtensionValue {
 }
 
 /// 元の文字列
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct EntityExtensionText {
     /// 文字列
@@ -6026,6 +6400,7 @@ impl ToJson for EntityExtensionText {
 }
 
 /// 符号付き 64 bit 整数
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct EntityExtensionInteger {
     /// 10 進の文字列。負数以外には符号を付けず、先頭の 0 を付けない
@@ -6065,6 +6440,7 @@ impl ToJson for EntityExtensionInteger {
 }
 
 /// 有限の実数
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct EntityExtensionReal {
     /// 実数
@@ -6104,6 +6480,7 @@ impl ToJson for EntityExtensionReal {
 }
 
 /// 3 次元の点やベクトル。単位と空間は名前空間が定める
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct EntityExtensionPoint {
     /// \[X, Y, Z\] の有限値
@@ -6143,6 +6520,7 @@ impl ToJson for EntityExtensionPoint {
 }
 
 /// 元の形式のオブジェクトを指す符号なし 64 bit の値
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct EntityExtensionHandle {
     /// 大文字の 16 進の文字列。接頭辞と先頭の 0 を付けない
@@ -6182,6 +6560,7 @@ impl ToJson for EntityExtensionHandle {
 }
 
 /// 元のバイト列
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct EntityExtensionBytes {
     /// 1 バイトを小文字の 16 進 2 桁にした文字列。空も保つ
@@ -6221,6 +6600,7 @@ impl ToJson for EntityExtensionBytes {
 }
 
 /// 形の値。点は要素の空間か用紙の座標、長さは同じ単位（実寸の空間は文書の単位、用紙は mm）、角度は度で反時計回り。shape の値で形が決まる
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum Geometry {
@@ -6361,6 +6741,7 @@ impl ToJson for Geometry {
 }
 
 /// ハッチング（塗りつぶし・SOLID・TRACE・模様・グラデーション）。entities は連動・辺の並びの境界・グラデーション・用紙上の模様・境界の出所も含めて返す（マイナーバージョン 125 から）。apply（DXF と DWG への追加）は従来どおり非連動で、閉じた折れ線（膨らみ付き）と円の境界、単色か線の定義を明示した模様だけを受ける。用紙への模様の追加は原点が 0 で 1 単位が 1 mm のときに限る。マイナーバージョン 75 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct HatchGeometry {
     /// 境界の輪。入力の順。apply では 1 つ以上
@@ -6382,6 +6763,20 @@ pub struct HatchGeometry {
 }
 
 impl HatchGeometry {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(loops: Vec<HatchLoop>, islands: HatchIslands, fill: HatchFill) -> Self {
+        Self {
+            loops,
+            islands,
+            fill,
+            pattern: None,
+            gradient: None,
+            pattern_in_drawing_units: None,
+            associative: None,
+            seeds: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("shape", "hatch")?;
         let loops = object.required("loops", |value| json::array(value, HatchLoop::from_json))?;
@@ -6459,6 +6854,7 @@ impl ToJson for HatchGeometry {
 }
 
 /// ハッチングの境界の輪
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct HatchLoop {
     /// 折れ線・円・辺の並び
@@ -6476,6 +6872,18 @@ pub struct HatchLoop {
 }
 
 impl HatchLoop {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(boundary: HatchBoundary, external: bool, outermost: bool) -> Self {
+        Self {
+            boundary,
+            external,
+            outermost,
+            derived: None,
+            text_box: None,
+            sources: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let boundary = object.required("boundary", HatchBoundary::from_json)?;
         let external = object.required("external", json::boolean)?;
@@ -6533,6 +6941,7 @@ impl ToJson for HatchLoop {
 }
 
 /// 輪の形。折れ線・円・辺の並び。apply では closed が真で頂点が 2 つ以上の折れ線と円だけを受ける
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum HatchBoundary {
@@ -6583,6 +6992,7 @@ impl ToJson for HatchBoundary {
 }
 
 /// 辺の並びで表すハッチングの境界の輪。entities の読み取り専用。マイナーバージョン 125 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct HatchEdgesBoundary {
     /// 輪をなす辺の並び。入力の順
@@ -6590,6 +7000,11 @@ pub struct HatchEdgesBoundary {
 }
 
 impl HatchEdgesBoundary {
+    /// 必須のフィールドを指定して作る
+    pub fn new(edges: Vec<HatchEdge>) -> Self {
+        Self { edges }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("shape", "edges")?;
         let edges = object.required("edges", |value| json::array(value, HatchEdge::from_json))?;
@@ -6622,6 +7037,7 @@ impl ToJson for HatchEdgesBoundary {
 }
 
 /// ハッチングの境界をなす 1 本の辺。shape の値で形が決まる
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum HatchEdge {
@@ -6682,6 +7098,7 @@ impl ToJson for HatchEdge {
 }
 
 /// nested は外から奇数番目の内側、outer はいちばん外と次の輪の間、ignore は内側の輪を無視して埋める
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum HatchIslands {
     /// `nested`
@@ -6729,6 +7146,7 @@ impl ToJson for HatchIslands {
 }
 
 /// solid は要素の色で塗り、pattern は線の組で埋め、gradient はグラデーションで塗る（マイナーバージョン 125 から）
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum HatchFill {
     /// `solid`
@@ -6776,6 +7194,7 @@ impl ToJson for HatchFill {
 }
 
 /// ハッチングのグラデーションの定義。マイナーバージョン 125 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct HatchGradient {
     /// 元の名前。翻訳しない
@@ -6791,6 +7210,17 @@ pub struct HatchGradient {
 }
 
 impl HatchGradient {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(name: String, angle: f64, shift: f64, colors: Vec<Vec<u64>>) -> Self {
+        Self {
+            name,
+            angle,
+            shift,
+            colors,
+            tint: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let name = object.required("name", json::string)?;
         let angle = object.required("angle", json::number)?;
@@ -6846,6 +7276,7 @@ impl ToJson for HatchGradient {
 }
 
 /// 模様の名前と線の定義。外部の定義ファイルを読まず、lines の値を使う
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct HatchPattern {
     /// 元の名前。空と制御文字を含むものは受けない
@@ -6863,6 +7294,25 @@ pub struct HatchPattern {
 }
 
 impl HatchPattern {
+    /// 必須のフィールドを指定して作る
+    pub fn new(
+        name: String,
+        origin: HatchPatternOrigin,
+        angle: f64,
+        scale: f64,
+        double: bool,
+        lines: Vec<HatchPatternLine>,
+    ) -> Self {
+        Self {
+            name,
+            origin,
+            angle,
+            scale,
+            double,
+            lines,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let name = object.required("name", json::string)?;
         let origin = object.required("origin", HatchPatternOrigin::from_json)?;
@@ -6916,6 +7366,7 @@ impl ToJson for HatchPattern {
 }
 
 /// user_defined は利用者が決めた平行線、predefined は形式が名前で決めた定義、custom は利用者の定義
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum HatchPatternOrigin {
     /// `user_defined`
@@ -6963,6 +7414,7 @@ impl ToJson for HatchPatternOrigin {
 }
 
 /// 1 組の平行線。基点・ずれ・線の長さは要素の座標と単位に従う
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct HatchPatternLine {
     /// 線の向き（度）
@@ -6976,6 +7428,16 @@ pub struct HatchPatternLine {
 }
 
 impl HatchPatternLine {
+    /// 必須のフィールドを指定して作る
+    pub fn new(angle: f64, base: Vec<f64>, offset: Vec<f64>, dashes: Vec<f64>) -> Self {
+        Self {
+            angle,
+            base,
+            offset,
+            dashes,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let angle = object.required("angle", json::number)?;
         let base = object.required("base", |value| json::array(value, json::number))?;
@@ -7019,6 +7481,7 @@ impl ToJson for HatchPatternLine {
 }
 
 /// 線分
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct LineGeometry {
     /// 始点 \[X, Y\]
@@ -7028,6 +7491,11 @@ pub struct LineGeometry {
 }
 
 impl LineGeometry {
+    /// 必須のフィールドを指定して作る
+    pub fn new(start: Vec<f64>, end: Vec<f64>) -> Self {
+        Self { start, end }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("shape", "line")?;
         let start = object.required("start", |value| json::array(value, json::number))?;
@@ -7063,6 +7531,7 @@ impl ToJson for LineGeometry {
 }
 
 /// 円
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CircleGeometry {
     /// 中心 \[X, Y\]
@@ -7072,6 +7541,11 @@ pub struct CircleGeometry {
 }
 
 impl CircleGeometry {
+    /// 必須のフィールドを指定して作る
+    pub fn new(center: Vec<f64>, radius: f64) -> Self {
+        Self { center, radius }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("shape", "circle")?;
         let center = object.required("center", |value| json::array(value, json::number))?;
@@ -7107,6 +7581,7 @@ impl ToJson for CircleGeometry {
 }
 
 /// 円弧。始まりの角度から終わりの角度へ、反時計回りにたどる（ハッチングの境界の辺では counterclockwise が偽のとき時計回り）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ArcGeometry {
     /// 中心 \[X, Y\]
@@ -7122,6 +7597,17 @@ pub struct ArcGeometry {
 }
 
 impl ArcGeometry {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(center: Vec<f64>, radius: f64, start_angle: f64, end_angle: f64) -> Self {
+        Self {
+            center,
+            radius,
+            start_angle,
+            end_angle,
+            counterclockwise: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("shape", "arc")?;
         let center = object.required("center", |value| json::array(value, json::number))?;
@@ -7174,6 +7660,7 @@ impl ToJson for ArcGeometry {
 }
 
 /// 楕円か楕円の弧。始まりの角度から終わりの角度へ、反時計回りにたどる（ハッチングの境界の辺では counterclockwise が偽のとき時計回り）。閉じた楕円は 0 度から 360 度。マイナーバージョン 11 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct EllipseGeometry {
     /// 中心 \[X, Y\]
@@ -7191,6 +7678,24 @@ pub struct EllipseGeometry {
 }
 
 impl EllipseGeometry {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(
+        center: Vec<f64>,
+        major: Vec<f64>,
+        ratio: f64,
+        start_angle: f64,
+        end_angle: f64,
+    ) -> Self {
+        Self {
+            center,
+            major,
+            ratio,
+            start_angle,
+            end_angle,
+            counterclockwise: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("shape", "ellipse")?;
         let center = object.required("center", |value| json::array(value, json::number))?;
@@ -7247,6 +7752,7 @@ impl ToJson for EllipseGeometry {
 }
 
 /// クロソイド（決定 0123）。原点（曲率が 0 の点）からの長さ s の点での接線の向きは、原点での向きから s²/2A² ラジアンだけ曲がる向きへ回る。entities の読み取り専用で、apply ではまだ書けない。マイナーバージョン 125 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClothoidGeometry {
     /// 原点 \[X, Y\]
@@ -7264,6 +7770,25 @@ pub struct ClothoidGeometry {
 }
 
 impl ClothoidGeometry {
+    /// 必須のフィールドを指定して作る
+    pub fn new(
+        origin: Vec<f64>,
+        parameter: f64,
+        angle: f64,
+        counterclockwise: bool,
+        start: f64,
+        end: f64,
+    ) -> Self {
+        Self {
+            origin,
+            parameter,
+            angle,
+            counterclockwise,
+            start,
+            end,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("shape", "clothoid")?;
         let origin = object.required("origin", |value| json::array(value, json::number))?;
@@ -7318,6 +7843,7 @@ impl ToJson for ClothoidGeometry {
 }
 
 /// ラスター画像や外部アンダーレイ（PDF・DWF・DGN、決定 0114）。資源は参照名で返し、コアは外部ファイルを開かない。entities の読み取り専用で、apply ではまだ書けない。マイナーバージョン 125 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnderlayGeometry {
     /// 資源の種類
@@ -7335,6 +7861,18 @@ pub struct UnderlayGeometry {
 }
 
 impl UnderlayGeometry {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(kind: UnderlayKind, path: String, frame: UnderlayFrame, visible: bool) -> Self {
+        Self {
+            kind,
+            path,
+            page: None,
+            frame,
+            clip: None,
+            visible,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("shape", "underlay")?;
         let kind = object.required("kind", UnderlayKind::from_json)?;
@@ -7393,6 +7931,7 @@ impl ToJson for UnderlayGeometry {
 }
 
 /// アンダーレイの資源の種類
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum UnderlayKind {
     /// `image`
@@ -7444,6 +7983,7 @@ impl ToJson for UnderlayKind {
 }
 
 /// アンダーレイの置き方。kind の値で形が決まる
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum UnderlayFrame {
@@ -7494,6 +8034,7 @@ impl ToJson for UnderlayFrame {
 }
 
 /// 画素の格子。元の形式が持つ画素の数と、左下・右下・左上の角
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnderlayPixelsFrame {
     /// 画素の数 \[横, 縦\]
@@ -7507,6 +8048,16 @@ pub struct UnderlayPixelsFrame {
 }
 
 impl UnderlayPixelsFrame {
+    /// 必須のフィールドを指定して作る
+    pub fn new(size: Vec<f64>, origin: Vec<f64>, right: Vec<f64>, top: Vec<f64>) -> Self {
+        Self {
+            size,
+            origin,
+            right,
+            top,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "pixels")?;
         let size = object.required("size", |value| json::array(value, json::number))?;
@@ -7553,6 +8104,7 @@ impl ToJson for UnderlayPixelsFrame {
 }
 
 /// 内容の全体を、左下・右下・左上の角の平行四辺形に収める置き方
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnderlayCornersFrame {
     /// 左下の角 \[X, Y\]
@@ -7564,6 +8116,11 @@ pub struct UnderlayCornersFrame {
 }
 
 impl UnderlayCornersFrame {
+    /// 必須のフィールドを指定して作る
+    pub fn new(origin: Vec<f64>, right: Vec<f64>, top: Vec<f64>) -> Self {
+        Self { origin, right, top }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "corners")?;
         let origin = object.required("origin", |value| json::array(value, json::number))?;
@@ -7602,6 +8159,7 @@ impl ToJson for UnderlayCornersFrame {
 }
 
 /// 資源の内容の座標を、尺度・回転・移動で写す置き方
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnderlayScaledFrame {
     /// 内容の原点を置く点 \[X, Y\]
@@ -7613,6 +8171,15 @@ pub struct UnderlayScaledFrame {
 }
 
 impl UnderlayScaledFrame {
+    /// 必須のフィールドを指定して作る
+    pub fn new(origin: Vec<f64>, scale: Vec<f64>, rotation: f64) -> Self {
+        Self {
+            origin,
+            scale,
+            rotation,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "scaled")?;
         let origin = object.required("origin", |value| json::array(value, json::number))?;
@@ -7655,6 +8222,7 @@ impl ToJson for UnderlayScaledFrame {
 }
 
 /// アンダーレイの切り抜き。vertices が 2 つなら向かい合う角の長方形
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct GeometryClip {
     /// 境界の頂点 \[\[X, Y\], ...\]
@@ -7664,6 +8232,11 @@ pub struct GeometryClip {
 }
 
 impl GeometryClip {
+    /// 必須のフィールドを指定して作る
+    pub fn new(vertices: Vec<Vec<f64>>, inverted: bool) -> Self {
+        Self { vertices, inverted }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let vertices = object.required("vertices", |value| {
             json::array(value, |value| json::array(value, json::number))
@@ -7700,6 +8273,7 @@ impl ToJson for GeometryClip {
 }
 
 /// 頂点を結んだ折れ線。entities は一定の幅（width）と頂点ごとの幅（vertex_widths）も返す（マイナーバージョン 125 から）。apply の add は幅を持たない折れ線だけを受ける
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PolylineGeometry {
     /// 頂点の \[X, Y\] の並び。apply では 2 つ以上
@@ -7715,6 +8289,17 @@ pub struct PolylineGeometry {
 }
 
 impl PolylineGeometry {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(points: Vec<Vec<f64>>, closed: bool) -> Self {
+        Self {
+            points,
+            bulges: None,
+            closed,
+            width: None,
+            vertex_widths: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("shape", "polyline")?;
         let points = object.required("points", |value| {
@@ -7779,6 +8364,7 @@ impl ToJson for PolylineGeometry {
 }
 
 /// 1 点か 2 点の間に置く文字。置き換えるときは、位置合わせを元の値のままにし、書かない幅の倍率・斜体・反転も元の値を受け継ぐ。足すときは、2 点目がなければ書かない位置合わせを左の基準線にし、幅の倍率 1・斜体なし・反転なしにする
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextGeometry {
     /// 内容。1 行
@@ -7814,6 +8400,27 @@ pub struct TextGeometry {
 }
 
 impl TextGeometry {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(content: String, position: Vec<f64>, height: f64, rotation: f64) -> Self {
+        Self {
+            content,
+            position,
+            end: None,
+            fit: None,
+            horizontal: None,
+            vertical: None,
+            height,
+            height_on_paper: None,
+            rotation,
+            width_factor: None,
+            oblique: None,
+            backward: None,
+            upside_down: None,
+            style: None,
+            style_id: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("shape", "text")?;
         let content = object.required("content", json::string)?;
@@ -7926,6 +8533,7 @@ impl ToJson for TextGeometry {
 }
 
 /// 1 点に置く文字の水平の位置合わせ。middle は水平と垂直の両方を外形の中央に合わせる（DXF の 72 = 4）
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TextHorizontal {
     /// `left`
@@ -7977,6 +8585,7 @@ impl ToJson for TextHorizontal {
 }
 
 /// 1 点に置く文字の垂直の位置合わせ
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TextVertical {
     /// `baseline`
@@ -8028,6 +8637,7 @@ impl ToJson for TextVertical {
 }
 
 /// 2 点の間への合わせ方。aligned は縦横の比を保って高さも変え、fit は高さを保って幅だけを変える
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TextFit {
     /// `aligned`
@@ -8071,6 +8681,7 @@ impl ToJson for TextFit {
 }
 
 /// 書式つきの文字（DXF の MTEXT）。置き換えるときは、枠の高さ・書き進める向き・行送り・背景・高さの意味を元の値のままにする。足すときは、枠の高さなし・左から右・行送り 1 倍・背景なしにする。マイナーバージョン 13 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct FormattedTextGeometry {
     /// 内容。書式の符号（\P の改行など）を含めた、元の形式の内容のまま
@@ -8092,6 +8703,20 @@ pub struct FormattedTextGeometry {
 }
 
 impl FormattedTextGeometry {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(content: String, position: Vec<f64>, height: f64, rotation: f64) -> Self {
+        Self {
+            content,
+            position,
+            height,
+            rotation,
+            attachment: None,
+            width: None,
+            style: None,
+            style_id: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("shape", "formatted_text")?;
         let content = object.required("content", json::string)?;
@@ -8162,6 +8787,7 @@ impl ToJson for FormattedTextGeometry {
 }
 
 /// スプライン（NURBS）。制御点で決まるもの（マイナーバージョン 15 から）と、フィット点で決まるもの（マイナーバージョン 18 から）がある。entities は制御点とフィット点の両方を持つスプラインや接線付きのスプラインもそのまま返す（マイナーバージョン 125 から）。apply は従来どおり制御点だけかフィット点だけ（非ゼロの接線）のスプラインを受け、置き換えでは両者を入れ替えない
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SplineGeometry {
     /// 次数。1 以上
@@ -8185,6 +8811,27 @@ pub struct SplineGeometry {
 }
 
 impl SplineGeometry {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(
+        degree: u64,
+        knots: Vec<f64>,
+        control: Vec<Vec<f64>>,
+        closed: bool,
+        periodic: bool,
+    ) -> Self {
+        Self {
+            degree,
+            knots,
+            control,
+            weights: None,
+            fit: None,
+            start_tangent: None,
+            end_tangent: None,
+            closed,
+            periodic,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("shape", "spline")?;
         let degree = object.required("degree", |value| json::uint(value, 1, 32767))?;
@@ -8269,6 +8916,7 @@ impl ToJson for SplineGeometry {
 }
 
 /// 寸法。種類（kind）ごとに、その種類の定義点のフィールドを持つ。測定値（measurement）は元の形式が保存した値で、定義点から測り直さない。寸法を描いた部品（ブロック）は形の値に含めない。置き換え（DXF と DWG の DIMENSION・対応する ARC_DIMENSION）では定義点と文字を書き直し、測定値を測り直して表示の部品を作り直す（マイナーバージョン 74 から。それまでは置き換えも change.edit.unsupported だった）。measurement は省くか元と同じ値を書く。通常寸法 7 種は対応する DXF・DWG に、弧長寸法は R2004 以降の対応形式に追加できる。DWG の弧長寸法には ARC_DIMENSION クラスが必要。マイナーバージョン 19 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DimensionGeometry {
     /// 寸法の種類
@@ -8326,6 +8974,38 @@ pub struct DimensionGeometry {
 }
 
 impl DimensionGeometry {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(kind: DimensionKind, label: DimensionLabel, style: String) -> Self {
+        Self {
+            kind,
+            first: None,
+            second: None,
+            line: None,
+            rotation: None,
+            oblique: None,
+            vertex: None,
+            first_line: None,
+            second_line: None,
+            arc: None,
+            center: None,
+            chord: None,
+            opposite: None,
+            leader: None,
+            origin: None,
+            feature: None,
+            leader_end: None,
+            axis: None,
+            label,
+            content: None,
+            measurement: None,
+            measurement_key: None,
+            text_position: None,
+            text_rotation: None,
+            style,
+            style_id: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("shape", "dimension")?;
         let kind = object.required("kind", DimensionKind::from_json)?;
@@ -8515,6 +9195,7 @@ impl ToJson for DimensionGeometry {
 }
 
 /// 引出線（DXF・DWG の LEADER、決定 0177）。注記（MTEXT など）は別の要素で、annotation がその ID を指す。置き換えるときは寸法スタイルと注記を変えず、経路・曲線か・矢印を書き直す。足すときの注記は、同じ空間か用紙の MTEXT だけを指せる（マイナーバージョン 36 から。それまでは注記を持てなかった）。DWG は置き換えと追加を書き戻すが、矢印のフラグを必ず持つので、arrow を書かない引出線は書けない（マイナーバージョン 36 から。それまでは R2004 までの置き換えだけ）。マイナーバージョン 31 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct LeaderGeometry {
     /// 経路の頂点 \[\[X, Y\], ...\]。矢印の側から並べる。2 つ以上
@@ -8532,6 +9213,18 @@ pub struct LeaderGeometry {
 }
 
 impl LeaderGeometry {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(path: Vec<Vec<f64>>, spline: bool, style: String) -> Self {
+        Self {
+            path,
+            spline,
+            arrow: None,
+            annotation: None,
+            style,
+            style_id: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("shape", "leader")?;
         let path = object.required("path", |value| {
@@ -8596,6 +9289,7 @@ impl ToJson for LeaderGeometry {
 }
 
 /// 引出線つきの注記（DXF・DWG の MULTILEADER、決定 0185）。注記は形の中にあり、content と text・symbol で種類と中身を示す。置き換えるときは枝の線の頂点・集まる点・折れ曲がりだけを変えられ、ほかのフィールドは元の値のままにする。DXF だけが置き換えを書き戻し、枝と線の数と、集まる点と折れ曲がりの有無は元と同じでなければならない。足すことと DWG の書き戻しは、まだしない。マイナーバージョン 36 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CalloutGeometry {
     /// 枝。入力の順
@@ -8617,6 +9311,27 @@ pub struct CalloutGeometry {
 }
 
 impl CalloutGeometry {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(
+        branches: Vec<CalloutBranch>,
+        path: CalloutPath,
+        landing: bool,
+        arrow_size: f64,
+        scale: f64,
+        content: CalloutContent,
+    ) -> Self {
+        Self {
+            branches,
+            path,
+            landing,
+            arrow_size,
+            scale,
+            content,
+            text: None,
+            symbol: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("shape", "callout")?;
         let branches = object.required("branches", |value| {
@@ -8685,6 +9400,7 @@ impl ToJson for CalloutGeometry {
 }
 
 /// 引出線つきの注記の枝。何本かの線が 1 点に集まり、折れ曲がりで注記につながる
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CalloutBranch {
     /// 線ごとの頂点 \[\[\[X, Y\], ...\], ...\]。矢印の側から並べ、集まる点は含めない。線ごとに 1 つ以上
@@ -8696,6 +9412,15 @@ pub struct CalloutBranch {
 }
 
 impl CalloutBranch {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(lines: Vec<Vec<Vec<f64>>>) -> Self {
+        Self {
+            lines,
+            end: None,
+            dogleg: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let lines = object.required("lines", |value| {
             json::array(value, |value| {
@@ -8743,6 +9468,7 @@ impl ToJson for CalloutBranch {
 }
 
 /// 枝の折れ曲がり
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CalloutDogleg {
     /// 向き \[X, Y\]。長さは意味を持たない
@@ -8752,6 +9478,11 @@ pub struct CalloutDogleg {
 }
 
 impl CalloutDogleg {
+    /// 必須のフィールドを指定して作る
+    pub fn new(direction: Vec<f64>, length: f64) -> Self {
+        Self { direction, length }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let direction = object.required("direction", |value| json::array(value, json::number))?;
         let length = object.required("length", json::number)?;
@@ -8784,6 +9515,7 @@ impl ToJson for CalloutDogleg {
 }
 
 /// 引出線つきの注記の線の引き方。straight は折れ線、spline は頂点を通る曲線、hidden は線を描かない
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CalloutPath {
     /// `straight`
@@ -8831,6 +9563,7 @@ impl ToJson for CalloutPath {
 }
 
 /// 引出線つきの注記の中身の種類。none は注記を持たず、text は書式つきの文字、symbol は記号（バルーンなどの囲み）
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CalloutContent {
     /// `none`
@@ -8878,6 +9611,7 @@ impl ToJson for CalloutContent {
 }
 
 /// 表（DXF・DWG の ACAD_TABLE、決定 0113）。挿入点・行の向き・行の高さ・列の幅と、行ごとのセルの並びを持つ。表のスタイル・セルの書式・型のある値・表示の部品（ブロック）は形の値に含めない。置き換え（DXF の ACAD_TABLE）では、行と列の数・セルの結合・文字でないセル（記号）を変えず、挿入点・行の向き・行の高さ・列の幅・文字と空のセルの内容と回転を書き直し、表示の部品を作り直す。R2004 以降の DXF で Standard スタイルを使って追加できる。R2004 DWG では ACAD_TABLE クラスと読み取れる Standard 表スタイルのある図面に、未結合・無回転の文字と空のセルの表を追加できる。既存の対応する DWG 表ではセル文字・行高さ・列幅・向きの変更と平行移動も扱う。マイナーバージョン 74 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableGeometry {
     /// 挿入点 \[X, Y\]
@@ -8893,6 +9627,23 @@ pub struct TableGeometry {
 }
 
 impl TableGeometry {
+    /// 必須のフィールドを指定して作る
+    pub fn new(
+        position: Vec<f64>,
+        direction: Vec<f64>,
+        row_heights: Vec<f64>,
+        column_widths: Vec<f64>,
+        cells: Vec<TableCell>,
+    ) -> Self {
+        Self {
+            position,
+            direction,
+            row_heights,
+            column_widths,
+            cells,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("shape", "table")?;
         let position = object.required("position", |value| json::array(value, json::number))?;
@@ -8945,6 +9696,7 @@ impl ToJson for TableGeometry {
 }
 
 /// 表の 1 つのセル
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableCell {
     /// 中身の種類
@@ -8964,6 +9716,19 @@ pub struct TableCell {
 }
 
 impl TableCell {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(content: TableCellContent) -> Self {
+        Self {
+            content,
+            text: None,
+            symbol: None,
+            symbol_namespace: None,
+            span: None,
+            covered: None,
+            rotation: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let content = object.required("content", TableCellContent::from_json)?;
         let text = object.optional("text", json::string)?;
@@ -9033,6 +9798,7 @@ impl ToJson for TableCell {
 }
 
 /// 表のセルの中身の種類。empty は空、text は書式つきの文字、symbol は記号（ブロック）
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TableCellContent {
     /// `empty`
@@ -9080,6 +9846,7 @@ impl ToJson for TableCellContent {
 }
 
 /// 点（決定 0160・0183）。marker がなければ文書の点の表し方（DXF・DWG の $PDMODE・$PDSIZE）に従う点で、DXF・DWG の POINT と JWW の記号でない点が当たる。marker があれば既定義のマーカーの点で、SFC の点マーカーと JWW の記号の点が当たる。置き換えるときは、描き方（marker があるか）を元のまま保つ。DXF・DWG は marker と construction を持つ点を書かず、JWW の記号でない点は角度 0 だけを、SXF は SFC の点マーカーだけを書く。マイナーバージョン 35 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PointGeometry {
     /// 位置 \[X, Y\]
@@ -9093,6 +9860,16 @@ pub struct PointGeometry {
 }
 
 impl PointGeometry {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(position: Vec<f64>, rotation: f64) -> Self {
+        Self {
+            position,
+            rotation,
+            marker: None,
+            construction: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("shape", "point")?;
         let position = object.required("position", |value| json::array(value, json::number))?;
@@ -9143,6 +9920,7 @@ impl ToJson for PointGeometry {
 }
 
 /// 既定義のマーカーの表のキーと尺度。マーカーの形は、表示する側がキーから引く
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PointMarker {
     /// マーカーの表の名前空間。sxf.marker（SFC の点マーカー）か jww.point（JWW の記号の点）
@@ -9154,6 +9932,15 @@ pub struct PointMarker {
 }
 
 impl PointMarker {
+    /// 必須のフィールドを指定して作る
+    pub fn new(namespace: String, code: String, scale: f64) -> Self {
+        Self {
+            namespace,
+            code,
+            scale,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let namespace = object.required("namespace", json::string)?;
         let code = object.required("code", json::string)?;
@@ -9193,6 +9980,7 @@ impl ToJson for PointMarker {
 }
 
 /// 寸法の種類。linear は 2 点を測る向きに、aligned は 2 点を結ぶ向きに測った長さ。angular は頂点から 2 点へ向かう線の、angular_lines は 2 本の線のなす角度。arc_length は円弧の長さ。radius は半径、diameter は直径。ordinate は原点からの X か Y の座標
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DimensionKind {
     /// `linear`
@@ -9269,6 +10057,7 @@ impl ToJson for DimensionKind {
 }
 
 /// 座標の軸
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DimensionAxis {
     /// `x`
@@ -9312,6 +10101,7 @@ impl ToJson for DimensionAxis {
 }
 
 /// 寸法値の文字の書き方。measurement は測定値を書き、override は利用者が書いた文字（content）を書き、hidden は書かない
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DimensionLabel {
     /// `measurement`
@@ -9359,6 +10149,7 @@ impl ToJson for DimensionLabel {
 }
 
 /// 記号（DXF・DWG のブロックの INSERT、JWW のブロック、SXF の作図部品など）。定義の点を、尺度・回転・移動の順に写す。切り抜きは形の値に含めない。entities は任意の定義の名前空間も返す（マイナーバージョン 125 から）。置き換えるときは切り抜きを元のままにし、属性は値だけを変えられる。属性を持つ記号の置く点・尺度・回転は変えない（属性ごと動かすなら transform を使う）。足すときは切り抜きを持たない。マイナーバージョン 14 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SymbolGeometry {
     /// 記号の定義（ブロック）の元の名前。足すときは図面にある定義の名前を指す
@@ -9378,6 +10169,19 @@ pub struct SymbolGeometry {
 }
 
 impl SymbolGeometry {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(name: String, position: Vec<f64>, scale: Vec<f64>, rotation: f64) -> Self {
+        Self {
+            name,
+            namespace: None,
+            position,
+            scale,
+            rotation,
+            grid: None,
+            attributes: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("shape", "symbol")?;
         let name = object.required("name", json::string)?;
@@ -9444,6 +10248,7 @@ impl ToJson for SymbolGeometry {
 }
 
 /// 記号の属性のタグと値
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SymbolAttribute {
     /// 元のタグ
@@ -9453,6 +10258,11 @@ pub struct SymbolAttribute {
 }
 
 impl SymbolAttribute {
+    /// 必須のフィールドを指定して作る
+    pub fn new(tag: String, value: String) -> Self {
+        Self { tag, value }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let tag = object.required("tag", json::string)?;
         let value = object.required("value", json::string)?;
@@ -9485,6 +10295,7 @@ impl ToJson for SymbolAttribute {
 }
 
 /// 記号を格子に並べる列と行。間隔は、記号を回転する前の向きに測る。置き換えるときは、列と行の数を変えない
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SymbolGrid {
     /// 列の数。1 以上
@@ -9498,6 +10309,16 @@ pub struct SymbolGrid {
 }
 
 impl SymbolGrid {
+    /// 必須のフィールドを指定して作る
+    pub fn new(columns: u64, rows: u64, column_spacing: f64, row_spacing: f64) -> Self {
+        Self {
+            columns,
+            rows,
+            column_spacing,
+            row_spacing,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let columns = object.required("columns", |value| json::uint(value, 1, 32767))?;
         let rows = object.required("rows", |value| json::uint(value, 1, 32767))?;
@@ -9541,6 +10362,7 @@ impl ToJson for SymbolGrid {
 }
 
 /// 基点に合わせる枠の位置。entities は返し、足すときに書かなければ左上、置き換えるときに書かなければ元のまま
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Attachment {
     /// `top_left`
@@ -9622,6 +10444,7 @@ impl ToJson for Attachment {
 }
 
 /// 要素の形の種類（決定 0022）。point（点、決定 0160）はマイナーバージョン 32 から。それまで点は symbol だった
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum EntityKind {
     /// `line`
@@ -9728,6 +10551,7 @@ impl ToJson for EntityKind {
 }
 
 /// 開いた文書に、変更の一覧を当てて書き戻す（決定 0139・0156）。要素は、entities が返す ID とハッシュで指す。どれか 1 つでも当てられなければ、何も変えない。当てたら、文書を書き戻したものに替え、書き戻したファイルを blobs で返す。マイナーバージョン 7 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ApplyRequest {
     /// `request_common` のフィールド
@@ -9743,6 +10567,17 @@ pub struct ApplyRequest {
 }
 
 impl ApplyRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, doc: String, edits: Vec<Edit>) -> Self {
+        Self {
+            request_common,
+            doc,
+            hash: None,
+            edits,
+            save: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "apply")?;
@@ -9796,6 +10631,7 @@ impl ToJson for ApplyRequest {
 }
 
 /// apply の書き戻しの保存の仕方。full は全体を書く保存で、今までと同じバイト列を返す。compact は、DWG（R2007 を除く）を文書エンジンで当てるときだけ、後ろに足す保存で書く。変更・追加したオブジェクトを後ろに足し、変えないページは圧縮し直さないので、大きな図面で短い。blob と文書のハッシュは full と違うことがあり、読み直した図面モデル・ID・要素のハッシュ・診断は、出所と診断の場所のバイト範囲を除いて full と同じ。そのバイト範囲は、続く読み取りも含めて、返した blob のもの。ほかの形式と、文書エンジンで当てない DWG は full と同じ
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ApplySave {
     /// `full`
@@ -9839,6 +10675,7 @@ impl ToJson for ApplySave {
 }
 
 /// 当てた変更の結果。書き戻したファイルは blobs の file で返す
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ApplyResult {
     /// 変更ごとの結果。要求の edits と同じ順
@@ -9891,6 +10728,7 @@ impl ToJson for ApplyResult {
 }
 
 /// 入力なしで空の文書を作り、開く。dxf は R2004 の DXF で、既定のレイヤとスタイル、空のモデル空間と Layout1 を持つ。ifc は IFC のひな形で、プロジェクト・長さとラジアンの単位・3 次元の Model の文脈と Body の下位の文脈を持つ（#395）。書いたファイルは blobs で返す。マイナーバージョン 83 から。ifc はマイナーバージョン 109 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CreateRequest {
     /// `request_common` のフィールド
@@ -9906,6 +10744,17 @@ pub struct CreateRequest {
 }
 
 impl CreateRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, format: String, to: String) -> Self {
+        Self {
+            request_common,
+            format,
+            to,
+            unit: None,
+            ifc: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "create")?;
@@ -9959,6 +10808,7 @@ impl ToJson for CreateRequest {
 }
 
 /// 作った空の文書。書いたファイルは blobs の file で返す
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CreateResult {
     /// 作った文書の名前
@@ -10016,6 +10866,7 @@ impl ToJson for CreateResult {
 }
 
 /// 開いた文書から別の形式のファイルを作り、新しい文書として開く。図面からは DXF（対応する R2004 DWG の弧長寸法は共有オブジェクト表から、それ以外は図面モデルから。決定 0139・0206・0281）・SXF（P21）・JWW または SIMA（.sim）、土木モデル（J-LandXML・IFC4.3・SIMA）からは SIMA（.sim）、地理の領域モデルの文書（CityGML・基盤地図情報・拡張 DM・GeoJSON・SIMA・GeoTIFF）からは GeoJSON または SIMA（.sim）を書く。建物モデルの文書（IFC・ST-Bridge）からは、ifc で指定したバージョンの新しい IFC を書く（#395）。書き出しフック（with_lower・with_building_lower）を登録した形式プラグインも指定できる（#946）。書けないデータは種類ごとの件数を診断で返す。書いたファイルは blobs で返す。マイナーバージョン 41 から。geojson はマイナーバージョン 71 から。sima はマイナーバージョン 72 から。sxf・jww はマイナーバージョン 85 から。ifc はマイナーバージョン 109 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConvertRequest {
     /// `request_common` のフィールド
@@ -10031,6 +10882,17 @@ pub struct ConvertRequest {
 }
 
 impl ConvertRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, doc: String, format: String, to: String) -> Self {
+        Self {
+            request_common,
+            doc,
+            format,
+            to,
+            ifc: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "convert")?;
@@ -10082,6 +10944,7 @@ impl ToJson for ConvertRequest {
 }
 
 /// 書いた文書。書いたファイルは blobs の file で返す
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConvertResult {
     /// 作った文書の名前
@@ -10139,6 +11002,7 @@ impl ToJson for ConvertResult {
 }
 
 /// 開いた文書を変換したときの忠実度と欠落を、convert と同じ書き手で見積もる。文書もファイルの blob も登録しない。図面から DXF・SXF（P21）・JWW、建物モデルの文書から IFC、および書き出しフック（with_lower・with_building_lower）を登録したプラグイン形式への変換に対応する。マイナーバージョン 66 から（SXF・JWW は 85 から、IFC は 109 から）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConvertEstimateRequest {
     /// `request_common` のフィールド
@@ -10156,6 +11020,18 @@ pub struct ConvertEstimateRequest {
 }
 
 impl ConvertEstimateRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, doc: String, format: String, to: String) -> Self {
+        Self {
+            request_common,
+            doc,
+            format,
+            to,
+            ifc: None,
+            limit: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "convert_estimate")?;
@@ -10213,6 +11089,7 @@ impl ToJson for ConvertEstimateRequest {
 }
 
 /// 新しい IFC を書く設定（#395）。コアは時計を読まないので、時刻は呼び出し元が渡す
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct IfcOutput {
     /// 書くバージョン
@@ -10226,6 +11103,16 @@ pub struct IfcOutput {
 }
 
 impl IfcOutput {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(version: IfcVersion) -> Self {
+        Self {
+            version,
+            header: None,
+            owner: None,
+            namespace: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let version = object.required("version", IfcVersion::from_json)?;
         let header = object.optional("header", IfcHeader::from_json)?;
@@ -10275,6 +11162,7 @@ impl ToJson for IfcOutput {
 }
 
 /// IFC のバージョン。ifc2x3 は IFC2X3 TC1、ifc4 は IFC4 ADD2 TC1、ifc4x3 は IFC4X3 ADD2
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum IfcVersion {
     /// `ifc2x3`
@@ -10322,6 +11210,7 @@ impl ToJson for IfcVersion {
 }
 
 /// IFC のヘッダーの値。書かない値は空で書く
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct IfcHeader {
     /// FILE_DESCRIPTION に ViewDefinition \[\<値\>\] として書く MVD の名前。書かなければ書かない
@@ -10343,6 +11232,20 @@ pub struct IfcHeader {
 }
 
 impl IfcHeader {
+    /// 既定の値で作る
+    pub fn new() -> Self {
+        Self {
+            view_definition: None,
+            name: None,
+            time_stamp: None,
+            author: None,
+            organization: None,
+            preprocessor_version: None,
+            originating_system: None,
+            authorization: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let view_definition = object.optional("view_definition", json::string)?;
         let name = object.optional("name", json::string)?;
@@ -10419,6 +11322,7 @@ impl ToJson for IfcHeader {
 }
 
 /// 所有履歴の値
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct IfcOwner {
     /// 所有する人の IfcPerson の FamilyName
@@ -10438,6 +11342,27 @@ pub struct IfcOwner {
 }
 
 impl IfcOwner {
+    /// 必須のフィールドを指定して作る
+    pub fn new(
+        person: String,
+        organization: String,
+        developer: String,
+        application: String,
+        version: String,
+        identifier: String,
+        created: i64,
+    ) -> Self {
+        Self {
+            person,
+            organization,
+            developer,
+            application,
+            version,
+            identifier,
+            created,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let person = object.required("person", json::string)?;
         let organization = object.required("organization", json::string)?;
@@ -10495,6 +11420,7 @@ impl ToJson for IfcOwner {
 }
 
 /// 予定する変換の結果。元の文書・ID を保ち、ファイルの blob を返さない
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConvertEstimateResult {
     /// 予定する出力と忠実度の全件集計・上限付き明細
@@ -10531,6 +11457,7 @@ impl ToJson for ConvertEstimateResult {
 }
 
 /// 実変換と同じ処理で準備した出力。doc と hash は未登録の予定値。元の入力・設定・予算が同じなら convert の値と一致する
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConversionEstimate {
     /// 予定する文書の名前
@@ -10625,6 +11552,7 @@ impl ToJson for ConversionEstimate {
 }
 
 /// 読み取り段階の診断発生数。失った要素数ではなく、同じ要素の複数の診断もそれぞれ数える。忠実度を持たない診断も含む。open 時や書き手の診断は含まない
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConversionInputDiagnostics {
     /// 診断の発生件数の合計。max_places と limit によらない
@@ -10684,6 +11612,7 @@ impl ToJson for ConversionInputDiagnostics {
 }
 
 /// 集約前の診断と、その場所と同じ順序の出所。種類や失った値は診断の code と params からたどる
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConversionInputDiagnostic {
     /// 集約前の診断。元の値と場所を保つ
@@ -10728,6 +11657,7 @@ impl ToJson for ConversionInputDiagnostic {
 }
 
 /// 処理対象の種類と忠実度ごとの集計
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConversionCount {
     /// 処理対象の種類のキー
@@ -10786,6 +11716,7 @@ impl ToJson for ConversionCount {
 }
 
 /// 処理対象の出現 1 つ。複数の欠落の診断が出ても 1 件として数える
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConversionDetail {
     /// 処理対象の種類のキー
@@ -10858,6 +11789,7 @@ impl ToJson for ConversionDetail {
 }
 
 /// 忠実度。`native` は元の値・参照を保持、`equivalent` は別の表現で同じ意味、`approximated` は近似、`drawn` は見た目だけ、`dropped` は欠落
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ConversionFidelity {
     /// `native`
@@ -10919,6 +11851,7 @@ impl ToJson for ConversionFidelity {
 }
 
 /// 当てた変更 1 つの結果
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Applied {
     /// 変えた要素（レイヤの変更では、そのレイヤ）の、書き戻した後の ID。除いたときと、ID を決められないときは持たない
@@ -10964,6 +11897,7 @@ impl ToJson for Applied {
 }
 
 /// 要素 1 つへの変更。kind の値で形が決まる
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum Edit {
@@ -11130,6 +12064,7 @@ impl ToJson for Edit {
 }
 
 /// 要素のレイヤ・色・線種・線種の倍率・線幅のうち、書いたものだけを変える。形は変えない。RGB の色は、DXF と DWG の R2004 から、線幅は R2000 から書ける（DWG の今ある図形のレイヤ・線種・線幅・RGB の色は、決定 0293 から変えられる）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct RestyleEdit {
     /// 変える要素の ID。entities が返したもの
@@ -11151,6 +12086,20 @@ pub struct RestyleEdit {
 }
 
 impl RestyleEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(id: String, hash: String) -> Self {
+        Self {
+            id,
+            hash,
+            layer: None,
+            layer_id: None,
+            color: None,
+            line_type: None,
+            line_type_scale: None,
+            line_weight: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "restyle")?;
         let id = object.required("id", json::string)?;
@@ -11225,6 +12174,7 @@ impl ToJson for RestyleEdit {
 }
 
 /// 要素を、アフィン変換で動かす。AutoCAD の系統では、図形とともに動く XDATA と記号の属性も同じ変換で直す。変換した形を元の種類で表せなければ当てない
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct TransformEdit {
     /// 動かす要素の ID。entities が返したもの
@@ -11236,6 +12186,11 @@ pub struct TransformEdit {
 }
 
 impl TransformEdit {
+    /// 必須のフィールドを指定して作る
+    pub fn new(id: String, hash: String, matrix: Vec<f64>) -> Self {
+        Self { id, hash, matrix }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "transform")?;
         let id = object.required("id", json::string)?;
@@ -11274,6 +12229,7 @@ impl ToJson for TransformEdit {
 }
 
 /// 要素を複写し、写しをアフィン変換で動かす。元の要素は変えない。写しは、元のレイヤ・色・線種・線種の倍率・線幅・透過性と形式固有の値（AutoCAD の系統の XDATA、JWW のフラグ・文字種・字間、SXF の文字幅・字間など）を保ち、図形とともに動く XDATA と記号の属性も同じ変換で直す。DXF の寸法・表は新しい匿名ブロックを作る。place で配置先の空間・用紙を、from_doc で複写元の文書を指定でき（マイナーバージョン 110 から）、単位・画層・線種・文字スタイル・寸法スタイル・記号定義・APPID の対応と名前の衝突を確かめる。保てない値・参照・対応を持つ要素は change.copy.unsupported で全体を拒む。applied は写しの ID とハッシュを返す。マイナーバージョン 100 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CopyEdit {
     /// 複写する要素の ID。entities が返したもの
@@ -11289,6 +12245,17 @@ pub struct CopyEdit {
 }
 
 impl CopyEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(id: String, hash: String, matrix: Vec<f64>) -> Self {
+        Self {
+            id,
+            hash,
+            matrix,
+            place: None,
+            from_doc: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "copy")?;
         let id = object.required("id", json::string)?;
@@ -11343,6 +12310,7 @@ impl ToJson for CopyEdit {
 }
 
 /// 要素を除く
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct RemoveEdit {
     /// 除く要素の ID。entities が返したもの
@@ -11352,6 +12320,11 @@ pub struct RemoveEdit {
 }
 
 impl RemoveEdit {
+    /// 必須のフィールドを指定して作る
+    pub fn new(id: String, hash: String) -> Self {
+        Self { id, hash }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "remove")?;
         let id = object.required("id", json::string)?;
@@ -11387,6 +12360,7 @@ impl ToJson for RemoveEdit {
 }
 
 /// 要素の形を、渡す値で置き換える。形の種類は変えない。レイヤと線のスタイルは変えない。DXF・DWG の文字と書式つきの文字は、定義のある文字スタイルへ指し替えられる。マイナーバージョン 10 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReplaceEdit {
     /// 置き換える要素の ID。entities が返したもの
@@ -11398,6 +12372,11 @@ pub struct ReplaceEdit {
 }
 
 impl ReplaceEdit {
+    /// 必須のフィールドを指定して作る
+    pub fn new(id: String, hash: String, geometry: Geometry) -> Self {
+        Self { id, hash, geometry }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "replace")?;
         let id = object.required("id", json::string)?;
@@ -11436,6 +12415,7 @@ impl ToJson for ReplaceEdit {
 }
 
 /// 空間か用紙に要素を足す。書かない色・線種・線幅はレイヤに従う。JWW と SXF の図形は色・線種・線幅を自分で持ち、レイヤかブロックに従う値を持たないので、JWW は色と線種を書き（点は色だけ）、SXF は色・線種・線幅を書く（点マーカーは色だけ）。書かないか、レイヤかブロックに従う値なら change.style.unsupported で断る。JWW の書かないかレイヤに従う線幅は、ペンの印刷の線幅に従う。足せる形は、形の値のどの種類も。マイナーバージョン 10 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct AddEdit {
     /// 足す先の空間か用紙の ID（space/0・sheet/h22 など）。entities の ID の先頭の部分。マイナーバージョン 31 から、記号の定義の空間（space/h1F など）も指せる（決定 0177）
@@ -11455,6 +12435,19 @@ pub struct AddEdit {
 }
 
 impl AddEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(place: String, geometry: Geometry) -> Self {
+        Self {
+            place,
+            layer: None,
+            layer_id: None,
+            color: None,
+            line_type: None,
+            line_weight: None,
+            geometry,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "add")?;
         let place = object.required("place", json::string)?;
@@ -11523,6 +12516,7 @@ impl ToJson for AddEdit {
 }
 
 /// レイヤの名前・状態・色・線種・線幅のうち、書いたものだけを変える（決定 0162）。DXF は、名前を変えると、図形と今のレイヤ（$CLAYER）も新しい名前で指す。DWG の真の色は R2004 から書ける（今あるレイヤの線種と真の色は、決定 0293 から変えられる）。マイナーバージョン 22 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayerEdit {
     /// 変えるレイヤの ID。tables が返したもの
@@ -11548,6 +12542,22 @@ pub struct LayerEdit {
 }
 
 impl LayerEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(id: String, hash: String) -> Self {
+        Self {
+            id,
+            hash,
+            name: None,
+            visible: None,
+            printable: None,
+            editable: None,
+            frozen: None,
+            color: None,
+            line_type: None,
+            line_weight: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "layer")?;
         let id = object.required("id", json::string)?;
@@ -11634,6 +12644,7 @@ impl ToJson for LayerEdit {
 }
 
 /// レイヤを除く（決定 0162）。要素・ほかのオブジェクト・今のレイヤ（$CLAYER）が指すレイヤと、0・Defpoints・外部参照に依るレイヤは除けない。同じ apply の要素の変更が指すレイヤも除けない。後ろにハンドルのないレイヤがあれば、その ID が変わるので除けない。除いたレイヤより後ろのレイヤと、その上の要素のハッシュは変わるので、読み直す。マイナーバージョン 24 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct RemoveLayerEdit {
     /// 除くレイヤの ID。tables が返したもの
@@ -11643,6 +12654,11 @@ pub struct RemoveLayerEdit {
 }
 
 impl RemoveLayerEdit {
+    /// 必須のフィールドを指定して作る
+    pub fn new(id: String, hash: String) -> Self {
+        Self { id, hash }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "remove_layer")?;
         let id = object.required("id", json::string)?;
@@ -11678,6 +12694,7 @@ impl ToJson for RemoveLayerEdit {
 }
 
 /// 文字スタイルの名前・フォント・高さ・幅の倍率・傾き・裏返し・上下反転・縦書きのうち、書いたものだけを変える（決定 0163）。DXF は、名前を変えると、文字と今の文字スタイル（$TEXTSTYLE）も新しい名前で指す。表の書式などの図形でないオブジェクトが名前で指す文字スタイルの名前は変えられない。マイナーバージョン 25 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextStyleEdit {
     /// 変える文字スタイルの ID。tables が返したもの
@@ -11705,6 +12722,23 @@ pub struct TextStyleEdit {
 }
 
 impl TextStyleEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(id: String, hash: String) -> Self {
+        Self {
+            id,
+            hash,
+            name: None,
+            font: None,
+            big_font: None,
+            height: None,
+            width: None,
+            oblique: None,
+            backward: None,
+            upside_down: None,
+            vertical: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "text_style")?;
         let id = object.required("id", json::string)?;
@@ -11797,6 +12831,7 @@ impl ToJson for TextStyleEdit {
 }
 
 /// 文字スタイルを足す（決定 0163）。書かないフィールドは Standard と同じ。同じ apply の後ろの文字の追加・置き換えから、足した文字スタイルを名前で指せる。マイナーバージョン 25 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct AddTextStyleEdit {
     /// 名前。text_style の name と同じ決まり
@@ -11820,6 +12855,21 @@ pub struct AddTextStyleEdit {
 }
 
 impl AddTextStyleEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(name: String) -> Self {
+        Self {
+            name,
+            font: None,
+            big_font: None,
+            height: None,
+            width: None,
+            oblique: None,
+            backward: None,
+            upside_down: None,
+            vertical: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "add_text_style")?;
         let name = object.required("name", json::string)?;
@@ -11902,6 +12952,7 @@ impl ToJson for AddTextStyleEdit {
 }
 
 /// 文字スタイルを除く（決定 0163）。要素・表の書式や寸法スタイルなどのほかのオブジェクト・今の文字スタイル（$TEXTSTYLE）が指すものと、Standard・外部参照に依るものは除けない。同じ apply で足す要素が指すものも除けない。後ろにハンドルのない文字スタイルがあれば、その ID が変わるので除けない。マイナーバージョン 25 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct RemoveTextStyleEdit {
     /// 除く文字スタイルの ID。tables が返したもの
@@ -11911,6 +12962,11 @@ pub struct RemoveTextStyleEdit {
 }
 
 impl RemoveTextStyleEdit {
+    /// 必須のフィールドを指定して作る
+    pub fn new(id: String, hash: String) -> Self {
+        Self { id, hash }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "remove_text_style")?;
         let id = object.required("id", json::string)?;
@@ -11946,6 +13002,7 @@ impl ToJson for RemoveTextStyleEdit {
 }
 
 /// 線種の名前・説明・線と間の長さの列のうち、書いたものだけを変える（決定 0164）。DXF は、名前を変えると、要素・レイヤと今の線種（$CELTYPE）も新しい名前で指す。マルチラインスタイルなどの図形でないオブジェクトが名前で指す線種の名前は変えられない。形か文字を添える線種と DWG の線種は、列の要素の数を変えられない。マイナーバージョン 26 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct LineTypeEdit {
     /// 変える線種の ID。tables が返したもの
@@ -11961,6 +13018,17 @@ pub struct LineTypeEdit {
 }
 
 impl LineTypeEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(id: String, hash: String) -> Self {
+        Self {
+            id,
+            hash,
+            name: None,
+            description: None,
+            pattern: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "line_type")?;
         let id = object.required("id", json::string)?;
@@ -12017,6 +13085,7 @@ impl ToJson for LineTypeEdit {
 }
 
 /// 線種を足す（決定 0164）。書かないフィールドは Continuous と同じ。同じ apply の後ろの要素とレイヤの変更から、足した線種を名前で指せる。マイナーバージョン 26 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct AddLineTypeEdit {
     /// 名前。line_type の name と同じ決まり
@@ -12028,6 +13097,15 @@ pub struct AddLineTypeEdit {
 }
 
 impl AddLineTypeEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(name: String) -> Self {
+        Self {
+            name,
+            description: None,
+            pattern: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "add_line_type")?;
         let name = object.required("name", json::string)?;
@@ -12074,6 +13152,7 @@ impl ToJson for AddLineTypeEdit {
 }
 
 /// 線種を除く（決定 0164）。要素・レイヤ・マルチラインスタイルなどのほかのオブジェクト・今の線種（$CELTYPE）が指すものと、ByLayer・ByBlock・Continuous・外部参照に依るものは除けない。同じ apply で足す・変える要素とレイヤが指すものも除けない。後ろにハンドルのない線種があれば、その ID が変わるので除けない。マイナーバージョン 26 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct RemoveLineTypeEdit {
     /// 除く線種の ID。tables が返したもの
@@ -12083,6 +13162,11 @@ pub struct RemoveLineTypeEdit {
 }
 
 impl RemoveLineTypeEdit {
+    /// 必須のフィールドを指定して作る
+    pub fn new(id: String, hash: String) -> Self {
+        Self { id, hash }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "remove_line_type")?;
         let id = object.required("id", json::string)?;
@@ -12118,6 +13202,7 @@ impl ToJson for RemoveLineTypeEdit {
 }
 
 /// 寸法スタイルの名前・端部記号・その大きさ・斜線・倍率のうち、書いたものだけを変える（決定 0165）。DXF は、名前を変えると、寸法・引出線・公差と今の寸法スタイル（$DIMSTYLE）も新しい名前で指す。図形でないオブジェクトが名前で指す寸法スタイルの名前は変えられない。マイナーバージョン 27 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DimensionStyleEdit {
     /// 変える寸法スタイルの ID。tables が返したもの
@@ -12139,6 +13224,20 @@ pub struct DimensionStyleEdit {
 }
 
 impl DimensionStyleEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(id: String, hash: String) -> Self {
+        Self {
+            id,
+            hash,
+            name: None,
+            ends: None,
+            leader: None,
+            size: None,
+            tick: None,
+            scale: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "dimension_style")?;
         let id = object.required("id", json::string)?;
@@ -12213,6 +13312,7 @@ impl ToJson for DimensionStyleEdit {
 }
 
 /// 寸法スタイルを足す（決定 0165）。書かないフィールドは Standard と同じ。同じ apply の後ろの要素の追加から、足した寸法スタイルを名前で指せる。マイナーバージョン 27 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct AddDimensionStyleEdit {
     /// 名前。dimension_style の name と同じ決まり
@@ -12230,6 +13330,18 @@ pub struct AddDimensionStyleEdit {
 }
 
 impl AddDimensionStyleEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(name: String) -> Self {
+        Self {
+            name,
+            ends: None,
+            leader: None,
+            size: None,
+            tick: None,
+            scale: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "add_dimension_style")?;
         let name = object.required("name", json::string)?;
@@ -12294,6 +13406,7 @@ impl ToJson for AddDimensionStyleEdit {
 }
 
 /// 寸法スタイルを除く（決定 0165）。寸法・引出線・公差などのほかのオブジェクト・今の寸法スタイル（$DIMSTYLE）が指すものと、Standard・子の寸法スタイル・子を持つ寸法スタイル・外部参照に依るものは除けない。後ろにハンドルのない寸法スタイルがあれば、その ID が変わるので除けない。マイナーバージョン 27 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct RemoveDimensionStyleEdit {
     /// 除く寸法スタイルの ID。tables が返したもの
@@ -12303,6 +13416,11 @@ pub struct RemoveDimensionStyleEdit {
 }
 
 impl RemoveDimensionStyleEdit {
+    /// 必須のフィールドを指定して作る
+    pub fn new(id: String, hash: String) -> Self {
+        Self { id, hash }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "remove_dimension_style")?;
         let id = object.required("id", json::string)?;
@@ -12338,6 +13456,7 @@ impl ToJson for RemoveDimensionStyleEdit {
 }
 
 /// 文書の点の表し方（marker を持たない点の見え方）を変える（決定 0190）。文書全体の設定なので要素を指さない。読んだときの文書は、apply の hash で確かめる。DXF・DWG はヘッダーの $PDMODE・$PDSIZE に書く。DWG は、変数を書く幅が変わる値（$PDMODE の 0 とほかの値の間の変更、$PDSIZE の 0・1 とほかの値の間の変更）を、マイナーバージョン 39 から書ける（決定 0193）。JWW・SXF は文書の点の表し方を持たないので断る。applied は id と hash を持たない。マイナーバージョン 38 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PointStyleEdit {
     /// 基本の形
@@ -12353,6 +13472,17 @@ pub struct PointStyleEdit {
 }
 
 impl PointStyleEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(mark: PointMark, size: f64, size_kind: PointSizeKind) -> Self {
+        Self {
+            mark,
+            circle: None,
+            square: None,
+            size,
+            size_kind,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "point_style")?;
         let mark = object.required("mark", PointMark::from_json)?;
@@ -12407,6 +13537,7 @@ impl ToJson for PointStyleEdit {
 }
 
 /// 文書の点の基本の形。dot は小さな点、none はなし、plus は十字、cross はバツ、tick は上向きの短い線
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PointMark {
     /// `dot`
@@ -12462,6 +13593,7 @@ impl ToJson for PointMark {
 }
 
 /// 文書の点の大きさの意味。length は点のある空間の長さ、screen は画面の高さに対する百分率
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PointSizeKind {
     /// `length`
@@ -12505,6 +13637,7 @@ impl ToJson for PointSizeKind {
 }
 
 /// レイヤを足す（決定 0162）。書かないフィールドは、状態なら表示・印刷・編集でき凍結せず、色・線種・線幅ならレイヤ 0 と同じ。同じ apply の後ろの要素の変更から、足したレイヤを名前で指せる。マイナーバージョン 22 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct AddLayerEdit {
     /// 名前。layer の name と同じ決まり
@@ -12526,6 +13659,20 @@ pub struct AddLayerEdit {
 }
 
 impl AddLayerEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(name: String) -> Self {
+        Self {
+            name,
+            visible: None,
+            printable: None,
+            editable: None,
+            frozen: None,
+            color: None,
+            line_type: None,
+            line_weight: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "add_layer")?;
         let name = object.required("name", json::string)?;
@@ -12602,6 +13749,7 @@ impl ToJson for AddLayerEdit {
 }
 
 /// 記号の定義（DXF・DWG のブロック）を足す（#684）。中の要素は、定義の空間に足す。足した定義は、同じ apply の後ろの add の記号から名前で指せる。属性の定義・名前のない定義・外部参照は足せない。結果は id と hash を持たない。足した定義は tables の symbols から名前で引く。マイナーバージョン 99 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct AddSymbolEdit {
     /// 定義の名前。図面にない名前で、layer の name と同じ決まり（DXF・DWG のブロックの名前で書けない文字を含まない）。大文字と小文字は区別しない
@@ -12613,6 +13761,15 @@ pub struct AddSymbolEdit {
 }
 
 impl AddSymbolEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(name: String, elements: Vec<SymbolElement>) -> Self {
+        Self {
+            name,
+            base: None,
+            elements,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "add_symbol")?;
         let name = object.required("name", json::string)?;
@@ -12659,6 +13816,7 @@ impl ToJson for AddSymbolEdit {
 }
 
 /// 足す記号の定義の中の要素。フィールドは add と同じ意味で、place と kind を持たない。引出線の注記は指せない。マイナーバージョン 99 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SymbolElement {
     /// レイヤの元の名前。layer_id と一緒には書かない。どちらも書かなければレイヤ 0
@@ -12676,6 +13834,18 @@ pub struct SymbolElement {
 }
 
 impl SymbolElement {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(geometry: Geometry) -> Self {
+        Self {
+            layer: None,
+            layer_id: None,
+            color: None,
+            line_type: None,
+            line_weight: None,
+            geometry,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let layer = object.optional("layer", json::string)?;
         let layer_id = object.optional("layer_id", json::string)?;
@@ -12737,6 +13907,7 @@ impl ToJson for SymbolElement {
 }
 
 /// 値を継承する先。layer はレイヤから、block は要素を置いた記号の配置から
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Inherit {
     /// `layer`
@@ -12780,6 +13951,7 @@ impl ToJson for Inherit {
 }
 
 /// 新しい色。inherit か、aci・sxf・jww・rgb の少なくとも 1 つのどちらかを書く。aci・sxf・jww は 1 つだけ書く
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ColorChange {
     /// 継承する先
@@ -12795,6 +13967,17 @@ pub struct ColorChange {
 }
 
 impl ColorChange {
+    /// 既定の値で作る
+    pub fn new() -> Self {
+        Self {
+            inherit: None,
+            aci: None,
+            sxf: None,
+            jww: None,
+            rgb: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let inherit = object.optional("inherit", Inherit::from_json)?;
         let aci = object.optional("aci", |value| json::uint(value, 1, 255))?;
@@ -12854,6 +14037,7 @@ impl ToJson for ColorChange {
 }
 
 /// 新しい線種。inherit・name・id のどれか 1 つを書く
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LineTypeChange {
     /// 継承する先
@@ -12865,6 +14049,15 @@ pub struct LineTypeChange {
 }
 
 impl LineTypeChange {
+    /// 既定の値で作る
+    pub fn new() -> Self {
+        Self {
+            inherit: None,
+            name: None,
+            id: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let inherit = object.optional("inherit", Inherit::from_json)?;
         let name = object.optional("name", json::string)?;
@@ -12906,6 +14099,7 @@ impl ToJson for LineTypeChange {
 }
 
 /// 新しい線幅。inherit・mm・default のどれか 1 つを書く
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LineWeightChange {
     /// 継承する先
@@ -12917,6 +14111,15 @@ pub struct LineWeightChange {
 }
 
 impl LineWeightChange {
+    /// 既定の値で作る
+    pub fn new() -> Self {
+        Self {
+            inherit: None,
+            mm: None,
+            default: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let inherit = object.optional("inherit", Inherit::from_json)?;
         let mm = object.optional("mm", json::number)?;
@@ -12962,6 +14165,7 @@ impl ToJson for LineWeightChange {
 }
 
 /// 開いた文書を図面モデル（L2）に変換し、レイヤと線種の表の項目を返す（決定 0156）。マイナーバージョン 8 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct TablesRequest {
     /// `request_common` のフィールド
@@ -12973,6 +14177,15 @@ pub struct TablesRequest {
 }
 
 impl TablesRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, doc: String) -> Self {
+        Self {
+            request_common,
+            doc,
+            format: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "tables")?;
@@ -13016,6 +14229,7 @@ impl ToJson for TablesRequest {
 }
 
 /// 表の項目。図面モデルの順
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct TablesResult {
     /// レイヤ
@@ -13094,6 +14308,7 @@ impl ToJson for TablesResult {
 }
 
 /// 記号の定義。要素と属性の配置や書式は元の定義に保ち、名前と属性の既定値を一覧にする
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SymbolDefinitionItem {
     /// 定義の空間の公開 ID。entities.place と同じ
@@ -13180,6 +14395,7 @@ impl ToJson for SymbolDefinitionItem {
 }
 
 /// 記号の属性の定義。タグと値は翻訳しない。配置・書式・スタイルは一覧には含めない
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SymbolAttributeDefinition {
     /// 元のタグ
@@ -13268,6 +14484,7 @@ impl ToJson for SymbolAttributeDefinition {
 }
 
 /// 開いた文書を図面モデル（L2）に変換し、起点から配置をたどって、2D のシーンを blob で返す（決定 0172）。シーンの配置は schema/scene.toml にある。マイナーバージョン 33 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SceneRequest {
     /// `request_common` のフィールド
@@ -13293,6 +14510,22 @@ pub struct SceneRequest {
 }
 
 impl SceneRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, doc: String, from: String) -> Self {
+        Self {
+            request_common,
+            doc,
+            from,
+            view: None,
+            region: None,
+            tolerance: None,
+            print: None,
+            palette: None,
+            fonts: None,
+            heights: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "scene")?;
@@ -13378,6 +14611,7 @@ impl ToJson for SceneRequest {
 }
 
 /// 建物モデルを開口付きの 3D シーンにし、ZMS3 の blob で返す。86 から地物の面と高さのある線・面も扱う。階・クラス・ID の各条件の中は和、条件どうしは積。箱は要素の重なりで選び、メッシュを切らない。88 から点群を元の八分木の節ごとの点の区画（ZMS3 1.1）で返す。点群の点は pointcloud と同じ節の順で選び、座標系と高さの基準を変換しない。94 から平面直角座標系の GeoTIFF の DEM も、外枠の地物でなく標高格子を点群と同じ点の区画で返す。105 から surface で、DEM を地形の面（セル代表点を頂点にした三角形のメッシュ）で返す。マイナーバージョン 82 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scene3dRequest {
     /// `request_common` のフィールド
@@ -13405,6 +14639,23 @@ pub struct Scene3dRequest {
 }
 
 impl Scene3dRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, doc: String) -> Self {
+        Self {
+            request_common,
+            doc,
+            storeys: None,
+            classes: None,
+            ids: None,
+            zone: None,
+            lod: None,
+            r#box: None,
+            limit: None,
+            surface: None,
+            tolerance: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "scene3d")?;
@@ -13496,6 +14747,7 @@ impl ToJson for Scene3dRequest {
 }
 
 /// 建物ではプロジェクト空間の文書単位、地物では投影先の、点群では元の座標系の東・北・高さのメートルの箱。Z が上
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scene3dBox {
     /// 最小の X・Y・Z の 3 値
@@ -13505,6 +14757,11 @@ pub struct Scene3dBox {
 }
 
 impl Scene3dBox {
+    /// 必須のフィールドを指定して作る
+    pub fn new(min: Vec<f64>, max: Vec<f64>) -> Self {
+        Self { min, max }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let min = object.required("min", |value| json::array(value, json::number))?;
         let max = object.required("max", |value| json::array(value, json::number))?;
@@ -13537,6 +14794,7 @@ impl ToJson for Scene3dBox {
 }
 
 /// 建物では文書が持つ地図への変換の元値で、シーンの座標へ適用していない。地物では投影先の EPSG 名と恒等変換を返し、シーンの X・Y は既に東・北のメートル
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scene3dMap {
     /// 地図の座標系の名前。未指定なら持たない
@@ -13619,6 +14877,7 @@ impl ToJson for Scene3dMap {
 }
 
 /// 返した 3D シーンの列の行数。共有するメッシュの点と面は 1 回だけ数える
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scene3dCounts {
     /// 塊
@@ -13711,6 +14970,7 @@ impl ToJson for Scene3dCounts {
 }
 
 /// 3D シーンの座標・許容差・行数と blob の番号
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scene3dResult {
     /// 元の建物か地物の文書名
@@ -13822,6 +15082,7 @@ impl ToJson for Scene3dResult {
 }
 
 /// 3D メッシュの書き出し形式。glb は glTF 2.0 バイナリ（Y が上・メートル）、obj は Wavefront OBJ（Z が上・メートル）、stl はバイナリ STL（Z が上・メートル）。マイナーバージョン 120 から
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Scene3dExportFormat {
     /// `glb`
@@ -13869,6 +15130,7 @@ impl ToJson for Scene3dExportFormat {
 }
 
 /// 書き出した 3D メッシュの座標軸の向き。y_up は glTF の右手系（+Y が上、(x, y, z) -\> (x, z, -y)）、z_up はプロジェクト座標の右手系（+Z が上）。マイナーバージョン 120 から
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Scene3dExportCoordinateSystem {
     /// `y_up`
@@ -13912,6 +15174,7 @@ impl ToJson for Scene3dExportCoordinateSystem {
 }
 
 /// 開いた建物（IFC・ST-Bridge）・地物（CityGML など）・地形（J-LandXML の TIN・GeoTIFF の DEM）の 3D メッシュを、glTF 2.0 バイナリ（GLB）・Wavefront OBJ・バイナリ STL で書き出し、file の blob で返す（#940）。座標はメートルへ換算し、大きな座標では原点移動して origin に記録する。OBJ・STL で表せない色・透明度・要素 ID・メタデータは診断で明示する。予算停止・中断・失敗では blob を残さない。マイナーバージョン 120 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scene3dExportRequest {
     /// `request_common` のフィールド
@@ -13941,6 +15204,24 @@ pub struct Scene3dExportRequest {
 }
 
 impl Scene3dExportRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, doc: String, format: Scene3dExportFormat) -> Self {
+        Self {
+            request_common,
+            doc,
+            format,
+            storeys: None,
+            classes: None,
+            ids: None,
+            zone: None,
+            lod: None,
+            r#box: None,
+            limit: None,
+            tolerance: None,
+            origin_shift: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "scene3d_export")?;
@@ -14036,6 +15317,7 @@ impl ToJson for Scene3dExportRequest {
 }
 
 /// 書き出した 3D メッシュの件数
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scene3dExportCounts {
     /// 三角形を書き出した要素（GLB のノード・OBJ のオブジェクト）の数
@@ -14102,6 +15384,7 @@ impl ToJson for Scene3dExportCounts {
 }
 
 /// 書き出した 3D メッシュの形式・座標系・原点移動・範囲・件数と blob の番号
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scene3dExportResult {
     /// 元の文書名
@@ -14248,6 +15531,7 @@ impl ToJson for Scene3dExportResult {
 }
 
 /// 3D Tiles 1.1 の出力座標空間。ecef は既知の座標参照系から WGS 84 地心直交座標（ECEF）へ変換し、local は座標参照系を変換せず局所 Z 上座標（単位行列）で書き出す。マイナーバージョン 124 から
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Tiles3dCoordinateMode {
     /// `ecef`
@@ -14291,6 +15575,7 @@ impl ToJson for Tiles3dCoordinateMode {
 }
 
 /// 入力に高さ基準がないときに明示指定する高さの扱い。ellipsoidal は楕円体高、orthometric は標高（ジオイド高を足して楕円体高へ換算する対象）。マイナーバージョン 124 から
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Tiles3dHeightReference {
     /// `ellipsoidal`
@@ -14334,6 +15619,7 @@ impl ToJson for Tiles3dHeightReference {
 }
 
 /// 3D Tiles 1.1 の空間分割方式。quadtree は水平 4 分割（メッシュの既定）、octree は 3 次元 8 分割（点群の既定）。マイナーバージョン 124 から
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Tiles3dPartition {
     /// `quadtree`
@@ -14377,6 +15663,7 @@ impl ToJson for Tiles3dPartition {
 }
 
 /// 3D Tiles 1.1 のタイル境界体積の種類。box は有向境界箱（既定）、region は WGS 84 経緯度（ラジアン）と楕円体高（メートル）の領域（ecef のみ）。マイナーバージョン 124 から
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Tiles3dBoundingVolume {
     /// `box`
@@ -14420,6 +15707,7 @@ impl ToJson for Tiles3dBoundingVolume {
 }
 
 /// 3D Tiles 1.1 のタイル内容の種類。mesh は三角形メッシュ、points は glTF POINTS プリミティブ点群。マイナーバージョン 124 から
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Tiles3dContentKind {
     /// `mesh`
@@ -14463,6 +15751,7 @@ impl ToJson for Tiles3dContentKind {
 }
 
 /// 開いた建物（地図変換付き IFC）・地物（CityGML など）・点群（LAS・LAZ 等）・地形（J-LandXML の TIN・GeoTIFF の DEM）から OGC 3D Tiles 1.1 のタイルセット（tileset.json と GLB タイル群）を決定的に書き出し、file の blob 群で返す（#941）。座標参照系や高さ基準が不明な入力は推測せず診断で拒むか、coordinate_mode に local を明示したときだけ局所座標で出力する。予算停止・中断・失敗では blob を残さない。マイナーバージョン 124 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tiles3dExportRequest {
     /// `request_common` のフィールド
@@ -14510,6 +15799,33 @@ pub struct Tiles3dExportRequest {
 }
 
 impl Tiles3dExportRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, doc: String) -> Self {
+        Self {
+            request_common,
+            doc,
+            coordinate_mode: None,
+            height_reference: None,
+            geoid: None,
+            geoid_offset: None,
+            partition: None,
+            bounding_volume: None,
+            max_depth: None,
+            max_tiles: None,
+            max_triangles_per_tile: None,
+            max_points_per_tile: None,
+            include_metadata: None,
+            storeys: None,
+            classes: None,
+            ids: None,
+            zone: None,
+            lod: None,
+            r#box: None,
+            limit: None,
+            tolerance: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "tiles3d_export")?;
@@ -14668,6 +15984,7 @@ impl ToJson for Tiles3dExportRequest {
 }
 
 /// 書き出した 3D Tiles 1.1 の 1 つのコンテンツタイル（.glb）と対応する blob 番号
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tiles3dTileEntry {
     /// tileset.json 内の content.uri と同じ相対 URI
@@ -14744,6 +16061,7 @@ impl ToJson for Tiles3dTileEntry {
 }
 
 /// 書き出した 3D Tiles 1.1 タイルセット全体の件数
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tiles3dCounts {
     /// コンテンツタイル（.glb）の数
@@ -14823,6 +16141,7 @@ impl ToJson for Tiles3dCounts {
 }
 
 /// 書き出した 3D Tiles 1.1 タイルセットの座標系・根変換・範囲・件数と blob 番号の一覧
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tiles3dExportResult {
     /// 元の文書名
@@ -14984,6 +16303,7 @@ impl ToJson for Tiles3dExportResult {
 }
 
 /// 開いた文書を scene と同じ起点・配置・フォントで 2D のシーンにし、画像を blob で返す（決定 0272・0275・0277）。字形の輪郭だけを描き、字形のない空でない文字・外部画像・名前付きの点記号は元の ID と unit を診断して描かない。シーン生成と描画で同じ予算と中断の合図を使い、失敗では画像を返さない。PNG は最大 16777216 画素で、変換後の座標は絶対値 2^31 ピクセル以内。SVG はマイナーバージョン 64、PNG は 65 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct RenderRequest {
     /// `request_common` のフィールド
@@ -15023,6 +16343,41 @@ pub struct RenderRequest {
 }
 
 impl RenderRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        request_common: RequestCommon,
+        doc: String,
+        from: String,
+        format: RenderFormat,
+        width: u64,
+        height: u64,
+        region: Vec<f64>,
+        dpi: f64,
+        background: Vec<u64>,
+        foreground: Vec<u64>,
+    ) -> Self {
+        Self {
+            request_common,
+            doc,
+            from,
+            view: None,
+            format,
+            width,
+            height,
+            region,
+            dpi,
+            background,
+            foreground,
+            tolerance: None,
+            print: None,
+            hidden_layers: None,
+            palette: None,
+            fonts: None,
+            heights: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "render")?;
@@ -15141,6 +16496,7 @@ impl ToJson for RenderRequest {
 }
 
 /// 画像の出力形式。svg は SVG 1.1（image/svg+xml）、png は RGBA8・非インターレースの PNG（image/png、マイナーバージョン 65 から）
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum RenderFormat {
     /// `svg`
@@ -15184,6 +16540,7 @@ impl ToJson for RenderFormat {
 }
 
 /// 画像の形式・サイズと、シーンの起点・単位・許容差、画像の blob の番号
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct RenderResult {
     /// 画像の出力形式
@@ -15266,6 +16623,7 @@ impl ToJson for RenderResult {
 }
 
 /// 開いた TIFF・GeoTIFF の指定ページの画素を RGBA8・非インターレースの PNG に復号し、画像の blob で返す（#877）。複数ページの TIFF は page で 1 から数えるページ番号を選ぶ（書かなければ 1）。max_side を指定すると、長辺が max_side 以下になるよう縦横比を保って縮小して返す（最大 16777216 画素）。マイナーバージョン 73 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct RasterRequest {
     /// `request_common` のフィールド
@@ -15279,6 +16637,16 @@ pub struct RasterRequest {
 }
 
 impl RasterRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, doc: String) -> Self {
+        Self {
+            request_common,
+            doc,
+            page: None,
+            max_side: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "raster")?;
@@ -15328,6 +16696,7 @@ impl ToJson for RasterRequest {
 }
 
 /// 復号した PNG 画像のサイズ・元のページサイズ・総ページ数と、画像の blob の番号
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct RasterResult {
     /// 出力した PNG の幅（ピクセル）
@@ -15404,6 +16773,7 @@ impl ToJson for RasterResult {
 }
 
 /// シーンの文字を置くフォント（決定 0188）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SceneFont {
     /// 文字が指すフォントの名前（ファイルに書かれた元の名前）。書かなければ、名前の合わない文字に使う既定のフォント。同じ名前と、名前のないものは 1 つまで
@@ -15415,6 +16785,15 @@ pub struct SceneFont {
 }
 
 impl SceneFont {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(input: String) -> Self {
+        Self {
+            name: None,
+            input,
+            index: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let name = object.optional("name", json::string)?;
         let input = object.required("input", json::string)?;
@@ -15454,6 +16833,7 @@ impl ToJson for SceneFont {
 }
 
 /// 宣言された高さが当たるフォントの寸法。cap_height は大文字の高さ、em は em、frame はアセンダーとディセンダーを合わせた高さ、capital_a は A の字形の外形の上（A がなければ大文字の高さ。マイナーバージョン 59 から）
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum HeightReference {
     /// `cap_height`
@@ -15505,6 +16885,7 @@ impl ToJson for HeightReference {
 }
 
 /// シーンの要約と、シーンの blob の番号
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SceneResult {
     /// 起点の ID
@@ -15583,6 +16964,7 @@ impl ToJson for SceneResult {
 }
 
 /// シーンの描くものの種類ごとの数
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SceneCounts {
     /// 塊
@@ -15664,6 +17046,7 @@ impl ToJson for SceneCounts {
 }
 
 /// 開いた文書を図面モデル（L2）に変換し、起点から配置をたどって、プロファイルの規則と語彙で照合する（決定 0138・0173・0179）。マイナーバージョン 34 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CheckRequest {
     /// `request_common` のフィールド
@@ -15689,6 +17072,27 @@ pub struct CheckRequest {
 }
 
 impl CheckRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(
+        request_common: RequestCommon,
+        doc: String,
+        profiles: Vec<String>,
+        profile: ProfileRef,
+    ) -> Self {
+        Self {
+            request_common,
+            doc,
+            profiles,
+            profile,
+            from: None,
+            view: None,
+            file_name: None,
+            offset: None,
+            limit: None,
+            palette: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "check")?;
@@ -15770,6 +17174,7 @@ impl ToJson for CheckRequest {
 }
 
 /// プロファイルの識別（決定 0138）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProfileRef {
     /// 基準の系統（mlit-cad など）
@@ -15779,6 +17184,11 @@ pub struct ProfileRef {
 }
 
 impl ProfileRef {
+    /// 必須のフィールドを指定して作る
+    pub fn new(id: String, edition: String) -> Self {
+        Self { id, edition }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let id = object.required("id", json::string)?;
         let edition = object.required("edition", json::string)?;
@@ -15811,6 +17221,7 @@ impl ToJson for ProfileRef {
 }
 
 /// 照合の結果。指摘は offset から limit 個まで
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CheckResult {
     /// 照合に使ったプロファイルの鎖。extends の基から順
@@ -15881,6 +17292,7 @@ impl ToJson for CheckResult {
 }
 
 /// 照合に使ったプロファイルの識別と、データの直し
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProfileIdentity {
     /// 基準の系統
@@ -15932,6 +17344,7 @@ impl ToJson for ProfileIdentity {
 }
 
 /// 規則ごとの数
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CheckRule {
     /// 規則の id
@@ -15991,6 +17404,7 @@ impl ToJson for CheckRule {
 }
 
 /// 指摘。diagnostic は診断と同じ形で、describe で文にできる。severity は規則の level で、照合できない値（profile.\<種類\>.unsupported）は info。count は 1
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CheckFinding {
     /// 規則の id
@@ -16032,6 +17446,7 @@ impl ToJson for CheckFinding {
 }
 
 /// zm_push で渡した IFC（IFC-SPF か ifcZIP）を、zm_push で渡した EXPRESS のスキーマに照らしてチェックする（決定 0207・0216）。インスタンスの実体の名前・抽象・属性の数・値の型・省略を見る。WHERE・UNIQUE・RULE の規則は評価せず、数を返す。zumen は EXPRESS を同梱しない。マイナーバージョン 42 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ValidateRequest {
     /// `request_common` のフィールド
@@ -16047,6 +17462,17 @@ pub struct ValidateRequest {
 }
 
 impl ValidateRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, input: String, express: String) -> Self {
+        Self {
+            request_common,
+            input,
+            express,
+            offset: None,
+            limit: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "validate")?;
@@ -16100,6 +17526,7 @@ impl ToJson for ValidateRequest {
 }
 
 /// スキーマに照らしたチェックの結果。指摘は offset から limit 個まで。スキーマの名前の違いと評価しない規則は、診断で返す
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ValidateResult {
     /// EXPRESS のスキーマの名前（大文字）
@@ -16182,6 +17609,7 @@ impl ToJson for ValidateResult {
 }
 
 /// レビューの文書（決定 0214・0218）の 1 つの対象を、開いた図面の文書のバージョンへ移す。要素の参照を図面の要素の ID で引き、参照ごとに unchanged・changed・removed を返す。場所と図形に元のバージョンのハッシュと状態を書き、対象のハッシュを文書のハッシュにする。2D の点は動かさない。移した文書は blobs の file で返す。マイナーバージョン 43 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReviewCarryRequest {
     /// `request_common` のフィールド
@@ -16199,6 +17627,18 @@ pub struct ReviewCarryRequest {
 }
 
 impl ReviewCarryRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, doc: String, review: String, target: String) -> Self {
+        Self {
+            request_common,
+            doc,
+            review,
+            target,
+            offset: None,
+            limit: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "review_carry")?;
@@ -16256,6 +17696,7 @@ impl ToJson for ReviewCarryRequest {
 }
 
 /// 移した結果。参照は offset から limit 個まで。移した文書は blobs の file で返す
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReviewCarryResult {
     /// 移す前の対象のハッシュ
@@ -16324,6 +17765,7 @@ impl ToJson for ReviewCarryResult {
 }
 
 /// 移した要素の参照
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CarriedReference {
     /// 指摘の ID
@@ -16380,6 +17822,7 @@ impl ToJson for CarriedReference {
 }
 
 /// 移したときの状態（決定 0214）。unchanged は要素のハッシュが同じ、changed は違うか元のハッシュがない、removed は新しいバージョンに要素がない
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CarriedState {
     /// `unchanged`
@@ -16427,6 +17870,7 @@ impl ToJson for CarriedState {
 }
 
 /// 開いた文書を check と同じに照合し、選んだ指摘だけを開いた指摘としてレビューの文書（決定 0214・0218）に足す。指摘の ID は対象のハッシュ・規則・診断から決め、取り込み済みの指摘は足さない。足した文書は blobs の file で返す。マイナーバージョン 43 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReviewAdoptRequest {
     /// `request_common` のフィールド
@@ -16454,6 +17898,30 @@ pub struct ReviewAdoptRequest {
 }
 
 impl ReviewAdoptRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(
+        request_common: RequestCommon,
+        doc: String,
+        profiles: Vec<String>,
+        profile: ProfileRef,
+        target: String,
+        findings: Vec<u64>,
+    ) -> Self {
+        Self {
+            request_common,
+            doc,
+            profiles,
+            profile,
+            from: None,
+            view: None,
+            file_name: None,
+            palette: None,
+            review: None,
+            target,
+            findings,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "review_adopt")?;
@@ -16539,6 +18007,7 @@ impl ToJson for ReviewAdoptRequest {
 }
 
 /// 取り込んだ結果。足した文書は blobs の file で返す
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReviewAdoptResult {
     /// 足した指摘の ID。取り込み済みで足さなかった指摘は持たない
@@ -16580,6 +18049,7 @@ impl ToJson for ReviewAdoptResult {
 }
 
 /// レビューの文書（決定 0214・0295）の 1 つの対象の図形と指摘の場所を、開いた図面の起点で、図面とは別の 2D のシーンにして blob で返す。対象の形式とハッシュは開いた文書から作り、文書の対象と合わなければ描かない。シーンの配置は scene と同じ schema/scene.toml。色・線幅・寸法は style で明示し、文書の値から推測しない。レビューの文書と図面は変えない。マイナーバージョン 95 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReviewSceneRequest {
     /// `request_common` のフィールド
@@ -16605,6 +18075,30 @@ pub struct ReviewSceneRequest {
 }
 
 impl ReviewSceneRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(
+        request_common: RequestCommon,
+        doc: String,
+        review: String,
+        target: String,
+        from: String,
+        tolerance: f64,
+        style: ReviewSceneStyle,
+    ) -> Self {
+        Self {
+            request_common,
+            doc,
+            review,
+            target,
+            from,
+            view: None,
+            region: None,
+            tolerance,
+            fonts: None,
+            style,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "review_scene")?;
@@ -16680,6 +18174,7 @@ impl ToJson for ReviewSceneRequest {
 }
 
 /// レビューの図形の色と寸法。幾何の寸法は起点の単位、線幅だけは用紙の mm。文書には保存しない
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReviewSceneStyle {
     /// 線・面・文字の色。#rrggbb
@@ -16703,6 +18198,31 @@ pub struct ReviewSceneStyle {
 }
 
 impl ReviewSceneStyle {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        color: String,
+        line_weight: f64,
+        text_height: f64,
+        text_padding: f64,
+        arrow_length: f64,
+        arrows: ReviewArrows,
+        cloud_pitch: f64,
+        marker_size: f64,
+    ) -> Self {
+        Self {
+            color,
+            line_weight,
+            text_height,
+            text_padding,
+            arrow_length,
+            arrows,
+            cloud_pitch,
+            marker_size,
+            font: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let color = object.required("color", json::string)?;
         let line_weight = object.required("line_weight", json::number)?;
@@ -16768,6 +18288,7 @@ impl ToJson for ReviewSceneStyle {
 }
 
 /// 赤線の矢じりを置く端。none は置かない、start は最初の端点、end は最後の端点、both は両端
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ReviewArrows {
     /// `none`
@@ -16819,6 +18340,7 @@ impl ToJson for ReviewArrows {
 }
 
 /// レビューのシーンの要約と、シーンの blob の番号、シーンの ID から元の図形・場所への対応
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReviewSceneResult {
     /// 起点の ID
@@ -16905,6 +18427,7 @@ impl ToJson for ReviewSceneResult {
 }
 
 /// シーンの ID（シーンの entity_ids）から、元のレビューの文書の図形か指摘の場所へ戻す対応
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReviewSceneSource {
     /// シーンの ID。review/markup/\<hex\> か review/location/\<hex\>/\<hex\>
@@ -16973,6 +18496,7 @@ impl ToJson for ReviewSceneSource {
 }
 
 /// シーンの ID の元の項目の種類。markup はレビューの文書の図形、location は指摘の中の場所
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ReviewSceneSourceKind {
     /// `markup`
@@ -17016,6 +18540,7 @@ impl ToJson for ReviewSceneSourceKind {
 }
 
 /// 開いた IFC から階の平面図、または指定した鉛直面の断面図・立面図を作る。平面は storey と height、鉛直面は vertical を指定する
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingDrawingRequest {
     /// `request_common` のフィールド
@@ -17043,6 +18568,33 @@ pub struct BuildingDrawingRequest {
 }
 
 impl BuildingDrawingRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        request_common: RequestCommon,
+        doc: String,
+        to: String,
+        unit: Unit,
+        depth: f64,
+        scale: f64,
+        tolerance: f64,
+        chord: f64,
+    ) -> Self {
+        Self {
+            request_common,
+            doc,
+            to,
+            vertical: None,
+            storey: None,
+            unit,
+            height: None,
+            depth,
+            scale,
+            tolerance,
+            chord,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "building_drawing")?;
@@ -17122,6 +18674,7 @@ impl ToJson for BuildingDrawingRequest {
 }
 
 /// プロジェクト座標系の 2 点を結ぶ鉛直面。図面の縦は上向き、原点は始点。長さは要求の unit
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingVerticalView {
     /// 図面の原点 \[x,y,z\]
@@ -17135,6 +18688,21 @@ pub struct BuildingVerticalView {
 }
 
 impl BuildingVerticalView {
+    /// 必須のフィールドを指定して作る
+    pub fn new(
+        start: Vec<f64>,
+        end: Vec<f64>,
+        side: BuildingViewSide,
+        kind: BuildingVerticalKind,
+    ) -> Self {
+        Self {
+            start,
+            end,
+            side,
+            kind,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let start = object.required("start", |value| json::array(value, json::number))?;
         let end = object.required("end", |value| json::array(value, json::number))?;
@@ -17178,6 +18746,7 @@ impl ToJson for BuildingVerticalView {
 }
 
 /// 始点から終点に向かって左側・右側のどちらから見るか
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BuildingViewSide {
     /// `left`
@@ -17221,6 +18790,7 @@ impl ToJson for BuildingViewSide {
 }
 
 /// section は切断線と見え掛かり、elevation は見え掛かりを出す
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BuildingVerticalKind {
     /// `section`
@@ -17264,6 +18834,7 @@ impl ToJson for BuildingVerticalKind {
 }
 
 /// 実寸の線と用紙のビューを持つ図面。線の拡張 zumen.building.drawing に派生 ID・役割・元の要素と形の出所を持つ
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingDrawingResult {
     /// 作った図面の文書名
@@ -17343,6 +18914,7 @@ impl ToJson for BuildingDrawingResult {
 }
 
 /// 開いた IFC の建物モデル（決定 0207・0219）の要約を返す。マイナーバージョン 44 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingRequest {
     /// `request_common` のフィールド
@@ -17352,6 +18924,14 @@ pub struct BuildingRequest {
 }
 
 impl BuildingRequest {
+    /// 必須のフィールドを指定して作る
+    pub fn new(request_common: RequestCommon, doc: String) -> Self {
+        Self {
+            request_common,
+            doc,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "building")?;
@@ -17389,6 +18969,7 @@ impl ToJson for BuildingRequest {
 }
 
 /// 建物モデルの要約
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingResult {
     /// IFC のスキーマの名前（FILE_SCHEMA の最初）
@@ -17470,6 +19051,7 @@ impl ToJson for BuildingResult {
 }
 
 /// 単位
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingUnit {
     /// 単位の種類（LENGTHUNIT・AREAUNIT など）
@@ -17530,6 +19112,7 @@ impl ToJson for BuildingUnit {
 }
 
 /// クラスの要素の数
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClassCount {
     /// IFC のクラスの名前（IfcWall など）
@@ -17571,6 +19154,7 @@ impl ToJson for ClassCount {
 }
 
 /// 開いた IFC の建物モデルの要素を、書いた順に返す。コンポーネントは components で選ぶ（決定 0207・0219）。マイナーバージョン 44 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingElementsRequest {
     /// `request_common` のフィールド
@@ -17592,6 +19176,20 @@ pub struct BuildingElementsRequest {
 }
 
 impl BuildingElementsRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, doc: String) -> Self {
+        Self {
+            request_common,
+            doc,
+            ids: None,
+            class: None,
+            components: None,
+            offset: None,
+            limit: None,
+            format: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "building_elements")?;
@@ -17667,6 +19265,7 @@ impl ToJson for BuildingElementsRequest {
 }
 
 /// building_elements で返すコンポーネント（決定 0207）。relations は索引から求める子・参照・型の実例・開口・埋める要素・構成員
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BuildingComponent {
     /// `identity`
@@ -17793,6 +19392,7 @@ impl ToJson for BuildingComponent {
 }
 
 /// 要素の一覧。offset から limit 個まで
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingElementsResult {
     /// 要素
@@ -17857,6 +19457,7 @@ impl ToJson for BuildingElementsResult {
 }
 
 /// 建物モデルの要素。コンポーネントは、選んだもののうち要素が持つものだけを持つ
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingElement {
     /// 要素の ID（GlobalId か、i と番号）
@@ -18053,6 +19654,7 @@ impl ToJson for BuildingElement {
 }
 
 /// 名前・説明・タグ・長い名前
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct IdentityComponent {
     /// 名前
@@ -18117,6 +19719,7 @@ impl ToJson for IdentityComponent {
 }
 
 /// クラス
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClassComponent {
     /// IFC4 のクラスの名前。IFC2X3 の StandardCase などは、元の名前を original に残して直す
@@ -18177,6 +19780,7 @@ impl ToJson for ClassComponent {
 }
 
 /// 分類の参照
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ClassificationReference {
     /// 分類の体系の名前
@@ -18241,6 +19845,7 @@ impl ToJson for ClassificationReference {
 }
 
 /// 単位とともに持つ値
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Measured {
     /// 値
@@ -18284,6 +19889,7 @@ impl ToJson for Measured {
 }
 
 /// 空間の要素
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpatialComponent {
     /// site・building・storey・space・spatial_zone か、元の実体の名前
@@ -18338,6 +19944,7 @@ impl ToJson for SpatialComponent {
 }
 
 /// 親
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ParentComponent {
     /// 親の要素
@@ -18382,6 +19989,7 @@ impl ToJson for ParentComponent {
 }
 
 /// 親との関係
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Membership {
     /// 親の要素の ID
@@ -18434,6 +20042,7 @@ impl ToJson for Membership {
 }
 
 /// 配置
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlacementComponent {
     /// 配置の親の要素の ID
@@ -18494,6 +20103,7 @@ impl ToJson for PlacementComponent {
 }
 
 /// 値
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingValue {
     /// 値の型の名前（IfcLengthMeasure・IfcLabel など）
@@ -18513,6 +20123,19 @@ pub struct BuildingValue {
 }
 
 impl BuildingValue {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(kind: BuildingValueKind) -> Self {
+        Self {
+            type_name: None,
+            kind,
+            number: None,
+            text: None,
+            boolean: None,
+            element: None,
+            items: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let type_name = object.optional("type_name", json::string)?;
         let kind = object.required("kind", BuildingValueKind::from_json)?;
@@ -18582,6 +20205,7 @@ impl ToJson for BuildingValue {
 }
 
 /// プロパティのセット
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PropertySet {
     /// 名前
@@ -18625,6 +20249,7 @@ impl ToJson for PropertySet {
 }
 
 /// プロパティ
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Property {
     /// 名前
@@ -18675,6 +20300,7 @@ impl ToJson for Property {
 }
 
 /// 数量のセット
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct QuantitySet {
     /// 名前
@@ -18729,6 +20355,7 @@ impl ToJson for QuantitySet {
 }
 
 /// 数量
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Quantity {
     /// 名前
@@ -18787,6 +20414,7 @@ impl ToJson for Quantity {
 }
 
 /// 材料
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct MaterialComponent {
     /// 材料の組み方
@@ -18848,6 +20476,7 @@ impl ToJson for MaterialComponent {
 }
 
 /// 材料の部分
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MaterialPart {
     /// 材料の要素の ID
@@ -18904,6 +20533,7 @@ impl ToJson for MaterialPart {
 }
 
 /// 建具の実例に直接記録された寸法。値を持たない属性は省く
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct JoineryComponent {
     /// 建具自体の全幅。IFC の OverallWidth
@@ -18952,6 +20582,7 @@ impl ToJson for JoineryComponent {
 }
 
 /// 開口
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OpeningComponent {
     /// この開口が穴を開ける要素の ID
@@ -18997,6 +20628,7 @@ impl ToJson for OpeningComponent {
 }
 
 /// 接続
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConnectionLink {
     /// 関係の実体の名前
@@ -19038,6 +20670,7 @@ impl ToJson for ConnectionLink {
 }
 
 /// レベル
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct LevelComponent {
     /// 名前
@@ -19100,6 +20733,7 @@ impl ToJson for LevelComponent {
 }
 
 /// 区画
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ZoneComponent {
     /// 区画の種類
@@ -19143,6 +20777,7 @@ impl ToJson for ZoneComponent {
 }
 
 /// 表示のスタイル
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct StyleComponent {
     /// 面の色の RGB（0 から 1）
@@ -19207,6 +20842,7 @@ impl ToJson for StyleComponent {
 }
 
 /// 索引から求める関係。要素の ID の列
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct RelationsComponent {
     /// 子（集約・入れ子・包含）
@@ -19275,6 +20911,7 @@ impl ToJson for RelationsComponent {
 }
 
 /// 親との関係の種類。集約・入れ子・包含
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ParentKind {
     /// `aggregates`
@@ -19322,6 +20959,7 @@ impl ToJson for ParentKind {
 }
 
 /// 値の種類
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BuildingValueKind {
     /// `real`
@@ -19398,6 +21036,7 @@ impl ToJson for BuildingValueKind {
 }
 
 /// 数量の種類
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum QuantityKind {
     /// `length`
@@ -19464,6 +21103,7 @@ impl ToJson for QuantityKind {
 }
 
 /// 材料の組み方。単一・層・断面・構成・一覧
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum MaterialKind {
     /// `single`
@@ -19525,6 +21165,7 @@ impl ToJson for MaterialKind {
 }
 
 /// 仕様の結果。unknown は確かめられない facet があった
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum IdsStatus {
     /// `passed`
@@ -19572,6 +21213,7 @@ impl ToJson for IdsStatus {
 }
 
 /// 開いた IFC に、変更の一覧を当てて書き戻す（決定 0207・0244）。要素は、building_elements が返す ID とハッシュで指す。どれか 1 つでも当てられなければ、何も変えない。当てたら、文書を書き戻したものに替え、書き戻したファイル（ifcZIP で開いたものは ifcZIP）を blobs の file で返す。名前を挙げないインスタンスは、元のバイト列のまま書く。マイナーバージョン 58 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingApplyRequest {
     /// `request_common` のフィールド
@@ -19585,6 +21227,16 @@ pub struct BuildingApplyRequest {
 }
 
 impl BuildingApplyRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, doc: String, edits: Vec<BuildingEdit>) -> Self {
+        Self {
+            request_common,
+            doc,
+            hash: None,
+            edits,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "building_apply")?;
@@ -19633,6 +21285,7 @@ impl ToJson for BuildingApplyRequest {
 }
 
 /// 建物の要素 1 つへの変更。kind の値で形が決まる。add_space・add_element・remove・place・contain・type・void・fill はマイナーバージョン 96 から、add_wall はマイナーバージョン 97 から、add_slab・add_column・add_beam・add_opening・add_door・add_window はマイナーバージョン 98 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum BuildingEdit {
@@ -19827,6 +21480,7 @@ impl ToJson for BuildingEdit {
 }
 
 /// 要素のプロパティのセットの、プロパティ（IfcPropertySingleValue）の値を変える。セットかプロパティがなければ足す。ほかの要素と共有するセットは、写しを作って、この要素だけに付け替える。型の要素では、型のセット（HasPropertySets）を変える
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingPropertyEdit {
     /// 変える要素の ID。building_elements が返したもの
@@ -19842,6 +21496,17 @@ pub struct BuildingPropertyEdit {
 }
 
 impl BuildingPropertyEdit {
+    /// 必須のフィールドを指定して作る
+    pub fn new(id: String, hash: String, set: String, name: String, value: BuildingValue) -> Self {
+        Self {
+            id,
+            hash,
+            set,
+            name,
+            value,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "property")?;
         let id = object.required("id", json::string)?;
@@ -19892,6 +21557,7 @@ impl ToJson for BuildingPropertyEdit {
 }
 
 /// 要素（IfcRoot）の名前か説明を変える
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingAttributeEdit {
     /// 変える要素の ID。building_elements が返したもの
@@ -19905,6 +21571,16 @@ pub struct BuildingAttributeEdit {
 }
 
 impl BuildingAttributeEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(id: String, hash: String, attribute: BuildingAttribute) -> Self {
+        Self {
+            id,
+            hash,
+            attribute,
+            value: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "attribute")?;
         let id = object.required("id", json::string)?;
@@ -19953,6 +21629,7 @@ impl ToJson for BuildingAttributeEdit {
 }
 
 /// 変えられる IfcRoot の属性。name は Name、description は Description
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BuildingAttribute {
     /// `name`
@@ -19996,6 +21673,7 @@ impl ToJson for BuildingAttribute {
 }
 
 /// 変更が指す要素。id と hash を書くか、added だけを書く
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BuildingRef {
     /// 要素の ID。building_elements が返したもの
@@ -20007,6 +21685,15 @@ pub struct BuildingRef {
 }
 
 impl BuildingRef {
+    /// 既定の値で作る
+    pub fn new() -> Self {
+        Self {
+            id: None,
+            hash: None,
+            added: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let id = object.optional("id", json::string)?;
         let hash = object.optional("hash", json::string)?;
@@ -20048,6 +21735,7 @@ impl ToJson for BuildingRef {
 }
 
 /// 要素の配置（IfcLocalPlacement）。relative_to の要素の配置からの相対で、書かなければプロジェクトの空間に置く
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingPlacementChange {
     /// 配置の親の要素
@@ -20057,6 +21745,14 @@ pub struct BuildingPlacementChange {
 }
 
 impl BuildingPlacementChange {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(matrix: Vec<Vec<f64>>) -> Self {
+        Self {
+            relative_to: None,
+            matrix,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let relative_to = object.optional("relative_to", BuildingRef::from_json)?;
         let matrix = object.required("matrix", |value| {
@@ -20098,6 +21794,7 @@ impl ToJson for BuildingPlacementChange {
 }
 
 /// 足す空間の種類。site は IfcSite、building は IfcBuilding、storey は IfcBuildingStorey
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BuildingSpaceKind {
     /// `site`
@@ -20145,6 +21842,7 @@ impl ToJson for BuildingSpaceKind {
 }
 
 /// 敷地・建物・階を足し、IfcRelAggregates で親に結ぶ。結果の id は足した空間の ID。マイナーバージョン 96 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingAddSpaceEdit {
     /// 空間の種類
@@ -20162,6 +21860,18 @@ pub struct BuildingAddSpaceEdit {
 }
 
 impl BuildingAddSpaceEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(space: BuildingSpaceKind, parent: BuildingRef) -> Self {
+        Self {
+            space,
+            parent,
+            name: None,
+            placement: None,
+            elevation: None,
+            global_id: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "add_space")?;
         let space = object.required("space", BuildingSpaceKind::from_json)?;
@@ -20224,6 +21934,7 @@ impl ToJson for BuildingAddSpaceEdit {
 }
 
 /// 要素を足し、container があれば IfcRelContainedInSpatialStructure で空間に結ぶ。足せるのは、壁・床・柱・梁・部材・板・被覆・手すり・屋根・階段・斜路・基礎・杭・扉・窓・開口・代理要素（IfcBuildingElementProxy）。結果の id は足した要素の ID。マイナーバージョン 96 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingAddElementEdit {
     /// IFC の実体の名前（IfcWall など）。文書のバージョンにあるもの
@@ -20241,6 +21952,18 @@ pub struct BuildingAddElementEdit {
 }
 
 impl BuildingAddElementEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(class: String) -> Self {
+        Self {
+            class,
+            predefined: None,
+            name: None,
+            container: None,
+            placement: None,
+            global_id: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "add_element")?;
         let class = object.required("class", json::string)?;
@@ -20305,6 +22028,7 @@ impl ToJson for BuildingAddElementEdit {
 }
 
 /// 要素を除く。関係からも外し、空になった関係を除く。壁の開口は一緒に除く。子のある空間と、関係のほかから指される要素は除けない。結果は id を持たない。マイナーバージョン 96 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingRemoveEdit {
     /// 除く要素の ID。building_elements が返したもの
@@ -20314,6 +22038,11 @@ pub struct BuildingRemoveEdit {
 }
 
 impl BuildingRemoveEdit {
+    /// 必須のフィールドを指定して作る
+    pub fn new(id: String, hash: String) -> Self {
+        Self { id, hash }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "remove")?;
         let id = object.required("id", json::string)?;
@@ -20349,6 +22078,7 @@ impl ToJson for BuildingRemoveEdit {
 }
 
 /// 要素の配置を置き直す。ほかの要素と共有しない配置はその場で書き換え、共有する配置は新しく作る。配置の親をたどって輪になる配置は断る。マイナーバージョン 96 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingPlaceEdit {
     /// 置き直す要素。building_elements が返した ID とハッシュか、同じ要求の前の、要素を足す変更（add_ で始まる種類）の位置で指す
@@ -20358,6 +22088,11 @@ pub struct BuildingPlaceEdit {
 }
 
 impl BuildingPlaceEdit {
+    /// 必須のフィールドを指定して作る
+    pub fn new(element: BuildingRef, placement: BuildingPlacementChange) -> Self {
+        Self { element, placement }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "place")?;
         let element = object.required("element", BuildingRef::from_json)?;
@@ -20393,6 +22128,7 @@ impl ToJson for BuildingPlaceEdit {
 }
 
 /// 要素を空間に移す。空間は IfcRelAggregates、要素は IfcRelContainedInSpatialStructure で結び、前の関係から外す。マイナーバージョン 96 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingContainEdit {
     /// 移す要素。building_elements が返した ID とハッシュか、同じ要求の前の、要素を足す変更（add_ で始まる種類）の位置で指す
@@ -20402,6 +22138,11 @@ pub struct BuildingContainEdit {
 }
 
 impl BuildingContainEdit {
+    /// 必須のフィールドを指定して作る
+    pub fn new(element: BuildingRef, space: BuildingRef) -> Self {
+        Self { element, space }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "contain")?;
         let element = object.required("element", BuildingRef::from_json)?;
@@ -20437,6 +22178,7 @@ impl ToJson for BuildingContainEdit {
 }
 
 /// 要素の型を IfcRelDefinesByType で付け替える。element_type を書かなければ、型を外す。マイナーバージョン 96 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingTypeEdit {
     /// 型を変える要素。building_elements が返した ID とハッシュか、同じ要求の前の、要素を足す変更（add_ で始まる種類）の位置で指す
@@ -20446,6 +22188,14 @@ pub struct BuildingTypeEdit {
 }
 
 impl BuildingTypeEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(element: BuildingRef) -> Self {
+        Self {
+            element,
+            element_type: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "type")?;
         let element = object.required("element", BuildingRef::from_json)?;
@@ -20486,6 +22236,7 @@ impl ToJson for BuildingTypeEdit {
 }
 
 /// 開口（IfcOpeningElement）を要素に IfcRelVoidsElement で結ぶ。1 つの開口は 1 つの要素だけに結ぶ。マイナーバージョン 96 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingVoidEdit {
     /// 開口を持つ要素。building_elements が返した ID とハッシュか、同じ要求の前の、要素を足す変更（add_ で始まる種類）の位置で指す
@@ -20495,6 +22246,11 @@ pub struct BuildingVoidEdit {
 }
 
 impl BuildingVoidEdit {
+    /// 必須のフィールドを指定して作る
+    pub fn new(host: BuildingRef, opening: BuildingRef) -> Self {
+        Self { host, opening }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "void")?;
         let host = object.required("host", BuildingRef::from_json)?;
@@ -20530,6 +22286,7 @@ impl ToJson for BuildingVoidEdit {
 }
 
 /// 材料の層
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingWallLayer {
     /// 材料の名前（IfcMaterial の Name）。同じ要素の中で同じ名前の層は、同じ材料を指す
@@ -20539,6 +22296,14 @@ pub struct BuildingWallLayer {
 }
 
 impl BuildingWallLayer {
+    /// 必須のフィールドを指定して作る
+    pub fn new(material: String, thickness: f64) -> Self {
+        Self {
+            material,
+            thickness,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let material = object.required("material", json::string)?;
         let thickness = object.required("thickness", json::number)?;
@@ -20574,6 +22339,7 @@ impl ToJson for BuildingWallLayer {
 }
 
 /// 芯の 2 点・高さ・材料の層か型で壁を足し、空間に IfcRelContainedInSpatialStructure で結ぶ。配置（芯の始点を原点、芯の向きを x 軸）・Axis と Body の表現・IfcMaterialLayerSetUsage はコアが書く。layers を省けば element_type の IfcMaterialLayerSet を使う。IFC2X3 は IfcWallStandardCase、IFC4 と IFC4X3 は IfcWall。結果の id は足した壁の ID。マイナーバージョン 97 から（element_type は 110 から）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingAddWallEdit {
     /// 所属する空間（階など）。壁はこの空間の配置からの相対に置く。building_elements が返した ID とハッシュか、同じ要求の前の、要素を足す変更（add_ で始まる種類）の位置で指す
@@ -20597,6 +22363,21 @@ pub struct BuildingAddWallEdit {
 }
 
 impl BuildingAddWallEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(storey: BuildingRef, start: Vec<f64>, end: Vec<f64>, height: f64) -> Self {
+        Self {
+            storey,
+            start,
+            end,
+            height,
+            layers: None,
+            offset: None,
+            element_type: None,
+            name: None,
+            global_id: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "add_wall")?;
         let storey = object.required("storey", BuildingRef::from_json)?;
@@ -20675,6 +22456,7 @@ impl ToJson for BuildingAddWallEdit {
 }
 
 /// 矩形の断面
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingSection {
     /// 幅。文書の長さの単位で、正の値
@@ -20684,6 +22466,11 @@ pub struct BuildingSection {
 }
 
 impl BuildingSection {
+    /// 必須のフィールドを指定して作る
+    pub fn new(width: f64, depth: f64) -> Self {
+        Self { width, depth }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let width = object.required("width", json::number)?;
         let depth = object.required("depth", json::number)?;
@@ -20716,6 +22503,7 @@ impl ToJson for BuildingSection {
 }
 
 /// 外形・材料の層か型で床を足し、空間に包含で結ぶ。上の面を配置の原点にし、層の厚さの合計だけ下へ押し出す Body と、IfcSlab（型が PredefinedType を持たなければ FLOOR）、IfcMaterialLayerSetUsage（AXIS3・NEGATIVE）をコアが書く。layers を省けば element_type の IfcMaterialLayerSet を使う。結果の id は足した床の ID。マイナーバージョン 98 から（element_type は 110 から）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingAddSlabEdit {
     /// 所属する空間（階など）。床はこの空間の配置からの相対に置く。building_elements が返した ID とハッシュか、同じ要求の前の、要素を足す変更（add_ で始まる種類）の位置で指す
@@ -20735,6 +22523,19 @@ pub struct BuildingAddSlabEdit {
 }
 
 impl BuildingAddSlabEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(storey: BuildingRef, outline: Vec<Vec<f64>>) -> Self {
+        Self {
+            storey,
+            outline,
+            layers: None,
+            elevation: None,
+            element_type: None,
+            name: None,
+            global_id: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "add_slab")?;
         let storey = object.required("storey", BuildingRef::from_json)?;
@@ -20809,6 +22610,7 @@ impl ToJson for BuildingAddSlabEdit {
 }
 
 /// 位置・高さ・矩形の断面で柱を足し、空間に包含で結ぶ。断面の中心を配置の原点にして上へ押し出す Body と IfcColumn をコアが書く。結果の id は足した柱の ID。マイナーバージョン 98 から（element_type は 110 から）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingAddColumnEdit {
     /// 所属する空間（階など）。柱はこの空間の配置からの相対に置く。building_elements が返した ID とハッシュか、同じ要求の前の、要素を足す変更（add_ で始まる種類）の位置で指す
@@ -20834,6 +22636,27 @@ pub struct BuildingAddColumnEdit {
 }
 
 impl BuildingAddColumnEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(
+        storey: BuildingRef,
+        position: Vec<f64>,
+        height: f64,
+        section: BuildingSection,
+    ) -> Self {
+        Self {
+            storey,
+            position,
+            base: None,
+            height,
+            section,
+            direction: None,
+            material: None,
+            element_type: None,
+            name: None,
+            global_id: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "add_column")?;
         let storey = object.required("storey", BuildingRef::from_json)?;
@@ -20916,6 +22739,7 @@ impl ToJson for BuildingAddColumnEdit {
 }
 
 /// 天端の芯の 2 点・矩形の断面で梁を足し、空間に包含で結ぶ。始点を配置の原点、芯の向きを x 軸、水平で芯の左を y 軸にし、断面を芯に沿って押し出す Body と IfcBeam をコアが書く。鉛直の芯は断る。結果の id は足した梁の ID。マイナーバージョン 98 から（element_type は 110 から）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingAddBeamEdit {
     /// 所属する空間（階など）。梁はこの空間の配置からの相対に置く。building_elements が返した ID とハッシュか、同じ要求の前の、要素を足す変更（add_ で始まる種類）の位置で指す
@@ -20937,6 +22761,25 @@ pub struct BuildingAddBeamEdit {
 }
 
 impl BuildingAddBeamEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(
+        storey: BuildingRef,
+        start: Vec<f64>,
+        end: Vec<f64>,
+        section: BuildingSection,
+    ) -> Self {
+        Self {
+            storey,
+            start,
+            end,
+            section,
+            material: None,
+            element_type: None,
+            name: None,
+            global_id: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "add_beam")?;
         let storey = object.required("storey", BuildingRef::from_json)?;
@@ -21007,6 +22850,7 @@ impl ToJson for BuildingAddBeamEdit {
 }
 
 /// 壁の芯に沿う位置・下端・矩形の大きさで開口を足し、IfcRelVoidsElement で壁に穴をあける。開口は壁の配置からの相対に置き、壁の材料の層の使い方（AXIS2）の厚さだけ押し出す Body と IfcOpeningElement をコアが書く。空間には所属させない。層の使い方を持たない要素は断る。結果の id は足した開口の ID。マイナーバージョン 98 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingAddOpeningEdit {
     /// 穴をあける壁。building_elements が返した ID とハッシュか、同じ要求の前の、要素を足す変更（add_ で始まる種類）の位置で指す
@@ -21026,6 +22870,19 @@ pub struct BuildingAddOpeningEdit {
 }
 
 impl BuildingAddOpeningEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(host: BuildingRef, distance: f64, sill: f64, width: f64, height: f64) -> Self {
+        Self {
+            host,
+            distance,
+            sill,
+            width,
+            height,
+            name: None,
+            global_id: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "add_opening")?;
         let host = object.required("host", BuildingRef::from_json)?;
@@ -21088,6 +22945,7 @@ impl ToJson for BuildingAddOpeningEdit {
 }
 
 /// 開口を扉で埋める。扉は開口の配置に置き、壁の層の中央に厚さの 4 分の 1 の板を押し出す Body と、IfcDoor（IFC4 と IFC4X3 で型が PredefinedType を持たなければ DOOR）を IfcRelFillsElement で開口に、包含で壁と同じ空間に結ぶ。もう埋まった開口は断る。結果の id は足した扉の ID。マイナーバージョン 98 から（Body と element_type は 110 から）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingAddDoorEdit {
     /// 埋める開口（IfcOpeningElement）。building_elements が返した ID とハッシュか、同じ要求の前の、要素を足す変更（add_ で始まる種類）の位置で指す
@@ -21105,6 +22963,18 @@ pub struct BuildingAddDoorEdit {
 }
 
 impl BuildingAddDoorEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(opening: BuildingRef) -> Self {
+        Self {
+            opening,
+            width: None,
+            height: None,
+            element_type: None,
+            name: None,
+            global_id: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "add_door")?;
         let opening = object.required("opening", BuildingRef::from_json)?;
@@ -21169,6 +23039,7 @@ impl ToJson for BuildingAddDoorEdit {
 }
 
 /// 開口を窓で埋める。窓は開口の配置に置き、壁の層の中央に厚さの 4 分の 1 の板を押し出す Body と、IfcWindow（IFC4 と IFC4X3 で型が PredefinedType を持たなければ WINDOW）を IfcRelFillsElement で開口に、包含で壁と同じ空間に結ぶ。もう埋まった開口は断る。結果の id は足した窓の ID。マイナーバージョン 98 から（Body と element_type は 110 から）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingAddWindowEdit {
     /// 埋める開口（IfcOpeningElement）。building_elements が返した ID とハッシュか、同じ要求の前の、要素を足す変更（add_ で始まる種類）の位置で指す
@@ -21186,6 +23057,18 @@ pub struct BuildingAddWindowEdit {
 }
 
 impl BuildingAddWindowEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(opening: BuildingRef) -> Self {
+        Self {
+            opening,
+            width: None,
+            height: None,
+            element_type: None,
+            name: None,
+            global_id: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "add_window")?;
         let opening = object.required("opening", BuildingRef::from_json)?;
@@ -21250,6 +23133,7 @@ impl ToJson for BuildingAddWindowEdit {
 }
 
 /// 通り芯の軸。2 点の折れ線の IfcGridAxis に書く。マイナーバージョン 101 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingGridAxis {
     /// 軸の名前（AxisTag）。同じ通り芯の中で重ならない
@@ -21261,6 +23145,11 @@ pub struct BuildingGridAxis {
 }
 
 impl BuildingGridAxis {
+    /// 必須のフィールドを指定して作る
+    pub fn new(tag: String, start: Vec<f64>, end: Vec<f64>) -> Self {
+        Self { tag, start, end }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let tag = object.required("tag", json::string)?;
         let start = object.required("start", |value| json::array(value, json::number))?;
@@ -21296,6 +23185,7 @@ impl ToJson for BuildingGridAxis {
 }
 
 /// U と V の軸で通り芯（IfcGrid）を足し、空間に包含で結ぶ。通り芯は空間の配置からの相対に置く。U か V が空・同じ名前の軸・始点と終点が同じ軸は断る。結果の id は足した通り芯の ID。マイナーバージョン 101 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingAddGridEdit {
     /// 所属する空間（階など）。building_elements が返した ID とハッシュか、同じ要求の前の、要素を足す変更（add_ で始まる種類）の位置で指す
@@ -21313,6 +23203,18 @@ pub struct BuildingAddGridEdit {
 }
 
 impl BuildingAddGridEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(storey: BuildingRef, u: Vec<BuildingGridAxis>, v: Vec<BuildingGridAxis>) -> Self {
+        Self {
+            storey,
+            u,
+            v,
+            elevation: None,
+            name: None,
+            global_id: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "add_grid")?;
         let storey = object.required("storey", BuildingRef::from_json)?;
@@ -21373,6 +23275,7 @@ impl ToJson for BuildingAddGridEdit {
 }
 
 /// 階の高さ（IfcBuildingStorey の Elevation）を直し、階の配置の z を高さの差だけ動かす。今の高さがなければ、配置の z を今の高さとみなす。階に属する要素は配置の相対で付いてくる。結果の id は直した階の ID。マイナーバージョン 103 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingElevationEdit {
     /// 直す階。building_elements が返した ID とハッシュか、同じ要求の前の、要素を足す変更（add_ で始まる種類）の位置で指す
@@ -21382,6 +23285,11 @@ pub struct BuildingElevationEdit {
 }
 
 impl BuildingElevationEdit {
+    /// 必須のフィールドを指定して作る
+    pub fn new(storey: BuildingRef, elevation: f64) -> Self {
+        Self { storey, elevation }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "elevation")?;
         let storey = object.required("storey", BuildingRef::from_json)?;
@@ -21417,6 +23325,7 @@ impl ToJson for BuildingElevationEdit {
 }
 
 /// 壁の芯・高さ・材料の層か型を、add_wall と同じ値で直す。配置・表現・材料の層の使い方を書き直し、同じ名前の層は元の IfcMaterial を使う。開口と建具は壁の配置からの相対のまま付いてきて、開口と建具の Body の押し出しを新しい層の範囲に合わせる。合わせられない開口があれば断る。結果の id は直した壁の ID。マイナーバージョン 103 から（element_type は 110 から）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingWallShapeEdit {
     /// 直す壁（IfcWall か IfcWallStandardCase）。材料の層の使い方（AXIS2）を持つもの。building_elements が返した ID とハッシュか、同じ要求の前の、要素を足す変更（add_ で始まる種類）の位置で指す
@@ -21436,6 +23345,19 @@ pub struct BuildingWallShapeEdit {
 }
 
 impl BuildingWallShapeEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(wall: BuildingRef, start: Vec<f64>, end: Vec<f64>, height: f64) -> Self {
+        Self {
+            wall,
+            start,
+            end,
+            height,
+            layers: None,
+            offset: None,
+            element_type: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "wall_shape")?;
         let wall = object.required("wall", BuildingRef::from_json)?;
@@ -21502,6 +23424,7 @@ impl ToJson for BuildingWallShapeEdit {
 }
 
 /// 開口の位置と大きさを、add_opening と同じ値で直す。配置と Body を書き直し、埋める扉と窓の Body と全体の高さ・幅（OverallHeight・OverallWidth）を合わせる。結果の id は直した開口の ID。マイナーバージョン 103 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingOpeningShapeEdit {
     /// 直す開口（IfcOpeningElement）。材料の層の使い方を持つ要素に穴をあけるもの。building_elements が返した ID とハッシュか、同じ要求の前の、要素を足す変更（add_ で始まる種類）の位置で指す
@@ -21517,6 +23440,17 @@ pub struct BuildingOpeningShapeEdit {
 }
 
 impl BuildingOpeningShapeEdit {
+    /// 必須のフィールドを指定して作る
+    pub fn new(opening: BuildingRef, distance: f64, sill: f64, width: f64, height: f64) -> Self {
+        Self {
+            opening,
+            distance,
+            sill,
+            width,
+            height,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "opening_shape")?;
         let opening = object.required("opening", BuildingRef::from_json)?;
@@ -21567,6 +23501,7 @@ impl ToJson for BuildingOpeningShapeEdit {
 }
 
 /// 型を足す。配置と表現は持たず、要素とは type で結ぶ。足せるのは、壁・床・柱・梁・部材・板・被覆・手すり・代理要素の型と、IFC4 からの屋根・階段・斜路・基礎・杭・扉・窓の型。PredefinedType を書かなければ NOTDEFINED を書き、扉と窓の型の OperationType・PartitioningType も NOTDEFINED にする。結果の id は足した型の ID。マイナーバージョン 106 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingAddTypeEdit {
     /// IFC の型の実体の名前（IfcWallType など）。文書のバージョンにあるもの
@@ -21582,6 +23517,17 @@ pub struct BuildingAddTypeEdit {
 }
 
 impl BuildingAddTypeEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(class: String) -> Self {
+        Self {
+            class,
+            predefined: None,
+            element_type: None,
+            name: None,
+            global_id: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "add_type")?;
         let class = object.required("class", json::string)?;
@@ -21640,6 +23586,7 @@ impl ToJson for BuildingAddTypeEdit {
 }
 
 /// 要素の数量のセット（IfcElementQuantity）の数量の値を変える。セットか数量がなければ足す。ほかの要素と共有するセットは、写しを作って、この要素だけに付け替える。型の要素では、型のセット（HasPropertySets）を変える。単位は書かず、文書の単位の割り当てに従う。結果の id は要素の ID。マイナーバージョン 106 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingQuantityEdit {
     /// 変える要素の ID。building_elements が返したもの
@@ -21661,6 +23608,27 @@ pub struct BuildingQuantityEdit {
 }
 
 impl BuildingQuantityEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(
+        id: String,
+        hash: String,
+        set: String,
+        name: String,
+        quantity: QuantityKind,
+        value: f64,
+    ) -> Self {
+        Self {
+            id,
+            hash,
+            set,
+            method: None,
+            name,
+            quantity,
+            value,
+            formula: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "quantity")?;
         let id = object.required("id", json::string)?;
@@ -21727,6 +23695,7 @@ impl ToJson for BuildingQuantityEdit {
 }
 
 /// プロジェクトの単位の割り当て（IfcUnitAssignment）に SI の単位（IfcSIUnit）を足す。長さと平面角の単位は受けず、同じ種類の単位があれば断る。結果は id を持たない。マイナーバージョン 106 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingAddUnitEdit {
     /// 単位の種類（IfcUnitEnum の AREAUNIT など）
@@ -21738,6 +23707,15 @@ pub struct BuildingAddUnitEdit {
 }
 
 impl BuildingAddUnitEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(unit: String, name: String) -> Self {
+        Self {
+            unit,
+            prefix: None,
+            name,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "add_unit")?;
         let unit = object.required("unit", json::string)?;
@@ -21778,6 +23756,7 @@ impl ToJson for BuildingAddUnitEdit {
 }
 
 /// 要素か型に材料の構成を IfcRelAssociatesMaterial で結ぶ。結んであった材料は外す。同じ名前の材料（IfcMaterial）は文書のものを使う。結果の id は要素の ID。マイナーバージョン 106 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingMaterialEdit {
     /// 材料を結ぶ要素か型。building_elements が返した ID とハッシュか、同じ要求の前の、要素を足す変更（add_ で始まる種類）の位置で指す
@@ -21787,6 +23766,11 @@ pub struct BuildingMaterialEdit {
 }
 
 impl BuildingMaterialEdit {
+    /// 必須のフィールドを指定して作る
+    pub fn new(element: BuildingRef, material: BuildingMaterialChange) -> Self {
+        Self { element, material }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "material")?;
         let element = object.required("element", BuildingRef::from_json)?;
@@ -21822,6 +23806,7 @@ impl ToJson for BuildingMaterialEdit {
 }
 
 /// 結ぶ材料の構成。kind に合うフィールドだけを書く。single は name、list は names、layers は layers と usage、constituents は constituents
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingMaterialChange {
     /// 構成の種類
@@ -21839,6 +23824,18 @@ pub struct BuildingMaterialChange {
 }
 
 impl BuildingMaterialChange {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(kind: BuildingMaterialChangeKind) -> Self {
+        Self {
+            kind,
+            name: None,
+            names: None,
+            layers: None,
+            usage: None,
+            constituents: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let kind = object.required("kind", BuildingMaterialChangeKind::from_json)?;
         let name = object.optional("name", json::string)?;
@@ -21904,6 +23901,7 @@ impl ToJson for BuildingMaterialChange {
 }
 
 /// 結ぶ材料の構成の種類。single は IfcMaterial、list は IfcMaterialList（IFC2X3 だけ。IFC4 からは非推奨なので断る）、layers は IfcMaterialLayerSet、constituents は IfcMaterialConstituentSet（IFC4 から）
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BuildingMaterialChangeKind {
     /// `single`
@@ -21955,6 +23953,7 @@ impl ToJson for BuildingMaterialChangeKind {
 }
 
 /// 材料の層
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingMaterialLayer {
     /// 材料の名前。書かなければ、材料のない層（空気層など）
@@ -21966,6 +23965,15 @@ pub struct BuildingMaterialLayer {
 }
 
 impl BuildingMaterialLayer {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(thickness: f64) -> Self {
+        Self {
+            material: None,
+            thickness,
+            name: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let material = object.optional("material", json::string)?;
         let thickness = object.required("thickness", json::number)?;
@@ -22009,6 +24017,7 @@ impl ToJson for BuildingMaterialLayer {
 }
 
 /// 材料の層の使い方
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingLayerUsage {
     /// 層を重ねる向き
@@ -22020,6 +24029,15 @@ pub struct BuildingLayerUsage {
 }
 
 impl BuildingLayerUsage {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(direction: BuildingLayerDirection, offset: f64) -> Self {
+        Self {
+            direction,
+            negative: None,
+            offset,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let direction = object.required("direction", BuildingLayerDirection::from_json)?;
         let negative = object.optional("negative", json::boolean)?;
@@ -22061,6 +24079,7 @@ impl ToJson for BuildingLayerUsage {
 }
 
 /// 層を重ねる向き（IfcLayerSetDirectionEnum）。axis1 は AXIS1、axis2 は AXIS2、axis3 は AXIS3
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BuildingLayerDirection {
     /// `axis1`
@@ -22108,6 +24127,7 @@ impl ToJson for BuildingLayerDirection {
 }
 
 /// 材料の構成要素
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingMaterialConstituent {
     /// 材料の名前
@@ -22117,6 +24137,14 @@ pub struct BuildingMaterialConstituent {
 }
 
 impl BuildingMaterialConstituent {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(material: String) -> Self {
+        Self {
+            material,
+            name: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let material = object.required("material", json::string)?;
         let name = object.optional("name", json::string)?;
@@ -22151,6 +24179,7 @@ impl ToJson for BuildingMaterialConstituent {
 }
 
 /// 要素の形（Axis と Body の表現）を置き換える。項目は items に並べ、Body に置く項目を body の位置で挙げる。集合演算と写像は、items の前にある項目を位置で指し、同じ項目を何度指してもよい（それぞれに写して書く）。表現の種類（SweptSolid・AdvancedSweptSolid・Brep・SolidModel・Tessellation・Clipping・CSG・MappedRepresentation）はコアが決め、決まらない組み合わせ・表現に直接置く半空間・16 段を超える入れ子・写して 10,000 項目を超える Body は断る。使われなくなった元の表現は除く。要素は配置を持つこと。結果の id は要素の ID。マイナーバージョン 107 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingShapeEdit {
     /// 形を置き換える要素。building_elements が返した ID とハッシュか、同じ要求の前の、要素を足す変更（add_ で始まる種類）の位置で指す
@@ -22164,6 +24193,16 @@ pub struct BuildingShapeEdit {
 }
 
 impl BuildingShapeEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(element: BuildingRef, items: Vec<BuildingShapeItem>, body: Vec<u64>) -> Self {
+        Self {
+            element,
+            axis: None,
+            items,
+            body,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "shape")?;
         let element = object.required("element", BuildingRef::from_json)?;
@@ -22220,6 +24259,7 @@ impl ToJson for BuildingShapeEdit {
 }
 
 /// 形の項目。kind に合うフィールドだけを書く。extrusion は profile・position・direction・depth、revolution は profile・position・axis・angle、swept_disk は directrix・radius・inner_radius・start・end、faces は points・faces・closed、boolean は operation・first・second、half_space は plane・agreement・box か polygon、mapped は origin・target・members。長さは文書の長さの単位
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingShapeItem {
     /// 項目の種類
@@ -22275,6 +24315,37 @@ pub struct BuildingShapeItem {
 }
 
 impl BuildingShapeItem {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(kind: BuildingShapeItemKind) -> Self {
+        Self {
+            kind,
+            profile: None,
+            position: None,
+            direction: None,
+            depth: None,
+            axis: None,
+            angle: None,
+            directrix: None,
+            radius: None,
+            inner_radius: None,
+            start: None,
+            end: None,
+            points: None,
+            faces: None,
+            closed: None,
+            operation: None,
+            first: None,
+            second: None,
+            plane: None,
+            agreement: None,
+            r#box: None,
+            polygon: None,
+            origin: None,
+            target: None,
+            members: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let kind = object.required("kind", BuildingShapeItemKind::from_json)?;
         let profile = object.optional("profile", BuildingShapeProfile::from_json)?;
@@ -22462,6 +24533,7 @@ impl ToJson for BuildingShapeItem {
 }
 
 /// 形の項目の種類。extrusion は断面の押し出し（IfcExtrudedAreaSolid）、faces は面集合、boolean は集合演算（IfcBooleanResult。差で第 2 が半空間なら IfcBooleanClippingResult）、half_space は平面の半空間（集合演算の対象にだけ置く）、mapped は写像（IfcMappedItem）。revolution は断面の回転（IfcRevolvedAreaSolid）、swept_disk は円盤の掃引（IfcSweptDiskSolid）で、マイナーバージョン 108 から
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BuildingShapeItemKind {
     /// `extrusion`
@@ -22533,6 +24605,7 @@ impl ToJson for BuildingShapeItemKind {
 }
 
 /// 断面を回す軸（IfcAxis1Placement）。断面の平面にある
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingShapeRevolutionAxis {
     /// 軸の通る点 \[x, y\]
@@ -22542,6 +24615,14 @@ pub struct BuildingShapeRevolutionAxis {
 }
 
 impl BuildingShapeRevolutionAxis {
+    /// 必須のフィールドを指定して作る
+    pub fn new(location: Vec<f64>, direction: Vec<f64>) -> Self {
+        Self {
+            location,
+            direction,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let location = object.required("location", |value| json::array(value, json::number))?;
         let direction = object.required("direction", |value| json::array(value, json::number))?;
@@ -22577,6 +24658,7 @@ impl ToJson for BuildingShapeRevolutionAxis {
 }
 
 /// 集合演算。union は和、intersection は積、difference は差
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BuildingBooleanOperation {
     /// `union`
@@ -22624,6 +24706,7 @@ impl ToJson for BuildingBooleanOperation {
 }
 
 /// 3 次元の局所の配置
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingAxis3 {
     /// 原点 \[x, y, z\]
@@ -22635,6 +24718,15 @@ pub struct BuildingAxis3 {
 }
 
 impl BuildingAxis3 {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(location: Vec<f64>) -> Self {
+        Self {
+            location,
+            axis: None,
+            reference: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let location = object.required("location", |value| json::array(value, json::number))?;
         let axis = object.optional("axis", |value| json::array(value, json::number))?;
@@ -22678,6 +24770,7 @@ impl ToJson for BuildingAxis3 {
 }
 
 /// 押し出す断面。rectangle は x と y、circle は radius、polygon は outer と holes を書く
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingShapeProfile {
     /// 断面の種類
@@ -22701,6 +24794,21 @@ pub struct BuildingShapeProfile {
 }
 
 impl BuildingShapeProfile {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(kind: BuildingShapeProfileKind) -> Self {
+        Self {
+            kind,
+            name: None,
+            x: None,
+            y: None,
+            radius: None,
+            location: None,
+            reference: None,
+            outer: None,
+            holes: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let kind = object.required("kind", BuildingShapeProfileKind::from_json)?;
         let name = object.optional("name", json::string)?;
@@ -22792,6 +24900,7 @@ impl ToJson for BuildingShapeProfile {
 }
 
 /// 断面の種類。rectangle は IfcRectangleProfileDef、circle は IfcCircleProfileDef、polygon は IfcArbitraryClosedProfileDef（内輪があれば IfcArbitraryProfileDefWithVoids）
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BuildingShapeProfileKind {
     /// `rectangle`
@@ -22839,6 +24948,7 @@ impl ToJson for BuildingShapeProfileKind {
 }
 
 /// 面集合の面。points の位置（0 から）で外輪と内輪を書く
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingShapeFace {
     /// 外輪の点の位置。3 つ以上
@@ -22848,6 +24958,14 @@ pub struct BuildingShapeFace {
 }
 
 impl BuildingShapeFace {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(boundary: Vec<u64>) -> Self {
+        Self {
+            boundary,
+            holes: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let boundary = object.required("boundary", |value| {
             json::array(value, |value| json::uint(value, 0, 9007199254740991))
@@ -22890,6 +25008,7 @@ impl ToJson for BuildingShapeFace {
 }
 
 /// 囲みの箱
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingShapeBox {
     /// 箱の隅 \[x, y, z\]
@@ -22899,6 +25018,11 @@ pub struct BuildingShapeBox {
 }
 
 impl BuildingShapeBox {
+    /// 必須のフィールドを指定して作る
+    pub fn new(corner: Vec<f64>, dimensions: Vec<f64>) -> Self {
+        Self { corner, dimensions }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let corner = object.required("corner", |value| json::array(value, json::number))?;
         let dimensions = object.required("dimensions", |value| json::array(value, json::number))?;
@@ -22931,6 +25055,7 @@ impl ToJson for BuildingShapeBox {
 }
 
 /// 半空間を制限する多角形
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingShapePolygon {
     /// 境界の配置
@@ -22940,6 +25065,11 @@ pub struct BuildingShapePolygon {
 }
 
 impl BuildingShapePolygon {
+    /// 必須のフィールドを指定して作る
+    pub fn new(position: BuildingAxis3, boundary: Vec<Vec<f64>>) -> Self {
+        Self { position, boundary }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let position = object.required("position", BuildingAxis3::from_json)?;
         let boundary = object.required("boundary", |value| {
@@ -22976,6 +25106,7 @@ impl ToJson for BuildingShapePolygon {
 }
 
 /// 写像先の変換（IfcCartesianTransformationOperator3D）。scales を書けば軸ごとの尺度（NonUniform）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingShapeMapping {
     /// 写像先の原点 \[x, y, z\]。要素の座標系
@@ -22993,6 +25124,18 @@ pub struct BuildingShapeMapping {
 }
 
 impl BuildingShapeMapping {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(origin: Vec<f64>) -> Self {
+        Self {
+            origin,
+            axis1: None,
+            axis2: None,
+            axis3: None,
+            scale: None,
+            scales: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let origin = object.required("origin", |value| json::array(value, json::number))?;
         let axis1 = object.optional("axis1", |value| json::array(value, json::number))?;
@@ -23054,6 +25197,7 @@ impl ToJson for BuildingShapeMapping {
 }
 
 /// 扉や窓を開口（IfcOpeningElement）に IfcRelFillsElement で結ぶ。1 つの開口は 1 つの要素だけで埋める。マイナーバージョン 96 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingFillEdit {
     /// 開口。building_elements が返した ID とハッシュか、同じ要求の前の、要素を足す変更（add_ で始まる種類）の位置で指す
@@ -23063,6 +25207,11 @@ pub struct BuildingFillEdit {
 }
 
 impl BuildingFillEdit {
+    /// 必須のフィールドを指定して作る
+    pub fn new(opening: BuildingRef, filler: BuildingRef) -> Self {
+        Self { opening, filler }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "fill")?;
         let opening = object.required("opening", BuildingRef::from_json)?;
@@ -23098,6 +25247,7 @@ impl ToJson for BuildingFillEdit {
 }
 
 /// 当てた変更の結果。書き戻したファイルは blobs の file で返す
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingApplyResult {
     /// 変更ごとの結果。要求の edits と同じ順
@@ -23139,6 +25289,7 @@ impl ToJson for BuildingApplyResult {
 }
 
 /// 開いた図面の文書を図面モデル（L2）に変換し、図面モデルのバイナリ（決定 0247）を blob で返す。配置は schema/drawing.toml にあり、元の文書の形式・系統・ハッシュも持つ。プラグインのモジュールが読んだ図面は、これを図面のモジュールの open に渡すと、元の形式とハッシュの読むだけの文書になる。マイナーバージョン 60 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct LiftRequest {
     /// `request_common` のフィールド
@@ -23148,6 +25299,14 @@ pub struct LiftRequest {
 }
 
 impl LiftRequest {
+    /// 必須のフィールドを指定して作る
+    pub fn new(request_common: RequestCommon, doc: String) -> Self {
+        Self {
+            request_common,
+            doc,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "lift")?;
@@ -23185,6 +25344,7 @@ impl ToJson for LiftRequest {
 }
 
 /// 図面モデルのバイナリの blob の番号
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct LiftResult {
     /// 図面モデルのバイナリの blob の番号（種類は drawing）。zm_take で取り出す
@@ -23221,6 +25381,7 @@ impl ToJson for LiftResult {
 }
 
 /// 開いた IFC の建物モデルを、zm_push で渡した IDS で照合する（決定 0217・0219）。確かめられない facet は、指摘と分けて info の指摘で返す。マイナーバージョン 44 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct IdsCheckRequest {
     /// `request_common` のフィールド
@@ -23238,6 +25399,18 @@ pub struct IdsCheckRequest {
 }
 
 impl IdsCheckRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, doc: String, ids: String) -> Self {
+        Self {
+            request_common,
+            doc,
+            ids,
+            express: None,
+            offset: None,
+            limit: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "ids_check")?;
@@ -23297,6 +25470,7 @@ impl ToJson for IdsCheckRequest {
 }
 
 /// 照合の結果。指摘は offset から limit 個まで
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct IdsCheckResult {
     /// IDS の題
@@ -23369,6 +25543,7 @@ impl ToJson for IdsCheckResult {
 }
 
 /// 仕様の結果
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct IdsSpecification {
     /// 名前
@@ -23442,6 +25617,7 @@ impl ToJson for IdsSpecification {
 }
 
 /// 指摘。diagnostic は診断と同じ形で、describe で文にできる
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct IdsFinding {
     /// 仕様の名前
@@ -23486,6 +25662,7 @@ impl ToJson for IdsFinding {
 }
 
 /// 開いた IFC を ids_check と同じに照合し、選んだ指摘だけを開いた指摘としてレビューの文書（決定 0218・0219）に足す。足した文書は blobs の file で返す。マイナーバージョン 44 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReviewAdoptIdsRequest {
     /// `request_common` のフィールド
@@ -23505,6 +25682,25 @@ pub struct ReviewAdoptIdsRequest {
 }
 
 impl ReviewAdoptIdsRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(
+        request_common: RequestCommon,
+        doc: String,
+        ids: String,
+        target: String,
+        findings: Vec<u64>,
+    ) -> Self {
+        Self {
+            request_common,
+            doc,
+            ids,
+            express: None,
+            review: None,
+            target,
+            findings,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "review_adopt_ids")?;
@@ -23568,6 +25764,7 @@ impl ToJson for ReviewAdoptIdsRequest {
 }
 
 /// IDS 照合の指摘を取り込んだ結果。足した文書は blobs の file で返す
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReviewAdoptIdsResult {
     /// 足した指摘の ID。取り込み済みで足さなかった指摘は持たない
@@ -23609,6 +25806,7 @@ impl ToJson for ReviewAdoptIdsResult {
 }
 
 /// zm_push で渡した BCF 2.1 か 3.0 の bcfzip を読み、開いた IFC を対象にしたレビューの文書（決定 0214・0220）にする。topic は指摘に、comment はコメントに、viewpoint は 3D の場所に写し、要素の参照のハッシュは建物モデルの要素のハッシュで埋める。文書は blobs の file で返す。マイナーバージョン 45 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BcfReadRequest {
     /// `request_common` のフィールド
@@ -23626,6 +25824,18 @@ pub struct BcfReadRequest {
 }
 
 impl BcfReadRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, doc: String, input: String, target: String) -> Self {
+        Self {
+            request_common,
+            doc,
+            input,
+            target,
+            statuses: None,
+            unit: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "bcf_read")?;
@@ -23684,6 +25894,7 @@ impl ToJson for BcfReadRequest {
 }
 
 /// 状態の対応
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BcfStatus {
     /// BCF の TopicStatus の文字列
@@ -23693,6 +25904,11 @@ pub struct BcfStatus {
 }
 
 impl BcfStatus {
+    /// 必須のフィールドを指定して作る
+    pub fn new(text: String, status: ReviewStatus) -> Self {
+        Self { text, status }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let text = object.required("text", json::string)?;
         let status = object.required("status", ReviewStatus::from_json)?;
@@ -23725,6 +25941,7 @@ impl ToJson for BcfStatus {
 }
 
 /// 指摘の状態（決定 0214）
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ReviewStatus {
     /// `open`
@@ -23772,6 +25989,7 @@ impl ToJson for ReviewStatus {
 }
 
 /// 読んだ bcfzip
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BcfReadResult {
     /// BCF のバージョン
@@ -23813,6 +26031,7 @@ impl ToJson for BcfReadResult {
 }
 
 /// zm_push で渡したレビューの文書を、BCF の bcfzip に書く（決定 0214・0220）。バージョンは version で選ぶ（マイナーバージョン 61 から。それまでは 3.0 だけ）。target を対象にした 3D の場所を viewpoint にし、2D の場所と図形は書かずに診断する。original を渡せば、変えていない topic を元のバイト列のまま書き、変えた topic でも写さない要素と知らない要素を保つ。bcfzip は blobs の file で返す。マイナーバージョン 45 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BcfWriteRequest {
     /// `request_common` のフィールド
@@ -23838,6 +26057,22 @@ pub struct BcfWriteRequest {
 }
 
 impl BcfWriteRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, review: String, target: String) -> Self {
+        Self {
+            request_common,
+            review,
+            target,
+            original: None,
+            statuses: None,
+            kind: None,
+            author: None,
+            date: None,
+            version: None,
+            unit: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "bcf_write")?;
@@ -23922,6 +26157,7 @@ impl ToJson for BcfWriteRequest {
 }
 
 /// 書いた bcfzip
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BcfWriteResult {
     /// 書いた指摘の数
@@ -23958,6 +26194,7 @@ impl ToJson for BcfWriteResult {
 }
 
 /// 表の項目（後方互換のために残す未使用の定義。現在は layer_item・line_type_item・dimension_style_item・text_style_item・symbol_definition_item を使う）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableItem {
     /// ID。表のレコードがハンドルを持てば layer/h10・line-type/h14、なければ読んだ順の番号（layer/2）。寸法スタイルは dimension-style/h1A か、寸法スタイルの並びの中の順（dimension-style/0）。ID が重なれば、2 つ目から /1・/2 を足す。書き戻しても変わらない（決定 0156）
@@ -24004,6 +26241,7 @@ impl ToJson for TableItem {
 }
 
 /// レイヤの表の項目（決定 0162）。マイナーバージョン 22 から、状態とスタイルを持つ
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayerItem {
     /// ID。表のレコードがハンドルを持てば layer/h10、なければ読んだ順の番号（layer/2）。ID が重なれば、2 つ目から /1・/2 を足す。書き戻しても変わらない（決定 0156）
@@ -24116,6 +26354,7 @@ impl ToJson for LayerItem {
 }
 
 /// 線種の表の項目（決定 0164）。マイナーバージョン 26 から、定義を持つ
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct LineTypeItem {
     /// ID。表のレコードがハンドルを持てば line-type/h14、なければ読んだ順の番号（line-type/2）。ID が重なれば、2 つ目から /1・/2 を足す。書き戻しても変わらない（決定 0156）
@@ -24213,6 +26452,7 @@ impl ToJson for LineTypeItem {
 }
 
 /// 寸法スタイルの表の項目（決定 0165）。マイナーバージョン 27 から、端部記号と大きさを持つ
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DimensionStyleItem {
     /// ID。寸法スタイルのレコードがハンドルを持てば dimension-style/h1A、なければ寸法スタイルの並びの中の順（dimension-style/0）。ID が重なれば、2 つ目から /1・/2 を足す。書き戻しても変わらない（決定 0156）
@@ -24303,6 +26543,7 @@ impl ToJson for DimensionStyleItem {
 }
 
 /// 線種の列の要素に添える形か文字（決定 0150・0166）。要素の始まりに、線の向きとずれで置く。マイナーバージョン 28 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct LineTypeMark {
     /// 添える列の要素の番号（pattern の添字）
@@ -24419,6 +26660,7 @@ impl ToJson for LineTypeMark {
 }
 
 /// 線種に添えるものの種類。shape は形のファイルの形、text は文字
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum LineTypeMarkKind {
     /// `shape`
@@ -24462,6 +26704,7 @@ impl ToJson for LineTypeMarkKind {
 }
 
 /// 回転の基準。relative は線の向きから、absolute は文書の x 軸から測る。upright は線の向きから測り、文字が逆さに見えるなら半回転する
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum MarkRotation {
     /// `relative`
@@ -24509,6 +26752,7 @@ impl ToJson for MarkRotation {
 }
 
 /// 文字スタイルの表の項目（決定 0158）。フォントと縦書きは、この文字スタイルを指す文字に効く。高さ・幅の倍率・傾き・裏返し・上下反転は、新しく作る文字の既定の値で、今の文字はそれぞれの値を持つ。マイナーバージョン 20 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextStyleItem {
     /// ID。表のレコードがハンドルを持てば text-style/h11、なければ文字スタイルの並びの中の順（text-style/0）。ID が重なれば、2 つ目から /1・/2 を足す。書き戻しても変わらない（決定 0156）
@@ -24629,6 +26873,7 @@ impl ToJson for TextStyleItem {
 }
 
 /// フォントの指定。取得と字形の評価は使い手が行う
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Font {
     /// 元の名前。形のファイルならファイルの名前、名前で指すフォントなら書体の名前。翻訳しない
@@ -24646,6 +26891,18 @@ pub struct Font {
 }
 
 impl Font {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(name: String, kind: FontKind) -> Self {
+        Self {
+            name,
+            kind,
+            bold: None,
+            italic: None,
+            charset: None,
+            pitch: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let name = object.required("name", json::string)?;
         let kind = object.required("kind", FontKind::from_json)?;
@@ -24705,6 +26962,7 @@ impl ToJson for Font {
 }
 
 /// フォントの種類。shape は形のファイル（SHX など）、named は名前で指すフォント（TrueType など）
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FontKind {
     /// `shape`
@@ -24748,6 +27006,7 @@ impl ToJson for FontKind {
 }
 
 /// 要素の出所。L1 のレコードの番号かバイト範囲（決定 0008）と、形式が持つキー（決定 0156）。ファイルから読んでいない要素は、レコードの番号もバイト範囲も持たない
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Source {
     /// L1 のレコードの番号
@@ -24761,6 +27020,16 @@ pub struct Source {
 }
 
 impl Source {
+    /// 既定の値で作る
+    pub fn new() -> Self {
+        Self {
+            record: None,
+            bytes: None,
+            handle: None,
+            instance: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let record = object.optional("record", |value| json::uint(value, 0, 9007199254740991))?;
         let bytes = object.optional("bytes", ByteRange::from_json)?;
@@ -24812,6 +27081,7 @@ impl ToJson for Source {
 }
 
 /// 診断。人向けの文は持たず、文は describe で組み立てる（決定 0009）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Diagnostic {
     /// 変わらない名前（budget.records.exceeded など）。catalog/codes.toml にある
@@ -24831,6 +27101,25 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(
+        code: String,
+        severity: Severity,
+        count: u64,
+        at: Vec<Place>,
+        params: BTreeMap<String, ParamValue>,
+    ) -> Self {
+        Self {
+            code,
+            severity,
+            fidelity: None,
+            count,
+            at,
+            cite: None,
+            params,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let code = object.required("code", json::string)?;
         let severity = object.required("severity", Severity::from_json)?;
@@ -24890,6 +27179,7 @@ impl ToJson for Diagnostic {
 }
 
 /// 診断の重さ（決定 0009）。info は何も失っていない、warning は結果を使える、error は失敗した
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Severity {
     /// `info`
@@ -24937,6 +27227,7 @@ impl ToJson for Severity {
 }
 
 /// 変換の結果の段のうち、`native` 以外のもの（決定 0009）
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Fidelity {
     /// `equivalent`
@@ -24993,6 +27284,7 @@ impl ToJson for Fidelity {
 }
 
 /// 診断の場所。ID と、L1 のレコード・バイト範囲（決定 0008 の出所）
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Place {
     /// ID
@@ -25004,6 +27296,15 @@ pub struct Place {
 }
 
 impl Place {
+    /// 既定の値で作る
+    pub fn new() -> Self {
+        Self {
+            id: None,
+            record: None,
+            bytes: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let id = object.optional("id", json::string)?;
         let record = object.optional("record", |value| json::uint(value, 0, 9007199254740991))?;
@@ -25045,6 +27346,7 @@ impl ToJson for Place {
 }
 
 /// バイト範囲（start から end の手前まで）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ByteRange {
     /// 先頭の位置
@@ -25054,6 +27356,11 @@ pub struct ByteRange {
 }
 
 impl ByteRange {
+    /// 必須のフィールドを指定して作る
+    pub fn new(start: u64, end: u64) -> Self {
+        Self { start, end }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let start = object.required("start", |value| json::uint(value, 0, 9007199254740991))?;
         let end = object.required("end", |value| json::uint(value, 0, 9007199254740991))?;
@@ -25086,6 +27393,7 @@ impl ToJson for ByteRange {
 }
 
 /// 仕様の節。仕様の本文は写さない
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cite {
     /// 仕様の一覧での名前
@@ -25095,6 +27403,11 @@ pub struct Cite {
 }
 
 impl Cite {
+    /// 必須のフィールドを指定して作る
+    pub fn new(spec: String, section: String) -> Self {
+        Self { spec, section }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let spec = object.required("spec", json::string)?;
         let section = object.required("section", json::string)?;
@@ -25127,6 +27440,7 @@ impl ToJson for Cite {
 }
 
 /// 診断の値。数か文字列
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum ParamValue {
     /// 数
@@ -25155,6 +27469,7 @@ impl ToJson for ParamValue {
 }
 
 /// バイナリの結果
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Blob {
     /// 番号。zm_take に渡す
@@ -25201,6 +27516,7 @@ impl ToJson for Blob {
 }
 
 /// バイナリの結果の種類。file は書き出したファイル、image は描いた画像、scene は 2D のシーン（schema/scene.toml の配置、決定 0137・0172）、scene3d は 3D のシーン（schema/scene3d.toml の配置）、arrow は表（Arrow の IPC ストリーム。ネイティブでは zm_take_arrow でも取り出せる）、drawing は図面モデルのバイナリ（schema/drawing.toml の配置、決定 0247。マイナーバージョン 60 から）、tsv は表（UTF-8 の TSV。1 行目が列のキーで、タブ・改行・バックスラッシュをエスケープする。マイナーバージョン 118 から）
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BlobKind {
     /// `file`
@@ -25272,6 +27588,7 @@ impl ToJson for BlobKind {
 }
 
 /// 表形式の結果の返し方。省略または json は応答の JSON に配列で返す。arrow は blobs に kind が arrow の blob（Arrow IPC ストリーム。ネイティブでは zm_take_arrow で C Stream Interface としても取り出せる）を返し、tsv は kind が tsv の UTF-8 の TSV を返す。マイナーバージョン 118 から
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TableFormat {
     /// `json`
@@ -25319,6 +27636,7 @@ impl ToJson for TableFormat {
 }
 
 /// tables で format に arrow または tsv を指定したときの、表ごとの blob 番号。layers・line_types・dimension_styles・text_styles・symbols の順に登録する。マイナーバージョン 118 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableBlobs {
     /// レイヤの表の blob 番号
@@ -25383,6 +27701,7 @@ impl ToJson for TableBlobs {
 }
 
 /// zm_session_new に渡す設定。渡さなければ既定の設定
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SessionOptions {
     /// メッセージのスキーマのメジャーバージョン。今は 1
@@ -25394,6 +27713,15 @@ pub struct SessionOptions {
 }
 
 impl SessionOptions {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(v: u64) -> Self {
+        Self {
+            v,
+            engine: None,
+            process_path: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let v = object.required("v", |value| json::uint(value, 1, 9007199254740991))?;
         let engine = object.optional("engine", Engine::from_json)?;
@@ -25437,6 +27765,7 @@ impl ToJson for SessionOptions {
 }
 
 /// 実行の形態（決定 0013）。`native` はプロセスの中でコアを動かす、`process` は子プロセスの CLI に送る、`wasm` は wasm のモジュールで動かす
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Engine {
     /// `native`
@@ -25484,6 +27813,7 @@ impl ToJson for Engine {
 }
 
 /// 線形（決定 0230）の上の所を、追加距離か測点の表記から求め、点・方向角・高さ・勾配を返す。線形は、要求に書く（alignment）か、open で開いた J-LandXML・IFC4.3・SIMA の文書（doc）の線形を id で指す。distances・stations・interval の所を、この順に並べて返す。求められない所は、理由を診断して除く。doc を渡せば、文書の線形と地表面の要約も返す。図面・BIM・土木地理・点群のモジュールに置く（決定 0253）。マイナーバージョン 46 から（doc と id はマイナーバージョン 47 から）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CivilRequest {
     /// `request_common` のフィールド
@@ -25509,6 +27839,22 @@ pub struct CivilRequest {
 }
 
 impl CivilRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon) -> Self {
+        Self {
+            request_common,
+            details: None,
+            alignment: None,
+            doc: None,
+            id: None,
+            distances: None,
+            stations: None,
+            interval: None,
+            pitch: None,
+            digits: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         let details = object.optional("details", json::boolean)?;
@@ -25596,6 +27942,7 @@ impl ToJson for CivilRequest {
 }
 
 /// 線形。点は地図の空間（北と東、メートル）に置き、方向角は北から時計回りのラジアンにする。半径は、右へ曲がるものを正にする（決定 0230）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CivilAlignment {
     /// 平面線形の区間。線形の初めから順に並べる
@@ -25609,6 +27956,16 @@ pub struct CivilAlignment {
 }
 
 impl CivilAlignment {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(horizontal: Vec<CivilHorizontal>) -> Self {
+        Self {
+            horizontal,
+            vertical: None,
+            start_station: None,
+            breaks: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let horizontal = object.required("horizontal", |value| {
             json::array(value, CivilHorizontal::from_json)
@@ -25664,6 +28021,7 @@ impl ToJson for CivilAlignment {
 }
 
 /// 平面線形の区間
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CivilHorizontal {
     /// 区間の種類
@@ -25687,6 +28045,27 @@ pub struct CivilHorizontal {
 }
 
 impl CivilHorizontal {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(
+        kind: CivilHorizontalKind,
+        northing: f64,
+        easting: f64,
+        direction: f64,
+        length: f64,
+    ) -> Self {
+        Self {
+            kind,
+            northing,
+            easting,
+            direction,
+            length,
+            radius: None,
+            start_radius: None,
+            end_radius: None,
+            curve: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let kind = object.required("kind", CivilHorizontalKind::from_json)?;
         let northing = object.required("northing", json::number)?;
@@ -25758,6 +28137,7 @@ impl ToJson for CivilHorizontal {
 }
 
 /// 縦断線形の区間
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CivilVertical {
     /// 区間の種類
@@ -25777,6 +28157,25 @@ pub struct CivilVertical {
 }
 
 impl CivilVertical {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(
+        kind: CivilVerticalKind,
+        start_distance: f64,
+        start_height: f64,
+        start_gradient: f64,
+        length: f64,
+    ) -> Self {
+        Self {
+            kind,
+            start_distance,
+            start_height,
+            start_gradient,
+            length,
+            end_gradient: None,
+            radius: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let kind = object.required("kind", CivilVerticalKind::from_json)?;
         let start_distance = object.required("start_distance", json::number)?;
@@ -25836,6 +28235,7 @@ impl ToJson for CivilVertical {
 }
 
 /// 平面線形の区間の種類。直線・円弧・緩和曲線
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CivilHorizontalKind {
     /// `line`
@@ -25883,6 +28283,7 @@ impl ToJson for CivilHorizontalKind {
 }
 
 /// 緩和曲線の種類。クロソイド・3 次放物線・サイン半波長逓減曲線・コサイン曲線・ブロス曲線・ヘルマート曲線・ウィーン曲線
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CivilTransitionCurve {
     /// `clothoid`
@@ -25954,6 +28355,7 @@ impl ToJson for CivilTransitionCurve {
 }
 
 /// 縦断線形の区間の種類。一定の勾配・2 次放物線・円弧
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CivilVerticalKind {
     /// `constant_gradient`
@@ -26001,6 +28403,7 @@ impl ToJson for CivilVerticalKind {
 }
 
 /// 測点の不連続
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CivilStationBreak {
     /// 追加距離（メートル）
@@ -26012,6 +28415,15 @@ pub struct CivilStationBreak {
 }
 
 impl CivilStationBreak {
+    /// 必須のフィールドを指定して作る
+    pub fn new(distance: f64, back: f64, ahead: f64) -> Self {
+        Self {
+            distance,
+            back,
+            ahead,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let distance = object.required("distance", json::number)?;
         let back = object.required("back", json::number)?;
@@ -26051,6 +28463,7 @@ impl ToJson for CivilStationBreak {
 }
 
 /// 線形の上の所
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CivilResult {
     /// details を求めた場合の保持値。マイナーバージョン 87 から
@@ -26141,6 +28554,7 @@ impl ToJson for CivilResult {
 }
 
 /// 土木モデルの保持値。スキーマ 1.87 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CivilDetails {
     /// 選んだ線形の値。線形がなければ書かない
@@ -26208,6 +28622,7 @@ impl ToJson for CivilDetails {
 }
 
 /// 道路の構成情報。マイナーバージョン 118 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CivilRoadway {
     /// 元の名前
@@ -26293,6 +28708,7 @@ impl ToJson for CivilRoadway {
 }
 
 /// 道路の設計速度区間。マイナーバージョン 118 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CivilDesignSpeed {
     /// 開始測点（メートル、元の測点の値）
@@ -26361,6 +28777,7 @@ impl ToJson for CivilDesignSpeed {
 }
 
 /// 元の高さの基準
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CivilHeightReference {
     /// 元の基準名
@@ -26415,6 +28832,7 @@ impl ToJson for CivilHeightReference {
 }
 
 /// 線形の付随する値。元の順序を保つ
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CivilAlignmentValues {
     /// 同じ名前の縦断が複数あり、名前で参照先を一意に定められない
@@ -26497,6 +28915,7 @@ impl ToJson for CivilAlignmentValues {
 }
 
 /// IP・基準点などの座標点
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CivilSurveyPoint {
     /// 元の名前。永続 ID と同一視しない
@@ -26579,6 +28998,7 @@ impl ToJson for CivilSurveyPoint {
 }
 
 /// 元の順序を持つ座標点セット
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CivilPointSet {
     /// 元の名前
@@ -26641,6 +29061,7 @@ impl ToJson for CivilPointSet {
 }
 
 /// 地盤の縦断線
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CivilGroundProfile {
     /// 元の名前
@@ -26703,6 +29124,7 @@ impl ToJson for CivilGroundProfile {
 }
 
 /// 地盤縦断の点
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CivilProfilePoint {
     /// 線形の初めからの追加距離（メートル）
@@ -26744,6 +29166,7 @@ impl ToJson for CivilProfilePoint {
 }
 
 /// 片勾配またはカントの区間
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CivilCant {
     /// 初めの追加距離（メートル）
@@ -26828,6 +29251,7 @@ impl ToJson for CivilCant {
 }
 
 /// 横断
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CivilCrossSection {
     /// 追加距離（メートル）
@@ -26896,6 +29320,7 @@ impl ToJson for CivilCrossSection {
 }
 
 /// 横断の線。点の元の値を保つ
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CivilCrossSectionLine {
     /// 名前
@@ -26978,6 +29403,7 @@ impl ToJson for CivilCrossSectionLine {
 }
 
 /// 横断の点
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CivilCrossSectionPoint {
     /// 中心線からの離れ（右を正、メートル）
@@ -27019,6 +29445,7 @@ impl ToJson for CivilCrossSectionPoint {
 }
 
 /// 線形の要約
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CivilAlignmentSummary {
     /// 線形の ID
@@ -27105,6 +29532,7 @@ impl ToJson for CivilAlignmentSummary {
 }
 
 /// 地表面（TIN）の要約
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CivilSurfaceSummary {
     /// 地表面の ID
@@ -27170,6 +29598,7 @@ impl ToJson for CivilSurfaceSummary {
 }
 
 /// 線形の上の 1 つの所
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CivilPosition {
     /// 追加距離（メートル）
@@ -27256,6 +29685,7 @@ impl ToJson for CivilPosition {
 }
 
 /// open で開いた点群（LAS・LAZ・PLY・XYZ・E57・GeoTIFF の DEM）の要約と、条件に合う点を返す。点は八分木の浅い段のノードから順に選ぶ（決定 0232）。点群のモジュールに置く（決定 0253）。マイナーバージョン 48 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PointcloudRequest {
     /// `request_common` のフィールド
@@ -27273,6 +29703,18 @@ pub struct PointcloudRequest {
 }
 
 impl PointcloudRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, doc: String) -> Self {
+        Self {
+            request_common,
+            doc,
+            region: None,
+            tolerance: None,
+            limit: None,
+            format: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "pointcloud")?;
@@ -27334,6 +29776,7 @@ impl ToJson for PointcloudRequest {
 }
 
 /// 地図の空間の箱。北・東・標高（メートル）の最小と最大
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PointcloudBox {
     /// 最小の北・東・標高
@@ -27343,6 +29786,11 @@ pub struct PointcloudBox {
 }
 
 impl PointcloudBox {
+    /// 必須のフィールドを指定して作る
+    pub fn new(min: Vec<f64>, max: Vec<f64>) -> Self {
+        Self { min, max }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let min = object.required("min", |value| json::array(value, json::number))?;
         let max = object.required("max", |value| json::array(value, json::number))?;
@@ -27375,6 +29823,7 @@ impl ToJson for PointcloudBox {
 }
 
 /// 点群の要約と、選んだ点
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PointcloudResult {
     /// 点の数
@@ -27472,6 +29921,7 @@ impl ToJson for PointcloudResult {
 }
 
 /// 選んだ点。どの列も、選んだ点の順で同じ長さにする
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PointcloudPoints {
     /// 北・東・標高（メートル）
@@ -27560,6 +30010,7 @@ impl ToJson for PointcloudPoints {
 }
 
 /// 管理 XML の項目を変更し、file blob を返す。入力は変更しない。すべての経路は元の文書で解き、失敗時は結果を返さない。図面のモジュールに置く。マイナーバージョン 84 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeliveryApplyRequest {
     /// `request_common` のフィールド
@@ -27577,6 +30028,18 @@ pub struct DeliveryApplyRequest {
 }
 
 impl DeliveryApplyRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, input: String, edits: Vec<DeliveryEdit>) -> Self {
+        Self {
+            request_common,
+            input,
+            hash: None,
+            edits,
+            profiles: None,
+            profile: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "delivery_apply")?;
@@ -27637,6 +30100,7 @@ impl ToJson for DeliveryApplyRequest {
 }
 
 /// 変更後の管理 XML の情報。file blob は 1 個。入力は変更しない
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeliveryApplyResult {
     /// 元の入力の名前
@@ -27695,6 +30159,7 @@ impl ToJson for DeliveryApplyResult {
 }
 
 /// 指定版で編集した箇所を照らした結果。マイナーバージョン 115 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeliveryEditValidation {
     /// 解決したプロファイルを継承元から並べた列
@@ -27749,6 +30214,7 @@ impl ToJson for DeliveryEditValidation {
 }
 
 /// 変更に対する版ごとの規則と出力 XML のバイト範囲
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeliveryEditCheck {
     /// edits の位置。0 から数える
@@ -27819,6 +30285,7 @@ impl ToJson for DeliveryEditCheck {
 }
 
 /// 根からたどる子。接頭辞を含む名前で区別する
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeliveryPathStep {
     /// 接頭辞を含む元の要素名
@@ -27828,6 +30295,11 @@ pub struct DeliveryPathStep {
 }
 
 impl DeliveryPathStep {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(name: String) -> Self {
+        Self { name, index: None }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let name = object.required("name", json::string)?;
         let index = object.optional("index", |value| json::uint(value, 0, 9007199254740991))?;
@@ -27862,6 +30334,7 @@ impl ToJson for DeliveryPathStep {
 }
 
 /// 親の名前空間を引き継ぐ追加要素。属性と名前空間宣言は追加しない
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeliveryNewElement {
     /// 接頭辞を含む要素名。接頭辞は親で宣言済みのものに限る
@@ -27873,6 +30346,15 @@ pub struct DeliveryNewElement {
 }
 
 impl DeliveryNewElement {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(name: String) -> Self {
+        Self {
+            name,
+            value: None,
+            children: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let name = object.required("name", json::string)?;
         let value = object.optional("value", json::string)?;
@@ -27918,6 +30400,7 @@ impl ToJson for DeliveryNewElement {
 }
 
 /// 元の文書の項目の更新か、子の記録の追加。空の path は根を指す。同じ項目の更新を重ねたり、更新と追加を混ぜたりしない
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum DeliveryEdit {
@@ -27963,6 +30446,7 @@ impl ToJson for DeliveryEdit {
 }
 
 /// 子の要素を持たない項目の文字を置き換える。注記と処理命令は保つ
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeliverySetText {
     /// 根からの経路
@@ -27972,6 +30456,11 @@ pub struct DeliverySetText {
 }
 
 impl DeliverySetText {
+    /// 必須のフィールドを指定して作る
+    pub fn new(path: Vec<DeliveryPathStep>, value: String) -> Self {
+        Self { path, value }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "set_text")?;
         let path = object.required("path", |value| {
@@ -28009,6 +30498,7 @@ impl ToJson for DeliverySetText {
 }
 
 /// 親の末尾に子の記録を足す。名前・文字コード・予算を検査する
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeliveryAppend {
     /// 親の根からの経路
@@ -28018,6 +30508,11 @@ pub struct DeliveryAppend {
 }
 
 impl DeliveryAppend {
+    /// 必須のフィールドを指定して作る
+    pub fn new(path: Vec<DeliveryPathStep>, child: DeliveryNewElement) -> Self {
+        Self { path, child }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "append")?;
         let path = object.required("path", |value| {
@@ -28055,6 +30550,7 @@ impl ToJson for DeliveryAppend {
 }
 
 /// 電子納品の成果品（決定 0241）を読み、管理ファイルの要約を返す。成果品は、zm_push で渡した入力のうち root の下にある名前の集まりか、ZIP の入力（archive）で渡す。profiles と profile を渡せば、プロファイルの delivery- で始まる照合の種類の規則と照らし、指摘を返す（#384）。ほかの種類の規則は飛ばす。図面のモジュールに置く。マイナーバージョン 53 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeliveryCheckRequest {
     /// `request_common` のフィールド
@@ -28074,6 +30570,19 @@ pub struct DeliveryCheckRequest {
 }
 
 impl DeliveryCheckRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon) -> Self {
+        Self {
+            request_common,
+            root: None,
+            archive: None,
+            profiles: None,
+            profile: None,
+            offset: None,
+            limit: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "delivery_check")?;
@@ -28143,6 +30652,7 @@ impl ToJson for DeliveryCheckRequest {
 }
 
 /// 成果品の要約と、照合の結果。照合の結果は check と同じ形
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeliveryCheckResult {
     /// 成果品のファイルの数
@@ -28227,6 +30737,7 @@ impl ToJson for DeliveryCheckResult {
 }
 
 /// 工事写真（JPEG）の Exif と XMP を読み、画素数・向き・撮影の日時・位置などを返す（#387）。画像は復号しない。図面のモジュールに置く。マイナーバージョン 55 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PhotoRequest {
     /// `request_common` のフィールド
@@ -28236,6 +30747,14 @@ pub struct PhotoRequest {
 }
 
 impl PhotoRequest {
+    /// 必須のフィールドを指定して作る
+    pub fn new(request_common: RequestCommon, input: String) -> Self {
+        Self {
+            request_common,
+            input,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "photo")?;
@@ -28273,6 +30792,7 @@ impl ToJson for PhotoRequest {
 }
 
 /// 写真の情報。ファイルが持たない値は書かない
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PhotoResult {
     /// 画素の幅（フレームのヘッダー）
@@ -28391,6 +30911,7 @@ impl ToJson for PhotoResult {
 }
 
 /// 撮った位置
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PhotoPosition {
     /// 緯度（度、北が正）
@@ -28443,6 +30964,7 @@ impl ToJson for PhotoPosition {
 }
 
 /// XMP の性質
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PhotoProperty {
     /// 名前空間の URI
@@ -28493,6 +31015,7 @@ impl ToJson for PhotoProperty {
 }
 
 /// 地質・土質調査のボーリング交換用データ（BED0500.DTD の XML）を読み、ボーリングの位置・標高と、地層・色調・観察記事・標準貫入試験・孔内水位を返す（#390）。ほかの試験と判定表は読まない。図面のモジュールに置く。マイナーバージョン 57 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BoringRequest {
     /// `request_common` のフィールド
@@ -28502,6 +31025,14 @@ pub struct BoringRequest {
 }
 
 impl BoringRequest {
+    /// 必須のフィールドを指定して作る
+    pub fn new(request_common: RequestCommon, input: String) -> Self {
+        Self {
+            request_common,
+            input,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "boring")?;
@@ -28539,6 +31070,7 @@ impl ToJson for BoringRequest {
 }
 
 /// 読んだボーリング。深さは地表からの m（GL.-m）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BoringResult {
     /// 適用規格。文書の順
@@ -28735,6 +31267,7 @@ impl ToJson for BoringResult {
 }
 
 /// 経度・緯度（度）。度・分・秒から求める
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BoringPosition {
     /// 緯度（度、北が正）
@@ -28779,6 +31312,7 @@ impl ToJson for BoringPosition {
 }
 
 /// 測地系。tokyo は日本測地系（コード 00）、jgd2000・jgd2011・jgd2024 は世界測地系（コード 01〜03）
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BoringDatum {
     /// `tokyo`
@@ -28830,6 +31364,7 @@ impl ToJson for BoringDatum {
 }
 
 /// 標高と、その基準と成果（決定 0019）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BoringHeight {
     /// 標高（m）
@@ -28880,6 +31415,7 @@ impl ToJson for BoringHeight {
 }
 
 /// 高さの基準（決定 0019）。tokyo_bay は東京湾平均海面（T.P.）、island は離島の独自の平均海面、ellipsoid は楕円体（GRS80）
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum HeightDatum {
     /// `tokyo_bay`
@@ -28927,6 +31463,7 @@ impl ToJson for HeightDatum {
 }
 
 /// 標高の成果（決定 0019）。survey_2011 は測地成果2011（2025-03-31 まで）、survey_2024 は測地成果2024（2025-04-01 から）
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum HeightRealization {
     /// `survey_2011`
@@ -28970,6 +31507,7 @@ impl ToJson for HeightRealization {
 }
 
 /// 地層の区間。上端は 1 つ前の区間の下端（最初は 0）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BoringLayer {
     /// 下端の深さ（m）
@@ -29022,6 +31560,7 @@ impl ToJson for BoringLayer {
 }
 
 /// 色調の区間
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BoringColor {
     /// 下端の深さ（m）
@@ -29065,6 +31604,7 @@ impl ToJson for BoringColor {
 }
 
 /// 観察記事
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BoringObservation {
     /// 上端の深さ（m）
@@ -29113,6 +31653,7 @@ impl ToJson for BoringObservation {
 }
 
 /// 標準貫入試験
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BoringPenetration {
     /// 開始の深さ（m）
@@ -29163,6 +31704,7 @@ impl ToJson for BoringPenetration {
 }
 
 /// 孔内水位
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BoringWaterLevel {
     /// 測定の日（YYYY-MM-DD）
@@ -29227,6 +31769,7 @@ impl ToJson for BoringWaterLevel {
 }
 
 /// 管理ファイルの要約
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeliveryManaged {
     /// 成果品の中の名前
@@ -29297,6 +31840,7 @@ impl ToJson for DeliveryManaged {
 }
 
 /// open で開いた CityGML・基盤地図情報（GML）・拡張 DM・GeoJSON・SIMA・GeoTIFF の文書（決定 0233）の地理の領域モデルの要約と、id で指した地物の中身を返す。土木・地理のモジュールに置く（決定 0253）。マイナーバージョン 52 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct GeoRequest {
     /// `request_common` のフィールド
@@ -29308,6 +31852,15 @@ pub struct GeoRequest {
 }
 
 impl GeoRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, doc: String) -> Self {
+        Self {
+            request_common,
+            doc,
+            id: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "geo")?;
@@ -29351,6 +31904,7 @@ impl ToJson for GeoRequest {
 }
 
 /// 地理の領域モデルの要約
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct GeoResult {
     /// 平面の座標系の EPSG のコード。分からなければ書かない
@@ -29420,6 +31974,7 @@ impl ToJson for GeoResult {
 }
 
 /// 地物の型と数
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct GeoKind {
     /// 型。名前空間の接頭辞をつけた元の名前
@@ -29461,6 +32016,7 @@ impl ToJson for GeoKind {
 }
 
 /// 地物の中身
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct GeoFeature {
     /// ID
@@ -29552,6 +32108,7 @@ impl ToJson for GeoFeature {
 }
 
 /// 属性
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct GeoAttribute {
     /// 名前。接頭辞をつけた元の名前
@@ -29618,6 +32175,7 @@ impl ToJson for GeoAttribute {
 }
 
 /// 属性の値の型
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum GeoValueKind {
     /// `text`
@@ -29689,6 +32247,7 @@ impl ToJson for GeoValueKind {
 }
 
 /// 形の種類
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum GeoForm {
     /// `point`
@@ -29740,6 +32299,7 @@ impl ToJson for GeoForm {
 }
 
 /// 形の要約
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct GeoGeometry {
     /// LOD。2D の地物は書かない
@@ -29800,6 +32360,7 @@ impl ToJson for GeoGeometry {
 }
 
 /// open で開いた J-LandXML・IFC4.3・SIMA の文書の線形から、平面図・縦断図・横断図の図面モデルを作り（決定 0231）、用紙を 1 枚選んで新しい DXF の文書として開く（決定 0239）。尺度・文字の高さ・測点の間隔は、プロファイルを渡せば語彙 civil-drawing と text-height から読み、渡さなければ作図の慣習の値にする。縦断図は用紙の要素に焼き込む（決定 0238）。書いたファイルは blobs で返す。作った文書は scene と check に渡せる。図面のモジュールに置く。マイナーバージョン 51 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CivilDrawingRequest {
     /// `request_common` のフィールド
@@ -29819,6 +32380,19 @@ pub struct CivilDrawingRequest {
 }
 
 impl CivilDrawingRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, doc: String, to: String) -> Self {
+        Self {
+            request_common,
+            doc,
+            id: None,
+            sheet: None,
+            to,
+            profiles: None,
+            profile: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "civil_drawing")?;
@@ -29884,6 +32458,7 @@ impl ToJson for CivilDrawingRequest {
 }
 
 /// 作った文書。書いたファイルは blobs の file で返す
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CivilDrawingResult {
     /// 作った文書の名前
@@ -29975,6 +32550,7 @@ impl ToJson for CivilDrawingResult {
 }
 
 /// 土木の図の作図の値
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CivilDrawingOptions {
     /// 平面図の尺度の分母
@@ -30043,6 +32619,7 @@ impl ToJson for CivilDrawingOptions {
 }
 
 /// 開いた点群と、土木の文書の TIN の標高の差を求め、プロファイルの surface-elevation の規則の区分ごとに集計して、規格値と比べる（決定 0234）。点群のモジュールに置く（決定 0253）。マイナーバージョン 50 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeviationRequest {
     /// `request_common` のフィールド
@@ -30068,6 +32645,29 @@ pub struct DeviationRequest {
 }
 
 impl DeviationRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(
+        request_common: RequestCommon,
+        doc: String,
+        surface: DeviationSurface,
+        profiles: Vec<String>,
+        profile: ProfileRef,
+        work: String,
+    ) -> Self {
+        Self {
+            request_common,
+            doc,
+            surface,
+            profiles,
+            profile,
+            work,
+            offset: None,
+            limit: None,
+            scene3d: None,
+            format: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "deviation")?;
@@ -30145,6 +32745,7 @@ impl ToJson for DeviationRequest {
 }
 
 /// 設計面の TIN を持つ文書と、TIN の ID
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeviationSurface {
     /// open で開いた土木の文書の名前
@@ -30154,6 +32755,11 @@ pub struct DeviationSurface {
 }
 
 impl DeviationSurface {
+    /// 必須のフィールドを指定して作る
+    pub fn new(doc: String, id: String) -> Self {
+        Self { doc, id }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let doc = object.required("doc", json::string)?;
         let id = object.required("id", json::string)?;
@@ -30186,6 +32792,7 @@ impl ToJson for DeviationSurface {
 }
 
 /// 標高の差の、規則の区分ごとの集計と指摘。合格・適合とは言わない
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeviationResult {
     /// 使ったプロファイルの鎖。extends の基から順
@@ -30319,6 +32926,7 @@ impl ToJson for DeviationResult {
 }
 
 /// 差の色分けの 3D のシーンの点の選び方。意味は点群の scene3d の box・tolerance・limit と同じ
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DeviationScene3d {
     /// 点群の元の座標系の東・北・高さのメートルの箱
@@ -30330,6 +32938,15 @@ pub struct DeviationScene3d {
 }
 
 impl DeviationScene3d {
+    /// 既定の値で作る
+    pub fn new() -> Self {
+        Self {
+            r#box: None,
+            tolerance: None,
+            limit: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let r#box = object.optional("box", Scene3dBox::from_json)?;
         let tolerance = object.optional("tolerance", json::number)?;
@@ -30375,6 +32992,7 @@ impl ToJson for DeviationScene3d {
 }
 
 /// 差の色の段。差は mm で、規則の each（個々の計測値の規格値）から決める。下限より小さい差は below、上限より大きい差は above で、規格値ちょうどは内側に入れる。内側は 0 から規格値の半分までと、半分から規格値までに分け、境の値は 0 に近い段に入れる。0 は high_inner。規格値のない側は inner の 1 段だけにする
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeviationBand {
     /// 規則の id。評価しなかった点の段は持たない
@@ -30445,6 +33063,7 @@ impl ToJson for DeviationBand {
 }
 
 /// 差の色の段。not_evaluated は TIN の外・どの規則の勾配にも入らない・区分の境の近くで除いた点
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DeviationBandKind {
     /// `below`
@@ -30516,6 +33135,7 @@ impl ToJson for DeviationBandKind {
 }
 
 /// 規則の区分ごとの集計。差はメートル
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeviationRule {
     /// 規則の id
@@ -30619,6 +33239,7 @@ impl ToJson for DeviationRule {
 }
 
 /// 評価した点
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeviationPoint {
     /// 点群の中の番号
@@ -30675,6 +33296,7 @@ impl ToJson for DeviationPoint {
 }
 
 /// 同一セッションで開いた 2 つの図面（before・after）を L2 図面モデルで比較し、要素の追加・削除・幾何変更・文字変更・スタイル変更・無変更を決定順に返す。安定キーによる一致（id）と許容差付きの推測照合（inferred）を明示して区別し、比較不能な単位違い・軸違い・未対応要素・曖昧な候補・許容差超過は診断で報告する。マイナーバージョン 120 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DrawingDiffRequest {
     /// `request_common` のフィールド
@@ -30710,6 +33332,27 @@ pub struct DrawingDiffRequest {
 }
 
 impl DrawingDiffRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, before: String, after: String) -> Self {
+        Self {
+            request_common,
+            before,
+            after,
+            before_hash: None,
+            after_hash: None,
+            before_place: None,
+            after_place: None,
+            matching: None,
+            geometry_tolerance: None,
+            angle_tolerance: None,
+            match_tolerance: None,
+            changes: None,
+            include_unchanged: None,
+            cursor: None,
+            limit: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "drawing_diff")?;
@@ -30824,6 +33467,7 @@ impl ToJson for DrawingDiffRequest {
 }
 
 /// 図面の 2 版の要素の対応付けの方針。auto は安定キーによる一致を優先し残りを幾何照合で対応付ける。id_only は安定キーによる一致だけを行い、geometric_only はキーを使わず幾何照合だけで対応付ける
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DiffMatching {
     /// `auto`
@@ -30871,6 +33515,7 @@ impl ToJson for DiffMatching {
 }
 
 /// 図面差分の変更種別。style_changed はレイヤ・色・線種・線幅・透過性・文字スタイル・ハッチングの塗りなどの変更を含む
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DiffChange {
     /// `added`
@@ -30937,6 +33582,7 @@ impl ToJson for DiffChange {
 }
 
 /// 図面差分項目の区分
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DiffStatus {
     /// `added`
@@ -30988,6 +33634,7 @@ impl ToJson for DiffStatus {
 }
 
 /// 2 要素の対応付けの根拠。id はハンドルや SXF インスタンス番号などの一意な安定キーによる確定一致、inferred は許容差付きの幾何・文字・レイヤ照合による推測一致を表す
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DiffMatchKind {
     /// `id`
@@ -31031,6 +33678,7 @@ impl ToJson for DiffMatchKind {
 }
 
 /// 比較した空間または用紙の組
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DiffPlace {
     /// 比較元の空間・用紙・記号定義の公開 ID。比較先だけに存在する場合は持たない
@@ -31085,6 +33733,7 @@ impl ToJson for DiffPlace {
 }
 
 /// 図面差分全体の集計。changes の絞り込みやページ送りによらず全件の件数を返す
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DiffSummary {
     /// 比較元の対象要素の総数
@@ -31199,6 +33848,7 @@ impl ToJson for DiffSummary {
 }
 
 /// 図面差分の片側の要素の識別・ハッシュ・出所・範囲
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DiffElement {
     /// 要素の公開 ID（entities と同じ規則）
@@ -31277,6 +33927,7 @@ impl ToJson for DiffElement {
 }
 
 /// 図面差分の 1 項目。追加は after だけ、削除は before だけ、変更・無変更は before・after・match_kind の両方を持つ
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DiffItem {
     /// 差分の区分
@@ -31354,6 +34005,7 @@ impl ToJson for DiffItem {
 }
 
 /// 図面の 2 版の要素差分の結果
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct DrawingDiffResult {
     /// 比較元の文書のハッシュ
@@ -31454,6 +34106,7 @@ impl ToJson for DrawingDiffResult {
 }
 
 /// describe に使うカタログのファイル。catalog/\<言語\>.toml から生成し、zm_push で渡す（決定 0009）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Catalog {
     /// カタログの形のメジャーバージョン。今は 1
@@ -31516,6 +34169,7 @@ impl ToJson for Catalog {
 }
 
 /// 文に差し込む数の書き方。OS のロケールは使わない（決定 0009）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct NumberFormat {
     /// 整数部を 3 桁ごとに区切る文字。空なら区切らない
@@ -31560,6 +34214,7 @@ impl ToJson for NumberFormat {
 }
 
 /// 開いた DXF・DWG・JWW・SXF・IFC の L1 ファイルモデルのレコード一覧をページで返す（決定 0008・0012）。未知レコードも含めて元の順で返し、出所のセクション・種類・キーで絞り込める。マイナーバージョン 126 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1RecordsRequest {
     /// `request_common` のフィールド
@@ -31581,6 +34236,20 @@ pub struct L1RecordsRequest {
 }
 
 impl L1RecordsRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, doc: String) -> Self {
+        Self {
+            request_common,
+            doc,
+            offset: None,
+            limit: None,
+            section: None,
+            kinds: None,
+            handle: None,
+            instance: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "l1_records")?;
@@ -31654,6 +34323,7 @@ impl ToJson for L1RecordsRequest {
 }
 
 /// L1 ファイルモデルのレコード一覧。offset から limit 個まで
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1RecordsResult {
     /// 文書の名前
@@ -31728,6 +34398,7 @@ impl ToJson for L1RecordsResult {
 }
 
 /// L1 ファイルモデルの 1 つのレコードの要約
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1RecordSummary {
     /// L1 のレコード番号（0 から数える）
@@ -31808,6 +34479,7 @@ impl ToJson for L1RecordSummary {
 }
 
 /// L1 レコードの形式固有キー
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct L1RecordKey {
     /// AutoCAD のハンドル。接頭辞なしの大文字の 16 進
@@ -31880,6 +34552,7 @@ impl ToJson for L1RecordKey {
 }
 
 /// 開いた DXF・DWG・JWW・SXF・IFC の指定した L1 レコードの生フィールド一覧と原本バイト列（文字コード変換なし）を返す（決定 0008・0012）。マイナーバージョン 126 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1RecordRequest {
     /// `request_common` のフィールド
@@ -31891,6 +34564,15 @@ pub struct L1RecordRequest {
 }
 
 impl L1RecordRequest {
+    /// 必須のフィールドを指定して作る
+    pub fn new(request_common: RequestCommon, doc: String, record: u64) -> Self {
+        Self {
+            request_common,
+            doc,
+            record,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "l1_record")?;
@@ -31932,6 +34614,7 @@ impl ToJson for L1RecordRequest {
 }
 
 /// L1 レコードの生フィールドと原本バイト列
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1RecordResult {
     /// 文書の名前
@@ -32000,6 +34683,7 @@ impl ToJson for L1RecordResult {
 }
 
 /// 形式ごとの L1 レコードの生フィールド表現
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum L1RecordData {
@@ -32055,6 +34739,7 @@ impl ToJson for L1RecordData {
 }
 
 /// DXF レコードのグループコードと生値の一覧
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1DxfRecord {
     /// バイナリ DXF か
@@ -32099,6 +34784,7 @@ impl ToJson for L1DxfRecord {
 }
 
 /// DXF・DWG のグループコードと生の値
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1DxfTag {
     /// グループコード
@@ -32159,6 +34845,7 @@ impl ToJson for L1DxfTag {
 }
 
 /// DWG オブジェクトレコードの生データと復号フィールド
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1DwgRecord {
     /// DWG のバージョン文字列（AC1015・AC1018・AC1021・AC1024・AC1027・AC1032 など）
@@ -32242,6 +34929,7 @@ impl ToJson for L1DwgRecord {
 }
 
 /// JWW レコードの構造化フィールドと本体バイト列
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1JwwRecord {
     /// JWW のバージョン番号
@@ -32345,6 +35033,7 @@ impl ToJson for L1JwwRecord {
 }
 
 /// JWW レコードの種類
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum L1JwwRecordKind {
     /// `header`
@@ -32416,6 +35105,7 @@ impl ToJson for L1JwwRecordKind {
 }
 
 /// JWW の MFC CArchive オブジェクトタグの形式
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum L1JwwTagKind {
     /// `new`
@@ -32463,6 +35153,7 @@ impl ToJson for L1JwwTagKind {
 }
 
 /// 名前つきの生フィールド
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1NamedField {
     /// フィールドの名前
@@ -32504,6 +35195,7 @@ impl ToJson for L1NamedField {
 }
 
 /// 構造化生フィールドの値
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum L1FieldValue {
@@ -32559,6 +35251,7 @@ impl ToJson for L1FieldValue {
 }
 
 /// 整数フィールド
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1FieldInt {
     /// 整数の値
@@ -32600,6 +35293,7 @@ impl ToJson for L1FieldInt {
 }
 
 /// 実数フィールド
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1FieldFloat {
     /// 有限の実数の値
@@ -32639,6 +35333,7 @@ impl ToJson for L1FieldFloat {
 }
 
 /// UTF-8 文字列フィールド
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1FieldText {
     /// 文字列の値
@@ -32678,6 +35373,7 @@ impl ToJson for L1FieldText {
 }
 
 /// 生バイト列フィールド
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1FieldBytes {
     /// 1 バイトを小文字の 16 進 2 桁にした文字列
@@ -32717,6 +35413,7 @@ impl ToJson for L1FieldBytes {
 }
 
 /// ISO 10303-21（SXF の SFC・P21 および IFC）のレコードの生構造とパラメーター一覧
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1StepRecord {
     /// STEP の方言
@@ -32786,6 +35483,7 @@ impl ToJson for L1StepRecord {
 }
 
 /// ISO 10303-21 ベース形式の区分
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum L1StepMode {
     /// `ifc`
@@ -32833,6 +35531,7 @@ impl ToJson for L1StepMode {
 }
 
 /// STEP レコードの形
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum L1StepForm {
     /// `keyword`
@@ -32880,6 +35579,7 @@ impl ToJson for L1StepForm {
 }
 
 /// STEP・SFC 文字列の囲み方
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum L1StepQuote {
     /// `plain`
@@ -32923,6 +35623,7 @@ impl ToJson for L1StepQuote {
 }
 
 /// STEP レコードの 1 つの部分（実体名・語名と引数の一覧）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1StepPart {
     /// 実体名・フィーチャ名・語名
@@ -32932,6 +35633,11 @@ pub struct L1StepPart {
 }
 
 impl L1StepPart {
+    /// 必須のフィールドを指定して作る
+    pub fn new(name: String, args: Vec<L1StepValue>) -> Self {
+        Self { name, args }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let name = object.required("name", json::string)?;
         let args = object.required("args", |value| json::array(value, L1StepValue::from_json))?;
@@ -32964,6 +35670,7 @@ impl ToJson for L1StepPart {
 }
 
 /// STEP・SFC の生のパラメーター値（文字コード変換・エスケープ展開を行わない）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum L1StepValue {
@@ -33051,10 +35758,16 @@ impl ToJson for L1StepValue {
 }
 
 /// 省略値（$）
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct L1StepNull {}
 
 impl L1StepNull {
+    /// 既定の値で作る
+    pub fn new() -> Self {
+        Self {}
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "null")?;
         Ok(Self {})
@@ -33084,10 +35797,16 @@ impl ToJson for L1StepNull {
 }
 
 /// 導出値（*）
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct L1StepDerived {}
 
 impl L1StepDerived {
+    /// 既定の値で作る
+    pub fn new() -> Self {
+        Self {}
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "derived")?;
         Ok(Self {})
@@ -33117,6 +35836,7 @@ impl ToJson for L1StepDerived {
 }
 
 /// インスタンス参照（#n）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1StepRef {
     /// 参照先のインスタンス番号（10 進文字列）
@@ -33124,6 +35844,11 @@ pub struct L1StepRef {
 }
 
 impl L1StepRef {
+    /// 必須のフィールドを指定して作る
+    pub fn new(instance: String) -> Self {
+        Self { instance }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "ref")?;
         let instance = object.required("instance", json::string)?;
@@ -33156,6 +35881,7 @@ impl ToJson for L1StepRef {
 }
 
 /// 列挙値（.E.）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1StepEnum {
     /// ドットの内側の名前
@@ -33163,6 +35889,11 @@ pub struct L1StepEnum {
 }
 
 impl L1StepEnum {
+    /// 必須のフィールドを指定して作る
+    pub fn new(value: String) -> Self {
+        Self { value }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "enum")?;
         let value = object.required("value", json::string)?;
@@ -33195,6 +35926,7 @@ impl ToJson for L1StepEnum {
 }
 
 /// 文字列リテラル。出力では raw_hex と quote を必ず返し、妥当な UTF-8 なら raw_text も添える。入力では raw_hex か raw_text のどちらか一方を指定する
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct L1StepText {
     /// 囲みの内側の生バイト列（小文字 16 進、エスケープ展開なし）
@@ -33206,6 +35938,15 @@ pub struct L1StepText {
 }
 
 impl L1StepText {
+    /// 既定の値で作る
+    pub fn new() -> Self {
+        Self {
+            raw_hex: None,
+            raw_text: None,
+            quote: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "text")?;
         let raw_hex = object.optional("raw_hex", json::string)?;
@@ -33254,6 +35995,7 @@ impl ToJson for L1StepText {
 }
 
 /// 数値トークン（元の表記のまま）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1StepNumber {
     /// 数値の元の表記
@@ -33261,6 +36003,11 @@ pub struct L1StepNumber {
 }
 
 impl L1StepNumber {
+    /// 必須のフィールドを指定して作る
+    pub fn new(raw: String) -> Self {
+        Self { raw }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "number")?;
         let raw = object.required("raw", json::string)?;
@@ -33293,6 +36040,7 @@ impl ToJson for L1StepNumber {
 }
 
 /// バイナリリテラル（"..." の内側）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1StepBinary {
     /// 引用符の内側の 16 進表記
@@ -33300,6 +36048,11 @@ pub struct L1StepBinary {
 }
 
 impl L1StepBinary {
+    /// 必須のフィールドを指定して作る
+    pub fn new(raw: String) -> Self {
+        Self { raw }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "binary")?;
         let raw = object.required("raw", json::string)?;
@@ -33332,6 +36085,7 @@ impl ToJson for L1StepBinary {
 }
 
 /// 型つきパラメーター（TYPE_NAME(...)）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1StepTyped {
     /// 型の名前
@@ -33341,6 +36095,11 @@ pub struct L1StepTyped {
 }
 
 impl L1StepTyped {
+    /// 必須のフィールドを指定して作る
+    pub fn new(name: String, args: Vec<L1StepValue>) -> Self {
+        Self { name, args }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "typed")?;
         let name = object.required("name", json::string)?;
@@ -33376,6 +36135,7 @@ impl ToJson for L1StepTyped {
 }
 
 /// リストパラメーター（(...)）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1StepList {
     /// 要素の一覧
@@ -33383,6 +36143,11 @@ pub struct L1StepList {
 }
 
 impl L1StepList {
+    /// 必須のフィールドを指定して作る
+    pub fn new(items: Vec<L1StepValue>) -> Self {
+        Self { items }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "list")?;
         let items = object.required("items", |value| json::array(value, L1StepValue::from_json))?;
@@ -33415,6 +36180,7 @@ impl ToJson for L1StepList {
 }
 
 /// SFC フィーチャコメント内の囲まない値。出力では raw_hex を必ず返し、妥当な UTF-8 なら raw_text も添える。入力では raw_hex か raw_text のどちらか一方を指定する
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct L1StepToken {
     /// 生バイト列（小文字 16 進）
@@ -33424,6 +36190,14 @@ pub struct L1StepToken {
 }
 
 impl L1StepToken {
+    /// 既定の値で作る
+    pub fn new() -> Self {
+        Self {
+            raw_hex: None,
+            raw_text: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "token")?;
         let raw_hex = object.optional("raw_hex", json::string)?;
@@ -33463,6 +36237,7 @@ impl ToJson for L1StepToken {
 }
 
 /// 開いた DXF・DWG・JWW・SXF・IFC の L1 ファイルモデルに、文書ハッシュとレコードハッシュを前提条件とした低水準変更をトランザクションで原子的に適用する（決定 0008・0012）。未変更レコードは元のバイト列を保ち、失敗・予算超過・中断では文書を一切変えない。成功後は L2 キャッシュと常駐文書エンジンを安全に破棄・再同期し、書き戻したファイルを blobs の file で返す。マイナーバージョン 126 から
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1ApplyRequest {
     /// `request_common` のフィールド
@@ -33476,6 +36251,21 @@ pub struct L1ApplyRequest {
 }
 
 impl L1ApplyRequest {
+    /// 必須のフィールドを指定して作る
+    pub fn new(
+        request_common: RequestCommon,
+        doc: String,
+        hash: String,
+        edits: Vec<L1Edit>,
+    ) -> Self {
+        Self {
+            request_common,
+            doc,
+            hash,
+            edits,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let request_common = RequestCommon::read_fields(object)?;
         object.constant("op", "l1_apply")?;
@@ -33521,6 +36311,7 @@ impl ToJson for L1ApplyRequest {
 }
 
 /// L1 トランザクションの 1 件の変更（置換・削除・挿入）
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum L1Edit {
@@ -33571,6 +36362,7 @@ impl ToJson for L1Edit {
 }
 
 /// 既存の L1 レコードを置換する。元のレコード番号とレコードハッシュが一致しないときは失敗する。raw_bytes_hex・body_hex・dxf_tags・step のうち形式に対応する 1 つだけを指定する
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1ReplaceEdit {
     /// 置換する元の L1 レコード番号（0 から数える）
@@ -33588,6 +36380,18 @@ pub struct L1ReplaceEdit {
 }
 
 impl L1ReplaceEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(record: u64, hash: String) -> Self {
+        Self {
+            record,
+            hash,
+            raw_bytes_hex: None,
+            body_hex: None,
+            dxf_tags: None,
+            step: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "replace")?;
         let record = object.required("record", |value| json::uint(value, 0, 9007199254740991))?;
@@ -33652,6 +36456,7 @@ impl ToJson for L1ReplaceEdit {
 }
 
 /// 既存の L1 レコードを削除する。構造を区切るレコードは削除できない
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1RemoveEdit {
     /// 削除する元の L1 レコード番号（0 から数える）
@@ -33661,6 +36466,11 @@ pub struct L1RemoveEdit {
 }
 
 impl L1RemoveEdit {
+    /// 必須のフィールドを指定して作る
+    pub fn new(record: u64, hash: String) -> Self {
+        Self { record, hash }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "remove")?;
         let record = object.required("record", |value| json::uint(value, 0, 9007199254740991))?;
@@ -33696,6 +36506,7 @@ impl ToJson for L1RemoveEdit {
 }
 
 /// 新しい L1 レコードを挿入する。raw_bytes_hex・body_hex・dxf_tags・step のうち形式に対応する 1 つだけを指定する
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct L1InsertEdit {
     /// 挿入位置（この元のレコード番号の手前に挿入する）。DXF では必須、DWG・JWW・SXF・IFC では省略すると末尾（DATA の ENDSEC の手前など）に足す
@@ -33719,6 +36530,21 @@ pub struct L1InsertEdit {
 }
 
 impl L1InsertEdit {
+    /// 既定の値で作る
+    pub fn new() -> Self {
+        Self {
+            before: None,
+            raw_bytes_hex: None,
+            body_hex: None,
+            dxf_tags: None,
+            step: None,
+            handle: None,
+            class_name: None,
+            class_schema: None,
+            block_record: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         object.constant("kind", "insert")?;
         let before = object.optional("before", |value| json::uint(value, 0, 9007199254740991))?;
@@ -33807,6 +36633,7 @@ impl ToJson for L1InsertEdit {
 }
 
 /// DXF・DWG のタグの入力。value_hex か value_text のどちらか一方を指定する
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1DxfTagInput {
     /// グループコード
@@ -33818,6 +36645,15 @@ pub struct L1DxfTagInput {
 }
 
 impl L1DxfTagInput {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(code: i64) -> Self {
+        Self {
+            code,
+            value_hex: None,
+            value_text: None,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let code = object.required("code", |value| json::int(value, -32768, 32767))?;
         let value_hex = object.optional("value_hex", json::string)?;
@@ -33861,6 +36697,7 @@ impl ToJson for L1DxfTagInput {
 }
 
 /// SXF・IFC の STEP レコードの構造化入力
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1StepEdit {
     /// インスタンス番号（#n の n、10 進文字列）。DATA 内の実体や SFC フィーチャでは指定し、HEADER 文では省略する
@@ -33874,6 +36711,16 @@ pub struct L1StepEdit {
 }
 
 impl L1StepEdit {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(parts: Vec<L1StepPart>) -> Self {
+        Self {
+            instance: None,
+            sfc_marker: None,
+            form: None,
+            parts,
+        }
+    }
+
     fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
         let instance = object.optional("instance", json::string)?;
         let sfc_marker = object.optional("sfc_marker", json::string)?;
@@ -33923,6 +36770,7 @@ impl ToJson for L1StepEdit {
 }
 
 /// L1 トランザクション編集の結果。書き戻したファイルは blobs の file で返す
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct L1ApplyResult {
     /// 文書の名前

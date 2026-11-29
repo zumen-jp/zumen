@@ -697,7 +697,12 @@ mod tests {
                 )
                 .unwrap();
             assert_eq!(affected, [RowId(1)]);
-            costs.push(Kind::ALL.map(|kind| budget.used(kind)));
+            costs.push(
+                Kind::ALL
+                    .iter()
+                    .map(|&kind| budget.used(kind))
+                    .collect::<Vec<_>>(),
+            );
         }
         assert_eq!(costs[0], costs[1]);
     }

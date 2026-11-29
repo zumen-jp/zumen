@@ -47,12 +47,13 @@ pub fn fixture(cx: &mut Cx<'_>) -> Result<(binary::Source, Drawing2D), Stop> {
         order: vec![SheetItem::Element(0)],
         source: Ref::default().with_key(Key::Handle(0xAA)),
     };
-    let mut drawing = Drawing2D {
-        sheets: vec![
+    let mut drawing = {
+        let mut drawing_out = Drawing2D::new();
+        drawing_out.sheets = vec![
             sheet(7, "large", 31, 1e16, 1e16 + 4.0),
             sheet(9, "local", 32, 0.0, 10.0),
-        ],
-        ..Drawing2D::default()
+        ];
+        drawing_out
     };
     let mut drafts = Vec::new();
     for calibration in [

@@ -315,6 +315,7 @@ fn literal(out: &mut Writer, building: &Building, value: &Literal) {
             None => out.null(),
         },
         Literal::List(values) => out.array(values, |out, v| literal(out, building, v)),
+        _ => out.null(),
     }
 }
 
@@ -372,6 +373,7 @@ fn model_json(name: &str, building: &Building) -> Vec<u8> {
             Some(ParentKind::Aggregates) => out.string("aggregates"),
             Some(ParentKind::Nests) => out.string("nests"),
             Some(ParentKind::Contained) => out.string("contained"),
+            Some(_) => out.null(),
             None => out.null(),
         }
         out.key("type");

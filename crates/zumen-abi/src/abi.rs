@@ -11,6 +11,7 @@ pub const SCHEMA_MAJOR: u64 = 1;
 pub const SCHEMA_MINOR: u64 = 127;
 
 /// 状態コード。理由は応答の診断で返す
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     /// 成功した
@@ -87,6 +88,7 @@ pub const WASM_FUNCTIONS: &[&str] = &[
 ];
 
 /// wasm のモジュール（決定 0013・0221）
+#[non_exhaustive]
 pub struct Module {
     /// 名前。zumen-abi の feature の名前
     pub name: &'static str,
@@ -342,6 +344,7 @@ pub fn has_format(format: &str) -> bool {
 }
 
 /// 形式の判定。`rules` のどれかに合えば、`format` とする
+#[non_exhaustive]
 pub struct Detection {
     /// 形式
     pub format: &'static str,

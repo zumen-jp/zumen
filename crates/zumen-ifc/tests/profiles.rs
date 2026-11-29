@@ -270,7 +270,7 @@ fn budgets_all_kinds_before_allocations_and_restores_the_incoming_depth() {
             let shape = product(&file, 100);
             let node = leaf(&shape, id);
             let (_, _, full) = with(Limits::default(), |cx| file.extrusion(node, cx));
-            for kind in Kind::ALL {
+            for &kind in Kind::ALL {
                 let limit = if kind == Kind::Depth {
                     (0..16)
                         .find(|&n| {
@@ -706,7 +706,10 @@ fn dimension_stop_trace(file: &IfcFile, id: u64) -> String {
                         }
                         trace += &format!(
                             "{kind:?}/{checkpoint}/{limit}/{exceeded:?}\t{diag:?}\t{:?}\n",
-                            Kind::ALL.map(|k| budget.used(k))
+                            Kind::ALL
+                                .iter()
+                                .map(|&k| budget.used(k))
+                                .collect::<Vec<_>>()
                         );
                     }
                     limit = exceeded.requested;
@@ -867,7 +870,7 @@ fn controlled_mutations_finish_with_repeatable_diagnostics_and_usage() {
         assert!(a.is_err());
         assert_eq!(format!("{a:?}"), format!("{b:?}"));
         assert_eq!(format!("{da:?}"), format!("{db:?}"));
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             assert_eq!(ba.used(kind), bb.used(kind));
         }
         assert_eq!(ba.used(Kind::Depth), 0);
@@ -988,7 +991,7 @@ fn write_item(out: &mut Writer, file: &IfcFile, shape: &ProductShape<'_>, id: u6
     out.end_array();
     out.key("budgets");
     out.begin_array();
-    for kind in Kind::ALL {
+    for &kind in Kind::ALL {
         out.uint(b.used(kind));
     }
     out.end_array();
@@ -1011,7 +1014,10 @@ fn contract_line(src: &str, label: &str, id: u64, limits: Limits, signal: u8) ->
             Ok(_) => "ok".to_owned(),
             Err(e) => format!("{e:?}"),
         },
-        Kind::ALL.map(|kind| b.used(kind))
+        Kind::ALL
+            .iter()
+            .map(|&kind| b.used(kind))
+            .collect::<Vec<_>>()
     )
 }
 fn contract_export() -> String {
@@ -1022,7 +1028,7 @@ fn contract_export() -> String {
         let shape = product(&file, 100);
         for id in [30, 31, 32] {
             let (_, _, b) = with(Limits::default(), |cx| file.extrusion(leaf(&shape, id), cx));
-            for kind in Kind::ALL {
+            for &kind in Kind::ALL {
                 let n = if kind == Kind::Depth { 3 } else { b.used(kind) };
                 for limit in [n.saturating_sub(1), n] {
                     out += &contract_line(

@@ -1391,6 +1391,7 @@ fn kind_of<P>(shape: &Shape<P>) -> &'static str {
         Shape::Symbol(_) => "symbol",
         Shape::Hatch(_) => "hatch",
         Shape::Point(_) => "point",
+        _ => "unknown",
     }
 }
 
@@ -1457,7 +1458,7 @@ fn reseat<P: Copy>(
             center: point(*center),
             radius: length(*radius),
         },
-        Shape::Curve(edge) => Shape::Curve(reseat_edge(edge, point, length)),
+        Shape::Curve(edge) => Shape::Curve(reseat_edge(edge, point, length)?),
         Shape::Polyline(polyline) => Shape::Polyline(Polyline {
             vertices: polyline
                 .vertices
@@ -1560,6 +1561,7 @@ fn reseat<P: Copy>(
                     leader_end: point(leader_end),
                     axis,
                 },
+                _ => return None,
             },
             text: zumen_drawing::DimensionText {
                 position: dimension.text.position.map(point),
@@ -1597,6 +1599,7 @@ fn reseat<P: Copy>(
                     symbol: Box::new(reseat_symbol(symbol, point, length)),
                     values: values.clone(),
                 },
+                _ => return None,
             },
             arrow_size: length(callout.arrow_size),
             ..callout.clone()
@@ -1610,8 +1613,8 @@ fn reseat<P: Copy>(
             loops: hatch
                 .loops
                 .iter()
-                .map(|ring| HatchLoop {
-                    boundary: match &ring.boundary {
+                .map(|ring| {
+                    let boundary = match &ring.boundary {
                         Boundary::Polyline { vertices, closed } => Boundary::Polyline {
                             vertices: vertices
                                 .iter()
@@ -1626,16 +1629,21 @@ fn reseat<P: Copy>(
                             edges
                                 .iter()
                                 .map(|edge| reseat_edge(edge, point, length))
-                                .collect(),
+                                .collect::<Option<Vec<_>>>()?,
                         ),
-                    },
-                    ..ring.clone()
+                        _ => return None,
+                    };
+                    Some(HatchLoop {
+                        boundary,
+                        ..ring.clone()
+                    })
                 })
-                .collect(),
+                .collect::<Option<Vec<_>>>()?,
             seeds: hatch.seeds.iter().map(|seed| point(*seed)).collect(),
             ..hatch.clone()
         }),
         Shape::Table(_) | Shape::Underlay(_) => return None,
+        _ => return None,
     })
 }
 
@@ -1644,8 +1652,8 @@ fn reseat_edge<P: Copy>(
     edge: &Edge<P>,
     point: &dyn Fn(P) -> P,
     length: &dyn Fn(Length) -> Length,
-) -> Edge<P> {
-    match edge {
+) -> Option<Edge<P>> {
+    Some(match edge {
         Edge::Line { start, end } => Edge::Line {
             start: point(*start),
             end: point(*end),
@@ -1698,7 +1706,8 @@ fn reseat_edge<P: Copy>(
             start: length(*start),
             end: length(*end),
         },
-    }
+        _ => return None,
+    })
 }
 
 fn reseat_text<P: Copy>(
@@ -3023,17 +3032,18 @@ mod tests {
     /// 外部参照の記号の定義は書かず、定義と、それを置いた記号を、それぞれ元の順に報告する
     #[test]
     fn external_symbols_are_reported_and_not_written() {
-        let drawing = Drawing2D {
-            spaces: vec![block_space(
+        let drawing = {
+            let mut drawing_out = Drawing2D::new();
+            drawing_out.spaces = vec![block_space(
                 0,
                 vec![placed_block("外部B", 10), placed_block("外部A", 11)],
-            )],
-            symbols: vec![
+            )];
+            drawing_out.symbols = vec![
                 block_definition(1, "部品", false, None),
                 block_definition(2, "外部A", true, None),
                 block_definition(3, "外部B", true, None),
-            ],
-            ..Drawing2D::default()
+            ];
+            drawing_out
         };
         let (read, dropped) = convert_and_read(&drawing);
         assert_eq!(
@@ -3058,24 +3068,25 @@ mod tests {
     /// 定義を置いた記号を報告し、部品の名前は重ならない（#656）
     #[test]
     fn symbol_definitions_with_the_same_key_write_the_first() {
-        let drawing = Drawing2D {
-            spaces: vec![block_space(
+        let drawing = {
+            let mut drawing_out = Drawing2D::new();
+            drawing_out.spaces = vec![block_space(
                 0,
                 vec![
                     placed_block("K", 20),
                     placed_block("L", 21),
                     placed_block("M", 22),
                 ],
-            )],
-            symbols: vec![
+            )];
+            drawing_out.symbols = vec![
                 block_definition(1, "K", false, Some(1.0)),
                 block_definition(2, "K", true, Some(2.0)),
                 block_definition(3, "L", true, Some(3.0)),
                 block_definition(4, "L", false, Some(4.0)),
                 block_definition(5, "M", false, Some(5.0)),
                 block_definition(6, "M", false, Some(6.0)),
-            ],
-            layers: vec![Layer {
+            ];
+            drawing_out.layers = vec![Layer {
                 id: LayerId(0),
                 name: "0".to_owned(),
                 state: None,
@@ -3083,8 +3094,8 @@ mod tests {
                 follows_placement: false,
                 source: Ref::default(),
                 description: None,
-            }],
-            ..Drawing2D::default()
+            }];
+            drawing_out
         };
         let (read, dropped) = convert_and_read(&drawing);
         assert_eq!(
@@ -3134,13 +3145,14 @@ mod tests {
         assert_eq!(placed, ["K", "M"]);
 
         // 外部参照の定義どうしが重なると、先の定義を外部参照として、あとの定義を重なりとして報告する
-        let drawing = Drawing2D {
-            spaces: vec![block_space(0, vec![placed_block("X", 30)])],
-            symbols: vec![
+        let drawing = {
+            let mut drawing_out = Drawing2D::new();
+            drawing_out.spaces = vec![block_space(0, vec![placed_block("X", 30)])];
+            drawing_out.symbols = vec![
                 block_definition(1, "X", true, None),
                 block_definition(2, "X", true, None),
-            ],
-            ..Drawing2D::default()
+            ];
+            drawing_out
         };
         let (read, dropped) = convert_and_read(&drawing);
         assert_eq!(

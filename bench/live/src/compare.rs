@@ -1367,16 +1367,15 @@ impl Run<'_> {
             let our_bbox = (ours.bounds[0] <= ours.bounds[2]
                 && ours.bounds[1] <= ours.bounds[3]
                 && ours.bounds.iter().all(|v| v.is_finite()))
-            .then_some(zumen::messages::Extent {
-                min_x: ours.bounds[0],
-                min_y: ours.bounds[1],
-                max_x: ours.bounds[2],
-                max_y: ours.bounds[3],
-            });
-            if our_bbox != theirs.bbox {
+            .then_some(ours.bounds);
+            let their_bbox = theirs
+                .bbox
+                .as_ref()
+                .map(|b| [b.min_x, b.min_y, b.max_x, b.max_y]);
+            if our_bbox != their_bbox {
                 errs.push(format!(
                     "要素 {} の bbox が今の実装と違う（文書エンジン {:?}、今の実装 {:?}）",
-                    ours.id, our_bbox, theirs.bbox
+                    ours.id, our_bbox, their_bbox
                 ));
             }
             if let Some(geom) = &theirs.geometry

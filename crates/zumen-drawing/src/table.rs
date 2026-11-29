@@ -117,6 +117,7 @@ pub struct CellValue {
 }
 
 /// セルの値
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum CellData {
     /// 文字列。書式の符号を含む
@@ -170,6 +171,7 @@ pub enum ValueUnit {
 }
 
 /// セルの内容
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum CellContent {
     /// 空

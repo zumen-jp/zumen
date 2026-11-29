@@ -291,6 +291,7 @@ mod tests {
             ParamType::Int => ParamValue::Number(-5.0),
             ParamType::Float => ParamValue::Number(0.25),
             ParamType::Text | ParamType::Key => ParamValue::String("x".to_string()),
+            _ => ParamValue::String("x".to_string()),
         }
     }
 

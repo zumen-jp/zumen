@@ -39,15 +39,16 @@ impl Session {
             messages::Unit::Foot => Unit::Foot,
             messages::Unit::Unknown => Unit::Unknown,
         };
-        let drawing = Drawing2D {
-            spaces: vec![ModelSpace {
+        let drawing = {
+            let mut drawing_out = Drawing2D::new();
+            drawing_out.spaces = vec![ModelSpace {
                 id: SpaceId(0),
                 unit,
                 axes: Axes::EastNorth,
                 elements: Vec::new(),
                 order: Vec::new(),
-            }],
-            ..Drawing2D::default()
+            }];
+            drawing_out
         };
         drawing
             .finish_model_bytes(0, cx)

@@ -6,6 +6,12 @@
 //! [`Document::value`] で行う。名前の比較には [`Document::parsed_local_name`] を使う。
 //!
 //! 文書型宣言（DTD）は処理しない。外部の DTD と実体を解決せず、DTD で宣言する実体の参照は戻さない。
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は `zumen`・`zumen-cli` の内部実装の依存として公開している。
+//! 直接依存する Rust API は安定化の対象外であり、マイナーバージョン間で互換性なく変更することがある。
+//! Rust からは `zumen`（プラグインは `zumen-sdk`・`zumen-abi`）を使う。
 
 mod name;
 mod parse;

@@ -16,6 +16,7 @@ pub trait FromJson: Sized {
 }
 
 /// 値が型に合わない理由
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Problem {
     /// JSON の型が違う
@@ -37,6 +38,7 @@ enum Step {
 }
 
 /// 値が型に合わないこと
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Invalid {
     problem: Problem,

@@ -13,6 +13,10 @@
 //! let result: CapabilitiesResult = response.result_as().unwrap().unwrap();
 //! assert!(!result.package.is_empty());
 //! ```
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は公開安定 API の 1 つで、Rust SemVer に従い 1.x 系で後方互換を保つ。
 
 use std::fmt;
 
@@ -20,7 +24,12 @@ use zumen_json::{FromJson, Invalid, ObjectReader, ToJson, Value, Writer};
 
 pub mod scene;
 /// 3D の列の読み手。借用する blob と予算の寿命を呼び出し側で保つ。
-pub use zumen_scene3d as scene3d;
+pub mod scene3d {
+    pub use zumen_scene3d::layout;
+    pub use zumen_scene3d::{
+        Column, ElementView, Error, Instance, MAX_BYTES, MeshView, PointView, Reader, read,
+    };
+}
 
 pub use zumen_abi1::Status;
 #[cfg(not(target_family = "wasm"))]
@@ -33,6 +42,7 @@ pub use zumen_json as json;
 use messages::{Blob, Diagnostic, Request, SessionOptions};
 
 /// API の呼び出しが成功しなかったこと
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Error {
     /// 状態。[`Status::Ok`] にはならない
@@ -42,8 +52,18 @@ pub struct Error {
 }
 
 impl Error {
-    fn status(status: Status) -> Self {
+    fn from_status(status: Status) -> Self {
         Self { status, data: None }
+    }
+
+    /// 状態コード
+    pub const fn status(&self) -> Status {
+        self.status
+    }
+
+    /// 応答の JSON の生バイト列
+    pub fn data(&self) -> Option<&[u8]> {
+        self.data.as_deref()
     }
 
     /// 応答を読む。応答がないか読めなければ `None`
@@ -61,6 +81,7 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// 応答（`schema/messages.json` の `response`）。知らないフィールドは読み飛ばす
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Response {
     /// メッセージのスキーマのメジャーバージョン
@@ -78,6 +99,26 @@ impl Response {
     pub fn parse(data: &[u8]) -> Result<Self, Invalid> {
         let value = json::parse(data).map_err(|_| Invalid::new(json::Problem::Type))?;
         Self::from_json(&value)
+    }
+
+    /// メッセージのスキーマのメジャーバージョン
+    pub const fn version(&self) -> u64 {
+        self.v
+    }
+
+    /// op ごとの結果の生の JSON 値。失敗したときは `None`
+    pub fn result(&self) -> Option<&Value> {
+        self.result.as_ref()
+    }
+
+    /// 診断の一覧。入力の順
+    pub fn diagnostics(&self) -> &[Diagnostic] {
+        &self.diagnostics
+    }
+
+    /// バイナリの結果の一覧
+    pub fn blobs(&self) -> &[Blob] {
+        &self.blobs
     }
 
     /// 結果を op の結果の型（`messages::CapabilitiesResult` など）で読む。結果がなければ `None`
@@ -138,7 +179,7 @@ impl Session {
     pub fn open_bytes(options: &[u8]) -> Result<Self, Error> {
         zumen_abi1::Session::new(options)
             .map(|inner| Self { inner })
-            .map_err(Error::status)
+            .map_err(Error::from_status)
     }
 
     /// 入力を名前で足す。同じ名前があれば置き換える
@@ -148,7 +189,7 @@ impl Session {
 
     /// 入力を、名前のバイト列で足す。名前が UTF-8 でなければ [`Status::Invalid`]
     pub fn push_bytes(&mut self, name: &[u8], data: &[u8]) -> Result<(), Error> {
-        self.inner.push(name, data).map_err(Error::status)
+        self.inner.push(name, data).map_err(Error::from_status)
     }
 
     /// 要求を渡し、応答を読む
@@ -185,7 +226,7 @@ impl Session {
     pub fn take(&mut self, blob: u32) -> Result<Vec<u8>, Error> {
         self.inner
             .take(blob)
-            .ok_or_else(|| Error::status(Status::Invalid))
+            .ok_or_else(|| Error::from_status(Status::Invalid))
     }
 
     /// 直前の応答の表の結果（`kind = "arrow"`）を、Arrow C Stream Interface で取り出す。
@@ -195,6 +236,6 @@ impl Session {
     pub fn take_arrow(&mut self, blob: u32) -> Result<ArrowArrayStream, Error> {
         self.inner
             .take_arrow(blob)
-            .ok_or_else(|| Error::status(Status::Invalid))
+            .ok_or_else(|| Error::from_status(Status::Invalid))
     }
 }

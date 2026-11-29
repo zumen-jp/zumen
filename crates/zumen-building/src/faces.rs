@@ -18,6 +18,7 @@ pub struct FaceRef(pub u32);
 pub struct FaceSetRef(pub u32);
 
 /// 面集合で表した形の種類。幾何の検査を済ませたことは示さない
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FaceModelKind {
     /// 閉じた外殻で表す立体

@@ -322,6 +322,7 @@ impl Status {
             Stop::Exceeded(_) => Self::Exceeded,
             Stop::Cancelled => Self::Cancelled,
             Stop::TimedOut => Self::TimedOut,
+            _ => Self::Cancelled,
         }
     }
 }
@@ -391,6 +392,7 @@ impl Reply {
                 value.limit,
                 value.requested,
             ),
+            Some(_) => (8, 0, 0),
         };
         fields.write_all(&kind.to_le_bytes())?;
         fields.write_all(&limit.to_le_bytes())?;

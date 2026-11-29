@@ -1346,7 +1346,10 @@ mod tests {
                     }
                 );
                 phases.push((
-                    Kind::ALL.map(|kind| measured.used(kind)),
+                    Kind::ALL
+                        .iter()
+                        .map(|&kind| measured.used(kind))
+                        .collect::<Vec<_>>(),
                     next_history.bytes(),
                 ));
                 table = next_table;

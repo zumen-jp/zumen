@@ -327,7 +327,7 @@ fn charges_every_budget_kind_before_allocation_and_unwinds_depth() {
         for id in 60..=62 {
             let node = leaf(&shape, id);
             let (_, _, full) = with(Limits::default(), |cx| file.faceted_faces(node, cx));
-            for kind in Kind::ALL {
+            for &kind in Kind::ALL {
                 let cap = if kind == Kind::Depth {
                     6
                 } else {
@@ -468,6 +468,7 @@ fn json_item(out: &mut Writer, value: &FacetedFaces<'_>) {
         FaceModelKind::FacetedSolid => "faceted-solid",
         FaceModelKind::ShellSurface => "shell-surface",
         FaceModelKind::FaceSurface => "face-surface",
+        _ => "unknown",
     });
     out.key("roots");
     ids(
@@ -611,9 +612,12 @@ fn exports_values_sources_diagnostics_and_all_budget_kinds() {
                 json_item(&mut out, &value.unwrap());
                 contract += &format!(
                     "{name}:{id}:ok:{diag:?}:{:?}\n",
-                    Kind::ALL.map(|k| budget.used(k))
+                    Kind::ALL
+                        .iter()
+                        .map(|&k| budget.used(k))
+                        .collect::<Vec<_>>()
                 );
-                for kind in Kind::ALL {
+                for &kind in Kind::ALL {
                     let used = if kind == Kind::Depth {
                         6
                     } else {
@@ -627,7 +631,10 @@ fn exports_values_sources_diagnostics_and_all_budget_kinds() {
                         contract += &format!(
                             "{name}:{id}:{kind:?}:{cap}:{:?}:{diag:?}:{:?}\n",
                             result.err(),
-                            Kind::ALL.map(|k| budget.used(k))
+                            Kind::ALL
+                                .iter()
+                                .map(|&k| budget.used(k))
+                                .collect::<Vec<_>>()
                         );
                     }
                 }
@@ -676,7 +683,10 @@ fn exports_values_sources_diagnostics_and_all_budget_kinds() {
             contract += &format!(
                 "{version}:{to}:{:?}:{diag:?}:{:?}\n",
                 result.err(),
-                Kind::ALL.map(|k| budget.used(k))
+                Kind::ALL
+                    .iter()
+                    .map(|&k| budget.used(k))
+                    .collect::<Vec<_>>()
             );
         }
     }

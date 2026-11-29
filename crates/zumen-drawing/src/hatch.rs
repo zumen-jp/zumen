@@ -37,6 +37,7 @@ pub struct HatchLoop<P> {
 }
 
 /// ハッチングの境界の輪の形
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Boundary<P> {
     /// 膨らみを持つ頂点を結んだ折れ線
@@ -51,6 +52,7 @@ pub enum Boundary<P> {
 }
 
 /// 輪の中の輪の埋め方
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Islands {
     /// 外から数えて、奇数番目の輪の内側を埋める
@@ -62,6 +64,7 @@ pub enum Islands {
 }
 
 /// ハッチングの中を埋めるもの
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Fill {
     /// 要素の色で塗る
@@ -90,6 +93,7 @@ pub struct Pattern {
 }
 
 /// パターンの定義の出どころ
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PatternOrigin {
     /// 利用者が角度と間隔で決めた平行線

@@ -336,7 +336,7 @@ fn charges_shared_budgets_before_allocating_and_restores_depth() {
         for id in [20, 21, 40] {
             let node = leaf(&shape, id);
             let (_, _, full) = with(Limits::default(), |cx| file.tessellated_faces(node, cx));
-            for kind in Kind::ALL {
+            for &kind in Kind::ALL {
                 let cap = if kind == Kind::Depth {
                     2
                 } else {
@@ -527,6 +527,7 @@ fn json_item(out: &mut Writer, value: &TessellatedFaces<'_>) {
             }
             out.end_array();
         }
+        _ => {}
     }
     let unit = value.length_unit.as_ref().unwrap();
     out.key("length_unit");
@@ -580,9 +581,12 @@ fn exports_raw_attributes_diagnostics_and_budget_limits() {
                 json_item(&mut out, &result.unwrap());
                 contract += &format!(
                     "{name}:{id}:ok:{diag:?}:{:?}\n",
-                    Kind::ALL.map(|k| budget.used(k))
+                    Kind::ALL
+                        .iter()
+                        .map(|&k| budget.used(k))
+                        .collect::<Vec<_>>()
                 );
-                for kind in Kind::ALL {
+                for &kind in Kind::ALL {
                     let used = if kind == Kind::Depth {
                         2
                     } else {
@@ -596,7 +600,10 @@ fn exports_raw_attributes_diagnostics_and_budget_limits() {
                         contract += &format!(
                             "{name}:{id}:{kind:?}:{cap}:{:?}:{diag:?}:{:?}\n",
                             result.err(),
-                            Kind::ALL.map(|k| budget.used(k))
+                            Kind::ALL
+                                .iter()
+                                .map(|&k| budget.used(k))
+                                .collect::<Vec<_>>()
                         );
                     }
                 }
@@ -636,7 +643,10 @@ fn exports_raw_attributes_diagnostics_and_budget_limits() {
             contract += &format!(
                 "{version}:{to}:{:?}:{diag:?}:{:?}\n",
                 result.err(),
-                Kind::ALL.map(|k| budget.used(k))
+                Kind::ALL
+                    .iter()
+                    .map(|&k| budget.used(k))
+                    .collect::<Vec<_>>()
             );
         }
     }

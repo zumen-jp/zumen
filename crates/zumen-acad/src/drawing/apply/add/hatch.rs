@@ -90,6 +90,7 @@ impl Born {
                         }
                     }
                 }
+                _ => return (format!("{at}/boundary"), "unsupported".into()),
             }
         }
         if let Fill::Gradient(_) = &hatch.fill {
@@ -351,6 +352,7 @@ impl Born {
                                 }
                             }
                             Edge::Clothoid { .. } => return None,
+                            _ => return None,
                         }
                     }
                 }
@@ -364,16 +366,19 @@ impl Born {
                 Islands::Nested => 0,
                 Islands::Outer => 1,
                 Islands::Ignore => 2,
+                _ => return None,
             },
         ));
-        values.push(int(
-            76,
-            pattern.map_or(1, |pattern| match pattern.origin {
+        let origin_code = match pattern {
+            None => 1,
+            Some(pattern) => match pattern.origin {
                 PatternOrigin::UserDefined => 0,
                 PatternOrigin::Predefined => 1,
                 PatternOrigin::Custom => 2,
-            }),
-        ));
+                _ => return None,
+            },
+        };
+        values.push(int(76, origin_code));
         if let Some(pattern) = pattern {
             values.extend([
                 real(52, pattern.angle)?,
@@ -413,6 +418,7 @@ pub(super) fn work<P>(hatch: &Hatch<P>, cx: &mut Cx, at: &Ref) -> Result<(), Err
         let count = match &boundary.boundary {
             Boundary::Polyline { vertices, .. } => vertices.len(),
             Boundary::Edges(edges) => edges.len(),
+            _ => 0,
         }
         .saturating_add(boundary.sources.len());
         super::super::work(cx, count as u64, at)?;

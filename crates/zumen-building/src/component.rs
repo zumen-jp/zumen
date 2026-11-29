@@ -26,6 +26,7 @@ pub struct Measured {
 }
 
 /// プロパティなどの値
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Literal {
     /// 実数
@@ -180,6 +181,7 @@ pub struct ClassificationReference {
 }
 
 /// 空間の種類
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SpatialKind {
     /// 敷地
@@ -208,6 +210,7 @@ pub struct Spatial {
 }
 
 /// 所属の種類
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ParentKind {
     /// 集約（`IfcRelAggregates`）
@@ -239,6 +242,7 @@ pub struct Parent {
 }
 
 /// 局所の配置
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Local {
     /// 局所の変換。軸は正規直交にしてある
@@ -340,6 +344,7 @@ pub struct Properties {
 }
 
 /// 数量の種類
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QuantityKind {
     /// 長さ
@@ -388,6 +393,7 @@ pub struct Quantities {
 }
 
 /// 材料の構成の種類
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MaterialKind {
     /// 単一
@@ -427,6 +433,7 @@ pub struct Material {
 }
 
 /// `opening`: 開口と充填
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Opening {
     /// 開口の側。穴をあける要素（`IfcRelVoidsElement`）

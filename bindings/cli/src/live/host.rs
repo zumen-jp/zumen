@@ -496,6 +496,7 @@ fn encode_layers(layers: &[(u32, Layer)], cx: &mut Cx<'_>) -> Result<Vec<u8>, Pr
                 ColorSystem::Aci => 1_u32,
                 ColorSystem::Sxf => 2,
                 ColorSystem::Jww => 3,
+                _ => 0,
             };
             code = (system << 24) | (found.value & 0x00FF_FFFF);
         }
@@ -651,6 +652,7 @@ impl Reply {
                     self.stop = Some(stop);
                     Status::stopped(stop)
                 }
+                _ => Status::Invalid,
             },
         };
     }

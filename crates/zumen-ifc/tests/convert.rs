@@ -425,6 +425,7 @@ fn rows(building: &Building) -> Vec<Row> {
             let placement = c.placement.get(e).and_then(|p| match &p.local {
                 Local::Transform(t) => Some((p.relative_to.and_then(id), t.0)),
                 Local::Unsupported(_) => None,
+                _ => None,
             });
             Some((
                 id(e)?,
@@ -1407,6 +1408,7 @@ fn keeps_unchanged_global_ids_when_reconverting_an_edited_model() {
                         let gid = match b.id(e)? {
                             Id::Global(g) => g.to_string(),
                             Id::Instance(_) => return None,
+                            _ => return None,
                         };
                         let cls = b.components.class.get(e)?.name.clone();
                         let name = b.components.identity.get(e).and_then(|id| id.name.clone());

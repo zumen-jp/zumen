@@ -77,7 +77,7 @@ fn context(diag: &Diagnostics, budget: &Budget, out: &mut String) {
             }
         }
     }
-    for kind in Kind::ALL {
+    for &kind in Kind::ALL {
         out.push_str(&format!("budget {} {}\n", kind.name(), budget.used(kind)));
     }
 }

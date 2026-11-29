@@ -99,6 +99,7 @@ pub fn note(
 }
 
 /// 書き出した値と参照の忠実度。元のファイルのバイトの保持とは区別する
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ConversionFidelity {
     /// 同系統の値と参照を保持した

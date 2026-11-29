@@ -1127,6 +1127,7 @@ fn add_dimension_parts<P: Copy>(
                     frame.point(origin),
                 ),
                 DimensionKind::ArcLength { .. } => return Ok(None),
+                _ => return Ok(None),
             };
             let Some(p10) = p10 else {
                 return Ok(None);
@@ -1296,6 +1297,7 @@ fn add_dimension_parts<P: Copy>(
                     }
                 }
                 DimensionKind::ArcLength { .. } => return Ok(None),
+                _ => return Ok(None),
             }
             b"DIMENSION"
         }
@@ -1751,6 +1753,7 @@ fn add_table_parts<P: Copy>(
                         content.as_str()
                     }
                     CellContent::Symbol(_) => "",
+                    _ => "",
                 };
                 let Some(text_chunks) = split_text(raw_str, 2, 1, current.encoder) else {
                     return Ok(refuse(
@@ -1837,6 +1840,7 @@ fn add_table_parts<P: Copy>(
                     },
                 ]);
             }
+            _ => return Ok(None),
         }
     }
 
@@ -2863,6 +2867,7 @@ fn update_dimension_values<P: PartialEq>(
             set_point3(&mut main, 14, frame.point(leader_end)?, &[33])?;
         }
         DimensionKind::ArcLength { .. } => return None,
+        _ => return None,
     }
 
     main.extend_from_slice(xdata);

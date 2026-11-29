@@ -270,6 +270,10 @@ fn tiles3d_error(cx: &mut Cx<'_>, error: Error) -> Failed {
             cx,
             Diagnostic::new(codes::SCENE3D_VALUE_INVALID).with("reason", reason),
         ),
+        _ => fail(
+            cx,
+            Diagnostic::new(codes::SCENE3D_VALUE_INVALID).with("reason", "unknown"),
+        ),
     }
 }
 

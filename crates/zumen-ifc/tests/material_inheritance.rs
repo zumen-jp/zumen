@@ -694,7 +694,7 @@ fn boundary(file: &IfcFile, kind: Kind) -> u64 {
 fn shares_all_budget_limits_cancel_and_expiry_and_validates_bindings() {
     for version in VERSIONS {
         let file = read(&source(version, "exact"));
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             let cap = boundary(&file, kind);
             let (r, _, b) = with(Limits::default().with(kind, Limit::Finite(cap)), |cx| {
                 file.owned_geometry(100, cx)
@@ -868,12 +868,12 @@ fn exports_inheritance_values_sources_selection_and_all_boundaries() {
                     .resolved_surface(&path(&g, case), cx))
                 .0
             ));
-            for k in Kind::ALL {
+            for &k in Kind::ALL {
                 contract.push_str(&format!("{k:?}={};", b.used(k)))
             }
             contract.push('\n');
             if case == "exact" {
-                for kind in Kind::ALL {
+                for &kind in Kind::ALL {
                     let required = boundary(&file, kind);
                     for cap in [required.saturating_sub(1), required] {
                         let (r, d, b) =
@@ -881,7 +881,7 @@ fn exports_inheritance_values_sources_selection_and_all_boundaries() {
                                 file.owned_geometry(100, cx)
                             });
                         contract.push_str(&format!("{kind:?}={cap}: {r:?}; {d:?}; "));
-                        for k in Kind::ALL {
+                        for &k in Kind::ALL {
                             contract.push_str(&format!("{k:?}={};", b.used(k)))
                         }
                         contract.push('\n');

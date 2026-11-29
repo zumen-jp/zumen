@@ -156,7 +156,7 @@ impl fmt::Display for Hash {
 }
 
 /// 決まった並びのバイト列を受ける所。要素への参照を ID に直すために、建物モデルを持つ
-pub struct Canon<'a> {
+pub(crate) struct Canon<'a> {
     hasher: blake3::Hasher,
     building: &'a Building,
     check: Option<&'a mut dyn FnMut() -> Result<(), Stop>>,
@@ -237,7 +237,7 @@ impl<'a> Canon<'a> {
 }
 
 /// 決まった並びのバイト列にできる値
-pub trait Encode {
+pub(crate) trait Encode {
     /// 値のバイト列を書き足す
     fn encode(&self, out: &mut Canon<'_>);
 }

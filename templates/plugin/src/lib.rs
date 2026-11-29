@@ -297,10 +297,7 @@ impl FileModel for LinesFile {
         self.rows
             .iter()
             .filter_map(|row| match row {
-                Row::Line { body, .. } => Some(RecordInfo {
-                    kind: b"LINE",
-                    bytes: *body,
-                }),
+                Row::Line { body, .. } => Some(RecordInfo::new(b"LINE", *body)),
                 Row::Raw { .. } => None,
             })
             .nth(index)
@@ -359,25 +356,24 @@ impl Lift<Drawing2D> for LinesFile {
             .enumerate()
             .map(|(index, line)| line_element(index, line.points))
             .collect();
-        Ok(Drawing2D {
-            spaces: vec![ModelSpace {
-                id: space,
-                unit: Unit::Millimeter,
-                axes: Axes::EastNorth,
-                order: (0..elements.len()).collect(),
-                elements,
-            }],
-            layers: vec![Layer {
-                id: LayerId(0),
-                name: "0".to_string(),
-                state: None,
-                style: None,
-                follows_placement: false,
-                source: Ref::default(),
-                description: None,
-            }],
-            ..Drawing2D::default()
-        })
+        let mut drawing = Drawing2D::new();
+        drawing.spaces.push(ModelSpace {
+            id: space,
+            unit: Unit::Millimeter,
+            axes: Axes::EastNorth,
+            order: (0..elements.len()).collect(),
+            elements,
+        });
+        drawing.layers.push(Layer {
+            id: LayerId(0),
+            name: "0".to_string(),
+            state: None,
+            style: None,
+            follows_placement: false,
+            source: Ref::default(),
+            description: None,
+        });
+        Ok(drawing)
     }
 }
 
@@ -743,6 +739,7 @@ fn shape_kind<P>(shape: &Shape<P>) -> &'static str {
         Shape::Symbol(_) => "symbol",
         Shape::Hatch(_) => "hatch",
         Shape::Point(_) => "point",
+        _ => "other",
     }
 }
 
@@ -753,7 +750,7 @@ fn unit_scale_to_mm(unit: Unit) -> (f64, bool) {
         Unit::Meter => (1000.0, false),
         Unit::Inch => (25.4, false),
         Unit::Foot => (304.8, false),
-        Unit::Unknown => (1.0, true),
+        _ => (1.0, true),
     }
 }
 
@@ -937,12 +934,7 @@ impl Lower<Drawing2D> for Lines {
             rows,
             lines,
         };
-        Ok(Lowered {
-            file,
-            bytes,
-            elements: written_elements,
-            report,
-        })
+        Ok(Lowered::new(file, bytes, written_elements, report))
     }
 }
 

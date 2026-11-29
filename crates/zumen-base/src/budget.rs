@@ -10,6 +10,7 @@ const MIB: u64 = 1 << 20;
 const GIB: u64 = 1 << 30;
 
 /// 作業量の単位
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
     /// 受け取ったバイト数
@@ -31,8 +32,8 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// すべての単位
-    pub const ALL: [Kind; 8] = [
+    /// すべての単位（内部用の固定長配列）
+    pub(crate) const ALL_ARRAY: [Kind; 8] = [
         Kind::InputBytes,
         Kind::DecodedBytes,
         Kind::ModelBytes,
@@ -42,6 +43,9 @@ impl Kind {
         Kind::Segments,
         Kind::Work,
     ];
+
+    /// すべての単位
+    pub const ALL: &[Kind] = &Self::ALL_ARRAY;
 
     /// code に使う名前（`decoded-bytes` など）
     pub const fn name(self) -> &'static str {
@@ -163,6 +167,7 @@ impl Default for Limits {
 }
 
 /// 上限を超えたこと
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Exceeded {
     /// 単位
@@ -174,6 +179,30 @@ pub struct Exceeded {
 }
 
 impl Exceeded {
+    /// 上限を超えた情報を作る
+    pub const fn new(kind: Kind, limit: u64, requested: u64) -> Self {
+        Self {
+            kind,
+            limit,
+            requested,
+        }
+    }
+
+    /// 単位
+    pub const fn kind(&self) -> Kind {
+        self.kind
+    }
+
+    /// 上限
+    pub const fn limit(&self) -> u64 {
+        self.limit
+    }
+
+    /// 使おうとした量。`depth` では、入ろうとした深さ
+    pub const fn requested(&self) -> u64 {
+        self.requested
+    }
+
     /// この出来事を表す診断。場所は呼び出し側が足す
     pub fn to_diagnostic(&self) -> Diagnostic {
         Diagnostic::new(self.kind.exceeded_code())
@@ -294,14 +323,14 @@ mod tests {
     #[test]
     fn every_default_is_finite() {
         let limits = Limits::default();
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             assert!(matches!(limits.get(kind), Limit::Finite(_)), "{kind:?}");
         }
     }
 
     #[test]
     fn each_kind_has_its_exceeded_code() {
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             let code = kind.exceeded_code();
             assert_eq!(code.name(), format!("budget.{}.exceeded", kind.name()));
             assert!(codes::ALL.contains(&code));

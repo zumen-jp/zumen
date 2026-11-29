@@ -895,6 +895,7 @@ pub(crate) fn unit_of(unit: Unit) -> messages::Unit {
         Unit::Inch => messages::Unit::Inch,
         Unit::Foot => messages::Unit::Foot,
         Unit::Unknown => messages::Unit::Unknown,
+        _ => messages::Unit::Unknown,
     }
 }
 
@@ -965,6 +966,7 @@ fn request_problem(invalid: &Invalid) -> Diagnostic {
         Problem::Missing => Diagnostic::new(codes::CALL_FIELD_MISSING).with("pointer", pointer),
         Problem::Unknown => Diagnostic::new(codes::CALL_FIELD_UNSUPPORTED).with("pointer", pointer),
         Problem::Tag(_) | Problem::Type | Problem::Value => invalid_value(pointer),
+        _ => invalid_value(pointer),
     }
 }
 
@@ -979,6 +981,7 @@ fn budget_field(budget: &messages::Budget, kind: Kind) -> Option<&messages::Limi
         Kind::Depth => budget.depth.as_ref(),
         Kind::Segments => budget.segments.as_ref(),
         Kind::Work => budget.work.as_ref(),
+        _ => None,
     }
 }
 
@@ -986,7 +989,7 @@ fn budget_field(budget: &messages::Budget, kind: Kind) -> Option<&messages::Limi
 fn limits(budget: Option<&messages::Budget>) -> Limits {
     let mut limits = Limits::default();
     if let Some(budget) = budget {
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             match budget_field(budget, kind) {
                 Some(messages::Limit::Integer(limit)) => limits.set(kind, Limit::Finite(*limit)),
                 Some(messages::Limit::Unlimited) => limits.set(kind, Limit::Unlimited),
@@ -1060,12 +1063,14 @@ pub(crate) fn message_of(diagnostic: &Diagnostic) -> messages::Diagnostic {
             zumen_base::Severity::Info => messages::Severity::Info,
             zumen_base::Severity::Warning => messages::Severity::Warning,
             zumen_base::Severity::Error => messages::Severity::Error,
+            _ => messages::Severity::Error,
         },
-        fidelity: diagnostic.fidelity().map(|fidelity| match fidelity {
-            zumen_base::Fidelity::Equivalent => messages::Fidelity::Equivalent,
-            zumen_base::Fidelity::Approximated => messages::Fidelity::Approximated,
-            zumen_base::Fidelity::Drawn => messages::Fidelity::Drawn,
-            zumen_base::Fidelity::Dropped => messages::Fidelity::Dropped,
+        fidelity: diagnostic.fidelity().and_then(|fidelity| match fidelity {
+            zumen_base::Fidelity::Equivalent => Some(messages::Fidelity::Equivalent),
+            zumen_base::Fidelity::Approximated => Some(messages::Fidelity::Approximated),
+            zumen_base::Fidelity::Drawn => Some(messages::Fidelity::Drawn),
+            zumen_base::Fidelity::Dropped => Some(messages::Fidelity::Dropped),
+            _ => None,
         }),
         count: diagnostic.count(),
         at: diagnostic
@@ -1108,6 +1113,7 @@ fn param_of(value: &zumen_base::Value) -> messages::ParamValue {
         Value::Float(_) => ParamValue::String("-Infinity".to_string()),
         Value::Text(text) => ParamValue::String(text.clone()),
         Value::Key(key) => ParamValue::String((*key).to_string()),
+        _ => ParamValue::String(format!("{value:?}")),
     }
 }
 

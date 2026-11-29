@@ -416,26 +416,27 @@ pub(crate) fn lift_drawing(data: &SimaData, cx: &mut Cx) -> Result<Drawing2D, Er
     }
 
     let order = (0..elements.len()).collect();
-    let mut drawing = Drawing2D {
-        spaces: vec![ModelSpace {
+    let mut drawing = {
+        let mut drawing_out = Drawing2D::new();
+        drawing_out.spaces = vec![ModelSpace {
             id: SPACE_ID,
             unit: Unit::Meter,
             axes: Axes::EastNorth,
             elements,
             order,
-        }],
-        layers: vec![
+        }];
+        drawing_out.layers = vec![
             make_layer(LAYER_POINTS, "測点"),
             make_layer(LAYER_PARCELS, "画地"),
             make_layer(LAYER_ROUTES, "路線"),
-        ],
-        point_style: Some(PointStyle {
+        ];
+        drawing_out.point_style = Some(PointStyle {
             mark: PointMark::Cross,
             circle: true,
             square: false,
             size: PointSize::Screen(1.5),
-        }),
-        ..Drawing2D::default()
+        });
+        drawing_out
     };
     drawing
         .settle_extensions(drafts, cx)

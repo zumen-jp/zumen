@@ -21,14 +21,12 @@ pub(super) fn pack_sxf_color(color: &Inherit<Color>) -> u32 {
     match color {
         Inherit::Own(c) => match (c.rgb, c.code) {
             (Some(rgb), _) => display_color::rgb(rgb),
-            (None, Some(code)) => display_color::code(
-                match code.system {
-                    ColorSystem::Aci => display_color::ACI,
-                    ColorSystem::Sxf => display_color::SXF,
-                    ColorSystem::Jww => display_color::JWW,
-                },
-                code.value,
-            ),
+            (None, Some(code)) => match code.system {
+                ColorSystem::Aci => display_color::code(display_color::ACI, code.value),
+                ColorSystem::Sxf => display_color::code(display_color::SXF, code.value),
+                ColorSystem::Jww => display_color::code(display_color::JWW, code.value),
+                _ => display_color::LAYER,
+            },
             (None, None) => display_color::LAYER,
         },
         Inherit::Layer => display_color::LAYER,
@@ -137,6 +135,7 @@ pub(super) fn raw_shape_bounds<P: transform::Point>(shape: &Shape<P>) -> [f64; 4
             UnderlayFrame::Scaled { origin, .. } => {
                 include_pt(&mut acc, origin.xy());
             }
+            _ => {}
         },
         Shape::Hatch(hatch) => {
             for lp in &hatch.loops {
@@ -151,6 +150,7 @@ pub(super) fn raw_shape_bounds<P: transform::Point>(shape: &Shape<P>) -> [f64; 4
                             include_edge_bounds(&mut acc, edge);
                         }
                     }
+                    _ => {}
                 }
             }
         }
@@ -229,6 +229,7 @@ pub(super) fn raw_shape_bounds<P: transform::Point>(shape: &Shape<P>) -> [f64; 4
                     include_pt(&mut acc, feature.xy());
                     include_pt(&mut acc, leader_end.xy());
                 }
+                _ => {}
             }
             if let Some(pos) = &dim.text.position {
                 include_pt(&mut acc, pos.xy());
@@ -330,6 +331,7 @@ fn include_edge_bounds<P: transform::Point>(acc: &mut Option<[f64; 4]>, edge: &E
                 }
             }
         }
+        _ => {}
     }
 }
 
@@ -465,6 +467,7 @@ fn count_paper_shape(
         Shape::Underlay(u) => match u.frame {
             UnderlayFrame::Corners { .. } | UnderlayFrame::Pixels { .. } => [4, 0, 0, 0],
             UnderlayFrame::Scaled { .. } => [1, 0, 0, 0],
+            _ => [0, 0, 0, 0],
         },
         Shape::Hatch(hatch) => count_hatch(hatch, true),
         Shape::Dimension(dim) => [1, 0, u32::from(dim.text.position.is_some()), 0],
@@ -530,6 +533,7 @@ pub(super) fn count_model_shape_for_view(
         Shape::Underlay(u) => match u.frame {
             UnderlayFrame::Corners { .. } | UnderlayFrame::Pixels { .. } => [4, 0, 0, 0],
             UnderlayFrame::Scaled { .. } => [1, 0, 0, 0],
+            _ => [0, 0, 0, 0],
         },
         Shape::Hatch(hatch) => count_hatch(hatch, sim),
         Shape::Dimension(dim) => [1, 0, u32::from(dim.text.position.is_some()), 0],
@@ -617,6 +621,7 @@ fn count_edge<P: transform::Point>(edge: &Edge<P>, allow_arc: bool) -> [u32; 4] 
             );
             [pts.len().saturating_sub(1) as u32, 0, 0, 0]
         }
+        _ => [0, 0, 0, 0],
     }
 }
 
@@ -637,6 +642,7 @@ fn count_hatch<P: transform::Point>(hatch: &Hatch<P>, allow_arc: bool) -> [u32; 
                     arcs = arcs.saturating_add(c1);
                 }
             }
+            _ => {}
         }
     }
     [segs, arcs, 0, 0]
@@ -765,6 +771,7 @@ pub(super) fn write_shape<P: transform::Point>(
                 let p = pt(origin);
                 w.push_segment(p, p);
             }
+            _ => {}
         },
         Shape::Hatch(hatch) => {
             for lp in &hatch.loops {
@@ -789,6 +796,7 @@ pub(super) fn write_shape<P: transform::Point>(
                             write_edge(edge, view, sim, w);
                         }
                     }
+                    _ => {}
                 }
             }
         }
@@ -812,6 +820,7 @@ pub(super) fn write_shape<P: transform::Point>(
                     leader_end,
                     ..
                 } => (pt(feature), pt(leader_end)),
+                _ => ([0.0, 0.0], [0.0, 0.0]),
             };
             w.push_segment(p_a.0, p_a.1);
             if let Some(tpos) = &dim.text.position {
@@ -943,6 +952,7 @@ fn write_edge<P: transform::Point>(
             );
             push_polyline_pts(&pts, view, w);
         }
+        _ => {}
     }
 }
 

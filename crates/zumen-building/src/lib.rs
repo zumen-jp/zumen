@@ -2,6 +2,10 @@
 //!
 //! 要素は ID と出所だけを持ち、意味はコンポーネントで持つ。コンポーネントは種類ごとに、要素の番号の順の列で持つ。値は文書の単位のまま
 //! 単位とともに持ち、黙って換算しない。IFC を知らない（決定 0008）。IFC からの lift は `zumen-ifc` の側に置く。
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は公開安定 API の 1 つで、Rust SemVer に従い 1.x 系で後方互換を保つ。
 
 use std::collections::BTreeMap;
 
@@ -42,7 +46,7 @@ pub use geometry::*;
 pub use geometry_context::*;
 pub use grid::*;
 pub use half_space::*;
-pub use hash::{Canon, Encode, Hash};
+pub use hash::Hash;
 pub use id::{GlobalId, Id};
 pub use indexed_faces::*;
 pub use mapping::*;
@@ -167,6 +171,7 @@ impl<T> Column<T> {
 }
 
 /// 決定 0207 のコンポーネントの列。種類は足すだけにし、名前と意味を変えない
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Components {
     /// `identity`: 名前・説明・タグ・長い名前
@@ -212,6 +217,7 @@ pub struct Components {
 }
 
 /// 建物モデル。文書と、要素の一覧と、コンポーネントの列
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Building {
     /// 文書の値

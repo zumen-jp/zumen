@@ -802,6 +802,7 @@ impl Session {
                 binary::WriteError::TooLarge => {
                     fail(cx, Diagnostic::new(codes::DRAWING_BINARY_SIZE_EXCEEDED))
                 }
+                _ => fail(cx, Diagnostic::new(codes::DRAWING_BINARY_SIZE_EXCEEDED)),
             })?
         };
         let blob = self.blobs.len() as u64;
@@ -838,6 +839,7 @@ fn point_style_summary(style: PointStyle) -> PointStyleSummary {
     let (size, size_kind) = match style.size {
         PointSize::Length(size) => (size, messages::PointSizeKind::Length),
         PointSize::Screen(size) => (size, messages::PointSizeKind::Screen),
+        _ => (0.0, messages::PointSizeKind::Length),
     };
     PointStyleSummary {
         mark: match style.mark {
@@ -846,6 +848,7 @@ fn point_style_summary(style: PointStyle) -> PointStyleSummary {
             PointMark::Plus => messages::PointMark::Plus,
             PointMark::Cross => messages::PointMark::Cross,
             PointMark::Tick => messages::PointMark::Tick,
+            _ => messages::PointMark::None,
         },
         circle: style.circle,
         square: style.square,
@@ -1147,6 +1150,7 @@ fn kind_of<P>(shape: &Shape<P>) -> EntityKind {
         Shape::Symbol(_) => EntityKind::Symbol,
         Shape::Hatch(_) => EntityKind::Hatch,
         Shape::Point(_) => EntityKind::Point,
+        _ => EntityKind::Symbol,
     }
 }
 
@@ -1170,6 +1174,7 @@ fn extent<P: Copy>(elements: &[Element<P>], xy: impl Fn(P) -> (f64, f64)) -> Opt
         | Shape::Symbol(_)
         | Shape::Hatch(_)
         | Shape::Point(_) => [None, None],
+        _ => [None, None],
     });
     points.flatten().map(xy).fold(None, |extent, (x, y)| {
         Some(match extent {

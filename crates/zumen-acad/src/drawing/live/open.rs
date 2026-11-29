@@ -521,22 +521,23 @@ impl LiveState {
         }
 
         let order = compute_model_order(self.model_sort_keys.as_ref(), model_handles);
-        let mut drawing = Drawing2D {
-            layers,
-            line_types,
-            line_type_scale: self.line_type_scale,
-            view_line_types: Some(self.view_line_types),
-            default_line_weight: self.default_line_weight,
-            default_color: self.default_color,
-            default_line_type,
-            dimension_styles: self.dimension_styles.clone(),
-            dimension_display: self.dimension_display.clone(),
-            text_styles: self.defined_text_styles.clone(),
-            symbols: self.symbols.clone(),
-            sheets: self.sheets.clone(),
-            point_style: self.point_style,
-            georeference: self.georeference,
-            ..Drawing2D::default()
+        let mut drawing = {
+            let mut drawing_out = Drawing2D::new();
+            drawing_out.layers = layers;
+            drawing_out.line_types = line_types;
+            drawing_out.line_type_scale = self.line_type_scale;
+            drawing_out.view_line_types = Some(self.view_line_types);
+            drawing_out.default_line_weight = self.default_line_weight;
+            drawing_out.default_color = self.default_color;
+            drawing_out.default_line_type = default_line_type;
+            drawing_out.dimension_styles = self.dimension_styles.clone();
+            drawing_out.dimension_display = self.dimension_display.clone();
+            drawing_out.text_styles = self.defined_text_styles.clone();
+            drawing_out.symbols = self.symbols.clone();
+            drawing_out.sheets = self.sheets.clone();
+            drawing_out.point_style = self.point_style;
+            drawing_out.georeference = self.georeference;
+            drawing_out
         };
         if let Some(mapper) = &dxf_mapper {
             mapper.remap_non_model_sources(&mut drawing);
@@ -2531,7 +2532,7 @@ fn open_ascii_via_dxf_file_after_input_check(
     // 中断トークン・診断収集先を呼び出し元と共有して `Dxf::read` を 1 回だけ走らせ、増分を親予算へ反映する。
     let sub_limits = (*cx.budget.limits()).with(Kind::InputBytes, Limit::Unlimited);
     let mut sub_budget = Budget::new(sub_limits);
-    for kind in Kind::ALL {
+    for &kind in Kind::ALL {
         if kind != Kind::InputBytes {
             let used = cx.budget.used(kind);
             if used > 0 {
@@ -2540,7 +2541,7 @@ fn open_ascii_via_dxf_file_after_input_check(
         }
     }
     let read_res = Dxf::read(src, &mut Cx::new(&mut sub_budget, cx.diag, cx.cancel));
-    for kind in Kind::ALL {
+    for &kind in Kind::ALL {
         if kind != Kind::InputBytes && kind != Kind::Depth {
             let delta = sub_budget.used(kind).saturating_sub(cx.budget.used(kind));
             if delta > 0 {
@@ -3678,7 +3679,10 @@ fn lift_live_state(
                         table_ref.bounds_column(),
                         &mut Cx::new(&mut b, &mut d, cancel),
                     );
-                    (res, Kind::ALL.map(|k| b.used(k)))
+                    (
+                        res,
+                        Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>(),
+                    )
                 });
                 let disp_h = scope.spawn(move || {
                     let mut b = Budget::default();
@@ -3706,7 +3710,10 @@ fn lift_live_state(
                         disp.clear_dirty();
                         Ok(disp)
                     })();
-                    (res, Kind::ALL.map(|k| b.used(k)))
+                    (
+                        res,
+                        Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>(),
+                    )
                 });
                 let dep_triple = {
                     let mut b = Budget::default();
@@ -3721,14 +3728,18 @@ fn lift_live_state(
                         dicts_ref,
                         &mut Cx::new(&mut b, &mut d, cancel),
                     );
-                    (res, Kind::ALL.map(|k| b.used(k)), d.into_vec())
+                    (
+                        res,
+                        Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>(),
+                        d.into_vec(),
+                    )
                 };
                 let s_pair = spat_h
                     .join()
-                    .unwrap_or((Err(zumen_base::Stop::Cancelled), [0; Kind::ALL.len()]));
+                    .unwrap_or((Err(zumen_base::Stop::Cancelled), vec![0; Kind::ALL.len()]));
                 let d_pair = disp_h
                     .join()
-                    .unwrap_or((Err(zumen_base::Stop::Cancelled), [0; Kind::ALL.len()]));
+                    .unwrap_or((Err(zumen_base::Stop::Cancelled), vec![0; Kind::ALL.len()]));
                 (s_pair, d_pair, dep_triple)
             });
         acad_spend_used(cx.budget, &spat_used);
@@ -4515,8 +4526,8 @@ fn acad_budget_has_room(budget: &Budget, kind: Kind, need: u64) -> bool {
     }
 }
 
-fn acad_spend_used(budget: &mut Budget, used: &[u64; Kind::ALL.len()]) {
-    for (kind, &amount) in Kind::ALL.into_iter().zip(used) {
+fn acad_spend_used(budget: &mut Budget, used: &[u64]) {
+    for (kind, &amount) in Kind::ALL.iter().copied().zip(used) {
         if kind != Kind::Depth && amount > 0 {
             let _ = budget.spend(kind, amount);
         }

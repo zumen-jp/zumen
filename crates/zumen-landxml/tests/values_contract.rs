@@ -105,7 +105,7 @@ fn verify_values(model: &CivilModel) -> String {
         );
     }
     let mut out = format!("height_offset {:016x}\n", offset.to_bits());
-    for kind in Kind::ALL {
+    for &kind in Kind::ALL {
         out.push_str(&format!(
             "evaluation {} {}\n",
             kind.name(),
@@ -121,7 +121,7 @@ fn snapshot(
     budget: &Budget,
 ) -> String {
     let mut out = format!("{result:?}\n{diagnostics:?}\n");
-    for kind in Kind::ALL {
+    for &kind in Kind::ALL {
         out.push_str(&format!("{} {}\n", kind.name(), budget.used(kind)));
     }
     out.push_str(&format!("{:?}\n", budget.exceeded()));
@@ -141,7 +141,7 @@ pub fn verify_contracts() -> String {
         );
         let baseline = snapshot(&result, &diagnostics, &budget);
         out.push_str(&format!("read_first {read_first}\n{baseline}"));
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             let boundary = if kind == Kind::Depth {
                 (0..64)
                     .find(|n| {

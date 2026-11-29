@@ -54,10 +54,9 @@ impl FileModel for RoomsFile {
     }
 
     fn record(&self, index: usize) -> Option<RecordInfo<'_>> {
-        self.names.get(index).map(|_| RecordInfo {
-            kind: b"ROOM",
-            bytes: None,
-        })
+        self.names
+            .get(index)
+            .map(|_| RecordInfo::new(b"ROOM", None))
     }
 }
 

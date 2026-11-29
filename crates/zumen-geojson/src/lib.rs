@@ -2,6 +2,12 @@
 //!
 //! 見分ける固有の先頭バイト列がないので、`SIGNATURES` は空とし、API の `open` では `format: "geojson"` を名指して読む
 //! （`docs/formats/geojson.md`）。
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は `zumen`・`zumen-cli` の内部実装の依存として公開している。
+//! 直接依存する Rust API は安定化の対象外であり、マイナーバージョン間で互換性なく変更することがある。
+//! Rust からは `zumen`（プラグインは `zumen-sdk`・`zumen-abi`）を使う。
 
 mod json;
 mod lift;
@@ -56,10 +62,7 @@ impl FileModel for GeoJsonFile {
 
     fn record(&self, index: usize) -> Option<RecordInfo<'_>> {
         let rec = self.records.get(index)?;
-        Some(RecordInfo {
-            kind: &rec.kind,
-            bytes: Some(rec.bytes),
-        })
+        Some(RecordInfo::new(&rec.kind, Some(rec.bytes)))
     }
 }
 

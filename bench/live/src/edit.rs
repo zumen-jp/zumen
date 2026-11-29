@@ -2021,13 +2021,10 @@ mod tests {
             assert_eq!(Some(l.layer.as_str()), t.layer.as_deref());
             assert_eq!(Some(l.hash.as_str()), t.hash.as_deref());
             assert_eq!(
-                Some(Extent {
-                    min_x: l.bounds[0],
-                    min_y: l.bounds[1],
-                    max_x: l.bounds[2],
-                    max_y: l.bounds[3],
-                }),
+                Some(l.bounds),
                 t.bbox
+                    .as_ref()
+                    .map(|b| [b.min_x, b.min_y, b.max_x, b.max_y])
             );
         }
         let tables: TablesResult =
@@ -2276,13 +2273,11 @@ mod tests {
         for (live_item, today_item) in live_ents.iter().zip(&ents.items) {
             assert_eq!(Some(live_item.hash.as_str()), today_item.hash.as_deref());
             assert_eq!(
-                Some(Extent {
-                    min_x: live_item.bounds[0],
-                    min_y: live_item.bounds[1],
-                    max_x: live_item.bounds[2],
-                    max_y: live_item.bounds[3],
-                }),
-                today_item.bbox
+                Some(live_item.bounds),
+                today_item
+                    .bbox
+                    .as_ref()
+                    .map(|b| [b.min_x, b.min_y, b.max_x, b.max_y])
             );
         }
 

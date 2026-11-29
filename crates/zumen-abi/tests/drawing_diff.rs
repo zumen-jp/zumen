@@ -555,8 +555,9 @@ fn diagnostics_for_unit_mismatch_ambiguous_tolerance_and_unsupported_elements() 
     );
 
     // 未対応要素（外部アンダーレイ・用紙半径円）を含む ZMDR 図面
-    let unsupported_drawing = Drawing2D {
-        spaces: vec![ModelSpace {
+    let unsupported_drawing = {
+        let mut drawing_out = Drawing2D::new();
+        drawing_out.spaces = vec![ModelSpace {
             id: SpaceId(0),
             unit: Unit::Millimeter,
             axes: Axes::EastNorth,
@@ -620,8 +621,8 @@ fn diagnostics_for_unit_mismatch_ambiguous_tolerance_and_unsupported_elements() 
                 },
             ],
             order: Vec::new(),
-        }],
-        layers: vec![Layer {
+        }];
+        drawing_out.layers = vec![Layer {
             id: LayerId(0),
             name: "0".to_owned(),
             state: None,
@@ -629,8 +630,8 @@ fn diagnostics_for_unit_mismatch_ambiguous_tolerance_and_unsupported_elements() 
             follows_placement: false,
             description: None,
             source: zumen_base::Ref::default(),
-        }],
-        ..Drawing2D::default()
+        }];
+        drawing_out
     };
     let mut b = Budget::default();
     let mut d = Diagnostics::new();

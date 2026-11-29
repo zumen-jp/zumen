@@ -97,7 +97,10 @@ fn shared_reading_preserves_values_metadata_diagnostics_and_budget_stops() {
         (
             result,
             format!("{diagnostics:?}"),
-            Kind::ALL.map(|k| budget.used(k)),
+            Kind::ALL
+                .iter()
+                .map(|&k| budget.used(k))
+                .collect::<Vec<_>>(),
         )
     };
     for (src, dialect) in [(SRC, &PLAIN), (FEATURE_SRC, &FEATURES)] {

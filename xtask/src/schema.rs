@@ -848,6 +848,46 @@ fn uses_map(ty: &Ty) -> bool {
     }
 }
 
+/// 要求・セッション設定からたどれる定義の名前。これらは 1.x 系で必須フィールドを追加しない契約のため、
+/// `pub fn new(...)` を安全に生成できる。
+fn input_reachable(schema: &Schema) -> BTreeSet<&str> {
+    let mut visited = BTreeSet::new();
+    let mut stack = vec!["request", "session_options"];
+    while let Some(name) = stack.pop() {
+        if !visited.insert(name) {
+            continue;
+        }
+        let Some(def) = schema.def(name) else {
+            continue;
+        };
+        match &def.shape {
+            Shape::Object {
+                fields, compose, ..
+            } => {
+                for target in compose {
+                    stack.push(target.as_str());
+                }
+                for field in fields {
+                    let mut refs = Vec::new();
+                    references(&field.ty, &mut refs);
+                    for target in refs {
+                        if let Some(target_def) = schema.def(&target) {
+                            stack.push(target_def.name.as_str());
+                        }
+                    }
+                }
+            }
+            Shape::Union { variants } => {
+                for variant in variants {
+                    stack.push(variant.as_str());
+                }
+            }
+            Shape::Enum { .. } | Shape::Scalars { .. } | Shape::Handwritten => {}
+        }
+    }
+    visited
+}
+
 /// `crates/zumen-abi/src/messages.rs` の中身を作る。rustfmt で整える前のもの。
 pub fn render(schema: &Schema) -> String {
     let mut out = String::new();
@@ -866,13 +906,21 @@ pub fn render(schema: &Schema) -> String {
     out.push_str(
         "use zumen_json::{self as json, FromJson, Invalid, ObjectReader, Problem, ToJson, Value, Writer};\n\n",
     );
+    let inputs = input_reachable(schema);
     for def in &schema.defs {
         match &def.shape {
             Shape::Object {
                 fields,
                 compose,
                 closed,
-            } => render_object(&mut out, def, fields, compose, *closed),
+            } => render_object(
+                &mut out,
+                def,
+                fields,
+                compose,
+                *closed,
+                inputs.contains(def.name.as_str()),
+            ),
             Shape::Enum { values } => render_enum(&mut out, def, values),
             Shape::Union { variants } => render_union(&mut out, schema, def, variants),
             Shape::Scalars { members } => render_scalars(&mut out, def, members),
@@ -882,7 +930,14 @@ pub fn render(schema: &Schema) -> String {
     out
 }
 
-fn render_object(out: &mut String, def: &Def, fields: &[Field], compose: &[String], closed: bool) {
+fn render_object(
+    out: &mut String,
+    def: &Def,
+    fields: &[Field],
+    compose: &[String],
+    closed: bool,
+    is_input: bool,
+) {
     let name = pascal(&def.name);
     let data: Vec<&Field> = fields
         .iter()
@@ -892,7 +947,7 @@ fn render_object(out: &mut String, def: &Def, fields: &[Field], compose: &[Strin
     let default = compose.is_empty() && data.iter().all(|field| !field.required);
     let _ = writeln!(
         out,
-        "#[derive(Clone, Debug{}, PartialEq)]\npub struct {name} {{",
+        "#[non_exhaustive]\n#[derive(Clone, Debug{}, PartialEq)]\npub struct {name} {{",
         if default { ", Default" } else { "" }
     );
     for target in compose {
@@ -914,6 +969,44 @@ fn render_object(out: &mut String, def: &Def, fields: &[Field], compose: &[Strin
     out.push_str("}\n\n");
 
     let _ = writeln!(out, "impl {name} {{");
+    if is_input {
+        let params: Vec<String> = compose
+            .iter()
+            .map(|target| format!("{target}: {}", pascal(target)))
+            .chain(
+                data.iter()
+                    .filter(|field| field.required)
+                    .map(|field| format!("{}: {}", rust_field(&field.name), rust_type(&field.ty))),
+            )
+            .collect();
+        let has_optional = data.iter().any(|field| !field.required);
+        if params.is_empty() {
+            out.push_str("    /// 既定の値で作る\n");
+        } else if has_optional {
+            out.push_str(
+                "    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする\n",
+            );
+        } else {
+            out.push_str("    /// 必須のフィールドを指定して作る\n");
+        }
+        if params.len() > 7 {
+            out.push_str("    #[allow(clippy::too_many_arguments)]\n");
+        }
+        let _ = writeln!(out, "    pub fn new({}) -> Self {{", params.join(", "));
+        let inits: Vec<String> = compose
+            .iter()
+            .cloned()
+            .chain(data.iter().map(|field| {
+                let ident = rust_field(&field.name);
+                if field.required {
+                    ident.to_string()
+                } else {
+                    format!("{ident}: None")
+                }
+            }))
+            .collect();
+        let _ = writeln!(out, "        Self {{ {} }}\n    }}\n", inits.join(", "));
+    }
     let object = if compose.is_empty() && fields.is_empty() {
         "_object"
     } else {
@@ -1024,7 +1117,7 @@ fn render_enum(out: &mut String, def: &Def, values: &[String]) {
     doc(out, "", &def.description);
     let _ = writeln!(
         out,
-        "#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]\npub enum {name} {{"
+        "#[non_exhaustive]\n#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]\npub enum {name} {{"
     );
     for value in values {
         let _ = writeln!(out, "    /// `{value}`\n    {},", pascal(value));
@@ -1074,7 +1167,7 @@ fn render_union(out: &mut String, schema: &Schema, def: &Def, variants: &[String
     // API のメッセージは 1 度読んで使うだけなので、大きい形を箱に入れず、型をスキーマのとおりに保つ
     let _ = writeln!(
         out,
-        "#[derive(Clone, Debug, PartialEq)]\n#[allow(clippy::large_enum_variant)]\npub enum {name} {{"
+        "#[non_exhaustive]\n#[derive(Clone, Debug, PartialEq)]\n#[allow(clippy::large_enum_variant)]\npub enum {name} {{"
     );
     for (_, value, variant) in &tags {
         let description = schema
@@ -1138,7 +1231,7 @@ fn render_scalars(out: &mut String, def: &Def, members: &[Member]) {
     doc(out, "", &def.description);
     let _ = writeln!(
         out,
-        "#[derive(Clone, Debug, PartialEq)]\npub enum {name} {{"
+        "#[non_exhaustive]\n#[derive(Clone, Debug, PartialEq)]\npub enum {name} {{"
     );
     for member in members {
         doc(out, "    ", member.description());
@@ -1294,7 +1387,18 @@ mod tests {
         );
         assert_eq!(schema.tag_of("a_request"), Some(("op", "a")));
         let source = render(&schema);
-        assert!(source.contains("pub struct ARequest {"));
+        assert!(source.contains(
+            "#[non_exhaustive]\n#[derive(Clone, Debug, PartialEq)]\npub struct ARequest {"
+        ));
+        assert!(source.contains("pub fn new(common: Common) -> Self {"));
+        assert!(source.contains("pub fn new(v: u64) -> Self {"));
+        assert!(source.contains("#[non_exhaustive]\n#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]\npub enum Kind {"));
+        assert!(source.contains("#[non_exhaustive]\n#[derive(Clone, Debug, PartialEq)]\n#[allow(clippy::large_enum_variant)]\npub enum Request {"));
+        assert!(
+            source.contains(
+                "#[non_exhaustive]\n#[derive(Clone, Debug, PartialEq)]\npub enum Limit {"
+            )
+        );
         assert!(source.contains("pub common: Common,"));
         assert!(source.contains("pub names: Option<Vec<String>>,"));
         assert!(source.contains("\"a\" => Self::A(ARequest::read_fields(&mut object)?),"));

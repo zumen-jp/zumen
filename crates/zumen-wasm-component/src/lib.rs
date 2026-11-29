@@ -51,6 +51,7 @@ fn map_status(status: CoreStatus) -> Status {
         CoreStatus::Invalid => Status::Invalid,
         CoreStatus::Busy => Status::Busy,
         CoreStatus::Panicked => Status::Panicked,
+        _ => Status::Failed,
     }
 }
 

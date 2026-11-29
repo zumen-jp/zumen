@@ -88,6 +88,7 @@ pub fn convert(
         .and_then(|id| match id {
             Id::Global(global) => Some(global),
             Id::Instance(_) => None,
+            _ => None,
         });
     let namespace = match (&options.namespace, project_global) {
         (Some(namespace), _) => namespace.clone(),
@@ -198,6 +199,7 @@ fn property_value(property: &Property, version: Version) -> Option<NewValue> {
         Literal::Boolean(boolean) => NewLiteral::Boolean(*boolean),
         Literal::Logical(logical) => NewLiteral::Logical(*logical),
         Literal::Enumeration(_) | Literal::Element(_) | Literal::List(_) => return None,
+        _ => return None,
     };
     let candidate = NewValue { type_name, literal };
     typed(&candidate).is_some().then_some(candidate)
@@ -1033,6 +1035,7 @@ impl Plan<'_, '_> {
                 NewMaterial::Layers { layers, usage }
             }
             MaterialKind::Profiles => return None,
+            _ => return None,
         };
         material_rejected(&new, self.version)
             .is_none()
@@ -1064,6 +1067,7 @@ impl Plan<'_, '_> {
                 self.namespace,
                 format!("element/{id}").as_bytes(),
             )),
+            _ => None,
         }
     }
 
@@ -1343,6 +1347,7 @@ impl Plan<'_, '_> {
                     match self.building.id(e)? {
                         Id::Global(global) => global,
                         Id::Instance(_) => derive_global_id(self.namespace, b"project"),
+                        _ => derive_global_id(self.namespace, b"project"),
                     }
                 } else {
                     self.global_id(e)?
@@ -1494,6 +1499,7 @@ impl Plan<'_, '_> {
                         None => self.lost(element, "opening"),
                     }
                 }
+                _ => self.lost(element, "opening"),
             }
         }
     }
@@ -1593,6 +1599,7 @@ fn polygon_faces(set: &IndexedFaceSet) -> Option<FaceGraph> {
                 })
             })
             .collect::<Option<_>>()?,
+        _ => return None,
     };
     let mut graph = FaceGraph {
         kind: match set.closed {

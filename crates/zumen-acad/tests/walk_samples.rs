@@ -89,6 +89,7 @@ fn walking_placements_matches_the_placed_functions() {
                         drawing.default_line_weight
                     }
                     Some(Inherit::Layer) | None => None,
+                    Some(Inherit::Own(_)) => None,
                 };
                 let zero = drawing
                     .layer(element.layer)

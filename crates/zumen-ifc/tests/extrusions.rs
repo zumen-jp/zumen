@@ -676,7 +676,7 @@ fn write_area(out: &mut Writer, file: &IfcFile, shape: &ProductShape<'_>, id: u6
     out.end_array();
     out.key("budgets");
     out.begin_array();
-    for kind in Kind::ALL {
+    for &kind in Kind::ALL {
         out.uint(b.used(kind));
     }
     out.end_array();

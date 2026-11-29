@@ -1861,11 +1861,12 @@ fn line_type_mark_heights_use_a_bounded_style_lookup() {
         }),
         source: Ref::default(),
     };
-    let mut drawing = Drawing2D {
-        text_styles: (0..256)
+    let mut drawing = {
+        let mut drawing_out = Drawing2D::new();
+        drawing_out.text_styles = (0..256)
             .map(|i| style(format!("style{i:03}"), 2.0))
-            .collect(),
-        ..Drawing2D::default()
+            .collect();
+        drawing_out
     };
     // 同名の後ろの項目より先の項目を使う。
     drawing.text_styles.push(style("STYLE255".to_owned(), 8.0));
@@ -4983,7 +4984,7 @@ fn maps_every_budget_unit_to_its_field() {
         work: Some(messages::Limit::Unlimited),
     };
     let limits = limits(Some(&budget));
-    for (index, kind) in Kind::ALL.into_iter().enumerate() {
+    for (index, kind) in Kind::ALL.iter().copied().enumerate() {
         let expected = if kind == Kind::Work {
             Limit::Unlimited
         } else {

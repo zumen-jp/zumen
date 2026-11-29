@@ -3378,9 +3378,10 @@ impl SxfLive {
             if let Some(attr_file) = attributes {
                 bind(attr_file, &mut drafts, cx);
             }
-            let mut drawing = Drawing2D {
-                spaces,
-                sheets: vec![Sheet {
+            let mut drawing = {
+                let mut drawing_out = Drawing2D::new();
+                drawing_out.spaces = spaces;
+                drawing_out.sheets = vec![Sheet {
                     id: self.sheet_template.id,
                     name: self.sheet_template.name.clone(),
                     size: self.sheet_template.size,
@@ -3388,12 +3389,12 @@ impl SxfLive {
                     views: self.sheet_template.views.clone(),
                     order: sheet_order,
                     source: self.sheet_template.source.clone(),
-                }],
-                layers,
-                line_types,
-                title_blocks: self.title_blocks.clone(),
-                symbols,
-                ..Drawing2D::default()
+                }];
+                drawing_out.layers = layers;
+                drawing_out.line_types = line_types;
+                drawing_out.title_blocks = self.title_blocks.clone();
+                drawing_out.symbols = symbols;
+                drawing_out
             };
             sources.drawing(&mut drawing, cx)?;
             drawing.settle_extensions(drafts, cx).map_err(|stop| {
@@ -4299,7 +4300,7 @@ mod equivalence_tests {
                     )
                     .unwrap();
                     let expected_state = part_bounds_snapshot(&measured);
-                    writeln!(transcript, "cyclic={cyclic} threads={threads} action={action:?} used={:?} diag={:?}\n{expected_state}", Kind::ALL.map(|kind| complete.used(kind)), events.iter().collect::<Vec<_>>()).unwrap();
+                    writeln!(transcript, "cyclic={cyclic} threads={threads} action={action:?} used={:?} diag={:?}\n{expected_state}", Kind::ALL.iter().map(|&kind| complete.used(kind)).collect::<Vec<_>>(), events.iter().collect::<Vec<_>>()).unwrap();
                     for kind in [Kind::Work, Kind::DecodedBytes] {
                         let used = complete.used(kind);
                         assert!(used > 0);
@@ -4323,7 +4324,7 @@ mod equivalence_tests {
                                 &changes,
                                 &mut Cx::new(&mut budget, &mut diagnostics, &cancel),
                             );
-                            writeln!(transcript, "{kind:?} limit={limit} spent={spent} result={result:?} used={:?} diag={:?}", Kind::ALL.map(|kind| budget.used(kind)), diagnostics.iter().collect::<Vec<_>>()).unwrap();
+                            writeln!(transcript, "{kind:?} limit={limit} spent={spent} result={result:?} used={:?} diag={:?}", Kind::ALL.iter().map(|&kind| budget.used(kind)).collect::<Vec<_>>(), diagnostics.iter().collect::<Vec<_>>()).unwrap();
                             if limit - spent == used {
                                 result.unwrap();
                                 assert_eq!(part_bounds_snapshot(&candidate), expected_state);
@@ -4753,7 +4754,10 @@ mod equivalence_tests {
     fn print_budget(threads: usize, opening: bool, budget: &Budget) {
         println!(
             "live_sxf_budget threads={threads} opening={opening} used={:?}",
-            Kind::ALL.map(|kind| budget.used(kind))
+            Kind::ALL
+                .iter()
+                .map(|&kind| budget.used(kind))
+                .collect::<Vec<_>>()
         );
     }
 

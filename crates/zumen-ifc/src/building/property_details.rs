@@ -50,6 +50,7 @@ pub(super) fn details_size(set: &DetailedPropertySet) -> u64 {
                 }
                 PropertyDetailValue::Complex { usage_name } => text_size(usage_name),
                 PropertyDetailValue::Unsupported { kind } => text_size(kind),
+                _ => 0,
             };
             size.saturating_add(NODE_BYTES)
                 .saturating_add(text_size(&p.name))

@@ -15,6 +15,12 @@
 //! - [`display_wire`]: 64 要素の表示差分を、予算を共有してバイト列へ写す IPC の部品
 //! - [`dep`]: 寸法・ハッチング・属性・開口などの要素間の依存辺をたどる [`DepGraph`]
 //! - [`rank`]: レコード番号ベースの形式向けに `rank` と `select` を高速に引く [`RankBitset`]
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は `zumen`・`zumen-cli` の内部実装の依存として公開している。
+//! 直接依存する Rust API は安定化の対象外であり、マイナーバージョン間で互換性なく変更することがある。
+//! Rust からは `zumen`（プラグインは `zumen-sdk`・`zumen-abi`）を使う。
 
 pub mod cow;
 pub mod dep;

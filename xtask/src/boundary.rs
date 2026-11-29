@@ -587,7 +587,9 @@ pub fn render_rust(boundary: &Boundary) -> String {
     );
 
     out.push_str("/// 状態コード。理由は応答の診断で返す\n");
-    out.push_str("#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum Status {\n");
+    out.push_str(
+        "#[non_exhaustive]\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum Status {\n",
+    );
     for status in &boundary.status {
         let _ = writeln!(
             out,
@@ -642,7 +644,7 @@ pub fn render_rust(boundary: &Boundary) -> String {
     }
 
     if !boundary.modules.is_empty() {
-        out.push_str("/// wasm のモジュール（決定 0013・0221）\npub struct Module {\n    /// 名前。zumen-abi の feature の名前\n    pub name: &'static str,\n    /// 読める形式\n    pub formats: &'static [&'static str],\n    /// 持つ op\n    pub ops: &'static [&'static str],\n}\n\n");
+        out.push_str("/// wasm のモジュール（決定 0013・0221）\n#[non_exhaustive]\npub struct Module {\n    /// 名前。zumen-abi の feature の名前\n    pub name: &'static str,\n    /// 読める形式\n    pub formats: &'static [&'static str],\n    /// 持つ op\n    pub ops: &'static [&'static str],\n}\n\n");
         out.push_str("/// wasm のモジュール\npub const MODULES: &[Module] = &[\n");
         for module in &boundary.modules {
             let list = |items: &[String]| {
@@ -703,7 +705,7 @@ pub fn render_rust(boundary: &Boundary) -> String {
         out.push_str("\n}\n\n");
     }
     if !boundary.detection.is_empty() {
-        out.push_str("/// 形式の判定。`rules` のどれかに合えば、`format` とする\npub struct Detection {\n    /// 形式\n    pub format: &'static str,\n    /// 形式を持つモジュール\n    pub module: &'static str,\n    /// 規則\n    pub rules: &'static [zumen_sdk::Signature],\n}\n\n");
+        out.push_str("/// 形式の判定。`rules` のどれかに合えば、`format` とする\n#[non_exhaustive]\npub struct Detection {\n    /// 形式\n    pub format: &'static str,\n    /// 形式を持つモジュール\n    pub module: &'static str,\n    /// 規則\n    pub rules: &'static [zumen_sdk::Signature],\n}\n\n");
         out.push_str("/// open が形式を判定する順と規則\npub const DETECTION: &[Detection] = &[\n");
         for detection in &boundary.detection {
             let _ = writeln!(

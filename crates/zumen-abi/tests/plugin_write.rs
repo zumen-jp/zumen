@@ -81,10 +81,7 @@ impl FileModel for ReadOnlyLinesFile {
     }
 
     fn record(&self, index: usize) -> Option<RecordInfo<'_>> {
-        (index < self.count).then_some(RecordInfo {
-            kind: b"LINE",
-            bytes: None,
-        })
+        (index < self.count).then_some(RecordInfo::new(b"LINE", None))
     }
 }
 
@@ -117,15 +114,16 @@ impl Lift<Drawing2D> for ReadOnlyLinesFile {
                 },
             })
             .collect::<Vec<_>>();
-        Ok(Drawing2D {
-            spaces: vec![ModelSpace {
+        Ok({
+            let mut drawing_out = Drawing2D::new();
+            drawing_out.spaces = vec![ModelSpace {
                 id: space,
                 unit: Unit::Millimeter,
                 axes: Axes::EastNorth,
                 order: (0..elements.len()).collect(),
                 elements,
-            }],
-            layers: vec![Layer {
+            }];
+            drawing_out.layers = vec![Layer {
                 id: LayerId(0),
                 name: "0".to_string(),
                 state: None,
@@ -133,8 +131,8 @@ impl Lift<Drawing2D> for ReadOnlyLinesFile {
                 follows_placement: false,
                 source: Ref::default(),
                 description: None,
-            }],
-            ..Drawing2D::default()
+            }];
+            drawing_out
         })
     }
 }
@@ -279,10 +277,7 @@ impl FileModel for RoomsFile {
         self.rows
             .iter()
             .filter_map(|row| match row {
-                RoomRow::Room { body, .. } => Some(RecordInfo {
-                    kind: b"ROOM",
-                    bytes: *body,
-                }),
+                RoomRow::Room { body, .. } => Some(RecordInfo::new(b"ROOM", *body)),
                 RoomRow::Raw { .. } => None,
             })
             .nth(index)
@@ -465,10 +460,10 @@ impl Apply<BuildingChanges> for RoomsFile {
             let element = next_building.find(id).ok_or(Error::Invalid)?;
             let hash = BuildingHash::element_checked(&next_building, element, cx)?
                 .ok_or(Error::Invalid)?;
-            applied.push(messages::Applied {
-                id: Some(target_id),
-                hash: Some(hash.to_string()),
-            });
+            let mut item = messages::Applied::default();
+            item.id = Some(target_id);
+            item.hash = Some(hash.to_string());
+            applied.push(item);
         }
         cx.check(Kind::Work, 1)?;
         self.rows = next_rows;
@@ -558,12 +553,7 @@ impl Lower<Building> for Rooms {
             src: bytes.clone(),
             rows,
         };
-        Ok(Lowered {
-            file,
-            bytes,
-            elements: written,
-            report,
-        })
+        Ok(Lowered::new(file, bytes, written, report))
     }
 }
 
@@ -921,15 +911,14 @@ fn building_plugin_keeps_the_testkit_write_contracts() {
     let el1 = building.find(Id::Instance(1)).unwrap();
     let hash1 = BuildingHash::element(&building, el1).unwrap().to_string();
 
+    let mut attr_edit = messages::BuildingAttributeEdit::new(
+        "i1".to_string(),
+        hash1,
+        messages::BuildingAttribute::Name,
+    );
+    attr_edit.value = Some("Conference".to_string());
     let rename = BuildingChanges {
-        edits: vec![messages::BuildingEdit::Attribute(
-            messages::BuildingAttributeEdit {
-                id: "i1".to_string(),
-                hash: hash1,
-                attribute: messages::BuildingAttribute::Name,
-                value: Some("Conference".to_string()),
-            },
-        )],
+        edits: vec![messages::BuildingEdit::Attribute(attr_edit)],
         document: None,
     };
     let edited = testkit::ids_after_edit::<Rooms, BuildingChanges>(

@@ -80,7 +80,10 @@ fn paged_open_preserves_mixed_elements_and_budget_boundaries() {
         (
             result,
             diagnostics.into_vec(),
-            Kind::ALL.map(|kind| budget.used(kind)),
+            Kind::ALL
+                .iter()
+                .map(|&kind| budget.used(kind))
+                .collect::<Vec<_>>(),
         )
     };
     let cancel = CancelToken::new();
@@ -1068,7 +1071,10 @@ where
                 );
                 boundary_record.push_str(&format!(
                     "{kind:?} {available} {actual:?} {:?} {:?} {}\n",
-                    Kind::ALL.map(|kind| budget.used(kind)),
+                    Kind::ALL
+                        .iter()
+                        .map(|&kind| budget.used(kind))
+                        .collect::<Vec<_>>(),
                     diagnostics.iter().collect::<Vec<_>>(),
                     live.history_bytes()
                 ));
@@ -1105,7 +1111,10 @@ where
         println!(
             "live-edit-budget hash={:?} used={:?} history={} boundaries={:?}",
             Hash::document(&after_bytes),
-            Kind::ALL.map(|kind| measured.used(kind)),
+            Kind::ALL
+                .iter()
+                .map(|&kind| measured.used(kind))
+                .collect::<Vec<_>>(),
             self.live.history_bytes(),
             Hash::document(boundary_record.as_bytes())
         );

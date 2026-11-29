@@ -72,6 +72,7 @@ pub(crate) fn finding_of(finding: &Finding) -> CheckFinding {
         zumen_base::Severity::Info => messages::Severity::Info,
         zumen_base::Severity::Warning => messages::Severity::Warning,
         zumen_base::Severity::Error => messages::Severity::Error,
+        _ => messages::Severity::Error,
     };
     CheckFinding {
         rule: finding.rule.clone(),

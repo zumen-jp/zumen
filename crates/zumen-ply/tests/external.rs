@@ -182,7 +182,10 @@ fn public_sample_stops_at_input_elements_and_work_budgets() {
             (
                 stop,
                 diagnostics.into_vec(),
-                Kind::ALL.map(|item| budget.used(item)),
+                Kind::ALL
+                    .iter()
+                    .map(|&item| budget.used(item))
+                    .collect::<Vec<_>>(),
             )
         };
         assert_eq!(run(), run());

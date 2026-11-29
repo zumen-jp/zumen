@@ -104,6 +104,7 @@ pub enum TrimmingPreference {
 }
 
 /// 評価前の曲線の意味の値。近似・向きの反転・閉じる点の追加は行わない
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum CurveKind {
     /// 点を順に結ぶ。最初と最後が同じ点なら閉じる

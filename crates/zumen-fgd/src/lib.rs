@@ -3,6 +3,12 @@
 //!
 //! L1 は XML の要素のグラフ（`zumen-xml`）のまま持ち、要素をレコードとする。スキーマは同梱せず、地物と属性は
 //! ファイル仕様書の応用スキーマ（2.2 節）と符号化のタグ名（4.2.6 節）から読む（`docs/formats/fgd.md`）。
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は `zumen`・`zumen-cli` の内部実装の依存として公開している。
+//! 直接依存する Rust API は安定化の対象外であり、マイナーバージョン間で互換性なく変更することがある。
+//! Rust からは `zumen`（プラグインは `zumen-sdk`・`zumen-abi`）を使う。
 
 mod archive;
 mod lift;
@@ -40,13 +46,13 @@ impl FileModel for FgdFile {
 
     fn record(&self, index: usize) -> Option<RecordInfo<'_>> {
         let element = self.doc.element(index)?;
-        Some(RecordInfo {
-            kind: self.doc.local_name(element.name()),
-            bytes: Some(ByteRange {
+        Some(RecordInfo::new(
+            self.doc.local_name(element.name()),
+            Some(ByteRange {
                 start: element.span().start as u64,
                 end: element.span().end as u64,
             }),
-        })
+        ))
     }
 }
 

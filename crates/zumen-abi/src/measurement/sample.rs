@@ -208,5 +208,6 @@ pub(super) fn edge(
             segments(points, false, cx)
         }
         Edge::Line { .. } | Edge::Arc { .. } => Err(Error::Geometry("unsupported-shape")),
+        _ => Err(Error::Geometry("unsupported-shape")),
     }
 }

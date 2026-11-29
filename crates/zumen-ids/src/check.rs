@@ -866,11 +866,14 @@ impl Checker<'_> {
             let mut wholes = Vec::new();
             if let Some(membership) = components.parent.get(part).and_then(|p| p.of.as_ref()) {
                 let kind = match membership.kind {
-                    ParentKind::Aggregates => Relation::Aggregates,
-                    ParentKind::Nests => Relation::Nests,
-                    ParentKind::Contained => Relation::ContainedInSpatialStructure,
+                    ParentKind::Aggregates => Some(Relation::Aggregates),
+                    ParentKind::Nests => Some(Relation::Nests),
+                    ParentKind::Contained => Some(Relation::ContainedInSpatialStructure),
+                    _ => None,
                 };
-                if relation.is_none_or(|r| r == kind) {
+                if let Some(kind) = kind
+                    && relation.is_none_or(|r| r == kind)
+                {
                     wholes.push(membership.target);
                 }
             }
@@ -1002,6 +1005,7 @@ fn quantity_type(kind: QuantityKind) -> &'static str {
         QuantityKind::Count => "IFCCOUNTMEASURE",
         QuantityKind::Weight => "IFCMASSMEASURE",
         QuantityKind::Time => "IFCTIMEMEASURE",
+        _ => "",
     }
 }
 
@@ -1137,6 +1141,7 @@ fn literal_state(
             None => Tri::Unknown,
         },
         Literal::Element(_) | Literal::Logical(None) => Tri::No,
+        _ => Tri::Unknown,
     }))
 }
 

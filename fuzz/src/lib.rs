@@ -17,8 +17,6 @@ use zumen::json::{self, Value, Writer};
 use zumen::{CancelToken, Session, Status};
 use zumen_base::{Kind, Limit, Limits};
 
-pub mod live;
-pub mod geom3d;
 pub mod building_drawing;
 /// 建物の数量・境界の推定・丸めを、合成入力と小さい予算で照らす。
 pub mod building_measure;
@@ -26,6 +24,8 @@ pub mod building_measure;
 pub mod building_profile;
 /// 作図プロファイルの語彙・建具・模様・通り芯と予算停止を照らす。
 pub mod drawing_profile;
+pub mod geom3d;
+pub mod live;
 
 /// 要求の予算のフィールドの名前。単位の名前（`decoded-bytes`）の `-` を `_` にしたもの（`schema/messages.json` の
 /// `budget`）
@@ -37,7 +37,7 @@ fn budget_key(kind: Kind) -> String {
 fn write_budget(out: &mut Writer, limits: &Limits) {
     out.key("budget");
     out.begin_object();
-    for kind in Kind::ALL {
+    for &kind in Kind::ALL {
         out.key(&budget_key(kind));
         match limits.get(kind) {
             Limit::Finite(limit) => out.uint(limit),

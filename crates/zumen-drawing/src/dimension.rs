@@ -25,6 +25,7 @@ pub struct Dimension<P> {
 }
 
 /// 寸法の種類と定義点。角度は度で、反時計回り
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum DimensionKind<P> {
     /// 2 点を、`rotation` の向きに測った長さ

@@ -1468,6 +1468,7 @@ fn ends(edge: &Edge<ModelPoint>) -> Option<[ModelPoint; 2]> {
         }
         Edge::Line { start, end } => Some([start, end]),
         Edge::Spline(_) | Edge::Clothoid { .. } => None,
+        _ => None,
     }
 }
 

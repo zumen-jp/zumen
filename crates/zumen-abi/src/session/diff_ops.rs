@@ -102,6 +102,7 @@ impl Session {
                 DiffError::InvalidOption(pointer) => fail(cx, invalid_value(pointer)),
                 DiffError::UnitMismatch { .. } | DiffError::AxesMismatch { .. } => Failed,
                 DiffError::Stopped(stop) => stopped(cx, stop),
+                _ => Failed,
             },
         )?;
 
@@ -176,6 +177,7 @@ fn matching_to_msg(matching: diff::DiffMatching) -> DiffMatching {
         diff::DiffMatching::Auto => DiffMatching::Auto,
         diff::DiffMatching::IdOnly => DiffMatching::IdOnly,
         diff::DiffMatching::GeometricOnly => DiffMatching::GeometricOnly,
+        _ => DiffMatching::Auto,
     }
 }
 
@@ -198,6 +200,7 @@ fn change_to_msg(change: diff::DiffChange) -> DiffChange {
         diff::DiffChange::TextChanged => DiffChange::TextChanged,
         diff::DiffChange::StyleChanged => DiffChange::StyleChanged,
         diff::DiffChange::Unchanged => DiffChange::Unchanged,
+        _ => DiffChange::Unchanged,
     }
 }
 
@@ -207,6 +210,7 @@ fn status_to_msg(status: diff::DiffStatus) -> DiffStatus {
         diff::DiffStatus::Removed => DiffStatus::Removed,
         diff::DiffStatus::Modified => DiffStatus::Modified,
         diff::DiffStatus::Unchanged => DiffStatus::Unchanged,
+        _ => DiffStatus::Unchanged,
     }
 }
 
@@ -214,6 +218,7 @@ fn match_kind_to_msg(kind: diff::DiffMatchKind) -> DiffMatchKind {
     match kind {
         diff::DiffMatchKind::Id => DiffMatchKind::Id,
         diff::DiffMatchKind::Inferred => DiffMatchKind::Inferred,
+        _ => DiffMatchKind::Inferred,
     }
 }
 
@@ -233,6 +238,7 @@ fn kind_to_msg(kind: diff::ElementKind) -> EntityKind {
         diff::ElementKind::Symbol => EntityKind::Symbol,
         diff::ElementKind::Hatch => EntityKind::Hatch,
         diff::ElementKind::Point => EntityKind::Point,
+        _ => EntityKind::Symbol,
     }
 }
 

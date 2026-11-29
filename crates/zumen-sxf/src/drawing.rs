@@ -940,9 +940,10 @@ impl<'f> Lifter<'f> {
             widths: self.widths,
             fonts: self.fonts,
         };
-        let mut drawing = Drawing2D {
-            spaces,
-            sheets: vec![Sheet {
+        let mut drawing = {
+            let mut drawing_out = Drawing2D::new();
+            drawing_out.spaces = spaces;
+            drawing_out.sheets = vec![Sheet {
                 id: SHEET,
                 name: None,
                 size,
@@ -950,12 +951,12 @@ impl<'f> Lifter<'f> {
                 views: out.views,
                 order: out.order,
                 source: Ref::default(),
-            }],
-            layers: self.layers,
-            line_types: self.line_types,
-            title_blocks,
-            symbols,
-            ..Drawing2D::default()
+            }];
+            drawing_out.layers = self.layers;
+            drawing_out.line_types = self.line_types;
+            drawing_out.title_blocks = title_blocks;
+            drawing_out.symbols = symbols;
+            drawing_out
         };
         // 要素がそろってから、形式固有の情報の付く先を ID とハッシュにする（決定 0156）
         drawing.settle_extensions(extensions, cx).map_err(|stop| {

@@ -166,6 +166,8 @@ impl Pack for zumen_crs::Axes {
         match self {
             Self::EastNorth => out.uint(0),
             Self::NorthEast => out.uint(1),
+            #[allow(unreachable_patterns)]
+            _ => out.uint(2),
         }
     }
 }
@@ -856,6 +858,8 @@ impl Pack for zumen_crs::Crs {
                 out.uint(4);
                 f0.pack(out);
             }
+            #[allow(unreachable_patterns)]
+            _ => out.uint(5),
         }
     }
 }
@@ -2407,6 +2411,8 @@ impl Pack for zumen_base::Key {
                 out.uint(1);
                 f0.pack(out);
             }
+            #[allow(unreachable_patterns)]
+            _ => out.uint(2),
         }
     }
 }

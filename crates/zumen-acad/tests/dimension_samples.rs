@@ -135,6 +135,7 @@ fn measured(kind: &DimensionKind<ModelPoint>) -> Vec<f64> {
             };
             vec![distance(center, first) * angle]
         }
+        _ => Vec::new(),
     }
 }
 

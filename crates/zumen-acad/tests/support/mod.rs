@@ -155,12 +155,13 @@ fn extension_normalization_keeps_types_values_and_counts() {
         }],
         source: Ref::default(),
     };
-    let mut first = Drawing2D {
-        extensions: vec![
+    let mut first = {
+        let mut drawing_out = Drawing2D::new();
+        drawing_out.extensions = vec![
             extension("INTEGER", FieldValue::Integer(1)),
             extension("HANDLE", FieldValue::Handle(20)),
-        ],
-        ..Drawing2D::default()
+        ];
+        drawing_out
     };
     let mut second = first.clone();
     second.extensions.reverse();

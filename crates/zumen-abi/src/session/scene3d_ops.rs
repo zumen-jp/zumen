@@ -24,6 +24,10 @@ fn scene_error(cx: &mut Cx, error: Error) -> Failed {
             cx,
             Diagnostic::new(codes::SCENE3D_VALUE_INVALID).with("reason", reason),
         ),
+        _ => fail(
+            cx,
+            Diagnostic::new(codes::SCENE3D_VALUE_INVALID).with("reason", "unknown"),
+        ),
     }
 }
 

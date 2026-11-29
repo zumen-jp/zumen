@@ -36,6 +36,7 @@ pub(crate) fn work<P>(hatch: &Hatch<P>, cx: &mut zumen_base::Cx) -> Result<(), z
         let count = match &path.boundary {
             Boundary::Polyline { vertices, .. } => vertices.len(),
             Boundary::Edges(edges) => edges.len(),
+            _ => 0,
         };
         cx.check(Kind::Work, count as u64)?;
         if !path.sources.is_empty() {
@@ -72,6 +73,7 @@ pub(crate) fn work<P>(hatch: &Hatch<P>, cx: &mut zumen_base::Cx) -> Result<(), z
                 (gradient.name.len() as u64).saturating_add(gradient.colors.len() as u64),
             )?;
         }
+        _ => {}
     }
     Ok(())
 }
@@ -131,6 +133,7 @@ pub(super) fn geometry_of<P: Spot>(hatch: &Hatch<P>) -> Option<api::HatchGeometr
                         api::HatchBoundary::Edges(api::HatchEdgesBoundary { edges: converted })
                     }
                 }
+                _ => return None,
             };
             Some(api::HatchLoop {
                 boundary,
@@ -165,6 +168,7 @@ pub(super) fn geometry_of<P: Spot>(hatch: &Hatch<P>) -> Option<api::HatchGeometr
                         PatternOrigin::UserDefined => api::HatchPatternOrigin::UserDefined,
                         PatternOrigin::Predefined => api::HatchPatternOrigin::Predefined,
                         PatternOrigin::Custom => api::HatchPatternOrigin::Custom,
+                        _ => return None,
                     },
                     angle: pattern.angle,
                     scale: pattern.scale,
@@ -209,6 +213,7 @@ pub(super) fn geometry_of<P: Spot>(hatch: &Hatch<P>) -> Option<api::HatchGeometr
                 None,
             )
         }
+        _ => return None,
     };
     if !hatch.seeds.iter().all(|point| {
         let [x, y] = Point::xy(*point);
@@ -227,6 +232,7 @@ pub(super) fn geometry_of<P: Spot>(hatch: &Hatch<P>) -> Option<api::HatchGeometr
             Islands::Nested => api::HatchIslands::Nested,
             Islands::Outer => api::HatchIslands::Outer,
             Islands::Ignore => api::HatchIslands::Ignore,
+            _ => return None,
         },
         seeds: (!hatch.seeds.is_empty()).then(|| {
             hatch

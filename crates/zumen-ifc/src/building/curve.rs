@@ -447,6 +447,7 @@ impl<'f, 'c, 'b> Reader<'f, 'c, 'b> {
                 dimension
             }
             CurveKind::Unsupported(_) => None,
+            _ => None,
         };
         if let Some(slot) = self.nodes.get_mut(reference.0 as usize) {
             *slot = Some(item);

@@ -9,6 +9,12 @@
 //! - 寸法・表・注記の記号は、描いた部品の中をたどって描く。部品がなければ、定義点・行と列から線と文字を
 //!   作る。引出線と注記は、経路と端部記号と文字を描く（決定 0184）。
 //! - ハッチングのパターンの線は、輪の内側（偶奇の規則）に切って描く（決定 0184）。
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は `zumen`・`zumen-cli` の内部実装の依存として公開している。
+//! 直接依存する Rust API は安定化の対象外であり、マイナーバージョン間で互換性なく変更することがある。
+//! Rust からは `zumen`（プラグインは `zumen-sdk`・`zumen-abi`）を使う。
 
 mod annotate;
 
@@ -67,6 +73,7 @@ fn system_code(system: ColorSystem) -> u8 {
         ColorSystem::Aci => color_system::ACI,
         ColorSystem::Sxf => color_system::SXF,
         ColorSystem::Jww => color_system::JWW,
+        _ => color_system::NONE,
     }
 }
 
@@ -895,6 +902,7 @@ impl<'d, 'c, 'x> Builder<'d, 'c, 'x> {
                         let [c, d] = self.strings.add(&key.code);
                         ([a, b, c, d], *scale)
                     }
+                    _ => ([0; 4], 1.0),
                 };
                 let at = xy(&point.position);
                 let mut bounds = Bounds::default();
@@ -940,6 +948,7 @@ impl<'d, 'c, 'x> Builder<'d, 'c, 'x> {
             }
             // 記号の中身は、たどった要素として描く
             Shape::Symbol(_) => {}
+            _ => {}
         }
         Ok(())
     }
@@ -1079,6 +1088,7 @@ impl<'d, 'c, 'x> Builder<'d, 'c, 'x> {
                 );
                 self.approximated = true;
             }
+            _ => {}
         }
         self.segments(points.len(), source)?;
         Ok(points)
@@ -1594,6 +1604,7 @@ impl<'d, 'c, 'x> Builder<'d, 'c, 'x> {
             UnderlayKind::Pdf => layout::image_kind::PDF,
             UnderlayKind::Dwf => layout::image_kind::DWF,
             UnderlayKind::Dgn => layout::image_kind::DGN,
+            _ => return Ok(()),
         };
         let t = visit.transform;
         let clip = match &underlay.clip {
@@ -1634,6 +1645,7 @@ impl<'d, 'c, 'x> Builder<'d, 'c, 'x> {
                     layout::image_frame::UNIT,
                 )
             }
+            _ => return Ok(()),
         };
         let unit = self.unit_clipped(visit, entity_kind::UNDERLAY, unit, clip)?;
         let name = self.strings.add(&underlay.resource.path);
@@ -1703,6 +1715,7 @@ impl<'d, 'c, 'x> Builder<'d, 'c, 'x> {
                     }
                     points
                 }
+                _ => Vec::new(),
             };
             if points.len() > 1 && points.first() == points.last() {
                 points.pop();
@@ -1974,6 +1987,7 @@ impl<'d, 'c, 'x> Builder<'d, 'c, 'x> {
                 PointMark::Plus => layout::point_mark::PLUS,
                 PointMark::Cross => layout::point_mark::CROSS,
                 PointMark::Tick => layout::point_mark::TICK,
+                _ => layout::point_mark::NONE,
             };
             let mut frame = 0;
             if style.circle {
@@ -1985,6 +1999,7 @@ impl<'d, 'c, 'x> Builder<'d, 'c, 'x> {
             let (kind, size) = match style.size {
                 PointSize::Length(size) => (layout::point_size::LENGTH, size),
                 PointSize::Screen(size) => (layout::point_size::SCREEN, size),
+                _ => (layout::point_size::LENGTH, 0.0),
             };
             [
                 f32::from(mark),
@@ -2140,6 +2155,7 @@ fn underlay_clip<P: Spot>(
             })
         }
         UnderlayFrame::Corners { .. } => return None,
+        _ => return None,
     };
     let polygon: Vec<Xy> = corners.into_iter().map(|p| map(t, place(p))).collect();
     polygon
@@ -2185,6 +2201,7 @@ fn entity_kind_of<P>(shape: &Shape<P>) -> u8 {
         Shape::Symbol(_) => entity_kind::SYMBOL,
         Shape::Hatch(_) => entity_kind::HATCH,
         Shape::Point(_) => entity_kind::POINT,
+        _ => entity_kind::SYMBOL,
     }
 }
 
@@ -2232,6 +2249,7 @@ fn rough(
                         .iter()
                         .flat_map(|e| points(&Shape::Curve(e.clone())))
                         .collect(),
+                    _ => Vec::new(),
                 })
                 .collect(),
             Shape::Dimension(_)
@@ -2240,6 +2258,7 @@ fn rough(
             | Shape::Table(_)
             | Shape::Underlay(_)
             | Shape::Symbol(_) => Vec::new(),
+            _ => Vec::new(),
         }
     }
     let found = match visit.item {

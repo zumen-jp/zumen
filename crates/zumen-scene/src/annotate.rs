@@ -408,11 +408,10 @@ impl Builder<'_, '_, '_> {
                 self.formatted(visit, text, content_unit)?;
             }
             // 記号の中身は、部品としてたどった要素として描く
-            CalloutContent::Symbol { values, .. } => {
-                if !values.is_empty() {
-                    self.report(codes::SCENE_CALLOUT_VALUE_DROPPED, source);
-                }
+            CalloutContent::Symbol { values, .. } if !values.is_empty() => {
+                self.report(codes::SCENE_CALLOUT_VALUE_DROPPED, source);
             }
+            _ => {}
         }
         Ok(())
     }

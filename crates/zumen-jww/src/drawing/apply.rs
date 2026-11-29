@@ -326,6 +326,10 @@ impl JwwFile {
                     cx.report(unsupported(change.name(), "point_style"));
                     None
                 }
+                _ => {
+                    cx.report(unsupported(change.name(), "unknown"));
+                    None
+                }
             };
             match result {
                 Some(result) => expected.push((change.name(), result)),

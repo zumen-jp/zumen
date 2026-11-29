@@ -346,13 +346,13 @@ impl FileModel for DwgFile {
 
     fn record(&self, index: usize) -> Option<RecordInfo<'_>> {
         let entry = self.entries.get(index)?;
-        Some(RecordInfo {
-            kind: self.kind(entry.type_code).map_or(b"", |(kind, _)| kind),
-            bytes: Some(ByteRange {
+        Some(RecordInfo::new(
+            self.kind(entry.type_code).map_or(b"", |(kind, _)| kind),
+            Some(ByteRange {
                 start: entry.span.start as u64,
                 end: entry.span.end as u64,
             }),
-        })
+        ))
     }
 }
 

@@ -382,7 +382,7 @@ fn reserves_before_allocation_and_stops_at_every_kind_boundary() {
         assert!(value.is_ok());
         assert!(diag.is_empty());
         assert_eq!(full.used(Kind::Depth), 0);
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             if kind == Kind::Depth {
                 let peak = (0..16)
                     .find(|&limit| {
@@ -479,7 +479,7 @@ fn scan_stops_point_to_the_record_being_visited_and_keep_usage() {
             assert_eq!(diagnostics.len(), 1);
             assert_eq!(diagnostics[0].code(), codes::BUDGET_WORK_EXCEEDED);
             assert_eq!(diagnostics[0].places(), &[expected], "{schema}/{index}");
-            for kind in Kind::ALL {
+            for &kind in Kind::ALL {
                 assert_eq!(
                     budget.used(kind),
                     if kind == Kind::Work { limit } else { 0 }
@@ -702,7 +702,7 @@ fn write_styles(out: &mut Writer, file: &IfcFile, product_id: u64, item_id: u64)
     out.end_array();
     out.key("budgets");
     out.begin_array();
-    for kind in Kind::ALL {
+    for &kind in Kind::ALL {
         out.uint(budget.used(kind));
     }
     out.end_array();
@@ -857,7 +857,10 @@ fn contract_line(
         Ok(_) => "ok".to_owned(),
         Err(e) => format!("{e:?}"),
     };
-    let used = Kind::ALL.map(|kind| budget.used(kind));
+    let used = Kind::ALL
+        .iter()
+        .map(|&kind| budget.used(kind))
+        .collect::<Vec<_>>();
     format!("{label}\t{status}\t{diag:?}\t{used:?}\n")
 }
 fn contract_export() -> String {
@@ -875,7 +878,7 @@ fn contract_export() -> String {
             Limits::default(),
             0,
         ));
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             let limit = if kind == Kind::Depth {
                 (0..16)
                     .find(|&n| {

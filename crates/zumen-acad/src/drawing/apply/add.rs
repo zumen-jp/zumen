@@ -1278,6 +1278,7 @@ pub(super) fn work<P>(
                     (key.namespace.len() as u64).saturating_add(key.name.len() as u64)
                 }
                 zumen_drawing::CellContent::Empty => 0,
+                _ => 0,
             };
             super::work(cx, 1u64.saturating_add(bytes), at)?;
         }
@@ -1305,6 +1306,7 @@ pub(super) fn kind_of<P>(shape: &Shape<P>) -> &'static str {
         Shape::Symbol(_) => "INSERT",
         Shape::Hatch(_) => "HATCH",
         Shape::Point(_) => "POINT",
+        _ => "UNKNOWN",
     }
 }
 
@@ -1359,6 +1361,7 @@ pub(super) fn line_weight(weight: Inherit<LineWeight>) -> Option<i64> {
             ((hundredths - rounded).abs() < 1e-9 && (0.0..=211.0).contains(&rounded))
                 .then_some(rounded as i64)
         }
+        Inherit::Own(_) => None,
     }
 }
 

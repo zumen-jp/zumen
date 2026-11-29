@@ -6,6 +6,7 @@
 use crate::{Codec, Signature};
 
 /// 形式の権利（台帳の `rights`）
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rights {
     /// 仕様が公開され、実装を制限する記述がない
@@ -28,6 +29,7 @@ impl Rights {
 }
 
 /// 形式の登録
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Registration {
     /// 台帳のキー（[`Codec::FORMAT`]）

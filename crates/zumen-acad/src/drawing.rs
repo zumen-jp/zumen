@@ -291,21 +291,22 @@ fn framed(db: &AcadDb, cx: &mut Cx) -> Result<(Drawing2D, BTreeMap<SheetId, Pape
         .map(|line_type| line_type.id);
     let point_style = point_style(db, cx);
     let georeference = georeference(db, cx)?;
-    let mut drawing = Drawing2D {
-        layers: out.layers,
-        line_types: out.line_types,
-        line_type_scale,
-        view_line_types: Some(view_line_types(db, cx)),
-        default_line_weight,
-        default_color,
-        default_line_type,
-        dimension_styles: out.dimension_styles,
-        dimension_display: out.dimension_display,
-        text_styles: out.text_styles,
-        symbols,
-        point_style,
-        georeference,
-        ..Drawing2D::default()
+    let mut drawing = {
+        let mut drawing_out = Drawing2D::new();
+        drawing_out.layers = out.layers;
+        drawing_out.line_types = out.line_types;
+        drawing_out.line_type_scale = line_type_scale;
+        drawing_out.view_line_types = Some(view_line_types(db, cx));
+        drawing_out.default_line_weight = default_line_weight;
+        drawing_out.default_color = default_color;
+        drawing_out.default_line_type = default_line_type;
+        drawing_out.dimension_styles = out.dimension_styles;
+        drawing_out.dimension_display = out.dimension_display;
+        drawing_out.text_styles = out.text_styles;
+        drawing_out.symbols = symbols;
+        drawing_out.point_style = point_style;
+        drawing_out.georeference = georeference;
+        drawing_out
     };
     drawing.spaces.push(ModelSpace {
         id: MODEL,

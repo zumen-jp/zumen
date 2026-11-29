@@ -557,7 +557,8 @@ where
             )
         })?;
     let apply_used: Vec<(Kind, u64)> = Kind::ALL
-        .into_iter()
+        .iter()
+        .copied()
         .map(|kind| (kind, apply_budget.used(kind)))
         .filter(|&(_, used)| used > 0)
         .collect();
@@ -580,7 +581,8 @@ where
         )
     })?;
     let write_used: Vec<(Kind, u64)> = Kind::ALL
-        .into_iter()
+        .iter()
+        .copied()
         .map(|kind| (kind, write_budget.used(kind)))
         .filter(|&(_, used)| used > 0)
         .collect();
@@ -776,7 +778,8 @@ where
         )
     })?;
     let used_kinds: Vec<(Kind, u64)> = Kind::ALL
-        .into_iter()
+        .iter()
+        .copied()
         .map(|kind| (kind, baseline_budget.used(kind)))
         .filter(|&(_, used)| used > 0)
         .collect();
@@ -1024,7 +1027,7 @@ mod tests {
         .unwrap();
         assert_eq!(*seen.borrow(), vec![fuzz_call_limits(); 2]);
         // 呼び出しの上限は、fuzz の上限を超えない
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             match (fuzz_call_limits().get(kind), fuzz_limits().get(kind)) {
                 (Limit::Finite(call), Limit::Finite(fuzz)) => assert!(call <= fuzz, "{kind:?}"),
                 (call, fuzz) => panic!("{kind:?}: {call:?}・{fuzz:?}"),

@@ -64,15 +64,16 @@ pub fn build(model: &GeoModel, options: Options<'_>, cx: &mut Cx) -> Result<Outp
     let projection = Projection::new(model, options.zone, cx)?;
     cx.check(Kind::DecodedBytes, 2048)?;
     let space = SpaceId(0);
-    let mut drawing = Drawing2D {
-        spaces: vec![d::ModelSpace {
+    let mut drawing = {
+        let mut drawing_out = Drawing2D::new();
+        drawing_out.spaces = vec![d::ModelSpace {
             id: space,
             unit: d::Unit::Meter,
             axes: d::Axes::EastNorth,
             elements: Vec::new(),
             order: Vec::new(),
-        }],
-        ..Drawing2D::default()
+        }];
+        drawing_out
     };
     let mut sources = Vec::new();
     let mut accounted = 0u64;

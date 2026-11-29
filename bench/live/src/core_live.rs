@@ -22,7 +22,7 @@ mod pure_diff;
 struct Probe<T> {
     result: Result<T, Error>,
     diagnostics: Vec<Diagnostic>,
-    used: [u64; Kind::ALL.len()],
+    used: Vec<u64>,
     micros: f64,
 }
 
@@ -45,7 +45,7 @@ fn probe<T>(decoded_mib: u64, call: impl FnOnce(&mut Cx<'_>) -> Result<T, Error>
     Probe {
         result,
         diagnostics: diagnostics.iter().cloned().collect(),
-        used: Kind::ALL.map(|kind| budget.used(kind)),
+        used: Kind::ALL.iter().map(|&kind| budget.used(kind)).collect(),
         micros,
     }
 }

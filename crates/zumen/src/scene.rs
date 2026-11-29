@@ -16,6 +16,7 @@ const HEADER: usize = 16;
 const ENTRY: usize = 8;
 
 /// セクションの値の列。行ごとにセクションの幅の数の値を並べる
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Column {
     /// `u8` の列
@@ -80,6 +81,7 @@ impl Column {
 }
 
 /// シーンの blob を読めない理由
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SceneError {
     /// シーンの blob でない
@@ -112,6 +114,7 @@ impl fmt::Display for SceneError {
 impl std::error::Error for SceneError {}
 
 /// 読んだシーン
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scene {
     /// メジャーバージョン

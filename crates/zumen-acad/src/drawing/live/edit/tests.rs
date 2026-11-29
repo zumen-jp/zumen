@@ -53,7 +53,10 @@ fn shared_lift_budget(
     println!(
         "live-lift-budget {label} hash={:?} used={:?}",
         Hash::element(&actual),
-        Kind::ALL.map(|kind| measured.used(kind))
+        Kind::ALL
+            .iter()
+            .map(|&kind| measured.used(kind))
+            .collect::<Vec<_>>()
     );
 }
 
@@ -186,7 +189,10 @@ fn dwg_windowed_open_and_malformed_dxf_fallback_share_budget_and_cancellation() 
         (
             res,
             diag.into_vec(),
-            Kind::ALL.map(|kind| budget.used(kind)),
+            Kind::ALL
+                .iter()
+                .map(|&kind| budget.used(kind))
+                .collect::<Vec<_>>(),
         )
     };
     let cancel = CancelToken::new();
@@ -234,7 +240,7 @@ fn dwg_windowed_open_and_malformed_dxf_fallback_share_budget_and_cancellation() 
     )
     .err();
     assert_eq!(ref_err, Some(Error::Invalid));
-    let ref_used = Kind::ALL.map(|k| b_ref.used(k));
+    let ref_used = Kind::ALL.iter().map(|&k| b_ref.used(k)).collect::<Vec<_>>();
     let ref_diag = d_ref.into_vec();
 
     for threads in [1, 4] {
@@ -247,7 +253,13 @@ fn dwg_windowed_open_and_malformed_dxf_fallback_share_budget_and_cancellation() 
         )
         .err();
         assert_eq!(live_err, ref_err);
-        assert_eq!(Kind::ALL.map(|k| b_live.used(k)), ref_used);
+        assert_eq!(
+            Kind::ALL
+                .iter()
+                .map(|&k| b_live.used(k))
+                .collect::<Vec<_>>(),
+            ref_used
+        );
         assert_eq!(d_live.into_vec(), ref_diag);
 
         for kind in [Kind::Work, Kind::Records] {

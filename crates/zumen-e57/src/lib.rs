@@ -2,6 +2,12 @@
 //!
 //! ページ・XML・点の圧縮は `e57` crate（MIT）で読み、点は生の値で受け取る。球の座標の換算・姿勢の当て方・強度と色の
 //! 幅の換算は、どの環境でも同じ値になるよう `libm` で求める（`docs/formats/e57.md`）。
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は `zumen`・`zumen-cli` の内部実装の依存として公開している。
+//! 直接依存する Rust API は安定化の対象外であり、マイナーバージョン間で互換性なく変更することがある。
+//! Rust からは `zumen`（プラグインは `zumen-sdk`・`zumen-abi`）を使う。
 
 mod lift;
 
@@ -145,13 +151,13 @@ impl FileModel for E57File {
 
     fn record(&self, index: usize) -> Option<RecordInfo<'_>> {
         let scan = self.scans.get(index)?;
-        Some(RecordInfo {
-            kind: b"data3D",
-            bytes: Some(zumen_base::ByteRange {
+        Some(RecordInfo::new(
+            b"data3D",
+            Some(zumen_base::ByteRange {
                 start: scan.offset,
                 end: scan.offset,
             }),
-        })
+        ))
     }
 }
 

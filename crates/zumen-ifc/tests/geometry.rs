@@ -293,7 +293,7 @@ fn all_kinds_stop_without_returning_a_partial_product_and_restore_depth() {
         let call = |cx: &mut Cx| file.product_geometry(100, cx);
         let (r, _, b) = with(Limits::default(), call);
         assert!(r.is_ok());
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             let used = if kind == Kind::Depth {
                 (0..32)
                     .find(|&cap| {
@@ -459,9 +459,9 @@ fn exports_integrated_values_diagnostics_and_budgets() {
         contract += &format!(
             "{name}:ok:{:?}:{d:?}:{:?}\n",
             v,
-            Kind::ALL.map(|k| b.used(k))
+            Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>()
         );
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             let used = if kind == Kind::Depth {
                 (0..32)
                     .find(|&cap| {
@@ -478,7 +478,7 @@ fn exports_integrated_values_diagnostics_and_budgets() {
                 contract += &format!(
                     "{name}:{kind:?}:{cap}:{:?}:{d:?}:{:?}\n",
                     r.err(),
-                    Kind::ALL.map(|k| b.used(k))
+                    Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>()
                 );
             }
         }
@@ -870,6 +870,7 @@ fn reverse_nodes(data: &mut GeometryData) {
                 remap(second);
             }
             GeometryLinks::Leaf => {}
+            _ => {}
         }
         node.source.instance = Some(u64::MAX);
         node.source.groups.clear();
@@ -1093,7 +1094,7 @@ fn owned_geometry_and_rich_lift_charge_shared_budgets_and_restore_depth() {
         };
         let (r, _, b) = with(Limits::default(), call);
         r.unwrap();
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             let used = if kind == Kind::Depth {
                 (0..64)
                     .find(|&n| {
@@ -1191,9 +1192,9 @@ fn exports_owned_values_hashes_and_shared_budget_contract() {
         let mut out = format!(
             "{name}:{}:{v:?}:{d:?}:{:?}\n",
             v.fingerprint(),
-            Kind::ALL.map(|k| b.used(k))
+            Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>()
         );
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             let used = if kind == Kind::Depth {
                 (0..64)
                     .find(|&cap| {
@@ -1210,14 +1211,17 @@ fn exports_owned_values_hashes_and_shared_budget_contract() {
                 out += &format!(
                     "{kind:?}:{cap}:{:?}:{d:?}:{:?}\n",
                     r.err(),
-                    Kind::ALL.map(|k| b.used(k))
+                    Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>()
                 );
             }
         }
         if rich {
             let (r, d, b) = with(Limits::default(), |cx| file.lift_geometry(cx));
             let building = r.unwrap();
-            out += &format!("lift:{d:?}:{:?}\n", Kind::ALL.map(|k| b.used(k)));
+            out += &format!(
+                "lift:{d:?}:{:?}\n",
+                Kind::ALL.iter().map(|&k| b.used(k)).collect::<Vec<_>>()
+            );
             for (at, element) in building.elements().iter().enumerate() {
                 out += &format!(
                     "{}:{}\n",

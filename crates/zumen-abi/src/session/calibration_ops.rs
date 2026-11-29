@@ -194,6 +194,7 @@ fn measurement_failed(
         MeasurementError::NonFiniteMatrix => "non-finite-matrix",
         MeasurementError::SingularMatrix => "singular-matrix",
         MeasurementError::Overflow => "overflow",
+        _ => "unknown",
     };
     let bytes = (calibration.id.len() as u64)
         .saturating_add(calibration.source.id().map_or(0, |id| id.len() as u64));

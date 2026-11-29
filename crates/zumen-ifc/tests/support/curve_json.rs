@@ -197,6 +197,9 @@ pub(super) fn write_graph(out: &mut Writer, graph: &CurveGraph) {
                 out.key("name");
                 out.string(kind);
             }
+            _ => {
+                out.string("unknown");
+            }
         }
         out.end_object();
     }

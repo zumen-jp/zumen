@@ -1426,6 +1426,7 @@ fn element(
                 SpatialKind::Space => "space".to_string(),
                 SpatialKind::SpatialZone => "spatial_zone".to_string(),
                 SpatialKind::Other(name) => name.clone(),
+                _ => "other".to_string(),
             },
             elevation: s.elevation.as_ref().map(measured),
             ref_elevation: s.ref_elevation.as_ref().map(measured),
@@ -1433,14 +1434,17 @@ fn element(
     }
     if has(BuildingComponent::Parent) {
         out.parent = c.parent.get(element).map(|p| ParentComponent {
-            of: p.of.as_ref().map(|m| Membership {
-                target: id(&m.target),
-                kind: match m.kind {
-                    ParentKind::Aggregates => messages::ParentKind::Aggregates,
-                    ParentKind::Nests => messages::ParentKind::Nests,
-                    ParentKind::Contained => messages::ParentKind::Contained,
-                },
-                order: m.order.map(u64::from),
+            of: p.of.as_ref().and_then(|m| {
+                Some(Membership {
+                    target: id(&m.target),
+                    kind: match m.kind {
+                        ParentKind::Aggregates => messages::ParentKind::Aggregates,
+                        ParentKind::Nests => messages::ParentKind::Nests,
+                        ParentKind::Contained => messages::ParentKind::Contained,
+                        _ => return None,
+                    },
+                    order: m.order.map(u64::from),
+                })
             }),
             referenced_in: model.ids(&p.referenced_in),
         });
@@ -1455,6 +1459,7 @@ fn element(
             unsupported: match &placement.local {
                 Local::Unsupported(name) => Some(name.clone()),
                 Local::Transform(_) => None,
+                _ => None,
             },
         });
     }
@@ -1492,18 +1497,21 @@ fn element(
                     quantities: set
                         .quantities
                         .iter()
-                        .map(|q| Quantity {
-                            name: q.name.clone(),
-                            kind: match q.kind {
-                                QuantityKind::Length => messages::QuantityKind::Length,
-                                QuantityKind::Area => messages::QuantityKind::Area,
-                                QuantityKind::Volume => messages::QuantityKind::Volume,
-                                QuantityKind::Count => messages::QuantityKind::Count,
-                                QuantityKind::Weight => messages::QuantityKind::Weight,
-                                QuantityKind::Time => messages::QuantityKind::Time,
-                            },
-                            value: measured(&q.value),
-                            formula: q.formula.clone(),
+                        .filter_map(|q| {
+                            Some(Quantity {
+                                name: q.name.clone(),
+                                kind: match q.kind {
+                                    QuantityKind::Length => messages::QuantityKind::Length,
+                                    QuantityKind::Area => messages::QuantityKind::Area,
+                                    QuantityKind::Volume => messages::QuantityKind::Volume,
+                                    QuantityKind::Count => messages::QuantityKind::Count,
+                                    QuantityKind::Weight => messages::QuantityKind::Weight,
+                                    QuantityKind::Time => messages::QuantityKind::Time,
+                                    _ => return None,
+                                },
+                                value: measured(&q.value),
+                                formula: q.formula.clone(),
+                            })
                         })
                         .collect(),
                 })
@@ -1511,25 +1519,28 @@ fn element(
         });
     }
     if has(BuildingComponent::Material) {
-        out.material = c.material.get(element).map(|m| MaterialComponent {
-            kind: match m.kind {
-                MaterialKind::Single => messages::MaterialKind::Single,
-                MaterialKind::Layers => messages::MaterialKind::Layers,
-                MaterialKind::Profiles => messages::MaterialKind::Profiles,
-                MaterialKind::Constituents => messages::MaterialKind::Constituents,
-                MaterialKind::List => messages::MaterialKind::List,
-            },
-            parts: m
-                .parts
-                .iter()
-                .map(|part| MaterialPart {
-                    material: part.material.as_ref().map(id),
-                    name: part.name.clone(),
-                    thickness: part.thickness.as_ref().map(measured),
-                })
-                .collect(),
-            direction: m.direction.clone(),
-            offset: m.offset.as_ref().map(measured),
+        out.material = c.material.get(element).and_then(|m| {
+            Some(MaterialComponent {
+                kind: match m.kind {
+                    MaterialKind::Single => messages::MaterialKind::Single,
+                    MaterialKind::Layers => messages::MaterialKind::Layers,
+                    MaterialKind::Profiles => messages::MaterialKind::Profiles,
+                    MaterialKind::Constituents => messages::MaterialKind::Constituents,
+                    MaterialKind::List => messages::MaterialKind::List,
+                    _ => return None,
+                },
+                parts: m
+                    .parts
+                    .iter()
+                    .map(|part| MaterialPart {
+                        material: part.material.as_ref().map(id),
+                        name: part.name.clone(),
+                        thickness: part.thickness.as_ref().map(measured),
+                    })
+                    .collect(),
+                direction: m.direction.clone(),
+                offset: m.offset.as_ref().map(measured),
+            })
         });
     }
     if has(BuildingComponent::Joinery)
@@ -1547,15 +1558,16 @@ fn element(
         });
     }
     if has(BuildingComponent::Opening) {
-        out.opening = c.opening.get(element).map(|o| match o {
-            Opening::Voids(target) => OpeningComponent {
+        out.opening = c.opening.get(element).and_then(|o| match o {
+            Opening::Voids(target) => Some(OpeningComponent {
                 voids: Some(id(target)),
                 fills: None,
-            },
-            Opening::Fills(target) => OpeningComponent {
+            }),
+            Opening::Fills(target) => Some(OpeningComponent {
                 voids: None,
                 fills: Some(id(target)),
-            },
+            }),
+            _ => None,
         });
     }
     if has(BuildingComponent::Group) {
@@ -1680,6 +1692,7 @@ fn literal(model: &Model, literal: &Literal) -> BuildingValue {
                     .collect(),
             );
         }
+        _ => {}
     }
     out
 }
@@ -1715,6 +1728,7 @@ pub(crate) fn finding(finding: &zumen_ids::Finding) -> IdsFinding {
         zumen_base::Severity::Info => messages::Severity::Info,
         zumen_base::Severity::Warning => messages::Severity::Warning,
         zumen_base::Severity::Error => messages::Severity::Error,
+        _ => messages::Severity::Error,
     };
     IdsFinding {
         specification: finding.specification.clone(),

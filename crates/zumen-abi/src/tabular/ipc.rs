@@ -173,11 +173,11 @@ fn align_up(value: usize, align: usize) -> Option<usize> {
 }
 
 fn decoded_exceeded(requested: u64) -> Stop {
-    Stop::Exceeded(Exceeded {
-        kind: Kind::DecodedBytes,
-        limit: i32::MAX as u64,
+    Stop::Exceeded(Exceeded::new(
+        Kind::DecodedBytes,
+        i32::MAX as u64,
         requested,
-    })
+    ))
 }
 
 /// `Schema` メッセージの FlatBuffer を組み立てる

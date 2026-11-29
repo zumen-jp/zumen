@@ -1851,5 +1851,6 @@ fn shape_kind_key<P: Copy>(shape: &Shape<P>) -> &'static str {
         Shape::Symbol(_) => "symbol",
         Shape::Hatch(_) => "hatch",
         Shape::Point(_) => "point",
+        _ => "unknown",
     }
 }

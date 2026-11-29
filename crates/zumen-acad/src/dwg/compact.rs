@@ -664,12 +664,15 @@ mod tests {
 
     use crate::{AcadLive, Dwg, SourceLayout};
 
-    fn fresh_cx<T>(run: impl FnOnce(&mut Cx<'_>) -> T) -> (T, Diagnostics, [u64; Kind::ALL.len()]) {
+    fn fresh_cx<T>(run: impl FnOnce(&mut Cx<'_>) -> T) -> (T, Diagnostics, Vec<u64>) {
         let mut budget = Budget::default();
         let mut diag = Diagnostics::new();
         let cancel = CancelToken::new();
         let result = run(&mut Cx::new(&mut budget, &mut diag, &cancel));
-        let used = Kind::ALL.map(|k| budget.used(k));
+        let used = Kind::ALL
+            .iter()
+            .map(|&k| budget.used(k))
+            .collect::<Vec<_>>();
         (result, diag, used)
     }
 

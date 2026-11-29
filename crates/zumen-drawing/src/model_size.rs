@@ -25,8 +25,12 @@ pub(crate) const fn largest(sizes: &[u64]) -> u64 {
     }
 }
 
+pub(crate) mod sealed {
+    pub trait Sealed {}
+}
+
 /// 図面モデルの値の、ポインター幅によらない論理バイト数
-pub trait ModelSize {
+pub trait ModelSize: sealed::Sealed {
     /// 値そのものの論理バイト数
     const SIZE: u64;
 
@@ -58,6 +62,7 @@ pub fn check_draft_bytes(draft: &Draft, cx: &mut Cx<'_>) -> Result<u64, Stop> {
 macro_rules! fixed_model_size {
     ($($ty:ty => $size:expr),* $(,)?) => {
         $(
+            impl sealed::Sealed for $ty {}
             impl ModelSize for $ty {
                 const SIZE: u64 = $size;
             }
@@ -80,6 +85,7 @@ fixed_model_size! {
     Zone => 1,
 }
 
+impl sealed::Sealed for String {}
 impl ModelSize for String {
     const SIZE: u64 = 24;
 
@@ -88,6 +94,7 @@ impl ModelSize for String {
     }
 }
 
+impl sealed::Sealed for Cow<'static, str> {}
 impl ModelSize for Cow<'static, str> {
     const SIZE: u64 = 24;
 
@@ -96,6 +103,7 @@ impl ModelSize for Cow<'static, str> {
     }
 }
 
+impl<T: ModelSize> sealed::Sealed for Option<T> {}
 impl<T: ModelSize> ModelSize for Option<T> {
     const SIZE: u64 = 8 + T::SIZE;
 
@@ -104,6 +112,7 @@ impl<T: ModelSize> ModelSize for Option<T> {
     }
 }
 
+impl<T: ModelSize> sealed::Sealed for Vec<T> {}
 impl<T: ModelSize> ModelSize for Vec<T> {
     const SIZE: u64 = 24;
 
@@ -114,6 +123,7 @@ impl<T: ModelSize> ModelSize for Vec<T> {
     }
 }
 
+impl<T: ModelSize> sealed::Sealed for Box<T> {}
 impl<T: ModelSize> ModelSize for Box<T> {
     const SIZE: u64 = 8;
 
@@ -122,6 +132,7 @@ impl<T: ModelSize> ModelSize for Box<T> {
     }
 }
 
+impl<T: ModelSize, const N: usize> sealed::Sealed for [T; N] {}
 impl<T: ModelSize, const N: usize> ModelSize for [T; N] {
     const SIZE: u64 = N as u64 * T::SIZE;
 
@@ -131,6 +142,7 @@ impl<T: ModelSize, const N: usize> ModelSize for [T; N] {
     }
 }
 
+impl<A: ModelSize, B: ModelSize> sealed::Sealed for (A, B) {}
 impl<A: ModelSize, B: ModelSize> ModelSize for (A, B) {
     const SIZE: u64 = A::SIZE + B::SIZE;
 
@@ -139,6 +151,7 @@ impl<A: ModelSize, B: ModelSize> ModelSize for (A, B) {
     }
 }
 
+impl sealed::Sealed for Ref {}
 impl ModelSize for Ref {
     const SIZE: u64 = Option::<String>::SIZE
         + Option::<u64>::SIZE

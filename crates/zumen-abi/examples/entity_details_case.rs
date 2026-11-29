@@ -58,8 +58,9 @@ pub fn fixture() -> (binary::Source, Drawing2D) {
             },
         })
         .collect();
-    let mut drawing = Drawing2D {
-        line_types: [(7, "first"), (8, "second")]
+    let mut drawing = {
+        let mut drawing_out = Drawing2D::new();
+        drawing_out.line_types = [(7, "first"), (8, "second")]
             .into_iter()
             .map(|(id, name)| LineType {
                 id: LineTypeId(id),
@@ -67,15 +68,15 @@ pub fn fixture() -> (binary::Source, Drawing2D) {
                 definition: None,
                 source: Ref::at_record(u64::from(id)).with_key(Key::Handle(0x20)),
             })
-            .collect(),
-        spaces: vec![ModelSpace {
+            .collect();
+        drawing_out.spaces = vec![ModelSpace {
             id: SpaceId(0),
             unit: Unit::Millimeter,
             axes: Axes::EastNorth,
             order: vec![0, 1, 2],
             elements,
-        }],
-        ..Drawing2D::default()
+        }];
+        drawing_out
     };
     let fields = [
         ("same", Some(1000), FieldValue::Text("文字\n値".into())),

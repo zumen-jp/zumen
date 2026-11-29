@@ -131,40 +131,39 @@ fn drawing() -> Drawing2D {
         text("壁", 350.0),
         text("①", 300.0),
     ];
-    Drawing2D {
-        spaces: vec![ModelSpace {
-            id: MODEL,
-            unit: Unit::Millimeter,
-            axes: Axes::EastNorth,
-            order: (0..elements.len()).collect(),
-            elements,
-        }],
-        sheets: vec![Sheet {
-            id: SHEET,
-            name: None,
-            size: Some([PaperLength(420.0), PaperLength(297.0)]),
-            elements: Vec::<zumen_drawing::Element<PaperPoint>>::new(),
-            views: vec![view(0.01)],
-            order: vec![SheetItem::View(0)],
+    let mut drawing = Drawing2D::new();
+    drawing.spaces = vec![ModelSpace {
+        id: MODEL,
+        unit: Unit::Millimeter,
+        axes: Axes::EastNorth,
+        order: (0..elements.len()).collect(),
+        elements,
+    }];
+    drawing.sheets = vec![Sheet {
+        id: SHEET,
+        name: None,
+        size: Some([PaperLength(420.0), PaperLength(297.0)]),
+        elements: Vec::<zumen_drawing::Element<PaperPoint>>::new(),
+        views: vec![view(0.01)],
+        order: vec![SheetItem::View(0)],
+        source: Ref::default(),
+    }];
+    drawing.layers = vec![layer(0, "C-STR-壁"), layer(1, "BAD"), layer(2, "UNUSED")];
+    drawing.line_types = vec![
+        LineType {
+            id: LineTypeId(0),
+            name: "continuous".to_string(),
+            definition: None,
             source: Ref::default(),
-        }],
-        layers: vec![layer(0, "C-STR-壁"), layer(1, "BAD"), layer(2, "UNUSED")],
-        line_types: vec![
-            LineType {
-                id: LineTypeId(0),
-                name: "continuous".to_string(),
-                definition: None,
-                source: Ref::default(),
-            },
-            LineType {
-                id: LineTypeId(1),
-                name: "foo".to_string(),
-                definition: None,
-                source: Ref::default(),
-            },
-        ],
-        ..Drawing2D::default()
-    }
+        },
+        LineType {
+            id: LineTypeId(1),
+            name: "foo".to_string(),
+            definition: None,
+            source: Ref::default(),
+        },
+    ];
+    drawing
 }
 
 fn run(
@@ -509,9 +508,10 @@ fn chooses_origins_and_rejects_unknown_ones() {
     assert_eq!(origins(&drawing, Some("space/0"), Some(0)), Err("/view"));
     assert_eq!(origins(&drawing, Some("sheet/9"), None), Err("/from"));
     assert_eq!(origins(&drawing, None, Some(0)), Err("/view"));
-    let empty = Drawing2D {
-        spaces: drawing.spaces.clone(),
-        ..Drawing2D::default()
+    let empty = {
+        let mut drawing_out = Drawing2D::new();
+        drawing_out.spaces = drawing.spaces.clone();
+        drawing_out
     };
     assert_eq!(origins(&empty, None, None), Ok(vec![Origin::Space(MODEL)]));
 }

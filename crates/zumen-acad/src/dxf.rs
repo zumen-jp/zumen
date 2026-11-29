@@ -197,13 +197,13 @@ impl FileModel for DxfFile {
 
     fn record(&self, index: usize) -> Option<RecordInfo<'_>> {
         let record = self.records.get(index)?;
-        Some(RecordInfo {
-            kind: self.kind(record),
-            bytes: (!record.edited).then_some(ByteRange {
+        Some(RecordInfo::new(
+            self.kind(record),
+            (!record.edited).then_some(ByteRange {
                 start: record.span.start as u64,
                 end: record.span.end as u64,
             }),
-        })
+        ))
     }
 }
 

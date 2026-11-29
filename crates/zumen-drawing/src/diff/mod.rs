@@ -30,6 +30,7 @@ pub const DEFAULT_LIMIT: u64 = 1000;
 pub const MAX_LIMIT: u64 = 10_000;
 
 /// 対応付けの方針
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DiffMatching {
     /// 一意な安定キーによる一致を優先し、残りを許容差付き幾何照合で対応付ける
@@ -42,6 +43,7 @@ pub enum DiffMatching {
 }
 
 /// 変更種別
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DiffChange {
     /// 追加
@@ -59,6 +61,7 @@ pub enum DiffChange {
 }
 
 /// 差分項目の区分
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiffStatus {
     /// 追加
@@ -72,6 +75,7 @@ pub enum DiffStatus {
 }
 
 /// 2 要素の対応付けの根拠
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiffMatchKind {
     /// 安定キー（ハンドル・SXF インスタンス番号）による確定一致
@@ -81,6 +85,7 @@ pub enum DiffMatchKind {
 }
 
 /// 要素の形の種類（L2 全 14 種）
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ElementKind {
     /// 線分
@@ -288,6 +293,7 @@ pub struct DiffResult {
 }
 
 /// 図面差分のエラー
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DiffError {
     /// 引数の値が不正（JSON Pointer を返す）

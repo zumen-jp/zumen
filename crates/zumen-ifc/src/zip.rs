@@ -47,13 +47,13 @@ impl FileModel for IfcZipFile {
 
     fn record(&self, index: usize) -> Option<RecordInfo<'_>> {
         let record = self.ifc.records().get(index)?;
-        Some(RecordInfo {
-            kind: self.ifc.kind(record),
-            bytes: Some(ByteRange {
+        Some(RecordInfo::new(
+            self.ifc.kind(record),
+            Some(ByteRange {
                 start: record.span().start as u64,
                 end: record.span().end as u64,
             }),
-        })
+        ))
     }
 }
 

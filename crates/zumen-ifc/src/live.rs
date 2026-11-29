@@ -306,6 +306,7 @@ impl<'a, 'b> ModelCopy<'a, 'b> {
             }
             PropertyDetailValue::Complex { usage_name } => self.text(Some(usage_name))?,
             PropertyDetailValue::Unsupported { kind } => self.text(Some(kind))?,
+            _ => {}
         }
         Ok(())
     }
@@ -3175,10 +3176,10 @@ fn collect_detail_element_refs(
             cx.check(Kind::Work, 1)
                 .map_err(|stop| stopped(cx, stop, None))?;
             match &property.value {
-                PropertyDetailValue::Single { value, .. } => {
-                    if let Some(value) = value {
-                        collect_literal_element_refs(&value.value, out, cx)?;
-                    }
+                PropertyDetailValue::Single {
+                    value: Some(value), ..
+                } => {
+                    collect_literal_element_refs(&value.value, out, cx)?;
                 }
                 PropertyDetailValue::List { values, .. }
                 | PropertyDetailValue::Enumerated { values, .. } => {
@@ -3206,6 +3207,7 @@ fn collect_detail_element_refs(
                     }
                 }
                 PropertyDetailValue::Complex { .. } | PropertyDetailValue::Unsupported { .. } => {}
+                _ => {}
             }
         }
     }
@@ -3274,6 +3276,7 @@ fn build_ifc_dep_graph(
                         insert_dep_source(set, RowId(opening_elem.0), cx)?;
                     }
                 }
+                _ => {}
             }
         }
         if let Some(grp) = building.components.group.get(elem_ref)
@@ -3535,7 +3538,7 @@ mod shared_budget_tests {
         let mut diagnostics = Diagnostics::new();
         let cancel = CancelToken::new();
         let result = f(&mut Cx::new(&mut budget, &mut diagnostics, &cancel));
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             transcript.push_str(&format!("{kind:?}: {}\n", budget.used(kind)));
         }
         transcript.push_str(&format!("{:?}\n", diagnostics.into_vec()));
@@ -4368,7 +4371,7 @@ mod shared_budget_tests {
             .unwrap(),
             bytes
         );
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             assert_eq!(measured.used(kind), expanded.used(kind));
         }
         for (kind, used) in [
@@ -4672,7 +4675,7 @@ mod shared_budget_tests {
                         &mut Cx::new(&mut measured, &mut Diagnostics::new(), &cancel),
                     )
                     .unwrap();
-                for kind in Kind::ALL {
+                for &kind in Kind::ALL {
                     transcript.push_str(&format!("{kind:?}: {}\n", measured.used(kind)));
                 }
                 for kind in [Kind::Work, Kind::DecodedBytes, Kind::Records] {

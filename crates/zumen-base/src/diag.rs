@@ -9,6 +9,7 @@ use crate::code::{Code, Fidelity, Severity};
 use crate::cx::Stop;
 
 /// 診断の値。人向けに整形した文字列は持たない。
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     /// 符号のない整数
@@ -87,6 +88,7 @@ pub struct ByteRange {
 }
 
 /// 形式が持つ、変わらないキー（決定 0156）。書き戻しても、前のレコードが増えても変わらない
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Key {
     /// AutoCAD の系統のハンドル

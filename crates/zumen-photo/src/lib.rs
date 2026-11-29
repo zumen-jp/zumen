@@ -7,6 +7,12 @@
 //! - XMP は APP1 の `http://ns.adobe.com/xap/1.0/\0` の後の XML で、`rdf:Description` の属性と、文字だけを持つ
 //!   子の要素を、名前空間と名前と値の組にする。配列（`rdf:Alt`・`rdf:Seq`・`rdf:Bag`）は最初の項目の値にする。
 //! - 位置は、GPS の緯度・経度を、`zumen-crs` の地理の点（度）にする。測地系の換算はしない。
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は `zumen`・`zumen-cli` の内部実装の依存として公開している。
+//! 直接依存する Rust API は安定化の対象外であり、マイナーバージョン間で互換性なく変更することがある。
+//! Rust からは `zumen`（プラグインは `zumen-sdk`・`zumen-abi`）を使う。
 
 use std::collections::BTreeSet;
 

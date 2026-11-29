@@ -2777,6 +2777,7 @@ pub fn shape_bounds(
                     expand_pt(&mut bx, [symbol.position.x, symbol.position.y]);
                 }
                 CalloutContent::None => {}
+                _ => {}
             }
         }
         Shape::Symbol(sym) => {
@@ -2833,6 +2834,7 @@ pub fn shape_bounds(
             }
         }
         Shape::Underlay(u) => underlay_bounds(u, &mut bx),
+        _ => {}
     }
     bx
 }
@@ -2943,6 +2945,7 @@ fn edge_bounds(edge: &Edge<ModelPoint>, bx: &mut [f64; 4]) {
         Edge::Clothoid { origin, .. } => {
             expand_pt(bx, [origin.x, origin.y]);
         }
+        _ => {}
     }
 }
 
@@ -3007,6 +3010,7 @@ fn hatch_bounds(h: &Hatch<ModelPoint>, bx: &mut [f64; 4]) {
                     edge_bounds(e, bx);
                 }
             }
+            _ => {}
         }
     }
 }
@@ -3024,6 +3028,7 @@ fn dimension_fallback_point(dim: &zumen_drawing::Dimension<ModelPoint>) -> [f64;
         zumen_drawing::DimensionKind::Radius { chord, .. }
         | zumen_drawing::DimensionKind::Diameter { chord, .. } => [chord.x, chord.y],
         zumen_drawing::DimensionKind::Ordinate { leader_end, .. } => [leader_end.x, leader_end.y],
+        _ => [0.0, 0.0],
     }
 }
 
@@ -3090,6 +3095,7 @@ fn dimension_fallback_bounds(dim: &zumen_drawing::Dimension<ModelPoint>, bx: &mu
             expand_pt(bx, [feature.x, feature.y]);
             expand_pt(bx, [leader_end.x, leader_end.y]);
         }
+        _ => {}
     }
 }
 
@@ -3141,6 +3147,7 @@ fn underlay_corners(u: &Underlay<ModelPoint>) -> [[f64; 2]; 4] {
                 [p0[0] + vy[0], p0[1] + vy[1]],
             ]
         }
+        _ => [[0.0, 0.0]; 4],
     }
 }
 
@@ -3243,6 +3250,7 @@ pub(crate) fn shape_display_counts(
                             add_edge_counts(e, true, &mut c);
                         }
                     }
+                    _ => {}
                 }
             }
         }
@@ -3316,6 +3324,7 @@ pub(crate) fn shape_display_counts(
             }
         }
         Shape::Underlay(_) => c[0] = 4,
+        _ => {}
     }
     c
 }
@@ -3335,6 +3344,7 @@ fn add_edge_counts(edge: &Edge<ModelPoint>, isotropic: bool, c: &mut [u32; 4]) {
                 tessellate_edge_pts(edge).map_or(0, |pts| pts.len().saturating_sub(1) as u32);
             c[0] = c[0].saturating_add(segs);
         }
+        _ => {}
     }
 }
 
@@ -3439,6 +3449,7 @@ pub(crate) fn write_shape_display(
                             write_edge_display(e, xf, w);
                         }
                     }
+                    _ => {}
                 }
             }
         }
@@ -3597,6 +3608,7 @@ pub(crate) fn write_shape_display(
                 w.push_segment(xf.apply(a), xf.apply(b));
             }
         }
+        _ => {}
     }
 }
 
@@ -3644,6 +3656,7 @@ fn write_edge_display(edge: &Edge<ModelPoint>, xf: &Xform, w: &mut DisplayWriter
             let p = xf.apply([origin.x, origin.y]);
             w.push_segment(p, p);
         }
+        _ => {}
     }
 }
 

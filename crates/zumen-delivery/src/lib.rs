@@ -6,6 +6,12 @@
 //! - 管理ファイルは、成果品の起点か、その直下のフォルダーにある拡張子 `.XML` のファイルとする（`INDEX_C.XML`・
 //!   `DRAWING/DRAWING.XML`・`PHOTO/PHOTO.XML` など）。
 //! - DTD は処理しない。管理ファイルはどれも文書型宣言を持つので、`xml.dtd.dropped` は返さない。
+//!
+//! # 安定性と互換方針
+//!
+//! この crate は `zumen`・`zumen-cli` の内部実装の依存として公開している。
+//! 直接依存する Rust API は安定化の対象外であり、マイナーバージョン間で互換性なく変更することがある。
+//! Rust からは `zumen`（プラグインは `zumen-sdk`・`zumen-abi`）を使う。
 
 use zumen_base::{Cx, Diagnostic, Diagnostics, Kind, Ref, Stop, codes};
 use zumen_sdk::Error;
