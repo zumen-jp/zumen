@@ -2016,13 +2016,13 @@ export interface CreateResult {
   elements: number;
 }
 
-/** 開いた文書から別の形式のファイルを作り、新しい文書として開く。図面からは DXF（対応する R2004 DWG の弧長寸法は共有オブジェクト表から、それ以外は図面モデルから。決定 0139・0206・0281）または SIMA（.sim）、土木モデル（J-LandXML・IFC4.3・SIMA）からは SIMA（.sim）、地理の領域モデルの文書（CityGML・基盤地図情報・拡張 DM・GeoJSON・SIMA・GeoTIFF）からは GeoJSON または SIMA（.sim）を書く。建物モデルの文書（IFC・ST-Bridge）からは、ifc で指定したバージョンの新しい IFC を書く（#395）。書けないデータは種類ごとの件数を診断で返す。書いたファイルは blobs で返す。マイナーバージョン 41 から。geojson はマイナーバージョン 71 から。sima はマイナーバージョン 72 から。ifc はマイナーバージョン 109 から */
+/** 開いた文書から別の形式のファイルを作り、新しい文書として開く。図面からは DXF（対応する R2004 DWG の弧長寸法は共有オブジェクト表から、それ以外は図面モデルから。決定 0139・0206・0281）・SXF（P21）・JWW または SIMA（.sim）、土木モデル（J-LandXML・IFC4.3・SIMA）からは SIMA（.sim）、地理の領域モデルの文書（CityGML・基盤地図情報・拡張 DM・GeoJSON・SIMA・GeoTIFF）からは GeoJSON または SIMA（.sim）を書く。建物モデルの文書（IFC・ST-Bridge）からは、ifc で指定したバージョンの新しい IFC を書く（#395）。書き出しフック（with_lower・with_building_lower）を登録した形式プラグインも指定できる（#946）。書けないデータは種類ごとの件数を診断で返す。書いたファイルは blobs で返す。マイナーバージョン 41 から。geojson はマイナーバージョン 71 から。sima はマイナーバージョン 72 から。sxf・jww はマイナーバージョン 85 から。ifc はマイナーバージョン 109 から */
 export interface ConvertRequest extends RequestCommon {
   /** op の名前 */
   op: "convert";
   /** 書く元の文書の名前。open で作ったもの */
   doc: string;
-  /** 書く形式の名前（capabilities の formats の id）。dxf・sxf（P21）・jww・geojson・sima・ifc のいずれか。sxf・jww はマイナーバージョン 85 から */
+  /** 書く形式の名前（capabilities の formats の id）。dxf・sxf（P21）・jww・geojson・sima・ifc、または書き出しフックを登録したプラグインの形式。sxf・jww はマイナーバージョン 85 から */
   format: string;
   /** 作る文書の名前 */
   to: string;
@@ -2042,13 +2042,13 @@ export interface ConvertResult {
   elements: number;
 }
 
-/** 開いた文書を変換したときの忠実度と欠落を、convert と同じ書き手で見積もる。文書もファイルの blob も登録しない。図面から DXF・SXF（P21）・JWW、建物モデルの文書から IFC への変換に対応する。マイナーバージョン 66 から（SXF・JWW は 85 から、IFC は 109 から） */
+/** 開いた文書を変換したときの忠実度と欠落を、convert と同じ書き手で見積もる。文書もファイルの blob も登録しない。図面から DXF・SXF（P21）・JWW、建物モデルの文書から IFC、および書き出しフック（with_lower・with_building_lower）を登録したプラグイン形式への変換に対応する。マイナーバージョン 66 から（SXF・JWW は 85 から、IFC は 109 から） */
 export interface ConvertEstimateRequest extends RequestCommon {
   /** op の名前 */
   op: "convert_estimate";
   /** 書く元の文書の名前 */
   doc: string;
-  /** 書く形式の名前。dxf・sxf・jww・ifc */
+  /** 書く形式の名前（capabilities の formats の id）。dxf・sxf（P21）・jww・ifc、または書き出しフックを登録したプラグインの形式 */
   format: string;
   /** 予定する文書の名前。convert と同じ条件で検査するが、名前を確保しない */
   to: string;
@@ -4813,6 +4813,14 @@ export interface ReviewAdoptIdsRequest extends RequestCommon {
   findings: number[];
 }
 
+/** IDS 照合の指摘を取り込んだ結果。足した文書は blobs の file で返す */
+export interface ReviewAdoptIdsResult {
+  /** 足した指摘の ID。取り込み済みで足さなかった指摘は持たない */
+  added: string[];
+  /** 足した後の文書の指摘の数 */
+  topics: number;
+}
+
 /** zm_push で渡した BCF 2.1 か 3.0 の bcfzip を読み、開いた IFC を対象にしたレビューの文書（決定 0214・0220）にする。topic は指摘に、comment はコメントに、viewpoint は 3D の場所に写し、要素の参照のハッシュは建物モデルの要素のハッシュで埋める。文書は blobs の file で返す。マイナーバージョン 45 から */
 export interface BcfReadRequest extends RequestCommon {
   /** op の名前 */
@@ -4882,7 +4890,7 @@ export interface BcfWriteResult {
   topics: number;
 }
 
-/** 表の項目 */
+/** 表の項目（後方互換のために残す未使用の定義。現在は layer_item・line_type_item・dimension_style_item・text_style_item・symbol_definition_item を使う） */
 export interface TableItem {
   /** ID。表のレコードがハンドルを持てば layer/h10・line-type/h14、なければ読んだ順の番号（layer/2）。寸法スタイルは dimension-style/h1A か、寸法スタイルの並びの中の順（dimension-style/0）。ID が重なれば、2 つ目から /1・/2 を足す。書き戻しても変わらない（決定 0156） */
   id: string;
@@ -6953,7 +6961,7 @@ export interface Operations {
   building_elements: { request: BuildingElementsRequest; result: BuildingElementsResult };
   building_drawing: { request: BuildingDrawingRequest; result: BuildingDrawingResult };
   ids_check: { request: IdsCheckRequest; result: IdsCheckResult };
-  review_adopt_ids: { request: ReviewAdoptIdsRequest; result: unknown };
+  review_adopt_ids: { request: ReviewAdoptIdsRequest; result: ReviewAdoptIdsResult };
   bcf_read: { request: BcfReadRequest; result: BcfReadResult };
   bcf_write: { request: BcfWriteRequest; result: BcfWriteResult };
   civil: { request: CivilRequest; result: CivilResult };

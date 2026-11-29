@@ -4,14 +4,15 @@
 
 | ファイル | 中身 | 生成するもの |
 | --- | --- | --- |
-| `boundary.toml` | バージョン（ABI・メッセージのスキーマ）、状態コード、関数とその引数 | `bindings/c/include/zumen.h`、`crates/zumen-abi/src/abi.rs`、`bindings/js/src/constants.js`・`constants.d.ts`、`bindings/python/zumen/constants.py`、`bindings/dotnet/Zumen/Constants.g.cs` |
-| `messages.json` | 要求・応答・op ごとのフィールド・診断・セッションの設定・カタログの形（JSON Schema 2020-12） | `crates/zumen-abi/src/messages.rs`、`bindings/js/src/messages.d.ts`、`bindings/python/zumen/messages.py`、`bindings/dotnet/Zumen/Messages.g.cs`、`bindings/cli/src/tools.json`（MCP のツール） |
-| `scene.toml` | シーンの blob の配置（セクションと値の組） | `crates/zumen-scene/src/layout.rs`、`bindings/c/include/zumen_scene.h`、`bindings/js/src/constants.js`・`constants.d.ts`、`bindings/python/zumen/constants.py`、`bindings/dotnet/Zumen/Constants.g.cs` |
+| `boundary.toml` | バージョン（ABI・メッセージのスキーマ）、状態コード、関数とその引数、モジュールと形式判定の規則 | `bindings/c/include/zumen.h`、`crates/zumen-abi/src/abi.rs`、`wit/zumen.wit`、`bindings/js/src/constants.js`・`constants.d.ts`、`bindings/python/zumen/constants.py`、`bindings/dotnet/Zumen/Constants.g.cs`、`bindings/go/constants.go`、`bindings/java/src/main/java/dev/zumen/Constants.java`、`bindings/swift/Sources/Zumen/Constants.swift`、`bindings/dart/lib/src/constants.dart` |
+| `messages.json` | 要求・応答・op ごとのフィールド・診断・セッションの設定・カタログの形（JSON Schema 2020-12） | `crates/zumen-abi/src/messages.rs`、`bindings/js/src/messages.d.ts`、`bindings/python/zumen/messages.py`、`bindings/dotnet/Zumen/Messages.g.cs`、`bindings/go/messages.go`、`bindings/java/src/main/java/dev/zumen/Messages.java`、`bindings/swift/Sources/Zumen/Messages.swift`、`bindings/dart/lib/src/messages.dart`、`bindings/cli/src/tools.json`（MCP のツール）・`bindings/cli/resources/messages.json` |
+| `scene.toml` | 2D シーンの blob（ZMSC）の配置（セクションと値の組） | `crates/zumen-scene/src/layout.rs`、`bindings/c/include/zumen_scene.h`、`bindings/js/src/constants.js`・`constants.d.ts`、`bindings/python/zumen/constants.py`、`bindings/dotnet/Zumen/Constants.g.cs`、`bindings/go/constants.go`、`bindings/java/src/main/java/dev/zumen/Constants.java`、`bindings/swift/Sources/Zumen/Constants.swift`、`bindings/dart/lib/src/constants.dart` |
+| `scene3d.toml` | 3D シーンの blob（ZMS3）の配置（セクションと値の組） | `crates/zumen-scene3d/src/layout.rs`、`bindings/c/include/zumen_scene3d.h`、`bindings/js/src/scene3d-layout.js`・`scene3d-layout.d.ts`、`bindings/python/zumen/scene3d_layout.py`、`bindings/dotnet/Zumen/Scene3DLayout.g.cs`、`bindings/go/scene3d_layout.go`、`bindings/java/src/main/java/dev/zumen/Scene3DLayout.java`、`bindings/swift/Sources/Zumen/Scene3DLayout.swift`、`bindings/dart/lib/src/scene3d_layout.dart`、`bindings/vba/ZumenScene3DLayout.bas` |
 | `drawing.toml` | 図面モデル（L2）のバイナリの型の契約（型ごとのフィールドと値の並びと、バージョン）。生成器が図面モデルの型から書き足す | `crates/zumen-drawing/src/binary/generated.rs`、`crates/zumen-drawing/src/model_size/generated.rs` |
 
 生成したファイルもコミットします。CI の `cargo xtask codegen --check` が、元と合わないものを見つけます。前の公開リリースとの後方互換は `cargo xtask compat-check` で確かめます（[後方互換の自動検査](#後方互換の自動検査)）。
 
-VBA7 向けには、`boundary.toml` と `scene.toml` から `bindings/vba/ZumenNative.bas` にネイティブの宣言・ABI の型・バージョン・状態コード・シーンの配置を生成します。メッセージは UTF-8 の JSON のまま受け渡します。所有権と型の対応は [VBA のバインディング](../bindings/vba/README.md) にあります。
+VBA7 向けには、`boundary.toml` と `scene.toml` から `bindings/vba/ZumenNative.bas` にネイティブの宣言・ABI の型・バージョン・状態コード・2D シーンの配置を生成し、`scene3d.toml` から `bindings/vba/ZumenScene3DLayout.bas` に 3D シーンの配置を生成します。メッセージは UTF-8 の JSON のまま受け渡します。所有権と型の対応は [VBA のバインディング](../bindings/vba/README.md) にあります。
 
 ## 低水準の L1 ファイルモデル API
 
@@ -221,11 +222,13 @@ DXF のバージョン・既定の表・空間と用紙は、[新規作成の規
 
 | 契約ファイル | 破壊的変更として検出するもの |
 | --- | --- |
-| `schema/boundary.toml` | ABI・スキーマのメジャーバージョンの変更や引き下げ、状態コードの削除・値変更・値再利用、関数の削除・戻り値・引数・対象の削除や変更、モジュールおよびその形式・op の削除、形式判定の削除 |
-| `schema/messages.json` | op や `$defs` の削除、形の変更、フィールドの削除・型変更・必須と任意の切り替え、要求や共有オブジェクトへの必須フィールド追加、列挙値・共用体の形・スカラー共用体の削除、範囲の狭小化（要求）や拡大（応答） |
-| `schema/scene.toml`・`schema/scene3d.toml` | バージョンの変更や引き下げ、既存セクションの削除・番号の移動（追加は末尾のみ）・型や `width` の変更、値の組や項目の削除・値変更・値再利用 |
+| `schema/boundary.toml` | ABI・スキーマのメジャーバージョンの変更や引き下げ、状態コードの削除・値変更・値再利用、関数の削除・戻り値・引数・対象の削除や変更、モジュールおよびその形式・op の削除、形式判定および個別の判定規則（`bytes`・`lines`・`step-schema`・`xml-root`・`zip-entry`・`zip-prefix`）の削除や変更・優先順の逆転、op・定義・フィールド・列挙値などの追加に対する `schema-minor` の未更新 |
+| `schema/messages.json` | op や `$defs` の削除、形の変更、`response` 本体（`v`・`result`・`diagnostics`・`blobs`・`additionalProperties`）および応答専用型（`blob` など）を含むフィールドの削除・型変更・必須と任意の切り替え、要求や共有オブジェクトへの必須フィールド追加、列挙値・共用体の形・スカラー共用体の削除、範囲の狭小化（要求）や拡大（応答） |
+| `schema/scene.toml`・`schema/scene3d.toml` | バージョンの変更や引き下げ、既存セクションの削除・番号の移動（追加は末尾のみ）・型や `width` の変更、値の組や項目の削除・値変更・値再利用、セクションや値の追加に対する `versions.minor` の未更新 |
 | `schema/drawing.toml` | バージョンの変更や引き下げ、型・型引数・`since`・形の変更、フィールドや列挙の削除・並び替え・型変更、タプル要素の変更、追加項目の `since` の不整合 |
 | `catalog/codes.toml` | 出来事の語の削除、診断 code の削除（`status = "retired"` による廃止のみ許容）、`retired` の再利用、`severity`・`fidelity`・`since`・既存 `params` の型・`group-by` の変更 |
+| `wit/zumen.wit` | パッケージ名・メジャーバージョンの変更、マイナーバージョンの引き下げ、interface・world・resource・関数・型（`enum`・`flags`・`record`・`variant`・`type`）の削除やシグネチャー変更・並び替え、`record` へのフィールド追加、world の `export` 削除や新しい `import` 追加 |
+| `crates/zumen-live/src/display_wire.rs` | `ZLDP`・`ZLGS` マジックや受理バージョンの削除、ヘッダー定数・列数定数（`COLUMNS_V*`）の変更、`MAX_PACKET_BYTES` の縮小、`Column` の `#[repr(u32)]`・識別値・列幅・並び順の破壊的変更 |
 
 パッケージのバージョンが 0.x の期間に、マイナーバージョンを上げて意図的に後方互換を壊す場合だけ、`schema/compat-allow.toml`（または `--allowlist <ファイル>`）で例外を宣言できます。各項目には、基準タグ（`base`）・エラー出力に表示される違反キー（`key`）・理由（`reason`）・移行手順やリリースノートへの参照（`migration`）をすべて書きます。
 
@@ -468,6 +471,62 @@ Rust の `drawing::build` は点を点、線を折れ線、面の外周と各穴
 - `bands` は規則の順に、その規則で起こりうる段を差の小さい順に並べ、最後に規則を持たない `not_evaluated` を置きます。各段は規格値から求めた端（mm）と 16 ビットの色を持ち、応答の `chain` が規格値のプロファイルの id と版を示します。色は表示のための既定で、規格値や判定を表しません。
 
 `deviation_scene3d.json` は標高 0 の計画面に、道路掘削の平場の規格値 ±150 mm に対する 0・半分・ちょうど・外の差の 9 点と TIN の外の 1 点を置き、ネイティブと wasm で全バイトのハッシュを比べます。ABI の試験は、応答の差と段の表から文書の端の扱いで段を引き、シーンの点の色を座標で元の点に戻して比べます。外部実装との照合は含みません。
+
+## そのほかの op と共通規約
+
+上の個別の節で取り上げていない領域ごとの op と、op をまたぐフィールド名・`limit` の規約をまとめます。各 op の詳細なフィールド定義は [messages.json](messages.json) にあります。
+
+### 各領域の op の概要
+
+| op | モジュール | 導入（schema） | 役割と主な入出力 |
+| --- | --- | --- | --- |
+| `describe` | すべて | 1.0 | `diagnostics` と `catalog`（`zm_push` したカタログ JSON）から診断の文を組み立てます（決定 0009） |
+| `calibrations` | `drawing` | 1.68 | 開いた図面の用紙にある距離の校正をモデルの順でページ返しします（`from`・`expected_hash`・`offset`・`limit`）。校正後の実寸距離は `measure_distance` で測ります |
+| `validate` | `bim` | 1.42 | `zm_push` した IFC（IFC-SPF・ifcZIP）を利用者提供の EXPRESS スキーマ（`.exp`）へ照らして検査し、指摘をページ返しします（`WHERE`・`UNIQUE`・`RULE` は評価せず件数を返します。zumen は EXPRESS を同梱しません。決定 0207・0216） |
+| `building` | `bim` | 1.44 | 開いた IFC・ST-Bridge の建物モデルの要約（単位・階・地図変換・要素数など）を返します（決定 0207・0219）。要素一覧は `building_elements`、編集は `building_apply` を使います |
+| `ids_check` | `bim` | 1.44 | 開いた IFC の建物モデルを `zm_push` した IDS（`.ids`、任意で EXPRESS `.exp`）で照合し、仕様ごとの結果と指摘をページ返しします。確かめられない facet は `info` の指摘として分けて返します（決定 0217・0219） |
+| `review_adopt_ids` | `bim` | 1.44 | 開いた IFC を `ids_check` と同様に照合し、選んだ指摘（`findings` の 0 始まり番号）をレビュー文書へ取り込み、`added`・`topics` と更新後の文書（`file` blob）を返します（決定 0218・0219） |
+| `bcf_read` | `bim` | 1.45 | `zm_push` した BCF 2.1・3.0 の bcfzip を読み、開いた IFC を対象とするレビュー文書へ変換して `file` blob で返します（任意の `statuses`・`unit`、決定 0214・0220） |
+| `bcf_write` | `bim` | 1.45 | レビュー文書の 3D の場所を BCF 2.1・3.0 の bcfzip へ書き出し、`file` blob で返します。`original` を渡すと未変更の topic を元のバイト列のまま保ち、2D の場所と図形は書かずに診断します（決定 0214・0220） |
+| `civil_drawing` | `drawing` | 1.51 | 開いた J-LandXML・IFC4.3・SIMA の線形から平面図・縦断図・横断図の図面モデルを作り、指定した用紙（`sheet`、省略時は平面図）を新しい DXF 文書として開いて `file` blob を返します（決定 0231・0238・0239） |
+| `geo` | `civil` | 1.52 | 開いた CityGML・基盤地図情報（GML）・拡張 DM・GeoJSON・SIMA・GeoTIFF の地理モデルの要約（CRS・地物数・型ごとの集計）と、`id` で指した地物の属性・形を返します（決定 0233・0253） |
+| `photo` | `drawing` | 1.55 | `zm_push` した工事写真（JPEG）の画素数・Exif（向き・撮影日時・機種・GPS 位置・方位・測地系）と XMP の性質を読み取ります。画像本体は復号せず、測地系も換算しません（#387） |
+| `boring` | `drawing` | 1.57 | `zm_push` したボーリング交換用データ（`BED0500.DTD` の XML）から孔口の位置・測地系・標高・地層・色調・観察記事・標準貫入試験・孔内水位を返します。ほかの試験と判定表は読みません（#390） |
+| `raster` | `drawing` | 1.73 | 開いた TIFF・GeoTIFF の指定ページ（`page`、1 始まり、省略時は 1）を RGBA8・非インターレースの PNG へ復号し、`image` blob で返します。`max_side` で縦横比を保って縮小できます（最大 16,777,216 画素、#877） |
+| `scene3d_export` | `bim`・`civil`・`pointcloud` | 1.120 | 開いた建物（IFC・ST-Bridge）・地物（CityGML など）・地形（J-LandXML の TIN・GeoTIFF の DEM）の 3D メッシュを GLB（glTF 2.0 バイナリ）・Wavefront OBJ・バイナリ STL へ書き出し、`file` blob で返します（#940） |
+| `tiles3d_export` | `bim`・`civil`・`pointcloud` | 1.124 | 開いた建物（地図変換付き IFC）・地物・点群・地形から OGC 3D Tiles 1.1 のタイルセット（`tileset.json` と GLB タイル群）を決定的に書き出し、`file` blob 群で返します。CRS や高さ基準が不明な入力は推測せず、`coordinate_mode: "local"` を明示したときだけ局所座標で出力します（#941） |
+
+### フィールド名の使い分け
+
+op の役割と型に応じて、意図的に次の命名を使い分けています。互換性のため、既存 op のフィールド名は変更しません。
+
+| 観点 | フィールド名 | 使う op と意味の違い |
+| --- | --- | --- |
+| 文書ハッシュの照合 | `hash` | 書き戻し・編集系 op（`apply`・`delivery_apply`・`building_apply` は任意、`l1_apply` は必須）。変更前の文書ハッシュを前提条件として渡します |
+| 文書ハッシュの照合 | `expected_hash` | 読み取り・計測・幾何計算系 op（`calibrations`・`measure_distance`・`measure`・`intersect`・`regions`・`construct`・`georeference`・`extract_tables`、いずれも任意）。元の入力バイト列のハッシュ一致を確かめます |
+| 文書ハッシュの照合 | `before_hash`・`after_hash` | 2 文書比較の `drawing_diff`（任意）。比較元・比較先の文書ハッシュを区別します |
+| 空間・用紙・起点の指定 | `from` | 計測・幾何計算・描画・照合・抽出の起点となる空間または用紙の公開 ID（`calibrations`・`measure_distance`・`measure`・`intersect`・`regions`・`construct`・`scene`・`check`・`review_adopt`・`review_scene`・`render`・`extract_tables`） |
+| 空間・用紙・起点の指定 | `place` | `entities`（任意、`view` と排他）。一覧取得の対象を空間・用紙・記号定義へ絞り込みます |
+| 空間・用紙・起点の指定 | `before_place`・`after_place` | `drawing_diff`（任意）。比較元と比較先で異なる空間・用紙（例: `space/0` と `sheet/0`）を対比します |
+| ページ送りの位置 | `offset` | 固定順の一覧 op（`entities`・`calibrations`・`check`・`validate`・`review_carry`・`building_elements`・`ids_check`・`deviation`・`delivery_check`・`l1_records`）。0 以上の整数で、応答の `next_offset` と対になります |
+| ページ送りの位置 | `cursor` | `drawing_diff`。応答の `next_cursor` と対になる文字列カーソル（`v1:<オフセット>`）です |
+| 空間範囲の絞り込み | `region` | 2D 図面の長方形配列 `[min_x, min_y, max_x, max_y]`（`entities`・`scene`・`review_scene`・`render` [必須]・`extract_tables`）、または点群の 3D 箱オブジェクト `pointcloud_box`（`pointcloud`） |
+| 空間範囲の絞り込み | `box` | 3D シーンと 3D 書き出しの選択箱オブジェクト `scene3d_box`（`scene3d`・`scene3d_export`・`tiles3d_export`）。Rust の生成コードでは予約語回避のため `r#box` にします |
+
+### op ごとの limit の既定値と範囲
+
+`limit` を受け付ける 16 個の op では、目的（ページ送り・見積もり明細・点群や DEM の点数上限）に応じて最小値・既定値・最大値を次のように定めています。いずれも省略可能で、上限を超えた値や最小値未満の値は `call.value.invalid` で拒否します。
+
+| op | 最小値 | 省略時の既定値 | 最大値 | 意味 |
+| --- | --- | --- | --- | --- |
+| `entities`・`calibrations`・`check`・`validate`・`review_carry`・`building_elements`・`ids_check`・`drawing_diff`・`l1_records` | `1` | `1,000` | `10,000` | ページ送りの 1 回あたりの最大件数 |
+| `delivery_check` | `0` | `10,000` | `10,000` | 返す指摘の数の上限（`0` は要約と集計のみ） |
+| `deviation` | `0` | `0`（点を返さない） | `10,000` | 返す評価した点の数の上限 |
+| `convert_estimate` | `0` | `100` | `1,000` | 書き手と読み取りの各段階で返す明細の最大件数 |
+| `pointcloud` | `0` | `0`（要約のみ） | なし（予算による） | 返す点の数の上限 |
+| `scene3d` | `0` | 選んだすべての点（DEM `surface` は上限なし） | なし（予算による） | 点群の点数または DEM 格子点数の上限 |
+| `scene3d_export` | `0` | 上限なし | なし（予算による） | GeoTIFF の DEM 専用（格子点数の上限） |
+| `tiles3d_export` | `0` | 上限なし | `4,294,967,295`（`u32::MAX`） | 点群・GeoTIFF の DEM の点数・格子点数の上限 |
 
 ## op を足す
 

@@ -3843,7 +3843,7 @@ type CreateResult struct {
 	Elements *int64 `json:"elements,omitempty"`
 }
 
-// ConvertRequest: 開いた文書から別の形式のファイルを作り、新しい文書として開く。図面からは DXF（対応する R2004 DWG の弧長寸法は共有オブジェクト表から、それ以外は図面モデルから。決定 0139・0206・0281）または SIMA（.sim）、土木モデル（J-LandXML・IFC4.3・SIMA）からは SIMA（.sim）、地理の領域モデルの文書（CityGML・基盤地図情報・拡張 DM・GeoJSON・SIMA・GeoTIFF）からは GeoJSON または SIMA（.sim）を書く。建物モデルの文書（IFC・ST-Bridge）からは、ifc で指定したバージョンの新しい IFC を書く（#395）。書けないデータは種類ごとの件数を診断で返す。書いたファイルは blobs で返す。マイナーバージョン 41 から。geojson はマイナーバージョン 71 から。sima はマイナーバージョン 72 から。ifc はマイナーバージョン 109 から
+// ConvertRequest: 開いた文書から別の形式のファイルを作り、新しい文書として開く。図面からは DXF（対応する R2004 DWG の弧長寸法は共有オブジェクト表から、それ以外は図面モデルから。決定 0139・0206・0281）・SXF（P21）・JWW または SIMA（.sim）、土木モデル（J-LandXML・IFC4.3・SIMA）からは SIMA（.sim）、地理の領域モデルの文書（CityGML・基盤地図情報・拡張 DM・GeoJSON・SIMA・GeoTIFF）からは GeoJSON または SIMA（.sim）を書く。建物モデルの文書（IFC・ST-Bridge）からは、ifc で指定したバージョンの新しい IFC を書く（#395）。書き出しフック（with_lower・with_building_lower）を登録した形式プラグインも指定できる（#946）。書けないデータは種類ごとの件数を診断で返す。書いたファイルは blobs で返す。マイナーバージョン 41 から。geojson はマイナーバージョン 71 から。sima はマイナーバージョン 72 から。sxf・jww はマイナーバージョン 85 から。ifc はマイナーバージョン 109 から
 type ConvertRequest struct {
 	// メッセージのスキーマのメジャーバージョン。今は 1
 	V *int64 `json:"v,omitempty"`
@@ -3866,7 +3866,7 @@ type ConvertRequest struct {
 	// 書く元の文書の名前。open で作ったもの
 	Doc *string `json:"doc,omitempty"`
 
-	// 書く形式の名前（capabilities の formats の id）。dxf・sxf（P21）・jww・geojson・sima・ifc のいずれか。sxf・jww はマイナーバージョン 85 から
+	// 書く形式の名前（capabilities の formats の id）。dxf・sxf（P21）・jww・geojson・sima・ifc、または書き出しフックを登録したプラグインの形式。sxf・jww はマイナーバージョン 85 から
 	Format *string `json:"format,omitempty"`
 
 	// 作る文書の名前
@@ -3898,7 +3898,7 @@ type ConvertResult struct {
 	Elements *int64 `json:"elements,omitempty"`
 }
 
-// ConvertEstimateRequest: 開いた文書を変換したときの忠実度と欠落を、convert と同じ書き手で見積もる。文書もファイルの blob も登録しない。図面から DXF・SXF（P21）・JWW、建物モデルの文書から IFC への変換に対応する。マイナーバージョン 66 から（SXF・JWW は 85 から、IFC は 109 から）
+// ConvertEstimateRequest: 開いた文書を変換したときの忠実度と欠落を、convert と同じ書き手で見積もる。文書もファイルの blob も登録しない。図面から DXF・SXF（P21）・JWW、建物モデルの文書から IFC、および書き出しフック（with_lower・with_building_lower）を登録したプラグイン形式への変換に対応する。マイナーバージョン 66 から（SXF・JWW は 85 から、IFC は 109 から）
 type ConvertEstimateRequest struct {
 	// メッセージのスキーマのメジャーバージョン。今は 1
 	V *int64 `json:"v,omitempty"`
@@ -3921,7 +3921,7 @@ type ConvertEstimateRequest struct {
 	// 書く元の文書の名前
 	Doc *string `json:"doc,omitempty"`
 
-	// 書く形式の名前。dxf・sxf・jww・ifc
+	// 書く形式の名前（capabilities の formats の id）。dxf・sxf（P21）・jww・ifc、または書き出しフックを登録したプラグインの形式
 	Format *string `json:"format,omitempty"`
 
 	// 予定する文書の名前。convert と同じ条件で検査するが、名前を確保しない
@@ -8679,6 +8679,15 @@ func (m ReviewAdoptIdsRequest) MarshalJSON() ([]byte, error) {
 	return json.Marshal(plain(m))
 }
 
+// ReviewAdoptIdsResult: IDS 照合の指摘を取り込んだ結果。足した文書は blobs の file で返す
+type ReviewAdoptIdsResult struct {
+	// 足した指摘の ID。取り込み済みで足さなかった指摘は持たない
+	Added []string `json:"added,omitempty"`
+
+	// 足した後の文書の指摘の数
+	Topics *int64 `json:"topics,omitempty"`
+}
+
 // BcfReadRequest: zm_push で渡した BCF 2.1 か 3.0 の bcfzip を読み、開いた IFC を対象にしたレビューの文書（決定 0214・0220）にする。topic は指摘に、comment はコメントに、viewpoint は 3D の場所に写し、要素の参照のハッシュは建物モデルの要素のハッシュで埋める。文書は blobs の file で返す。マイナーバージョン 45 から
 type BcfReadRequest struct {
 	// メッセージのスキーマのメジャーバージョン。今は 1
@@ -8815,7 +8824,7 @@ type BcfWriteResult struct {
 	Topics *int64 `json:"topics,omitempty"`
 }
 
-// TableItem: 表の項目
+// TableItem: 表の項目（後方互換のために残す未使用の定義。現在は layer_item・line_type_item・dimension_style_item・text_style_item・symbol_definition_item を使う）
 type TableItem struct {
 	// ID。表のレコードがハンドルを持てば layer/h10・line-type/h14、なければ読んだ順の番号（layer/2）。寸法スタイルは dimension-style/h1A か、寸法スタイルの並びの中の順（dimension-style/0）。ID が重なれば、2 つ目から /1・/2 を足す。書き戻しても変わらない（決定 0156）
 	Id *string `json:"id,omitempty"`

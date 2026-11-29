@@ -10776,7 +10776,7 @@ public final class Messages {
         }
     }
 
-    /** 開いた文書から別の形式のファイルを作り、新しい文書として開く。図面からは DXF（対応する R2004 DWG の弧長寸法は共有オブジェクト表から、それ以外は図面モデルから。決定 0139・0206・0281）または SIMA（.sim）、土木モデル（J-LandXML・IFC4.3・SIMA）からは SIMA（.sim）、地理の領域モデルの文書（CityGML・基盤地図情報・拡張 DM・GeoJSON・SIMA・GeoTIFF）からは GeoJSON または SIMA（.sim）を書く。建物モデルの文書（IFC・ST-Bridge）からは、ifc で指定したバージョンの新しい IFC を書く（#395）。書けないデータは種類ごとの件数を診断で返す。書いたファイルは blobs で返す。マイナーバージョン 41 から。geojson はマイナーバージョン 71 から。sima はマイナーバージョン 72 から。ifc はマイナーバージョン 109 から */
+    /** 開いた文書から別の形式のファイルを作り、新しい文書として開く。図面からは DXF（対応する R2004 DWG の弧長寸法は共有オブジェクト表から、それ以外は図面モデルから。決定 0139・0206・0281）・SXF（P21）・JWW または SIMA（.sim）、土木モデル（J-LandXML・IFC4.3・SIMA）からは SIMA（.sim）、地理の領域モデルの文書（CityGML・基盤地図情報・拡張 DM・GeoJSON・SIMA・GeoTIFF）からは GeoJSON または SIMA（.sim）を書く。建物モデルの文書（IFC・ST-Bridge）からは、ifc で指定したバージョンの新しい IFC を書く（#395）。書き出しフック（with_lower・with_building_lower）を登録した形式プラグインも指定できる（#946）。書けないデータは種類ごとの件数を診断で返す。書いたファイルは blobs で返す。マイナーバージョン 41 から。geojson はマイナーバージョン 71 から。sima はマイナーバージョン 72 から。sxf・jww はマイナーバージョン 85 から。ifc はマイナーバージョン 109 から */
     public static final class ConvertRequest extends Message {
         /** 読んだ JSON のオブジェクトを包む */
         public ConvertRequest(Map<String, Object> json) {
@@ -10872,7 +10872,7 @@ public final class Messages {
             return this;
         }
 
-        /** 書く形式の名前（capabilities の formats の id）。dxf・sxf（P21）・jww・geojson・sima・ifc のいずれか。sxf・jww はマイナーバージョン 85 から */
+        /** 書く形式の名前（capabilities の formats の id）。dxf・sxf（P21）・jww・geojson・sima・ifc、または書き出しフックを登録したプラグインの形式。sxf・jww はマイナーバージョン 85 から */
         public String getFormat() {
             return Json.read(json.get("format"), Json::string);
         }
@@ -10969,7 +10969,7 @@ public final class Messages {
         }
     }
 
-    /** 開いた文書を変換したときの忠実度と欠落を、convert と同じ書き手で見積もる。文書もファイルの blob も登録しない。図面から DXF・SXF（P21）・JWW、建物モデルの文書から IFC への変換に対応する。マイナーバージョン 66 から（SXF・JWW は 85 から、IFC は 109 から） */
+    /** 開いた文書を変換したときの忠実度と欠落を、convert と同じ書き手で見積もる。文書もファイルの blob も登録しない。図面から DXF・SXF（P21）・JWW、建物モデルの文書から IFC、および書き出しフック（with_lower・with_building_lower）を登録したプラグイン形式への変換に対応する。マイナーバージョン 66 から（SXF・JWW は 85 から、IFC は 109 から） */
     public static final class ConvertEstimateRequest extends Message {
         /** 読んだ JSON のオブジェクトを包む */
         public ConvertEstimateRequest(Map<String, Object> json) {
@@ -11065,7 +11065,7 @@ public final class Messages {
             return this;
         }
 
-        /** 書く形式の名前。dxf・sxf・jww・ifc */
+        /** 書く形式の名前（capabilities の formats の id）。dxf・sxf（P21）・jww・ifc、または書き出しフックを登録したプラグインの形式 */
         public String getFormat() {
             return Json.read(json.get("format"), Json::string);
         }
@@ -26035,6 +26035,47 @@ public final class Messages {
         }
     }
 
+    /** IDS 照合の指摘を取り込んだ結果。足した文書は blobs の file で返す */
+    public static final class ReviewAdoptIdsResult extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public ReviewAdoptIdsResult(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static ReviewAdoptIdsResult of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new ReviewAdoptIdsResult(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public ReviewAdoptIdsResult() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 足した指摘の ID。取り込み済みで足さなかった指摘は持たない */
+        public List<String> getAdded() {
+            return Json.read(json.get("added"), v0 -> Json.list(v0, Json::string));
+        }
+
+        /** {@link #getAdded()} を書く。null ならフィールドを除く */
+        public ReviewAdoptIdsResult withAdded(List<String> value) {
+            put("added", value);
+            return this;
+        }
+
+        /** 足した後の文書の指摘の数 */
+        public Long getTopics() {
+            return Json.read(json.get("topics"), Json::integer);
+        }
+
+        /** {@link #getTopics()} を書く。null ならフィールドを除く */
+        public ReviewAdoptIdsResult withTopics(Long value) {
+            put("topics", value);
+            return this;
+        }
+    }
+
     /** zm_push で渡した BCF 2.1 か 3.0 の bcfzip を読み、開いた IFC を対象にしたレビューの文書（決定 0214・0220）にする。topic は指摘に、comment はコメントに、viewpoint は 3D の場所に写し、要素の参照のハッシュは建物モデルの要素のハッシュで埋める。文書は blobs の file で返す。マイナーバージョン 45 から */
     public static final class BcfReadRequest extends Message {
         /** 読んだ JSON のオブジェクトを包む */
@@ -26488,7 +26529,7 @@ public final class Messages {
         }
     }
 
-    /** 表の項目 */
+    /** 表の項目（後方互換のために残す未使用の定義。現在は layer_item・line_type_item・dimension_style_item・text_style_item・symbol_definition_item を使う） */
     public static final class TableItem extends Message {
         /** 読んだ JSON のオブジェクトを包む */
         public TableItem(Map<String, Object> json) {
