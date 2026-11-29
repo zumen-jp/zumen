@@ -6843,3 +6843,81 @@ fn noted_table_changes_share_budget_and_cancellation() {
     });
     assert_eq!(pair.live.journal.last_is_fast(), Some(true));
 }
+
+/// 公開サンプルとテストのフィクスチャーの DXF・DWG を開き、開いたときの診断のうち場所がその図形・レコード
+/// 自身でないもの（[`super::open::NotedPlaces`]）が、変えられる要素と表のレコードを 1 つも差分の経路から外さない
+/// ことを確かめる。その場所は、図面モデルへ移さない GEODATA と、要素にならない図形（段組みの MTEXT など）だけ
+#[test]
+fn noted_places_elsewhere_block_no_target_in_public_inputs() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut files = Vec::new();
+    let mut stack: Vec<_> = [
+        "samples/dwg",
+        "samples/dxf",
+        "crates/zumen-acad/tests/fixtures",
+    ]
+    .map(|dir| root.join(dir))
+    .into();
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            let extension = path
+                .extension()
+                .and_then(|x| x.to_str())
+                .map(str::to_ascii_lowercase);
+            if path.is_dir() {
+                stack.push(path);
+            } else if matches!(extension.as_deref(), Some("dwg" | "dxf")) {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    let mut opened = 0;
+    let mut with_places = 0;
+    for path in &files {
+        let bytes = std::fs::read(path).unwrap();
+        let Ok(live) = fresh_cx(|cx| AcadLive::open_with_threads(&bytes, 1, cx)).0 else {
+            continue;
+        };
+        opened += 1;
+        let elsewhere = &live.state.noted_elsewhere;
+        let drawing = fresh_cx(|cx| live.drawing(cx)).0.unwrap();
+        let sources = drawing
+            .spaces
+            .iter()
+            .flat_map(|space| &space.elements)
+            .map(|element| &element.source)
+            .chain(
+                drawing
+                    .sheets
+                    .iter()
+                    .flat_map(|sheet| &sheet.elements)
+                    .map(|element| &element.source),
+            )
+            .chain(
+                drawing
+                    .symbols
+                    .iter()
+                    .flat_map(|symbol| &symbol.space.elements)
+                    .map(|element| &element.source),
+            )
+            .chain(drawing.layers.iter().map(|layer| &layer.source))
+            .chain(drawing.line_types.iter().map(|line_type| &line_type.source))
+            .chain(drawing.text_styles.iter().map(|style| &style.source))
+            .chain(drawing.dimension_styles.iter().map(|style| &style.source));
+        for source in sources {
+            assert!(
+                !elsewhere.contains(source),
+                "{}: {source:?}",
+                path.display()
+            );
+        }
+        if !elsewhere.is_empty() {
+            with_places += 1;
+        }
+    }
+    // 2026-11-29 は 61 個がすべて開け、そのうち 6 個がそうした場所を持つ
+    assert_eq!(opened, files.len());
+    assert!(with_places > 0);
+}

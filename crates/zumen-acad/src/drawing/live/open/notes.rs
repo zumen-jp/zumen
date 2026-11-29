@@ -287,6 +287,12 @@ impl NotedPlaces {
     pub fn contains_handle(&self, handle: u64) -> bool {
         self.handles.contains(&handle)
     }
+
+    /// 場所を 1 つも足していないか
+    #[cfg(test)]
+    pub fn is_empty(&self) -> bool {
+        self.records.is_empty() && self.handles.is_empty() && self.byte_starts.is_empty()
+    }
 }
 
 /// 診断の場所が、その図形自身（出所）を指すか。レコード・バイト範囲・キーがすべて同じときだけ、自身とする
