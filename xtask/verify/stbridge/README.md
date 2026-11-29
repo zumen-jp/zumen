@@ -32,3 +32,9 @@ Windows では CLI に `.exe` を付けます。終了コードは、全件一�
 ## 確かめた範囲
 
 2026-11-18 に、部材 307・階 6・断面 307・鋼材の規格 275 の参照と、属性の値 4492 個、配置 307 件を照らし、食い違いは 0 でした。
+
+## 2.0.2 の新規書き出しを照らす
+
+`python -I xtask/verify/stbridge/check_export.py --cli target/debug/zumen` は、HoaryFox の架構と STB-DiffChecker の公開サンプル、合成の架構・壁の計 4 件を、新しい 2.0.2 に変換します。見積もりの部材数・ハッシュを実変換と比較し、STBDotNet で開きます。HoaryFox は節点・階・通り芯・部材・断面・規格を元の図と照らします。合成架構を IFC4 に変換した後の 2.0.2 出力では、柱 4 本・端点 8 件・未定義断面の参照も照らします。
+
+`--schema` には buildingSMART Japan が配布する 2.0.2 の XSD を指定できます。`--diffchecker` に STB-DiffChecker の `STBridge202/STBridge202.csproj` を Release ビルドした `STBridge202.dll` を指定すると、その実装でも読み直します。どちらもリポジトリ外に置きます。

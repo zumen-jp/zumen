@@ -5,6 +5,61 @@ use std::borrow::Cow;
 use zumen_acad::Dxf;
 
 impl Session {
+    /// 土木の原本の点を変更し、変更後のファイルを 1 個返す。
+    #[cfg(any(feature = "drawing", feature = "civil"))]
+    pub(super) fn civil_apply(
+        &mut self,
+        request: &messages::CivilApplyRequest,
+        cx: &mut Cx<'_>,
+    ) -> Result<messages::CivilApplyResult, Failed> {
+        let src = self.input(&request.input, "/input", cx)?;
+        if let Some(hash) = &request.hash {
+            let expected = hash
+                .parse::<Hash>()
+                .map_err(|_| fail(cx, invalid_value("/hash")))?;
+            if expected != Hash::document_checked(src, cx).map_err(|stop| stopped(cx, stop))? {
+                return Err(fail(
+                    cx,
+                    Diagnostic::new(codes::LANDXML_EDIT_INVALID).with("field", "hash"),
+                ));
+            }
+        }
+        let file = zumen_landxml::LandXml::read(src, cx).map_err(|error| match error {
+            zumen_sdk::Error::Stopped(stop) => stopped(cx, stop),
+            _ => Failed,
+        })?;
+        cx.check(Kind::Work, request.edits.len() as u64)
+            .map_err(|stop| stopped(cx, stop))?;
+        cx.check(
+            Kind::DecodedBytes,
+            (request.edits.len() as u64).saturating_mul(32),
+        )
+        .map_err(|stop| stopped(cx, stop))?;
+        let edits: Vec<_> = request
+            .edits
+            .iter()
+            .map(|e| zumen_landxml::CoordinateEdit {
+                start: e.start,
+                coordinates: &e.coordinates,
+            })
+            .collect();
+        let bytes =
+            zumen_landxml::edit_coordinates(&file, &edits, cx).map_err(|error| match error {
+                zumen_sdk::Error::Stopped(stop) => stopped(cx, stop),
+                _ => Failed,
+            })?;
+        let hash = Hash::document_checked(&bytes, cx).map_err(|stop| stopped(cx, stop))?;
+        self.blobs.push(Some(Blob {
+            kind: BlobKind::File,
+            bytes,
+        }));
+        Ok(messages::CivilApplyResult {
+            input: request.input.clone(),
+            hash: hash.to_string(),
+            applied: edits.len() as u64,
+        })
+    }
+
     /// 線形の上の所を求める。doc を渡せば、開いた土木の領域モデルの線形を使う（決定 0230）
     #[cfg(any(
         feature = "drawing",

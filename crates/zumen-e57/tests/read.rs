@@ -147,3 +147,32 @@ fn reports_a_broken_file() {
     assert_eq!(error, Error::Invalid);
     assert_eq!(found, [codes::E57_FILE_INVALID]);
 }
+
+#[test]
+fn unsupported_horizontal_reference_is_reported_to_exporters() {
+    for definition in ["EPSG:3857", r#"PROJCS["UTM",AUTHORITY["EPSG","32654"]]"#] {
+        let bytes = write(
+            vec![
+                Record::CARTESIAN_X_F64,
+                Record::CARTESIAN_Y_F64,
+                Record::CARTESIAN_Z_F64,
+            ],
+            vec![vec![
+                RecordValue::Double(10.0),
+                RecordValue::Double(20.0),
+                RecordValue::Double(30.0),
+            ]],
+            None,
+            Some(definition),
+        );
+        let (cloud, diagnostics) = open(&bytes).unwrap();
+        assert!(diagnostics.contains(&codes::E57_CRS_UNSUPPORTED));
+        let loss = cloud
+            .omissions
+            .iter()
+            .find(|o| o.attribute == "crs")
+            .unwrap();
+        assert_eq!(loss.values, 1);
+        assert!(loss.source.bytes().is_some());
+    }
+}

@@ -74,12 +74,12 @@ fn key(kind: u8, name: &str, cx: &mut Cx<'_>) -> Result<(u8, String), Failed> {
 }
 
 /// 新しい表への後方参照があるときだけ、この経路を使う。
-pub(super) fn needed(request: &ApplyRequest, cx: &mut Cx<'_>) -> Result<bool, Failed> {
-    if request.edits.len() < 2 {
+pub(super) fn needed(edits: &[messages::Edit], cx: &mut Cx<'_>) -> Result<bool, Failed> {
+    if edits.len() < 2 {
         return Ok(false);
     }
     let mut names = BTreeSet::new();
-    for edit in &request.edits {
+    for edit in edits {
         cx.check(Kind::Work, 1).map_err(|stop| stopped(cx, stop))?;
         for (kind, name, _) in references(edit).into_iter().flatten() {
             if !names.is_empty() && names.contains(&key(kind, name, cx)?) {

@@ -1,7 +1,7 @@
-//! ST-Bridge（構造の設計データを交換する XML、`.stb`）を読み、zumen の建物モデル（L2）へ移す（#400）。
+//! ST-Bridge（構造の設計データを交換する XML、`.stb`）と、zumen の建物モデル（L2）を変換する（#400、#975）。
 //!
 //! 読むのは 2.0 系（2.0.0〜2.0.2）と 2.1 系（2.1.0・2.1.1）。L1 は XML の要素の木で、元のバイト列のまま書き戻せる。
-//! 建物モデルへの移し方は [`lift`] と `docs/formats/stbridge.md` にある。仕様書と XML Schema は同梱しない。
+//! 建物モデルからは 2.0.2 を新しく書き出す。移し方は [`lift`]・[`lower`] と `docs/formats/stbridge.md` にある。仕様書と XML Schema は同梱しない。
 //!
 //! # 安定性と互換方針
 //!
@@ -14,6 +14,7 @@ use zumen_sdk::{Codec, Error, FileModel, RecordInfo, Signature};
 use zumen_xml::{Document, Node};
 
 pub mod lift;
+mod lower;
 mod shape;
 
 /// ST-Bridge のコーデック

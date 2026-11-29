@@ -692,6 +692,7 @@ impl<'d> Reader<'d, '_, '_> {
                                         name: name.clone(),
                                         role: role.clone(),
                                         points,
+                                        point_codes: Vec::new(),
                                         description: self.copy_attribute(child, b"desc")?,
                                         side: self.copy_attribute(child, b"side")?,
                                         height_reference: CrossSectionHeight::Elevation,
@@ -726,6 +727,7 @@ impl<'d> Reader<'d, '_, '_> {
             return Ok(None);
         };
         let mut points = Vec::new();
+        let mut point_codes = Vec::new();
         for point in self.named(element, b"CrossSectPnt") {
             self.spend(point, 1)?;
             let form = self.attribute(point, b"dataFormat").unwrap_or_default();
@@ -739,7 +741,21 @@ impl<'d> Reader<'d, '_, '_> {
                 return Ok(None);
             }
             match numbers(&self.text(point)).as_slice() {
-                [offset, height] => points.push([*offset, *height]),
+                [offset, height] => {
+                    let code = self
+                        .copy_attribute(point, b"code")?
+                        .filter(|v| !v.trim().is_empty());
+                    if code.is_some() {
+                        let count = points
+                            .len()
+                            .saturating_add(1)
+                            .saturating_sub(point_codes.len());
+                        self.charge(point, Kind::DecodedBytes, (count as u64).saturating_mul(32))?;
+                        point_codes.resize(points.len(), None);
+                        point_codes.push(code);
+                    }
+                    points.push([*offset, *height]);
+                }
                 _ => {
                     self.invalid(point, "text");
                     return Ok(None);
@@ -749,6 +765,7 @@ impl<'d> Reader<'d, '_, '_> {
         Ok(Some(CrossSectionLine {
             name,
             role: SurfaceRole::Design,
+            point_codes,
             points,
             description: self.attribute(element, b"desc"),
             side: self.attribute(element, b"side"),

@@ -11,6 +11,7 @@
 //! Rust からは `zumen`（プラグインは `zumen-sdk`・`zumen-abi`）を使う。
 
 pub mod copc;
+pub mod export;
 mod laz;
 mod lift;
 

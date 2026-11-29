@@ -2700,6 +2700,13 @@ params = { rule = "text", name = "text" }
 since = "0.2.0"
 status = "active"
 
+[codes."profile.delivery-jlandxml.invalid"]
+description = "J-LandXML の納品物の指定項目が欠けるか、値・座標の表記が規則と違う"
+severity = "warning"
+params = { rule = "text", name = "text", field = "text" }
+since = "0.6.0"
+status = "active"
+
 [codes."profile.delivery-standard.invalid"]
 description = "管理ファイルの要素の値（適用要領基準など）が、規則の値のどれとも違う（指摘、決定 0241）"
 severity = "warning"
@@ -3408,6 +3415,23 @@ group-by = ["element"]
 since = "0.2.0"
 status = "active"
 
+[codes."landxml.cross-section-code.assumed"]
+description = "設計横断の構成点コードが不明なため、新しいコードを付けて前後断面との対応を未確定にした"
+severity = "warning"
+fidelity = "approximated"
+params = {}
+group-by = []
+since = "0.6.0"
+status = "active"
+
+[codes."landxml.edit.invalid"]
+description = "J-LandXML 1.8 の座標編集の対象・版・ハッシュ・値が条件に合わない"
+severity = "error"
+params = { field = "text" }
+group-by = ["field"]
+since = "0.6.0"
+status = "active"
+
 [codes."landxml.value.invalid"]
 description = "要素の値が読めないので、その要素を土木の領域モデルに移さなかった"
 severity = "warning"
@@ -3563,6 +3587,38 @@ status = "active"
 description = "PLY は座標系を書かないので、座標系を不明にした"
 severity = "warning"
 since = "0.2.0"
+status = "active"
+
+[codes."pointcloud.write.invalid"]
+description = "点群の列または設定で指定形式に書けない"
+severity = "error"
+params = { reason = "text" }
+since = "0.6.0"
+status = "active"
+
+[codes."pointcloud.attribute.dropped"]
+description = "出力の列にない点の属性や座標系を省いた"
+severity = "warning"
+fidelity = "dropped"
+params = { attribute = "text", values = "uint" }
+group-by = ["attribute"]
+since = "0.6.0"
+status = "active"
+
+[codes."pointcloud.position.approximated"]
+description = "出力の桁数や量子化で座標を丸めた"
+severity = "info"
+fidelity = "approximated"
+params = { points = "uint", maximum = "float" }
+since = "0.6.0"
+status = "active"
+
+[codes."xyz.color.approximated"]
+description = "16 ビット色がすべて 255 以下で 8 ビットの整数と区別できないため、8 ビットに丸めた"
+severity = "info"
+fidelity = "approximated"
+params = { points = "uint" }
+since = "0.6.0"
 status = "active"
 
 [codes."xyz.file.invalid"]

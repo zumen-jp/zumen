@@ -47,6 +47,16 @@ ZUMEN_TIFF_PYTHON="$PWD/target/tiff-venv/bin/python" cargo test --locked -p zume
   - Pillow（libtiff）が出力した LZW RGB・PackBits グレースケール・CCITT Group 4（ITU-T T.6）2 値・Adobe Deflate RGBA・8-bit パレット LZW、ならびに tifffile が出力したタイル分割 `Predictor = 2` RGB・16-bit 面分離（`PlanarConfiguration = 2`）RGB・2 ページ構成 TIFF を `Tiff::read` と `encode_raster_png` で PNG に復号し、`verify.py --verify-png` が Pillow（libpng）で開いて全画素の RGBA8 値が一致することを確かめる。
   - tifffile が出力した JGD2011 平面直角 IX 系（`EPSG:6677`）のオルソ画像（`PixelIsArea`）と Float32 単バンド DEM（`EPSG:6677`・標高基準 `EPSG:6695`・`PixelIsPoint`・`GDAL_NODATA = "-9999.0"`・`NaN` セル混在）を `Lift::<GeoModel>::lift` と `Lift::<PointCloud>::lift` で読み、外周座標・欠損除外後の全点数・各点の `(northing, easting, height)` が一致することを確かめる。
 
+## 書き出した TIFF の照合
+
+`check_export.py` は GDAL で回転・せん断のある 4 列×3 行の格子を作り、公開 `raster` 操作で 2 列×2 行を切り出します。`PixelIsArea` と `PixelIsPoint` の各入力から TIFF＋TFW と Float32 GeoTIFF を書き、GDAL で全画素、欠損マスク、座標変換、標本型を照合します。GeoTIFF は EPSG とセル基準も検査します。
+
+```powershell
+uv run --no-project --no-python-downloads --python 3.14 --with rasterio==1.5.2 python -I xtask/verify/tiff/check_export.py --cli target/debug/zumen.exe --gdalinfo gdalinfo
+```
+
+QGIS で表示を確かめるときは引数 `--qgis-dir <新しいフォルダー>` を足します。QGIS で `source-Area.tif` と `geotiff-Area.tif` を読み、出力が元の第 2〜3 行・第 2〜3 列に重なり、左上の値が 5、右下が NoData になることを確かめます。`tiff-Area.tif` は同名の TFW を隣に置いたまま EPSG:6677 を指定し、同じ位置と値を確かめます。`Point` の組でも同じ操作をします。
+
 ## ツールの権利
 
 - [Pillow 13.0.0 のライセンス](https://github.com/python-pillow/Pillow/blob/13.0.0/LICENSE)（MIT-CMU、2026-11-13 確認）
@@ -55,3 +65,5 @@ ZUMEN_TIFF_PYTHON="$PWD/target/tiff-venv/bin/python" cargo test --locked -p zume
 - [GDAL のライセンス](https://gdal.org/en/stable/license.html)（MIT/X11、2026-11-28 確認）
 
 いずれも別に導入するテストのツールであり、リポジトリには同梱しません。
+
+QGIS の Python 環境から `python check_qgis.py <出力フォルダー>` を実行すると、TIFF＋TFW と GeoTIFF の 4 格子を地図に描き、回転・せん断した座標での 3 画素の色と NoData の透過を照らします。QGIS 4.4.0 の Windows 版で一致しました。

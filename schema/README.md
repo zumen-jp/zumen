@@ -14,6 +14,17 @@
 
 VBA7 向けには、`boundary.toml` と `scene.toml` から `bindings/vba/ZumenNative.bas` にネイティブの宣言・ABI の型・バージョン・状態コード・2D シーンの配置を生成し、`scene3d.toml` から `bindings/vba/ZumenScene3DLayout.bas` に 3D シーンの配置を生成します。メッセージは UTF-8 の JSON のまま受け渡します。所有権と型の対応は [VBA のバインディング](../bindings/vba/README.md) にあります。
 
+## 図面の保存を後にする
+
+DXF・DWG（R2007 を除く）・JWW・SXF の文書エンジンで扱える変更は、`apply_deferred` で確定できます。`doc`・`edits`・省略できる文書の `hash` は `apply` と同じ書き方です。成功時は要素ごとの `applied` と `check_ids` を返します。`check_ids` が真なら、次の変更前に `entities` で ID を確認してください。別の文書や配置先への複写、同じ一覧で追加した表を参照する変更には `apply` を使ってください。
+
+```json
+{"v":1,"op":"apply_deferred","doc":"plan.dxf","edits":[{"kind":"add","place":"space/0","geometry":{"shape":"line","start":[0,1],"end":[10,1]}}]}
+{"v":1,"op":"save_deferred","doc":"plan.dxf"}
+```
+
+`save_deferred` は直近の遅延編集の全体を保存し、ファイルの `blob` と文書の `hash` を返します。次の編集まで同じ内容を取り出せます。文書ハッシュや L1 のレコードを求める読み取り、および次の通常の `apply` でも必要に応じて保存します。予算停止と中断の後は編集を保ったまま再試行できます。通常の `apply` は従来どおり確定時にファイルと文書ハッシュを返します。
+
 ## 低水準の L1 ファイルモデル API
 
 スキーマ 1.126 から、図面のモジュール（DXF・DWG・JWW・SXF）と BIM のモジュール（IFC）で、L1 ファイルモデルのレコード一覧（`l1_records`）・生フィールドと原本バイト列の取得（`l1_record`）・トランザクション編集（`l1_apply`）を共通 API として使えます（#942、決定 0008・0012）。未知レコードや形式固有の生フィールドを、Rust 以外の全言語から安全に読み書きできます。
@@ -151,7 +162,7 @@ VBA7 向けには、`boundary.toml` と `scene.toml` から `bindings/vba/ZumenN
 
 ## 空の図面を作る
 
-スキーマ 1.83 から、入力のファイルを渡さずに `create` で空の文書を作れます。`format` は `capabilities.formats` の `create` が `true` の形式、`to` はまだ登録していない文書名です。図面のモジュールでは `dxf`、建物のモジュールでは `ifc` を指定できます。`write` は既存の文書の書き戻し、`create` は入力なしの作成を示します。
+スキーマ 1.83 から、入力のファイルを渡さずに `create` で空の文書を作れます。`format` は `capabilities.formats` の `create` が `true` の形式、`to` はまだ登録していない文書名です。図面のモジュールでは `dxf`、建物のモジュールでは `ifc` を指定できます。`write` は変換または書き戻しでその形式に書き出せること、`create` は入力なしの作成を示します。既存文書への編集は各形式の `apply`・`building_apply` の対応範囲に従います。
 
 ```json
 {"v":1,"op":"create","format":"dxf","to":"new.dxf","unit":"millimeter"}
@@ -160,6 +171,16 @@ VBA7 向けには、`boundary.toml` と `scene.toml` から `bindings/vba/ZumenN
 `unit` は `millimeter`・`centimeter`・`meter`・`inch`・`foot`・`unknown` です。省略すると `millimeter`、`unknown` は単位なしにします。結果は `doc`・`format`・`hash`・`elements`（0）と、空のファイルの `file` blob を返します。作った文書には、すぐに `apply` で図形や表を追加できます。`hash` は通常の編集の前提条件に使えます。名前はファイルシステムのパスではなく、セッション内の名前です。
 
 DXF のバージョン・既定の表・空間と用紙は、[新規作成の規則](../docs/formats/dxf.md#空の-dxf-を作る)に従います。既存の文書は上書きしません。未対応形式は `create.format.unsupported`、不正な名前は `call.value.invalid`、既存の名前は `call.document.exists` で拒否します。予算停止・中断・失敗で文書や blob は残りません。入力を登録してある同名の名前は変更せず、文書名とは別に扱います。
+
+## 点群の書き出し
+
+スキーマ 1.128 から、点群のモジュールの `convert` と `convert_estimate` は、開いた点群文書（LAS・LAZ・PLY・E57・XYZ・平面直角座標系の DEM）から XYZ または非圧縮 LAS 1.4 を作ります。元の L1 を点群モデルへ移し、出力先の書式で新しいファイルを組み立てます。COPC の範囲指定で開いた文書では、読み込んだ点が対象です。
+
+`elements` は書き出す点数です。見積もりでは点数と出力のハッシュ、座標を丸めた点・省く属性や要素の件数を返します。`convert` は書いたバイト列を読み直し、成功したら新しい文書とファイルの blob を登録します。点の行順を保ちます。点群の `id_rules` は 1 で、各点の永続 ID は持ちません。[XYZ の書式](../docs/formats/xyz.md)・[LAS の量子化と座標系](../docs/formats/las.md)
+
+## ST-Bridge 2.0.2 への変換
+
+建物のモジュールでは `convert` と `convert_estimate` の `format` に `stbridge` を指定できます。書き手は建物モデルから新しい XML を作り、両操作で同じ部材・断面を採否判定します。対応する形と欠落の扱いは [ST-Bridge の形式文書](../docs/formats/stbridge.md) にあります。
 
 ## P21・JWW への変換
 
@@ -493,7 +514,7 @@ Rust の `drawing::build` は点を点、線を折れ線、面の外周と各穴
 | `geo` | `civil` | 1.52 | 開いた CityGML・基盤地図情報（GML）・拡張 DM・GeoJSON・SIMA・GeoTIFF の地理モデルの要約（CRS・地物数・型ごとの集計）と、`id` で指した地物の属性・形を返します（決定 0233・0253） |
 | `photo` | `drawing` | 1.55 | `zm_push` した工事写真（JPEG）の画素数・Exif（向き・撮影日時・機種・GPS 位置・方位・測地系）と XMP の性質を読み取ります。画像本体は復号せず、測地系も換算しません（#387） |
 | `boring` | `drawing` | 1.57 | `zm_push` したボーリング交換用データ（`BED0500.DTD` の XML）から孔口の位置・測地系・標高・地層・色調・観察記事・標準貫入試験・孔内水位を返します。ほかの試験と判定表は読みません（#390） |
-| `raster` | `drawing` | 1.73 | 開いた TIFF・GeoTIFF の指定ページ（`page`、1 始まり、省略時は 1）を RGBA8・非インターレースの PNG へ復号し、`image` blob で返します。`max_side` で縦横比を保って縮小できます（最大 16,777,216 画素、#877） |
+| `raster` | `drawing` | 1.73 | 開いた TIFF・GeoTIFF の指定ページ（`page`、1 始まり、省略時は 1）を RGBA8・非インターレースの PNG へ復号し、`image` blob で返します。`max_side` で縦横比を保って縮小できます（最大 16,777,216 画素、#877）。1.129 から `format=tiff` の無圧縮画像＋TFW と `format=geotiff` の Float32 標高格子も書き出せます。ページの切り出しとワールドファイル入力は [TIFF の書き出し](../docs/formats/tiff.md#tiff-とワールドファイルgeotiff-の書き出し)に従います |
 | `scene3d_export` | `bim`・`civil`・`pointcloud` | 1.120 | 開いた建物（IFC・ST-Bridge）・地物（CityGML など）・地形（J-LandXML の TIN・GeoTIFF の DEM）の 3D メッシュを GLB（glTF 2.0 バイナリ）・Wavefront OBJ・バイナリ STL へ書き出し、`file` blob で返します（#940） |
 | `tiles3d_export` | `bim`・`civil`・`pointcloud` | 1.124 | 開いた建物（地図変換付き IFC）・地物・点群・地形から OGC 3D Tiles 1.1 のタイルセット（`tileset.json` と GLB タイル群）を決定的に書き出し、`file` blob 群で返します。CRS や高さ基準が不明な入力は推測せず、`coordinate_mode: "local"` を明示したときだけ局所座標で出力します（#941） |
 
@@ -575,3 +596,7 @@ JSON Schema のうち、どの言語の型にも素直に写せる部分だけ�
 - **整数。** `1.0` のように小数部が 0 だけの表記も、整数として読みます。指数のある表記は、整数として読みません。
 - **知らないフィールド。** 要求に知らないフィールドがあれば `call.field.unsupported`、必要なフィールドがなければ `call.field.missing`、型か範囲が合わなければ `call.value.invalid` にします。場所は JSON Pointer で返します。
 - **書く。** キーはスキーマの順に並べ、空白を入れません。浮動小数は、ECMAScript の `Number::toString` と同じ表記で書きます。どの環境でも、同じバイト列になります。
+
+### J-LandXML の新規変換
+
+土木モデルを持つ文書に対し、バージョン 1.131 から `convert` と `convert_estimate` で `format: "landxml"` を指定できます。必須の `landxml` に `project`・`project_phase`・`date`・`time` を指定します。書いた XML の座標・参照と、落とした項目の条件は [J-LandXML の新規作成](../docs/formats/landxml.md#土木モデルから新規作成)にまとめています。

@@ -1,5 +1,5 @@
 {
-  "description": "ST-Bridge の MIT の公開サンプル（HoaryFox の 2.0.2 の鉄骨の架構と、STB-DiffChecker の 2.1.0 の最小の試料）を bim のモジュールで開き、建物モデルの要約と要素、断面を押し出した形の 3D の場面を環境間で照らす。書き戻しは断る（#400）。",
+  "description": "ST-Bridge の MIT の公開サンプル（HoaryFox の 2.0.2 の鉄骨の架構と、STB-DiffChecker の 2.1.0 の最小の試料）を bim のモジュールで開き、建物モデルの要約と要素、断面を押し出した形の 3D の場面を環境間で照らす。2.1.0 から新しい 2.0.2 への見積もりと出力も照らす（#400、#975）。",
   "module": "bim",
   "steps": [
     { "push": { "name": "hoaryfox.stb", "file": "samples/stbridge/hoaryfox-sample-building.stb" } },
@@ -16,6 +16,10 @@
       "call": { "v": 1, "op": "building_elements", "doc": "mini-a.stb", "components": ["class", "identity", "properties", "placement"] },
       "expect": {}
     },
+    { "call": { "v": 1, "op": "convert_estimate", "doc": "mini-a.stb", "to": "new.stb", "format": "stbridge", "limit": 2 }, "expect": { "/result/estimate/elements": 1 } },
+    { "call": { "v": 1, "op": "convert", "doc": "mini-a.stb", "to": "new.stb", "format": "stbridge" }, "expect": { "/result/elements": 1, "/result/format": "stbridge" } },
+    { "take": 0 },
+    { "call": { "v": 1, "op": "building", "doc": "new.stb" }, "expect": { "/result/schema": "ST-Bridge 2.0.2" } },
     {
       "call": { "v": 1, "op": "building_apply", "doc": "mini-a.stb", "edits": [] },
       "status": "failed",

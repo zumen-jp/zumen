@@ -208,6 +208,10 @@ pub struct Components {
     pub connection: Column<Connection>,
     /// `grid`: 通り芯
     pub grid: Column<Grid>,
+    /// 建物が所有する構造節点。部材・軸からの参照はこの並びを指す
+    pub structural_nodes: Column<Vec<StructuralNode>>,
+    /// 部材の端点・面の外周、または通り芯に所属する節点。建物と、その節点の添字を順に持つ
+    pub node_order: Column<(ElementRef, Vec<usize>)>,
     /// `level`: レベル
     pub level: Column<Level>,
     /// `zone`: 区画

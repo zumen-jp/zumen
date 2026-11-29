@@ -58,7 +58,7 @@ pub(crate) enum Figure {
     /// 線の部材の断面。`steel` は寸法を引いた鋼材の規格の要素、`rounded` は形に入れなかった丸みがあるか
     Line {
         outline: Outline,
-        steel: Option<usize>,
+        steel: Option<(usize, usize)>,
         rounded: bool,
     },
     /// 面の部材の厚さ
@@ -207,7 +207,7 @@ fn leaf(file: &StbFile, element: usize, steels: &BTreeMap<String, usize>) -> Fou
                 Some((outline, rounded)) => Found::Figure {
                     figure: Figure::Line {
                         outline,
-                        steel: Some(found),
+                        steel: Some((found, element)),
                         rounded,
                     },
                     used: vec![element],

@@ -465,6 +465,19 @@ pub struct Connection {
     pub links: Vec<Link>,
 }
 
+/// 構造部材と通り芯が共有する節点
+#[derive(Clone, Debug, PartialEq)]
+pub struct StructuralNode {
+    /// 構造モデルの中の識別子。同じ座標の別の節点を区別する
+    pub tag: String,
+    /// 文書の長さの単位による全体座標
+    pub point: [f64; 3],
+    /// 宣言された節点の種類
+    pub kind: Option<String>,
+    /// 明示的に所属する階
+    pub storey: Option<ElementRef>,
+}
+
 /// 通り芯の組
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GridSet {

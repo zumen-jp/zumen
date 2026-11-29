@@ -1144,6 +1144,7 @@ dependencies = [
  "encoding_rs",
  "zumen-base",
  "zumen-json",
+ "zumen-landxml",
  "zumen-photo",
  "zumen-profile",
  "zumen-sdk",
@@ -1315,6 +1316,7 @@ dependencies = [
  "zumen-base",
  "zumen-civil",
  "zumen-crs",
+ "zumen-geom2d",
  "zumen-sdk",
  "zumen-xml",
 ]
@@ -1323,6 +1325,7 @@ dependencies = [
 name = "zumen-las"
 version = "0.5.0"
 dependencies = [
+ "libm",
  "zumen-base",
  "zumen-crs",
  "zumen-pointcloud",
@@ -1487,6 +1490,7 @@ dependencies = [
  "zumen-abi",
  "zumen-base",
  "zumen-building",
+ "zumen-geom3d",
  "zumen-sdk",
  "zumen-xml",
 ]

@@ -292,7 +292,7 @@ where
 }
 
 #[cfg(feature = "bim")]
-fn lower_building<C>(
+pub(crate) fn lower_building<C>(
     building: &Building,
     detail_limit: u64,
     cx: &mut Cx<'_>,

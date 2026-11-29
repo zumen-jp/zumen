@@ -1,10 +1,10 @@
 //! 直線の通り芯から鉛直面を作る。曲がった通り芯を勝手に直線へ置き換えない。
 
 use super::{Role, Side, View, budget::work, drawing_unit, joinery};
-use crate::{Acquired, Building, Coordinates, CurveKind, ElementRef, GeometryGridAxis};
+use crate::{Acquired, Building, ElementRef, GeometryGridAxis};
 use zumen_base::{Cx, Diagnostic, Kind, codes};
 use zumen_crs::ProjectPoint;
-use zumen_geom3d::{Failure, add, normalize, scale};
+use zumen_geom3d::{Failure, scale};
 
 pub(super) fn draw(
     building: &Building,
@@ -133,34 +133,7 @@ impl GridView {
                 .as_ref()
                 .ok_or(Failure::Invalid("unit_missing"))?,
         )?;
-        let item = graph
-            .item(graph.root)
-            .ok_or(Failure::Invalid("curve_reference"))?;
-        let xyz = |value| match value {
-            Coordinates::Two([x, y]) => [x, y, 0.0],
-            Coordinates::Three(p) => p,
-        };
-        let pair = match &item.kind {
-            CurveKind::Polyline(points) => {
-                let [a, b] = points.as_slice() else {
-                    return Err(Failure::Unsupported("grid_plane_curve"));
-                };
-                [xyz(*a), xyz(*b)]
-            }
-            CurveKind::Line {
-                point,
-                direction,
-                magnitude,
-            } => {
-                if !magnitude.is_finite() || *magnitude <= 0.0 {
-                    return Err(Failure::Invalid("grid_plane_curve"));
-                }
-                let direction =
-                    normalize(xyz(*direction)).ok_or(Failure::Invalid("grid_plane_curve"))?;
-                [xyz(*point), add(xyz(*point), scale(direction, *magnitude))]
-            }
-            _ => return Err(Failure::Unsupported("grid_plane_curve")),
-        };
+        let pair = axis.straight_line()?;
         let world = joinery::world(building, self.grid, units, cx)?;
         let [mut a, mut b] = pair.map(|p| scale(world.point(scale(p, factor)), 1.0 / units));
         if !a.into_iter().chain(b).all(f64::is_finite) || a[2] != b[2] {

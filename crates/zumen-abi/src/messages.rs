@@ -80,6 +80,8 @@ pub enum Request {
     Pointcloud(PointcloudRequest),
     /// 開いた点群と、土木の文書の TIN の標高の差を求め、プロファイルの surface-elevation の規則の区分ごとに集計して、規格値と比べる（決定 0234）。点群のモジュールに置く（決定 0253）。マイナーバージョン 50 から
     Deviation(DeviationRequest),
+    /// 原本の指定した土木座標だけを変更し file blob を返す。J-LandXML 1.8 の TIN・PVI・横断の点に対応する
+    CivilApply(CivilApplyRequest),
     /// open で開いた J-LandXML・IFC4.3・SIMA の文書の線形から、平面図・縦断図・横断図の図面モデルを作り（決定 0231）、用紙を 1 枚選んで新しい DXF の文書として開く（決定 0239）。尺度・文字の高さ・測点の間隔は、プロファイルを渡せば語彙 civil-drawing と text-height から読み、渡さなければ作図の慣習の値にする。縦断図は用紙の要素に焼き込む（決定 0238）。書いたファイルは blobs で返す。作った文書は scene と check に渡せる。図面のモジュールに置く。マイナーバージョン 51 から
     CivilDrawing(CivilDrawingRequest),
     /// open で開いた CityGML・基盤地図情報（GML）・拡張 DM・GeoJSON・SIMA・GeoTIFF の文書（決定 0233）の地理の領域モデルの要約と、id で指した地物の中身を返す。土木・地理のモジュールに置く（決定 0253）。マイナーバージョン 52 から
@@ -98,7 +100,7 @@ pub enum Request {
     Lift(LiftRequest),
     /// 開いた文書を scene と同じ起点・配置・フォントで 2D のシーンにし、画像を blob で返す（決定 0272・0275・0277）。字形の輪郭だけを描き、字形のない空でない文字・外部画像・名前付きの点記号は元の ID と unit を診断して描かない。シーン生成と描画で同じ予算と中断の合図を使い、失敗では画像を返さない。PNG は最大 16777216 画素で、変換後の座標は絶対値 2^31 ピクセル以内。SVG はマイナーバージョン 64、PNG は 65 から
     Render(RenderRequest),
-    /// 開いた TIFF・GeoTIFF の指定ページの画素を RGBA8・非インターレースの PNG に復号し、画像の blob で返す（#877）。複数ページの TIFF は page で 1 から数えるページ番号を選ぶ（書かなければ 1）。max_side を指定すると、長辺が max_side 以下になるよう縦横比を保って縮小して返す（最大 16777216 画素）。マイナーバージョン 73 から
+    /// 開いた TIFF・GeoTIFF の指定ページを書き出す。既定は RGBA8・非インターレースの PNG（#877）。複数ページの TIFF は page で 1 から数えるページ番号を選ぶ（書かなければ 1）。max_side を指定すると、長辺が max_side 以下になるよう縦横比を保って縮小して返す（最大 16777216 画素）。マイナーバージョン 73 から
     Raster(RasterRequest),
     /// 開いた図面の GEODATA、または対応点と地図の平面直角座標系から、図面の実寸から地図への相似の変換を求め、必要なら図面の点を地図の座標へ写す。マイナーバージョン 112 から
     Georeference(GeoreferenceRequest),
@@ -116,6 +118,10 @@ pub enum Request {
     L1Record(L1RecordRequest),
     /// 開いた DXF・DWG・JWW・SXF・IFC の L1 ファイルモデルに、文書ハッシュとレコードハッシュを前提条件とした低水準変更をトランザクションで原子的に適用する（決定 0008・0012）。未変更レコードは元のバイト列を保ち、失敗・予算超過・中断では文書を一切変えない。成功後は L2 キャッシュと常駐文書エンジンを安全に破棄・再同期し、書き戻したファイルを blobs の file で返す。マイナーバージョン 126 から
     L1Apply(L1ApplyRequest),
+    /// 図面の文書エンジンに編集を確定し、ファイルと文書ハッシュの生成を遅らせる。対象は DXF・DWG・JWW・SXF の文書エンジンが直接扱える編集。save_deferred でファイルを受け取れる。
+    ApplyDeferred(ApplyDeferredRequest),
+    /// 遅延を指定して編集した文書を、全体を保存する方式で書き出す。
+    SaveDeferred(SaveDeferredRequest),
 }
 
 impl Request {
@@ -155,6 +161,7 @@ impl Request {
         "civil",
         "pointcloud",
         "deviation",
+        "civil_apply",
         "civil_drawing",
         "geo",
         "delivery_check",
@@ -173,6 +180,8 @@ impl Request {
         "l1_records",
         "l1_record",
         "l1_apply",
+        "apply_deferred",
+        "save_deferred",
     ];
 
     /// タグのフィールド（`op`）の値
@@ -212,6 +221,7 @@ impl Request {
             Self::Civil(_) => "civil",
             Self::Pointcloud(_) => "pointcloud",
             Self::Deviation(_) => "deviation",
+            Self::CivilApply(_) => "civil_apply",
             Self::CivilDrawing(_) => "civil_drawing",
             Self::Geo(_) => "geo",
             Self::DeliveryCheck(_) => "delivery_check",
@@ -230,6 +240,8 @@ impl Request {
             Self::L1Records(_) => "l1_records",
             Self::L1Record(_) => "l1_record",
             Self::L1Apply(_) => "l1_apply",
+            Self::ApplyDeferred(_) => "apply_deferred",
+            Self::SaveDeferred(_) => "save_deferred",
         }
     }
 }
@@ -282,6 +294,7 @@ impl FromJson for Request {
             "civil" => Self::Civil(CivilRequest::read_fields(&mut object)?),
             "pointcloud" => Self::Pointcloud(PointcloudRequest::read_fields(&mut object)?),
             "deviation" => Self::Deviation(DeviationRequest::read_fields(&mut object)?),
+            "civil_apply" => Self::CivilApply(CivilApplyRequest::read_fields(&mut object)?),
             "civil_drawing" => Self::CivilDrawing(CivilDrawingRequest::read_fields(&mut object)?),
             "geo" => Self::Geo(GeoRequest::read_fields(&mut object)?),
             "delivery_check" => {
@@ -312,6 +325,10 @@ impl FromJson for Request {
             "l1_records" => Self::L1Records(L1RecordsRequest::read_fields(&mut object)?),
             "l1_record" => Self::L1Record(L1RecordRequest::read_fields(&mut object)?),
             "l1_apply" => Self::L1Apply(L1ApplyRequest::read_fields(&mut object)?),
+            "apply_deferred" => {
+                Self::ApplyDeferred(ApplyDeferredRequest::read_fields(&mut object)?)
+            }
+            "save_deferred" => Self::SaveDeferred(SaveDeferredRequest::read_fields(&mut object)?),
             other => return Err(Invalid::new(Problem::Tag(other.to_string())).in_key("op")),
         };
         object.finish()?;
@@ -356,6 +373,7 @@ impl ToJson for Request {
             Self::Civil(value) => value.to_json(out),
             Self::Pointcloud(value) => value.to_json(out),
             Self::Deviation(value) => value.to_json(out),
+            Self::CivilApply(value) => value.to_json(out),
             Self::CivilDrawing(value) => value.to_json(out),
             Self::Geo(value) => value.to_json(out),
             Self::DeliveryCheck(value) => value.to_json(out),
@@ -374,6 +392,8 @@ impl ToJson for Request {
             Self::L1Records(value) => value.to_json(out),
             Self::L1Record(value) => value.to_json(out),
             Self::L1Apply(value) => value.to_json(out),
+            Self::ApplyDeferred(value) => value.to_json(out),
+            Self::SaveDeferred(value) => value.to_json(out),
         }
     }
 }
@@ -822,6 +842,8 @@ pub struct OpenRequest {
     pub size: Option<u64>,
     /// 見分けるマーカーのない形式（xyz・extdm・geojson）を名指して読む。書かなければ、入力から判定する（決定 0232）。マイナーバージョン 49 から。extdm はマイナーバージョン 62 から。geojson はマイナーバージョン 71 から
     pub format: Option<String>,
+    /// TIFF の先頭ページの地理参照に使うワールドファイル。明示すると埋め込みの変換より優先する
+    pub world_file: Option<WorldFileInput>,
     /// SXF の属性ファイル（SAF）を入れた入力の名前。zm_push で渡したもの。属性ファイル用の属性付加機構（$$ATRF$$）の要素に、属性を sxf.saf の拡張で結ぶ（決定 0249）。書かなければ、P2Z・SFZ の中の、図面と同じ名前の SAF を使う。SXF でない入力には使えない。マイナーバージョン 63 から
     pub saf: Option<String>,
     /// IFC-SPF・ifcZIP の 8 ビットのエスケープを読む文字コード。省略時は auto。文書の building_apply 後も指定を保つ。IFC 以外の入力には使えない。マイナーバージョン 76 から
@@ -839,6 +861,7 @@ impl OpenRequest {
             doc: None,
             size: None,
             format: None,
+            world_file: None,
             saf: None,
             ifc_text_encoding: None,
             pointcloud: None,
@@ -852,6 +875,7 @@ impl OpenRequest {
         let doc = object.optional("doc", json::string)?;
         let size = object.optional("size", |value| json::uint(value, 0, 9007199254740991))?;
         let format = object.optional("format", json::string)?;
+        let world_file = object.optional("world_file", WorldFileInput::from_json)?;
         let saf = object.optional("saf", json::string)?;
         let ifc_text_encoding = object.optional("ifc_text_encoding", IfcTextEncoding::from_json)?;
         let pointcloud = object.optional("pointcloud", OpenPointcloud::from_json)?;
@@ -861,6 +885,7 @@ impl OpenRequest {
             doc,
             size,
             format,
+            world_file,
             saf,
             ifc_text_encoding,
             pointcloud,
@@ -884,6 +909,10 @@ impl OpenRequest {
         if let Some(value) = &self.format {
             out.key("format");
             out.string(value);
+        }
+        if let Some(value) = &self.world_file {
+            out.key("world_file");
+            value.to_json(out);
         }
         if let Some(value) = &self.saf {
             out.key("saf");
@@ -910,6 +939,55 @@ impl FromJson for OpenRequest {
 }
 
 impl ToJson for OpenRequest {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// zm_push した TFW と任意の水平座標参照系
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct WorldFileInput {
+    /// 6 行のワールドファイルを渡した入力の名前
+    pub input: String,
+    /// 水平座標参照系の EPSG コード。省略時は元の GeoTIFF タグの値を保つ
+    pub crs: Option<u64>,
+}
+
+impl WorldFileInput {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(input: String) -> Self {
+        Self { input, crs: None }
+    }
+
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let input = object.required("input", json::string)?;
+        let crs = object.optional("crs", |value| json::uint(value, 1, 4294967295))?;
+        Ok(Self { input, crs })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("input");
+        out.string(&self.input);
+        if let Some(value) = &self.crs {
+            out.key("crs");
+            out.uint(*value);
+        }
+    }
+}
+
+impl FromJson for WorldFileInput {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for WorldFileInput {
     fn to_json(&self, out: &mut Writer) {
         out.begin_object();
         self.write_fields(out);
@@ -10630,6 +10708,216 @@ impl ToJson for ApplyRequest {
     }
 }
 
+/// 図面の文書エンジンに編集を確定し、ファイルと文書ハッシュの生成を遅らせる。対象は DXF・DWG・JWW・SXF の文書エンジンが直接扱える編集。save_deferred でファイルを受け取れる。
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ApplyDeferredRequest {
+    /// `request_common` のフィールド
+    pub request_common: RequestCommon,
+    /// 文書の名前。open で作ったもの
+    pub doc: String,
+    /// 読んだときの文書のハッシュ（drawing の hash）。書けば、今の文書と同じときだけ当てる
+    pub hash: Option<String>,
+    /// 変更。並べた順に当てる
+    pub edits: Vec<Edit>,
+}
+
+impl ApplyDeferredRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(request_common: RequestCommon, doc: String, edits: Vec<Edit>) -> Self {
+        Self {
+            request_common,
+            doc,
+            hash: None,
+            edits,
+        }
+    }
+
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let request_common = RequestCommon::read_fields(object)?;
+        object.constant("op", "apply_deferred")?;
+        let doc = object.required("doc", json::string)?;
+        let hash = object.optional("hash", json::string)?;
+        let edits = object.required("edits", |value| json::array(value, Edit::from_json))?;
+        Ok(Self {
+            request_common,
+            doc,
+            hash,
+            edits,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        self.request_common.write_fields(out);
+        out.key("op");
+        out.string("apply_deferred");
+        out.key("doc");
+        out.string(&self.doc);
+        if let Some(value) = &self.hash {
+            out.key("hash");
+            out.string(value);
+        }
+        out.key("edits");
+        out.array(&self.edits, |out, item| item.to_json(out));
+    }
+}
+
+impl FromJson for ApplyDeferredRequest {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for ApplyDeferredRequest {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 確定した編集の結果。文書ハッシュとファイルは保存を求めたときに返す。
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ApplyDeferredResult {
+    /// 変更ごとの結果。要求の edits と同じ順
+    pub applied: Vec<Applied>,
+    /// true ならレコード位置から作る ID がずれる可能性があり、次に使う前に entities で確認する
+    pub check_ids: bool,
+}
+
+impl ApplyDeferredResult {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let applied = object.required("applied", |value| json::array(value, Applied::from_json))?;
+        let check_ids = object.required("check_ids", json::boolean)?;
+        Ok(Self { applied, check_ids })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("applied");
+        out.array(&self.applied, |out, item| item.to_json(out));
+        out.key("check_ids");
+        out.bool(self.check_ids);
+    }
+}
+
+impl FromJson for ApplyDeferredResult {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for ApplyDeferredResult {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 遅延を指定して編集した文書を、全体を保存する方式で書き出す。
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct SaveDeferredRequest {
+    /// `request_common` のフィールド
+    pub request_common: RequestCommon,
+    /// 文書の名前。open で作ったもの
+    pub doc: String,
+}
+
+impl SaveDeferredRequest {
+    /// 必須のフィールドを指定して作る
+    pub fn new(request_common: RequestCommon, doc: String) -> Self {
+        Self {
+            request_common,
+            doc,
+        }
+    }
+
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let request_common = RequestCommon::read_fields(object)?;
+        object.constant("op", "save_deferred")?;
+        let doc = object.required("doc", json::string)?;
+        Ok(Self {
+            request_common,
+            doc,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        self.request_common.write_fields(out);
+        out.key("op");
+        out.string("save_deferred");
+        out.key("doc");
+        out.string(&self.doc);
+    }
+}
+
+impl FromJson for SaveDeferredRequest {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for SaveDeferredRequest {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 保存した現在の文書。
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct SaveDeferredResult {
+    /// 書き戻した文書のハッシュ。次の apply の前提条件に使う
+    pub hash: String,
+    /// 保存したファイルの blob 番号
+    pub blob: u64,
+}
+
+impl SaveDeferredResult {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let hash = object.required("hash", json::string)?;
+        let blob = object.required("blob", |value| json::uint(value, 0, 9007199254740991))?;
+        Ok(Self { hash, blob })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("hash");
+        out.string(&self.hash);
+        out.key("blob");
+        out.uint(self.blob);
+    }
+}
+
+impl FromJson for SaveDeferredResult {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for SaveDeferredResult {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
 /// apply の書き戻しの保存の仕方。full は全体を書く保存で、今までと同じバイト列を返す。compact は、DWG（R2007 を除く）を文書エンジンで当てるときだけ、後ろに足す保存で書く。変更・追加したオブジェクトを後ろに足し、変えないページは圧縮し直さないので、大きな図面で短い。blob と文書のハッシュは full と違うことがあり、読み直した図面モデル・ID・要素のハッシュ・診断は、出所と診断の場所のバイト範囲を除いて full と同じ。そのバイト範囲は、続く読み取りも含めて、返した blob のもの。ほかの形式と、文書エンジンで当てない DWG は full と同じ
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -10873,10 +11161,16 @@ pub struct ConvertRequest {
     pub request_common: RequestCommon,
     /// 書く元の文書の名前。open で作ったもの
     pub doc: String,
-    /// 書く形式の名前（capabilities の formats の id）。dxf・sxf（P21）・jww・geojson・sima・ifc、または書き出しフックを登録したプラグインの形式。sxf・jww はマイナーバージョン 85 から
+    /// 書く形式の名前（capabilities の formats の id）。landxml（1.8）・xyz・las・dxf・sxf（P21）・jww・geojson・sima・ifc・stbridge（2.0.2）、または書き出しフックを登録したプラグインの形式。sxf・jww はマイナーバージョン 85 から
     pub format: String,
     /// 作る文書の名前
     pub to: String,
+    /// J-LandXML Ver.1.8 を新しく作るときの必須情報。1.131 から
+    pub landxml: Option<LandxmlOutput>,
+    /// 点群を XYZ に書く設定。format が xyz のときに使う。1.128 から
+    pub xyz: Option<XyzOutput>,
+    /// 点群を非圧縮の LAS 1.4 に書く設定。format が las のときに使う。1.128 から
+    pub las: Option<LasOutput>,
     /// IFC を書く設定。format が ifc のときに必須で、ほかの形式では書けない。マイナーバージョン 109 から
     pub ifc: Option<IfcOutput>,
 }
@@ -10889,6 +11183,9 @@ impl ConvertRequest {
             doc,
             format,
             to,
+            landxml: None,
+            xyz: None,
+            las: None,
             ifc: None,
         }
     }
@@ -10899,12 +11196,18 @@ impl ConvertRequest {
         let doc = object.required("doc", json::string)?;
         let format = object.required("format", json::string)?;
         let to = object.required("to", json::string)?;
+        let landxml = object.optional("landxml", LandxmlOutput::from_json)?;
+        let xyz = object.optional("xyz", XyzOutput::from_json)?;
+        let las = object.optional("las", LasOutput::from_json)?;
         let ifc = object.optional("ifc", IfcOutput::from_json)?;
         Ok(Self {
             request_common,
             doc,
             format,
             to,
+            landxml,
+            xyz,
+            las,
             ifc,
         })
     }
@@ -10919,6 +11222,18 @@ impl ConvertRequest {
         out.string(&self.format);
         out.key("to");
         out.string(&self.to);
+        if let Some(value) = &self.landxml {
+            out.key("landxml");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.xyz {
+            out.key("xyz");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.las {
+            out.key("las");
+            value.to_json(out);
+        }
         if let Some(value) = &self.ifc {
             out.key("ifc");
             value.to_json(out);
@@ -11009,10 +11324,16 @@ pub struct ConvertEstimateRequest {
     pub request_common: RequestCommon,
     /// 書く元の文書の名前
     pub doc: String,
-    /// 書く形式の名前（capabilities の formats の id）。dxf・sxf（P21）・jww・ifc、または書き出しフックを登録したプラグインの形式
+    /// 書く形式の名前（capabilities の formats の id）。landxml（1.8）・xyz・las・dxf・sxf（P21）・jww・ifc・stbridge（2.0.2）、または書き出しフックを登録したプラグインの形式
     pub format: String,
     /// 予定する文書の名前。convert と同じ条件で検査するが、名前を確保しない
     pub to: String,
+    /// J-LandXML Ver.1.8 を新しく作るときの必須情報。1.131 から
+    pub landxml: Option<LandxmlOutput>,
+    /// 点群を XYZ に書く設定。format が xyz のときに使う。1.128 から
+    pub xyz: Option<XyzOutput>,
+    /// 点群を非圧縮の LAS 1.4 に書く設定。format が las のときに使う。1.128 から
+    pub las: Option<LasOutput>,
     /// IFC を書く設定。format が ifc のときに必須で、ほかの形式では書けない。マイナーバージョン 109 から
     pub ifc: Option<IfcOutput>,
     /// 書き手と読み取り段階のそれぞれで返す明細の最大件数。省略時は 100。総数と全件集計はこの上限によらない
@@ -11027,6 +11348,9 @@ impl ConvertEstimateRequest {
             doc,
             format,
             to,
+            landxml: None,
+            xyz: None,
+            las: None,
             ifc: None,
             limit: None,
         }
@@ -11038,6 +11362,9 @@ impl ConvertEstimateRequest {
         let doc = object.required("doc", json::string)?;
         let format = object.required("format", json::string)?;
         let to = object.required("to", json::string)?;
+        let landxml = object.optional("landxml", LandxmlOutput::from_json)?;
+        let xyz = object.optional("xyz", XyzOutput::from_json)?;
+        let las = object.optional("las", LasOutput::from_json)?;
         let ifc = object.optional("ifc", IfcOutput::from_json)?;
         let limit = object.optional("limit", |value| json::uint(value, 0, 1000))?;
         Ok(Self {
@@ -11045,6 +11372,9 @@ impl ConvertEstimateRequest {
             doc,
             format,
             to,
+            landxml,
+            xyz,
+            las,
             ifc,
             limit,
         })
@@ -11060,6 +11390,18 @@ impl ConvertEstimateRequest {
         out.string(&self.format);
         out.key("to");
         out.string(&self.to);
+        if let Some(value) = &self.landxml {
+            out.key("landxml");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.xyz {
+            out.key("xyz");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.las {
+            out.key("las");
+            value.to_json(out);
+        }
         if let Some(value) = &self.ifc {
             out.key("ifc");
             value.to_json(out);
@@ -11081,6 +11423,306 @@ impl FromJson for ConvertEstimateRequest {
 }
 
 impl ToJson for ConvertEstimateRequest {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// プロジェクト名、事業段階、ファイルを作成する日と時刻。時計や入力ファイルの情報から補わない
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct LandxmlOutput {
+    /// プロジェクト名
+    pub project: String,
+    /// 事業段階（詳細設計など）
+    pub project_phase: String,
+    /// 作成日（YYYY-MM-DD）
+    pub date: String,
+    /// 作成時刻（HH:MM:SS または HH:MM:SSZ）
+    pub time: String,
+}
+
+impl LandxmlOutput {
+    /// 必須のフィールドを指定して作る
+    pub fn new(project: String, project_phase: String, date: String, time: String) -> Self {
+        Self {
+            project,
+            project_phase,
+            date,
+            time,
+        }
+    }
+
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let project = object.required("project", json::string)?;
+        let project_phase = object.required("project_phase", json::string)?;
+        let date = object.required("date", json::string)?;
+        let time = object.required("time", json::string)?;
+        Ok(Self {
+            project,
+            project_phase,
+            date,
+            time,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("project");
+        out.string(&self.project);
+        out.key("project_phase");
+        out.string(&self.project_phase);
+        out.key("date");
+        out.string(&self.date);
+        out.key("time");
+        out.string(&self.time);
+    }
+}
+
+impl FromJson for LandxmlOutput {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for LandxmlOutput {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// XYZ の書式。座標の並びは東・北・高さ
+#[non_exhaustive]
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct XyzOutput {
+    /// 区切り文字。既定は comma
+    pub delimiter: Option<XyzDelimiter>,
+    /// 省略時は強度と色を両方持てば xyzirgb、ほかは xyz。指定した列が入力になければ失敗
+    pub columns: Option<XyzColumns>,
+    /// 座標の小数点以下の桁数。省略時は元の値に戻る桁数
+    pub precision: Option<u64>,
+    /// 列名の行を先頭に書く。既定は false
+    pub header: Option<bool>,
+}
+
+impl XyzOutput {
+    /// 既定の値で作る
+    pub fn new() -> Self {
+        Self {
+            delimiter: None,
+            columns: None,
+            precision: None,
+            header: None,
+        }
+    }
+
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let delimiter = object.optional("delimiter", XyzDelimiter::from_json)?;
+        let columns = object.optional("columns", XyzColumns::from_json)?;
+        let precision = object.optional("precision", |value| json::uint(value, 0, 17))?;
+        let header = object.optional("header", json::boolean)?;
+        Ok(Self {
+            delimiter,
+            columns,
+            precision,
+            header,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        if let Some(value) = &self.delimiter {
+            out.key("delimiter");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.columns {
+            out.key("columns");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.precision {
+            out.key("precision");
+            out.uint(*value);
+        }
+        if let Some(value) = &self.header {
+            out.key("header");
+            out.bool(*value);
+        }
+    }
+}
+
+impl FromJson for XyzOutput {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for XyzOutput {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 座標・強度・色の列の並び
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum XyzColumns {
+    /// `xyz`
+    Xyz,
+    /// `xyzi`
+    Xyzi,
+    /// `xyzrgb`
+    Xyzrgb,
+    /// `xyzirgb`
+    Xyzirgb,
+}
+
+impl XyzColumns {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[Self::Xyz, Self::Xyzi, Self::Xyzrgb, Self::Xyzirgb];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Xyz => "xyz",
+            Self::Xyzi => "xyzi",
+            Self::Xyzrgb => "xyzrgb",
+            Self::Xyzirgb => "xyzirgb",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "xyz" => Some(Self::Xyz),
+            "xyzi" => Some(Self::Xyzi),
+            "xyzrgb" => Some(Self::Xyzrgb),
+            "xyzirgb" => Some(Self::Xyzirgb),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for XyzColumns {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for XyzColumns {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
+    }
+}
+
+/// XYZ の区切り文字
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum XyzDelimiter {
+    /// `comma`
+    Comma,
+    /// `space`
+    Space,
+    /// `tab`
+    Tab,
+    /// `semicolon`
+    Semicolon,
+}
+
+impl XyzDelimiter {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[Self::Comma, Self::Space, Self::Tab, Self::Semicolon];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Comma => "comma",
+            Self::Space => "space",
+            Self::Tab => "tab",
+            Self::Semicolon => "semicolon",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "comma" => Some(Self::Comma),
+            "space" => Some(Self::Space),
+            "tab" => Some(Self::Tab),
+            "semicolon" => Some(Self::Semicolon),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for XyzDelimiter {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for XyzDelimiter {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
+    }
+}
+
+/// LAS 1.4 の座標は (整数 × scale) + offset とする
+#[non_exhaustive]
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LasOutput {
+    /// 東・北・高さの正の倍率。既定は各 0.001
+    pub scale: Option<Vec<f64>>,
+    /// 東・北・高さの原点。省略時は最初の点
+    pub offset: Option<Vec<f64>>,
+}
+
+impl LasOutput {
+    /// 既定の値で作る
+    pub fn new() -> Self {
+        Self {
+            scale: None,
+            offset: None,
+        }
+    }
+
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let scale = object.optional("scale", |value| json::array(value, json::number))?;
+        let offset = object.optional("offset", |value| json::array(value, json::number))?;
+        Ok(Self { scale, offset })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        if let Some(value) = &self.scale {
+            out.key("scale");
+            out.array(value, |out, item| out.float(*item));
+        }
+        if let Some(value) = &self.offset {
+            out.key("offset");
+            out.array(value, |out, item| out.float(*item));
+        }
+    }
+}
+
+impl FromJson for LasOutput {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for LasOutput {
     fn to_json(&self, out: &mut Writer) {
         out.begin_object();
         self.write_fields(out);
@@ -16622,7 +17264,7 @@ impl ToJson for RenderResult {
     }
 }
 
-/// 開いた TIFF・GeoTIFF の指定ページの画素を RGBA8・非インターレースの PNG に復号し、画像の blob で返す（#877）。複数ページの TIFF は page で 1 から数えるページ番号を選ぶ（書かなければ 1）。max_side を指定すると、長辺が max_side 以下になるよう縦横比を保って縮小して返す（最大 16777216 画素）。マイナーバージョン 73 から
+/// 開いた TIFF・GeoTIFF の指定ページを書き出す。既定は RGBA8・非インターレースの PNG（#877）。複数ページの TIFF は page で 1 から数えるページ番号を選ぶ（書かなければ 1）。max_side を指定すると、長辺が max_side 以下になるよう縦横比を保って縮小して返す（最大 16777216 画素）。マイナーバージョン 73 から
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct RasterRequest {
@@ -16632,7 +17274,11 @@ pub struct RasterRequest {
     pub doc: String,
     /// ページ番号（IFD の 1 から始まる番号）。書かなければ 1
     pub page: Option<u64>,
-    /// 出力の長辺の最大ピクセル数。元の長辺がこれを超えるときだけ縦横比を保って縮小する
+    /// 出力形式。既定は png。tiff は無圧縮画像と TFW、geotiff は Float32 の標高格子
+    pub format: Option<RasterFormat>,
+    /// TIFF・GeoTIFF に書くピクセル範囲。省略時はページ全体
+    pub window: Option<RasterWindow>,
+    /// 出力の長辺の最大ピクセル数。PNG で元の長辺がこれを超えるときだけ縦横比を保って縮小する
     pub max_side: Option<u64>,
 }
 
@@ -16643,6 +17289,8 @@ impl RasterRequest {
             request_common,
             doc,
             page: None,
+            format: None,
+            window: None,
             max_side: None,
         }
     }
@@ -16652,11 +17300,15 @@ impl RasterRequest {
         object.constant("op", "raster")?;
         let doc = object.required("doc", json::string)?;
         let page = object.optional("page", |value| json::uint(value, 1, 9007199254740991))?;
+        let format = object.optional("format", RasterFormat::from_json)?;
+        let window = object.optional("window", RasterWindow::from_json)?;
         let max_side = object.optional("max_side", |value| json::uint(value, 1, 16384))?;
         Ok(Self {
             request_common,
             doc,
             page,
+            format,
+            window,
             max_side,
         })
     }
@@ -16670,6 +17322,14 @@ impl RasterRequest {
         if let Some(value) = &self.page {
             out.key("page");
             out.uint(*value);
+        }
+        if let Some(value) = &self.format {
+            out.key("format");
+            value.to_json(out);
+        }
+        if let Some(value) = &self.window {
+            out.key("window");
+            value.to_json(out);
         }
         if let Some(value) = &self.max_side {
             out.key("max_side");
@@ -16695,13 +17355,128 @@ impl ToJson for RasterRequest {
     }
 }
 
-/// 復号した PNG 画像のサイズ・元のページサイズ・総ページ数と、画像の blob の番号
+/// ラスターの出力形式
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RasterFormat {
+    /// `png`
+    Png,
+    /// `tiff`
+    Tiff,
+    /// `geotiff`
+    Geotiff,
+}
+
+impl RasterFormat {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[Self::Png, Self::Tiff, Self::Geotiff];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Tiff => "tiff",
+            Self::Geotiff => "geotiff",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "png" => Some(Self::Png),
+            "tiff" => Some(Self::Tiff),
+            "geotiff" => Some(Self::Geotiff),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for RasterFormat {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for RasterFormat {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
+    }
+}
+
+/// 表示向きを反映したページの左上から数えるピクセル窓
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct RasterWindow {
+    /// 左端の列（0 始まり）
+    pub column: u64,
+    /// 上端の行（0 始まり）
+    pub row: u64,
+    /// 出力の列数
+    pub width: u64,
+    /// 出力の行数
+    pub height: u64,
+}
+
+impl RasterWindow {
+    /// 必須のフィールドを指定して作る
+    pub fn new(column: u64, row: u64, width: u64, height: u64) -> Self {
+        Self {
+            column,
+            row,
+            width,
+            height,
+        }
+    }
+
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let column = object.required("column", |value| json::uint(value, 0, 4294967295))?;
+        let row = object.required("row", |value| json::uint(value, 0, 4294967295))?;
+        let width = object.required("width", |value| json::uint(value, 1, 4294967295))?;
+        let height = object.required("height", |value| json::uint(value, 1, 4294967295))?;
+        Ok(Self {
+            column,
+            row,
+            width,
+            height,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("column");
+        out.uint(self.column);
+        out.key("row");
+        out.uint(self.row);
+        out.key("width");
+        out.uint(self.width);
+        out.key("height");
+        out.uint(self.height);
+    }
+}
+
+impl FromJson for RasterWindow {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for RasterWindow {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 書き出したラスターのサイズ・元のページサイズ・総ページ数と、画像の blob の番号
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct RasterResult {
-    /// 出力した PNG の幅（ピクセル）
+    /// 出力したラスターの幅（ピクセル）
     pub width: u64,
-    /// 出力した PNG の高さ（ピクセル）
+    /// 出力したラスターの高さ（ピクセル）
     pub height: u64,
     /// 元のページの幅（ピクセル）
     pub source_width: u64,
@@ -16711,7 +17486,9 @@ pub struct RasterResult {
     pub page: u64,
     /// 文書に含まれる総ページ（IFD）数
     pub pages: u64,
-    /// PNG 画像の blob の番号（種類は image）。zm_take で取り出す
+    /// tiff のときの TFW の blob 番号（種類は file）
+    pub world_file_blob: Option<u64>,
+    /// ラスターの blob の番号（種類は image）。zm_take で取り出す
     pub blob: u64,
 }
 
@@ -16725,6 +17502,9 @@ impl RasterResult {
             object.required("source_height", |value| json::uint(value, 1, 4294967295))?;
         let page = object.required("page", |value| json::uint(value, 1, 9007199254740991))?;
         let pages = object.required("pages", |value| json::uint(value, 1, 9007199254740991))?;
+        let world_file_blob = object.optional("world_file_blob", |value| {
+            json::uint(value, 0, 9007199254740991)
+        })?;
         let blob = object.required("blob", |value| json::uint(value, 0, 9007199254740991))?;
         Ok(Self {
             width,
@@ -16733,6 +17513,7 @@ impl RasterResult {
             source_height,
             page,
             pages,
+            world_file_blob,
             blob,
         })
     }
@@ -16750,6 +17531,10 @@ impl RasterResult {
         out.uint(self.page);
         out.key("pages");
         out.uint(self.pages);
+        if let Some(value) = &self.world_file_blob {
+            out.key("world_file_blob");
+            out.uint(*value);
+        }
         out.key("blob");
         out.uint(self.blob);
     }
@@ -32352,6 +33137,182 @@ impl FromJson for GeoGeometry {
 }
 
 impl ToJson for GeoGeometry {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 原本の指定した土木座標だけを変更し file blob を返す。J-LandXML 1.8 の TIN・PVI・横断の点に対応する
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct CivilApplyRequest {
+    /// `request_common` のフィールド
+    pub request_common: RequestCommon,
+    /// 元の入力の名前
+    pub input: String,
+    /// 指定したときに照らす原本の文書ハッシュ
+    pub hash: Option<String>,
+    /// 原本上の点の変更
+    pub edits: Vec<CivilCoordinateEdit>,
+}
+
+impl CivilApplyRequest {
+    /// 必須のフィールドを指定して作る。任意のフィールドは `None` にする
+    pub fn new(
+        request_common: RequestCommon,
+        input: String,
+        edits: Vec<CivilCoordinateEdit>,
+    ) -> Self {
+        Self {
+            request_common,
+            input,
+            hash: None,
+            edits,
+        }
+    }
+
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let request_common = RequestCommon::read_fields(object)?;
+        object.constant("op", "civil_apply")?;
+        let input = object.required("input", json::string)?;
+        let hash = object.optional("hash", json::string)?;
+        let edits = object.required("edits", |value| {
+            json::array(value, CivilCoordinateEdit::from_json)
+        })?;
+        Ok(Self {
+            request_common,
+            input,
+            hash,
+            edits,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        self.request_common.write_fields(out);
+        out.key("op");
+        out.string("civil_apply");
+        out.key("input");
+        out.string(&self.input);
+        if let Some(value) = &self.hash {
+            out.key("hash");
+            out.string(value);
+        }
+        out.key("edits");
+        out.array(&self.edits, |out, item| item.to_json(out));
+    }
+}
+
+impl FromJson for CivilApplyRequest {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for CivilApplyRequest {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 開始タグの位置で点を指定する。種別ごとの座標の順・桁数に従う
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct CivilCoordinateEdit {
+    /// 開始タグの原本での開始バイト位置
+    pub start: u64,
+    /// TIN は北・東・標高、PVI は累加距離・標高、横断は離れ・高さ
+    pub coordinates: Vec<f64>,
+}
+
+impl CivilCoordinateEdit {
+    /// 必須のフィールドを指定して作る
+    pub fn new(start: u64, coordinates: Vec<f64>) -> Self {
+        Self { start, coordinates }
+    }
+
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let start = object.required("start", |value| json::uint(value, 0, 9007199254740991))?;
+        let coordinates =
+            object.required("coordinates", |value| json::array(value, json::number))?;
+        Ok(Self { start, coordinates })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("start");
+        out.uint(self.start);
+        out.key("coordinates");
+        out.array(&self.coordinates, |out, item| out.float(*item));
+    }
+}
+
+impl FromJson for CivilCoordinateEdit {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for CivilCoordinateEdit {
+    fn to_json(&self, out: &mut Writer) {
+        out.begin_object();
+        self.write_fields(out);
+        out.end_object();
+    }
+}
+
+/// 座標を変更したファイルの情報。入力は元のまま残す
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct CivilApplyResult {
+    /// 元の入力名
+    pub input: String,
+    /// 変更後のバイト列の文書ハッシュ
+    pub hash: String,
+    /// 適用した変更の数
+    pub applied: u64,
+}
+
+impl CivilApplyResult {
+    fn read_fields(object: &mut ObjectReader<'_>) -> Result<Self, Invalid> {
+        let input = object.required("input", json::string)?;
+        let hash = object.required("hash", json::string)?;
+        let applied = object.required("applied", |value| json::uint(value, 0, 9007199254740991))?;
+        Ok(Self {
+            input,
+            hash,
+            applied,
+        })
+    }
+
+    fn write_fields(&self, out: &mut Writer) {
+        out.key("input");
+        out.string(&self.input);
+        out.key("hash");
+        out.string(&self.hash);
+        out.key("applied");
+        out.uint(self.applied);
+    }
+}
+
+impl FromJson for CivilApplyResult {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        let mut object = ObjectReader::new(value)?;
+        let this = Self::read_fields(&mut object)?;
+        object.finish()?;
+        Ok(this)
+    }
+}
+
+impl ToJson for CivilApplyResult {
     fn to_json(&self, out: &mut Writer) {
         out.begin_object();
         self.write_fields(out);

@@ -74,6 +74,7 @@ fn alignment() -> Alignment {
         profile: None,
         lines: vec![
             CrossSectionLine {
+                point_codes: Vec::new(),
                 name: None,
                 role: SurfaceRole::Existing,
                 description: None,
@@ -83,6 +84,7 @@ fn alignment() -> Alignment {
                 points: vec![[-10.0, ground - 0.5], [10.0, ground + 0.5]],
             },
             CrossSectionLine {
+                point_codes: Vec::new(),
                 name: None,
                 role: SurfaceRole::Design,
                 description: None,

@@ -87,6 +87,7 @@ pub const CHECKS: &[(&str, &[&str])] = &[
         "delivery-characters",
         &["folders", "except", "when", "fullwidth-alphanumerics"],
     ),
+    ("delivery-jlandxml-1.8", &["folders", "except", "when"]),
     ("delivery-doctype", &["folders", "except", "when", "values"]),
     (
         "delivery-photo-date",
@@ -114,6 +115,7 @@ pub const WITHOUT_VOCABULARY: &[&str] = &[
     "delivery-unreferenced",
     "delivery-standard",
     "delivery-characters",
+    "delivery-jlandxml-1.8",
     "delivery-doctype",
     "delivery-photo-date",
     "delivery-photo-pixels",

@@ -18,9 +18,10 @@ use zumen_sdk::Error;
 use zumen_xml::{Document, Element, Node};
 
 mod check;
+mod landxml;
 mod write;
 
-pub use check::{Report, check};
+pub use check::{Report, check, check_with_files};
 pub use write::{Edit, EditCheck, NewElement, PathStep, write_xml, write_xml_checked};
 
 /// 成果品
@@ -172,6 +173,16 @@ fn picture(bytes: &[u8], cx: &mut Cx) -> Result<Option<Picture>, Error> {
 
 /// ZIP の成果品を読む。ディレクトリの項目は除く。展開した量は予算（`decoded-bytes`）で数える
 pub fn read_zip(src: &[u8], cx: &mut Cx) -> Result<Package, Error> {
+    let extracted = extract_zip(src, cx)?;
+    let files: Vec<_> = extracted
+        .iter()
+        .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
+        .collect();
+    read(&files, cx)
+}
+
+/// ZIP を一度展開し、管理ファイルと成果品原本の検査に同じ内容を渡す。
+pub fn extract_zip(src: &[u8], cx: &mut Cx) -> Result<Vec<(String, Vec<u8>)>, Error> {
     let archive = zumen_zip::read(src, cx)?;
     let mut extracted = Vec::new();
     for entry in archive.entries() {
@@ -181,11 +192,7 @@ pub fn read_zip(src: &[u8], cx: &mut Cx) -> Result<Package, Error> {
         let bytes = archive.extract(entry, cx)?;
         extracted.push((entry.name().to_string(), bytes));
     }
-    let files: Vec<(&str, &[u8])> = extracted
-        .iter()
-        .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
-        .collect();
-    read(&files, cx)
+    Ok(extracted)
 }
 
 /// 管理ファイルか。起点か、その直下のフォルダーにある拡張子 `.XML`（大文字と小文字を問わない）のファイル

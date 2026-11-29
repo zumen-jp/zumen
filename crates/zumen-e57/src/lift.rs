@@ -153,23 +153,49 @@ impl Lift<PointCloud> for E57File {
         let every = |field: Field| {
             !placed.is_empty() && placed.iter().all(|(_, scan)| scan.column(field).is_some())
         };
-        let any = |field: Field| placed.iter().any(|(_, scan)| scan.column(field).is_some());
         let has_intensity = every(Field::Intensity);
         let has_color = every(Field::Red) && every(Field::Green) && every(Field::Blue);
         let has_returns = every(Field::ReturnIndex) && every(Field::ReturnCount);
         let has_time = every(Field::Time);
+        let mut omissions = Vec::new();
         let mut dropped: BTreeSet<String> = BTreeSet::new();
-        for (name, kept, field) in [
-            ("intensity", has_intensity, Field::Intensity),
-            ("color", has_color, Field::Red),
-            ("returns", has_returns, Field::ReturnIndex),
-            ("time", has_time, Field::Time),
-        ] {
-            if !kept && any(field) {
-                dropped.insert(name.into());
+        for (index, scan) in &placed {
+            let source = Ref::at_record(*index as u64);
+            for (name, kept, field) in [
+                ("intensity", has_intensity, Field::Intensity),
+                ("color", has_color, Field::Red),
+                ("returns", has_returns, Field::ReturnIndex),
+                ("time", has_time, Field::Time),
+            ] {
+                if !kept && scan.column(field).is_some() {
+                    dropped.insert(name.into());
+                    zumen_pointcloud::export::Omission::record(
+                        &mut omissions,
+                        name,
+                        scan.read,
+                        source.clone(),
+                        cx,
+                    )?;
+                }
             }
-        }
-        for (_, scan) in &placed {
+            for name in &scan.dropped {
+                zumen_pointcloud::export::Omission::record(
+                    &mut omissions,
+                    name,
+                    scan.read,
+                    source.clone(),
+                    cx,
+                )?;
+            }
+            if scan.column(Field::Range).is_some() {
+                zumen_pointcloud::export::Omission::record(
+                    &mut omissions,
+                    "spherical-position",
+                    scan.read,
+                    source,
+                    cx,
+                )?;
+            }
             dropped.extend(scan.dropped.iter().cloned());
         }
         let mut merged = Merged::default();
@@ -250,12 +276,26 @@ impl Lift<PointCloud> for E57File {
             }
         }
         if skipped > 0 {
+            zumen_pointcloud::export::Omission::record(
+                &mut omissions,
+                "invalid-position",
+                skipped,
+                Ref::at_bytes(0, self.size),
+                cx,
+            )?;
             cx.report(Diagnostic::new(codes::E57_POINT_DROPPED).with("points", skipped));
         }
         for name in dropped {
             cx.report(Diagnostic::new(codes::E57_ATTRIBUTE_DROPPED).with("attribute", name));
         }
         if self.images > 0 {
+            zumen_pointcloud::export::Omission::record(
+                &mut omissions,
+                "image",
+                self.images as u64,
+                Ref::at_bytes(0, self.size),
+                cx,
+            )?;
             cx.report(Diagnostic::new(codes::E57_IMAGE_DROPPED).with("images", self.images as u64));
         }
         let Merged {
@@ -269,9 +309,16 @@ impl Lift<PointCloud> for E57File {
         points.color = has_color.then_some(color);
         points.returns = has_returns.then_some(returns);
         points.time = has_time.then_some(time);
-        let (crs, vertical, unsupported_vertical_epsg) = crs(self.coordinates.as_deref(), cx);
+        let (crs, vertical, unsupported_vertical_epsg) = crs(
+            self.coordinates.as_deref(),
+            &mut omissions,
+            Ref::at_bytes(0, self.size),
+            cx,
+        )?;
         let octree = Octree::build(&points, cx)?;
         Ok(PointCloud {
+            omissions,
+            las_adjusted_time: None,
             crs,
             vertical,
             unsupported_vertical_epsg,
@@ -283,10 +330,16 @@ impl Lift<PointCloud> for E57File {
 }
 
 /// 水平と高さの座標系。扱えなければ知らせて `None` にする
-fn crs(text: Option<&str>, cx: &mut Cx<'_>) -> (Option<Crs>, Option<VerticalCrs>, Option<u32>) {
+type ResolvedCrs = (Option<Crs>, Option<VerticalCrs>, Option<u32>);
+fn crs(
+    text: Option<&str>,
+    omissions: &mut Vec<zumen_pointcloud::export::Omission>,
+    source: Ref,
+    cx: &mut Cx<'_>,
+) -> Result<ResolvedCrs, Error> {
     let Some(text) = text.map(str::trim).filter(|text| !text.is_empty()) else {
         cx.report(Diagnostic::new(codes::E57_CRS_MISSING));
-        return (None, None, None);
+        return Ok((None, None, None));
     };
     let (mut horizontal, vertical) = zumen_crs::wkt_codes(text);
     // WKT でなければ、EPSG のコードの書き方（`EPSG:6677` など）として読む
@@ -294,7 +347,12 @@ fn crs(text: Option<&str>, cx: &mut Cx<'_>) -> (Option<Crs>, Option<VerticalCrs>
         if let Some(crs) = Crs::from_name(text) {
             horizontal.push(crs.epsg());
         } else if let Some(height) = VerticalCrs::from_name(text) {
-            return (None, Some(height), None);
+            return Ok((None, Some(height), None));
+        } else if let Some(code) = text
+            .strip_prefix("EPSG:")
+            .and_then(|n| n.parse::<u32>().ok())
+        {
+            horizontal.push(code);
         }
     }
     // 点は地図の空間に置くので、経緯度の座標系は受けない
@@ -320,9 +378,12 @@ fn crs(text: Option<&str>, cx: &mut Cx<'_>) -> (Option<Crs>, Option<VerticalCrs>
             Diagnostic::new(codes::E57_VERTICAL_CRS_UNSUPPORTED).with("epsg", u64::from(*code)),
         );
     }
-    (
+    if crs.is_none() && (!horizontal.is_empty() || vertical.is_empty()) {
+        zumen_pointcloud::export::Omission::record(omissions, "crs", 1, source, cx)?;
+    }
+    Ok((
         crs,
         height,
         vertical.first().copied().filter(|_| height.is_none()),
-    )
+    ))
 }

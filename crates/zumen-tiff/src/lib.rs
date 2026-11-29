@@ -1,7 +1,8 @@
 //! TIFF 6.0 と OGC GeoTIFF 1.1（`19-008r4`）の読み取り、領域モデル（`Drawing2D`・`GeoModel`・`PointCloud`）への持ち上げ、
 //! ならびに指定ページの RGBA8 PNG 復号（#877）。
 //!
-//! 読み取りだけを行い、書き出しは行わない。仕様の詳細は `docs/formats/tiff.md` にある。
+//! 選んだページの画素窓を無圧縮 TIFF と TFW、標高格子を Float32 GeoTIFF に書き出せる。
+//! 仕様の詳細は `docs/formats/tiff.md` にある。
 //!
 //! # 安定性と互換方針
 //!
@@ -14,6 +15,7 @@ mod geotiff;
 mod ifd;
 mod lift;
 mod raster;
+mod write;
 
 use zumen_base::{ByteRange, Diagnostic, Kind, Ref, Stop, codes};
 use zumen_crs::{Crs, VerticalCrs};
@@ -25,6 +27,7 @@ use zumen_sdk::{Codec, Cx, Error, FileModel, Lift, RecordInfo, Signature};
 pub use geotiff::{GeoInfo, GeoTransform, RasterType};
 pub use ifd::{Endian, PageInfo, Photometric, PlanarConfig, ResolutionUnit, SampleFormat};
 pub use raster::RasterPng;
+pub use write::{RasterWindow, TiffExport, TiffOutput};
 
 /// 1 回の確保で許す最大バイト数（32 ビット環境での再確保倍増でも `isize::MAX` を超えない 1 GiB − 1）
 pub(crate) const MAX_ALLOC: u64 = (i32::MAX as u64) / 2;
@@ -63,9 +66,50 @@ pub struct TiffFile {
     records: Vec<Record>,
     endian: Endian,
     pages: Vec<ifd::DecodedIfd>,
+    /// 先頭ページの地理参照を TFW から指定したか。単位が不明でも図面の座標を保つ。
+    has_world_file: bool,
 }
 
 impl TiffFile {
+    /// 明示した TFW を先頭ページの表示座標に適用する。EPSG と欠損値は元のタグから保つ。
+    pub fn apply_world_file(
+        &mut self,
+        bytes: &[u8],
+        crs: Option<Crs>,
+        cx: &mut Cx<'_>,
+    ) -> Result<(), Error> {
+        let transform = GeoTransform::from_world_file(bytes, cx)?;
+        let page = self.pages.first_mut().ok_or_else(|| invalid(cx, 0))?;
+        let raster_type = page
+            .info
+            .geo
+            .as_ref()
+            .map_or(RasterType::PixelIsArea, |geo| geo.raster_type);
+        // TFW の座標は画素中心。PixelIsArea の原点は左上の隅なので半画素戻す。
+        let mut matrix = transform.matrix;
+        if raster_type == RasterType::PixelIsArea {
+            let (x, y) = transform.apply(-0.5, -0.5).ok_or_else(|| invalid(cx, 0))?;
+            matrix[0] = x;
+            matrix[3] = y;
+        }
+        let geo = page.info.geo.get_or_insert(GeoInfo {
+            crs: None,
+            unsupported_epsg: None,
+            vertical_crs: None,
+            unsupported_vertical_epsg: None,
+            raster_type,
+            transform: None,
+            nodata: None,
+        });
+        geo.transform = Some(GeoTransform { matrix });
+        if let Some(crs) = crs {
+            geo.crs = Some(crs);
+            geo.unsupported_epsg = None;
+        }
+        self.has_world_file = true;
+        Ok(())
+    }
+
     /// バイト順
     pub fn endian(&self) -> Endian {
         self.endian

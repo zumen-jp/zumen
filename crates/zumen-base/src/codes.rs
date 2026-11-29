@@ -3755,6 +3755,17 @@ pub const L1_RECORD_STALE: Code = Code::new(
     &["record"],
 );
 
+/// 設計横断の構成点コードが不明なため、新しいコードを付けて前後断面との対応を未確定にした
+///
+/// `landxml.cross-section-code.assumed`（0.6.0 から）
+pub const LANDXML_CROSS_SECTION_CODE_ASSUMED: Code = Code::new(
+    "landxml.cross-section-code.assumed",
+    Severity::Warning,
+    Some(Fidelity::Approximated),
+    &[],
+    &[],
+);
+
 /// 横断の線の点が、計画高からの高さか、勾配と距離で書いてあるので、横断の線を移さなかった
 ///
 /// `landxml.cross-section-line.unsupported`（0.2.0 から）
@@ -3781,6 +3792,17 @@ pub const LANDXML_CRS_UNSUPPORTED: Code = Code::new(
         Param::new("system", ParamType::Text),
     ],
     &[],
+);
+
+/// J-LandXML 1.8 の座標編集の対象・版・ハッシュ・値が条件に合わない
+///
+/// `landxml.edit.invalid`（0.6.0 から）
+pub const LANDXML_EDIT_INVALID: Code = Code::new(
+    "landxml.edit.invalid",
+    Severity::Error,
+    None,
+    &[Param::new("field", ParamType::Text)],
+    &["field"],
 );
 
 /// 土木の領域モデルに移さない要素なので、読まなかった
@@ -4489,6 +4511,45 @@ pub const PLY_PROPERTY_DROPPED: Code = Code::new(
     &["property"],
 );
 
+/// 出力の列にない点の属性や座標系を省いた
+///
+/// `pointcloud.attribute.dropped`（0.6.0 から）
+pub const POINTCLOUD_ATTRIBUTE_DROPPED: Code = Code::new(
+    "pointcloud.attribute.dropped",
+    Severity::Warning,
+    Some(Fidelity::Dropped),
+    &[
+        Param::new("attribute", ParamType::Text),
+        Param::new("values", ParamType::UInt),
+    ],
+    &["attribute"],
+);
+
+/// 出力の桁数や量子化で座標を丸めた
+///
+/// `pointcloud.position.approximated`（0.6.0 から）
+pub const POINTCLOUD_POSITION_APPROXIMATED: Code = Code::new(
+    "pointcloud.position.approximated",
+    Severity::Info,
+    Some(Fidelity::Approximated),
+    &[
+        Param::new("maximum", ParamType::Float),
+        Param::new("points", ParamType::UInt),
+    ],
+    &[],
+);
+
+/// 点群の列または設定で指定形式に書けない
+///
+/// `pointcloud.write.invalid`（0.6.0 から）
+pub const POINTCLOUD_WRITE_INVALID: Code = Code::new(
+    "pointcloud.write.invalid",
+    Severity::Error,
+    None,
+    &[Param::new("reason", ParamType::Text)],
+    &[],
+);
+
 /// 計測した領域の建築面積について地階や軒等の除外を判断していない
 ///
 /// `profile.building-area.unsupported`（0.3.0 から）
@@ -4585,6 +4646,21 @@ pub const PROFILE_DELIVERY_DOCTYPE_INVALID: Code = Code::new(
     &[
         Param::new("found", ParamType::Text),
         Param::new("managed", ParamType::Text),
+        Param::new("rule", ParamType::Text),
+    ],
+    &[],
+);
+
+/// J-LandXML の納品物の指定項目が欠けるか、値・座標の表記が規則と違う
+///
+/// `profile.delivery-jlandxml.invalid`（0.6.0 から）
+pub const PROFILE_DELIVERY_JLANDXML_INVALID: Code = Code::new(
+    "profile.delivery-jlandxml.invalid",
+    Severity::Warning,
+    None,
+    &[
+        Param::new("field", ParamType::Text),
+        Param::new("name", ParamType::Text),
         Param::new("rule", ParamType::Text),
     ],
     &[],
@@ -6545,6 +6621,17 @@ pub const XML_NAMESPACE_MISSING: Code = Code::new(
 /// `xml.write.failed`（0.3.0 から）
 pub const XML_WRITE_FAILED: Code = Code::new("xml.write.failed", Severity::Error, None, &[], &[]);
 
+/// 16 ビット色がすべて 255 以下で 8 ビットの整数と区別できないため、8 ビットに丸めた
+///
+/// `xyz.color.approximated`（0.6.0 から）
+pub const XYZ_COLOR_APPROXIMATED: Code = Code::new(
+    "xyz.color.approximated",
+    Severity::Info,
+    Some(Fidelity::Approximated),
+    &[Param::new("points", ParamType::UInt)],
+    &[],
+);
+
 /// 列の数から属性を推定できないので、4 列目からを移さなかった
 ///
 /// `xyz.column.dropped`（0.2.0 から）
@@ -7007,8 +7094,10 @@ pub const ALL: &[Code] = &[
     L1_EDIT_UNSUPPORTED,
     L1_RECORD_MISSING,
     L1_RECORD_STALE,
+    LANDXML_CROSS_SECTION_CODE_ASSUMED,
     LANDXML_CROSS_SECTION_LINE_UNSUPPORTED,
     LANDXML_CRS_UNSUPPORTED,
+    LANDXML_EDIT_INVALID,
     LANDXML_ELEMENT_UNSUPPORTED,
     LANDXML_FACE_DROPPED,
     LANDXML_HEIGHT_DATUM_UNSUPPORTED,
@@ -7072,6 +7161,9 @@ pub const ALL: &[Code] = &[
     PLY_ELEMENT_DROPPED,
     PLY_FILE_INVALID,
     PLY_PROPERTY_DROPPED,
+    POINTCLOUD_ATTRIBUTE_DROPPED,
+    POINTCLOUD_POSITION_APPROXIMATED,
+    POINTCLOUD_WRITE_INVALID,
     PROFILE_BUILDING_AREA_UNSUPPORTED,
     PROFILE_BUILDING_DRAWING_UNSUPPORTED,
     PROFILE_CHARACTERS_INVALID,
@@ -7079,6 +7171,7 @@ pub const ALL: &[Code] = &[
     PROFILE_COLOR_UNSUPPORTED,
     PROFILE_DELIVERY_CHARACTERS_INVALID,
     PROFILE_DELIVERY_DOCTYPE_INVALID,
+    PROFILE_DELIVERY_JLANDXML_INVALID,
     PROFILE_DELIVERY_LINK_INVALID,
     PROFILE_DELIVERY_NAME_INVALID,
     PROFILE_DELIVERY_PHOTO_DATE_INVALID,
@@ -7249,6 +7342,7 @@ pub const ALL: &[Code] = &[
     XML_ENTITY_UNSUPPORTED,
     XML_NAMESPACE_MISSING,
     XML_WRITE_FAILED,
+    XYZ_COLOR_APPROXIMATED,
     XYZ_COLUMN_DROPPED,
     XYZ_CRS_MISSING,
     XYZ_FILE_INVALID,

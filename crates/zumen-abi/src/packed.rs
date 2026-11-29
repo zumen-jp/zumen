@@ -101,6 +101,26 @@ impl Packed {
             .map(|(_, (_, data))| data.as_slice())
     }
 
+    /// stored ZIP のローカルヘッダー・中央ディレクトリ・終端と、SXF を入れ替えたデータの長さ。
+    #[cfg(feature = "drawing")]
+    pub(crate) fn check_write(&self, sxf: &[u8], cx: &mut Cx<'_>) -> Result<(), zumen_base::Stop> {
+        use zumen_base::Kind;
+        cx.check(Kind::Work, self.entries.len() as u64)?;
+        let mut size = 22_u64;
+        for (at, (name, data)) in self.entries.iter().enumerate() {
+            let length = if at == self.index {
+                sxf.len()
+            } else {
+                data.len()
+            };
+            size = size
+                .saturating_add(76 + 2 * name.len() as u64)
+                .saturating_add(length as u64);
+        }
+        cx.check(Kind::DecodedBytes, size)?;
+        cx.check(Kind::Work, size)
+    }
+
     /// SXF の項目を `sxf` に置き換えたアーカイブを書く。ZIP64 が要る大きさなら `None`
     pub(crate) fn write(&self, sxf: &[u8]) -> Option<Vec<u8>> {
         let entries: Vec<(&str, &[u8])> = self

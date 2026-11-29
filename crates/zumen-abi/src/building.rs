@@ -109,6 +109,9 @@ pub(crate) struct Model {
     pub(crate) format: &'static str,
     /// IFC の L1。ST-Bridge か、建物の形式のプラグインで開いたなら `None`
     pub(crate) file: Option<IfcFile>,
+    /// ST-Bridge の構造節点を要求時に取得するための XML。
+    #[cfg(feature = "bim")]
+    pub(crate) stbridge: Option<zumen_stbridge::StbFile>,
     pub(crate) building: Building,
     pub(crate) hash: Hash,
     /// ifcZIP で開いたなら、中の IFC-SPF の項目の名前
@@ -198,6 +201,8 @@ fn model(
     Ok(Model {
         format: Ifc::FORMAT,
         file: Some(file),
+        #[cfg(feature = "bim")]
+        stbridge: None,
         building,
         hash,
         entry,
@@ -208,7 +213,7 @@ fn model(
     })
 }
 
-/// ST-Bridge なら読み、建物モデルへ移す（#400）。ST-Bridge でなければ `None`。L1 を持たないので書き戻さない
+/// ST-Bridge なら読み、建物モデルへ移す（#400）。ST-Bridge でなければ `None`。構造情報付きの lift に使う L1 を保つ
 #[cfg(feature = "bim")]
 pub(crate) fn read_stbridge(bytes: &[u8], cx: &mut Cx<'_>) -> Option<Result<Model, Failed>> {
     use zumen_stbridge::Stb;
@@ -217,12 +222,13 @@ pub(crate) fn read_stbridge(bytes: &[u8], cx: &mut Cx<'_>) -> Option<Result<Mode
     }
     Some(
         Stb::read(bytes, cx)
-            .and_then(|file| file.lift(cx))
+            .and_then(|file| file.lift(cx).map(|building| (file, building)))
             .map_err(|_| Failed)
-            .and_then(|building| {
+            .and_then(|(file, building)| {
                 let hash = Hash::document_checked(bytes, cx).map_err(|stop| stopped(cx, stop))?;
                 Ok(Model {
                     format: Stb::FORMAT,
+                    stbridge: Some(file),
                     file: None,
                     building,
                     hash,
@@ -256,6 +262,7 @@ pub(crate) fn model_from_plugin(
     Ok(Model {
         format: plugin.registration.format,
         file: None,
+        stbridge: None,
         building,
         hash,
         entry: None,
@@ -1069,6 +1076,8 @@ pub(crate) fn finish(
     let updated = Model {
         format: model.format,
         file: Some(file),
+        #[cfg(feature = "bim")]
+        stbridge: None,
         building,
         hash,
         entry: model.entry.clone(),

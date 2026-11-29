@@ -49,7 +49,7 @@ impl Session {
         Ok(result)
     }
 
-    /// TIFF・GeoTIFF の指定ページを RGBA8 の PNG 画像に復号し、blob で返す（#877）。
+    /// TIFF のページを PNG、無圧縮 TIFF と TFW、または Float32 GeoTIFF に書く。
     #[cfg(feature = "drawing")]
     pub(super) fn raster(
         &mut self,
@@ -74,6 +74,66 @@ impl Session {
         };
         if page > tiff.page_count() {
             return Err(fail(cx, invalid_value("/page")));
+        }
+        let output = match request.format {
+            None | Some(messages::RasterFormat::Png) => None,
+            Some(messages::RasterFormat::Tiff) => Some(zumen_tiff::TiffOutput::Image),
+            Some(messages::RasterFormat::Geotiff) => Some(zumen_tiff::TiffOutput::Elevation),
+        };
+        if let Some(output) = output {
+            if request.max_side.is_some() {
+                return Err(fail(cx, invalid_value("/max_side")));
+            }
+            let window = request
+                .window
+                .as_ref()
+                .map(|w| {
+                    let mut coordinate =
+                        |n| u32::try_from(n).map_err(|_| fail(cx, invalid_value("/window")));
+                    Ok::<_, Failed>(zumen_tiff::RasterWindow {
+                        column: coordinate(w.column)?,
+                        row: coordinate(w.row)?,
+                        width: coordinate(w.width)?,
+                        height: coordinate(w.height)?,
+                    })
+                })
+                .transpose()?;
+            let info = tiff
+                .page(page - 1)
+                .ok_or_else(|| fail(cx, invalid_value("/page")))?;
+            let source_width = u64::from(info.width);
+            let source_height = u64::from(info.height);
+            let pages = tiff.page_count() as u64;
+            let export = in_input_order(cx, |cx| {
+                tiff.export_page(page, window, output, cx)
+                    .map_err(|_| Failed)
+            })?;
+            let blob = self.blobs.len() as u64;
+            self.blobs.push(Some(Blob {
+                kind: BlobKind::Image,
+                bytes: export.bytes,
+            }));
+            let world_file_blob = export.world_file.map(|world| {
+                let index = self.blobs.len() as u64;
+                self.blobs.push(Some(Blob {
+                    kind: BlobKind::File,
+                    bytes: world.into_bytes(),
+                }));
+                index
+            });
+            return Ok(messages::RasterResult {
+                width: u64::from(export.width),
+                height: u64::from(export.height),
+                source_width,
+                source_height,
+                page: page as u64,
+                pages,
+                blob,
+                world_file_blob,
+            });
+        }
+        if request.window.is_some() {
+            return Err(fail(cx, invalid_value("/window")));
         }
         let max_side = match request.max_side {
             None => None,
@@ -102,6 +162,7 @@ impl Session {
             page: png.page as u64,
             pages: png.pages as u64,
             blob,
+            world_file_blob: None,
         })
     }
 

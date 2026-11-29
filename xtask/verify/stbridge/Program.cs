@@ -12,16 +12,38 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Xml;
+using System.Xml.Schema;
 using System.Xml.Serialization;
 using STBDotNet.v202;
 
-if (args.Length != 2)
+if (args.Length is < 2 or > 4)
 {
-    Console.Error.WriteLine("使い方: DumpStb <入力の .stb> <出力の .json>");
+    Console.Error.WriteLine("使い方: DumpStb <入力の .stb> <出力の .json> [2.0.2 の .xsd または -] [STBridge202.dll]");
     return 2;
 }
 
 Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+if (args.Length >= 3 && args[2] != "-")
+{
+    var settings = new XmlReaderSettings { ValidationType = ValidationType.Schema };
+    var schema = File.ReadAllText(args[2]);
+    // 公開 ZIP（2026-04）の XML 宣言の前には ASCII の 3 文字が付く。
+    if (schema.StartsWith("o;?<?xml", StringComparison.Ordinal)) schema = schema[3..];
+    using var text = new StringReader(schema);
+    using var schemaReader = XmlReader.Create(text);
+    settings.Schemas.Add(null, schemaReader);
+    using var checkedReader = XmlReader.Create(args[0], settings);
+    while (checkedReader.Read()) { }
+}
+if (args.Length == 4)
+{
+    // STB-DiffChecker が使う独立の 2.0.2 のクラスへ読み込む。
+    var assembly = Assembly.LoadFrom(Path.GetFullPath(args[3]));
+    var type = assembly.GetType("ST_BRIDGE202.ST_BRIDGE", throwOnError: true)!;
+    using var stream = File.OpenRead(args[0]);
+    if (new XmlSerializer(type).Deserialize(stream) is null) return 1;
+}
 ST_BRIDGE model;
 using (var stream = File.OpenRead(args[0]))
 {
@@ -37,10 +59,11 @@ var root = new JsonObject
     },
     ["version"] = model.version,
     ["nodes"] = Elements(model.StbModel.StbNodes),
+    ["axes"] = Lists(model.StbModel.StbAxes),
     ["stories"] = Elements(model.StbModel.StbStories),
     ["members"] = Lists(model.StbModel.StbMembers),
     ["sections"] = Lists(model.StbModel.StbSections),
-    ["steels"] = Lists(model.StbModel.StbSections.StbSecSteel),
+    ["steels"] = Lists(model.StbModel.StbSections?.StbSecSteel),
 };
 var options = new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 File.WriteAllText(args[1], root.ToJsonString(options) + "\n", new UTF8Encoding(false));

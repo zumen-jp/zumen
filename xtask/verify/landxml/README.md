@@ -64,3 +64,15 @@ python xtask/verify/landxml/check_full.py --cli target/debug/zumen /path/to/01_h
 ```
 
 外部原本を省略すると、`samples/landxml/` の 3 サンプルと J-LandXML 固有要素の解析照合だけを実行します。農林水産省の `02_douro-keihan.xml`（V-nasClair 書き出し）を渡すと、`CoordinateSystem`（JGD2024 1 系・T.P.）・3 路線（`支線道路2Ⅱ型`・`4Ⅱ型`・`6Ⅱ型`）・`AlignPIs` 6 点・`CgPoints` 20 点・`ProfAlign` 3 路線・`ProfSurf` 3 路線・`SuperelevationConfig`・横断 135 測点（909 本・3,497 点）・`Roadways` 3 件（`DesignSpeed=20`）・TIN 4 地表面（900 頂点・1,493 面）を一括照合します。Civil 3D や iLEX など商用ソフトとの対話照合は別工程です。
+
+## 新規文書の外部照合
+
+`check_export.py` は、公開 KoTIN 入力 3 件と自作 TIN を CLI で J-LandXML 1.8 へ変換します。各見積もりと実際のハッシュ・要素数を突き合わせ、xmllint で XML を検査し、線形の終点と縦断・横断の値を公開サンプルと SciPy から独立に求めます。TIN の点参照は三角形の頂点で照らし、SciPy の線形補間で重心の標高を照らします。
+
+`--kotin` に [KoTIN 1.0.0 の配布版](https://github.com/iskandern/KoTIN/releases/tag/v1.0.0) の `app` と `runtime` を含むディレクトリを渡すと、同梱の JVM と実際の `LandXmlReader` で出力を再び開きます。4 文書それぞれの表示要素、TIN の頂点数・三角形数・参照先の実座標を照合します。
+
+`--official-schema` は OCF の公開 PDF から付録の XSD をメモリで読み、配布版のスキーマに照らします。利用者が持つ XSD の場合は `--schema <file>` に差し替えます。いずれもリポジトリにスキーマを保存しません。
+
+```sh
+uv run --no-project --no-python-downloads --python 3.14 --with scipy==1.18.1 --with jpype1 --with pypdf --with lxml python xtask/verify/landxml/check_export.py --cli target/debug/zumen --xmllint xmllint --kotin /path/to/KoTIN --official-schema
+```

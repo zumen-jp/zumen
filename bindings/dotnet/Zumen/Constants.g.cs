@@ -22,7 +22,7 @@ namespace Zumen
         public const uint SchemaMajor = 1;
 
         /// <summary>メッセージのスキーマのマイナーバージョン</summary>
-        public const uint SchemaMinor = 127;
+        public const uint SchemaMinor = 132;
     }
 
     /// <summary>状態コード。知らない値も、そのまま持てる</summary>

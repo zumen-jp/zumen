@@ -28,3 +28,41 @@ pub struct GridAxisDefinition {
     /// 基の曲線と同じ向きか。曲線の点や媒介変数は反転しない
     pub same_sense: bool,
 }
+
+impl crate::GeometryGridAxis {
+    /// 直線または 2 点の折れ線の位置と向きを、曲線の単位・局所座標で返す。
+    pub fn straight_line(&self) -> Result<[[f64; 3]; 2], zumen_geom3d::Failure> {
+        use crate::{Coordinates, CurveKind};
+        use zumen_geom3d::{Failure, add, normalize, scale};
+        let graph = &self.curve;
+        let item = graph
+            .item(graph.root)
+            .ok_or(Failure::Invalid("curve_reference"))?;
+        let xyz = |value| match value {
+            Coordinates::Two([x, y]) => [x, y, 0.0],
+            Coordinates::Three(p) => p,
+        };
+        let pair = match &item.kind {
+            CurveKind::Polyline(points) => {
+                let [a, b] = points.as_slice() else {
+                    return Err(Failure::Unsupported("grid_plane_curve"));
+                };
+                [xyz(*a), xyz(*b)]
+            }
+            CurveKind::Line {
+                point,
+                direction,
+                magnitude,
+            } => {
+                if !magnitude.is_finite() || *magnitude <= 0.0 {
+                    return Err(Failure::Invalid("grid_plane_curve"));
+                }
+                let direction =
+                    normalize(xyz(*direction)).ok_or(Failure::Invalid("grid_plane_curve"))?;
+                [xyz(*point), add(xyz(*point), scale(direction, *magnitude))]
+            }
+            _ => return Err(Failure::Unsupported("grid_plane_curve")),
+        };
+        Ok(pair)
+    }
+}

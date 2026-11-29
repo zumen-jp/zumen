@@ -941,6 +941,12 @@ checked = "2026-11-18"
 public-samples = ["samples/stbridge/"]
 implementations = [{ name = "STBDotNet", version = "0.2.3" }]
 
+[formats.stbridge.write]
+level = "external"
+scope = "公開サンプル 2 件と合成サンプル 2 件から、構造節点・階・平行通り芯・一定断面の部材を 2.0.2 の XML に書き、公式 XSD で検査し、STBDotNet と STB-DiffChecker で読み直した。HoaryFox の節点 126・階 6・通り芯 10・部材 307・断面 60・鋼材規格 59 の属性と参照が STBDotNet で一致した。書き出す版は 2.0.2。構造計算ソフトでの取り込みは未確認"
+checked = "2026-11-29"
+implementations = [{ name = "STBDotNet", version = "0.2.3" }, { name = "STB-DiffChecker", version = "2fb1230" }]
+
 [[formats.stbridge.evidence]]
 title = "STB-KIT の README「ST-Bridge および IFC との関係」"
 url = "https://github.com/taisei-oss/stb-kit"
@@ -1023,7 +1029,7 @@ basis = ["spec"]
 verify = ["国土交通省の基準に対応した 3 次元設計データの閲覧ソフト（iLEX など。手元でだけ使う）"]
 samples = ["Apache-2.0 の公開 LandXML 1.2 サンプル 3 件（samples/landxml/、出所とライセンスは samples/ledger.toml）", "農林水産省の公開 J-LandXML 2 原本（01_hojo-seichi.xml・02_douro-keihan.xml、配布元 URL を参照）"]
 docs = ["docs/formats/landxml.md"]
-issues = ["zumen-jp/zumen#366", "zumen-jp/zumen#368", "zumen-jp/zumen#955"]
+issues = ["zumen-jp/zumen#366", "zumen-jp/zumen#368", "zumen-jp/zumen#955", "zumen-jp/zumen#976"]
 
 [formats.landxml.read]
 level = "external"
@@ -1032,6 +1038,12 @@ checked = "2026-11-28"
 public-samples = ["samples/landxml/", "https://www.maff.go.jp/j/nousin/sekkei/01_hojo-seichi.xml", "https://www.maff.go.jp/j/nousin/sekkei/02_douro-keihan.xml"]
 attached-values = ["KoTIN spirals.xml の SpiralReference 終点座標（samples/landxml/kotin-spirals.xml）", "農林水産省 01_hojo-seichi.xml・02_douro-keihan.xml（V-nasClair 書き出し）の全要素・TIN・断面・Roadways 原本値"]
 implementations = [{ name = "SciPy", version = "1.18.1" }]
+
+[formats.landxml.write]
+level = "external"
+scope = "1.8 の新規文書 4 件（公開 KoTIN の線形・縦断・横断と自作 TIN）を KoTIN 1.0.0 配布版の読み手で開き、TIN の全頂点と面参照を照合した。公開サンプルと SciPy で線形の終点・縦断・横断の 31 項目と TIN 重心の標高を照合し、xmllint で XML を検査し、OCF Ver.1.8 付録の XSD と照合した。元の XML の TIN・PVI・横断の点だけを変更する編集は合成入力で検査した。商用 CAD 表示と納品案件ごとの検定は未実施（#976）"
+checked = "2026-11-29"
+implementations = [{ name = "KoTIN", version = "1.0.0" }, { name = "SciPy", version = "1.18.1" }, { name = "libxml2", version = "2.15.4" }]
 
 [formats.sima]
 name = "SIMA 共通フォーマット"
@@ -1194,6 +1206,12 @@ samples = ["PDAL の test/data/las/synthetic_test.las（BSD-3-Clause、合成の
 docs = ["docs/formats/las.md"]
 issues = ["zumen-jp/zumen#371", "zumen-jp/zumen#504", "zumen-jp/zumen#804"]
 
+[formats.las.write]
+level = "external"
+scope = "非圧縮 LAS 1.4 の形式 6・7 を laspy で読み直し、座標・強度・分類・反射・時刻・色・範囲を照合。形式 7 の 2 点は PDAL での座標・強度・色、laspy と pyproj での平面 IX 系・鉛直基準も照らす。LAZ の書きは対象外"
+checked = "2026-11-29"
+implementations = [{ name = "laspy", version = "2.7.0" }, { name = "PDAL", version = "2.10.2" }]
+
 [formats.las.read]
 level = "external"
 scope = "PDAL が作った公開サンプル 1 件（非圧縮 LAS 1.2、点形式 3、synthetic フラグを持つ 1 点）を laspy 2.7.0 と照合した。ヘッダーの点数・尺度・原点・範囲と、座標・強度・分類・反射・GPS 時刻・RGB を比較した。実測の点群は使っていない。自前の合成 LAS 1.2 の点形式 0〜3、1.3 の 4・5、1.4 の 6〜10 も同じ値を比較し、LAZ 1.0〜1.4（順序圧縮 v1/v2・層別圧縮 v3/v4・固定長と可変長のチャンク）も lazrs が圧縮した合成データから元の LAS と同じ点レコードを展開できることと、壊れた入力でパニックしないことを確かめた（#510）。PDAL の LAZ の公開サンプル 1 件（LAS 1.2、点形式 3、順序圧縮の 1065 点）も laspy 2.7.0 と lazrs 0.9.0 で読んだ値と全点を照合した（#504）。external の根拠は PDAL の 2 つの公開サンプル。公開サンプルの応答・診断は適合テストでネイティブと wasm のハッシュを比較する。座標系・VLR/EVLR の内容・落とす属性・波形の外部データ・層別圧縮の LAZ と COPC の公開サンプル・5 MB 超の実データ・基準になるアプリとの照合はまだ（#371・#504）"
@@ -1283,6 +1301,12 @@ verify = ["CloudCompare", "NumPy", "laspy"]
 samples = ["samples/xyz/（PDAL のタイル分割の入力）", "テストの中で作る"]
 docs = ["docs/formats/xyz.md"]
 issues = ["zumen-jp/zumen#373"]
+
+[formats.xyz.write]
+level = "external"
+scope = "2 点の XYZIRGB の座標・強度・RGB・順序を PDAL と NumPy で照合。ほかの列の選択、区切り・見出し・桁数と丸めは合成の試験で確かめる"
+checked = "2026-11-29"
+implementations = [{ name = "PDAL", version = "2.10.2" }, { name = "NumPy", version = "2.5.4" }]
 
 [formats.xyz.read]
 level = "external"
@@ -1452,6 +1476,12 @@ scope = "第三者の MIT 公開 GeoTIFF サンプル 5 件・計 10 IFD（sampl
 checked = "2026-11-28"
 public-samples = ["samples/tiff/"]
 implementations = [{ name = "rasterio (GDAL)", version = "1.5.2 (GDAL 3.12.2)" }, { name = "tifffile", version = "2026.11.12" }, { name = "Pillow", version = "13.0.0" }]
+
+[formats.tiff.write]
+level = "external"
+scope = "raster の無圧縮 TIFF と TFW は公開 GeoTIFF 5 件を切り出し、全画素と座標変換を GDAL で照合。回転・せん断を持つ合成格子 2 種（PixelIsArea・PixelIsPoint）から TIFF と Float32 GeoTIFF を 4 組書き、全画素・欠損マスク・座標を GDAL で照合。GeoTIFF の水平 EPSG・セル基準も一致した。QGIS 4.4.0 の地図レンダラーで 4 出力の画素中心と欠損の透過を照合（#974）"
+checked = "2026-11-29"
+implementations = [{ name = "rasterio (GDAL)", version = "1.5.2 (GDAL 3.12.2)" }, { name = "QGIS", version = "4.4.0" }]
 
 [[formats.tiff.evidence]]
 title = "OGC GeoTIFF Standard の案内ページ"

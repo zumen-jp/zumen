@@ -49,8 +49,31 @@ enum Model {
 #[derive(Debug)]
 pub(crate) struct Saved {
     /// 形式のバイト列。P2Z・SFZ は、アーカイブではなく中の SXF のファイル
-    pub(crate) bytes: Vec<u8>,
+    contents: Contents,
     pub(crate) kind: SavedKind,
+}
+
+/// 全体を保存した内容、または文書エンジンに確定済みの編集から初めて求めた内容。
+#[cfg(feature = "drawing")]
+#[derive(Debug)]
+enum Contents {
+    Written(Vec<u8>),
+    Deferred(OnceCell<Materialized>),
+}
+
+#[cfg(feature = "drawing")]
+#[derive(Debug)]
+struct Materialized {
+    inner: Vec<u8>,
+    archive: Option<Vec<u8>>,
+    hash: zumen_drawing::Hash,
+}
+
+#[cfg(feature = "drawing")]
+impl Materialized {
+    fn output(&self) -> &[u8] {
+        self.archive.as_deref().unwrap_or(&self.inner)
+    }
 }
 
 /// 保存したバイト列の形式
@@ -156,7 +179,7 @@ impl Resident {
                 if let Some(file) = file.get() {
                     return Ok(file);
                 }
-                let read = saved.read(cx)?;
+                let read = saved.read(&self.live, cx)?;
                 Ok(file.get_or_init(|| Box::new(read)))
             }
         }
@@ -172,7 +195,7 @@ impl Resident {
         if let Model::Saved { saved, file } = &mut self.model {
             let read = match file.take() {
                 Some(read) => read,
-                None => Box::new(saved.read(cx)?),
+                None => Box::new(saved.read(&self.live, cx)?),
             };
             self.model = Model::Held(read);
         }
@@ -184,6 +207,40 @@ impl Resident {
             Model::Held(file) => Ok(file),
             #[cfg(feature = "drawing")]
             Model::Saved { .. } => Err(zumen_sdk::Error::Invalid),
+        }
+    }
+
+    /// 遅延編集の保存結果を保ったまま、編集するファイルモデルを借りる。成功時だけ finish_file_edit で確定する。
+    #[cfg(any(feature = "drawing", feature = "plugin"))]
+    pub(super) fn file_for_edit(
+        &mut self,
+        cx: &mut Cx<'_>,
+    ) -> Result<&mut DrawingFile, zumen_sdk::Error> {
+        #[cfg(feature = "drawing")]
+        if matches!(&self.model, Model::Saved {saved,..} if matches!(saved.contents,Contents::Deferred(_)))
+        {
+            self.file(cx)?;
+            return match &mut self.model {
+                Model::Saved { file, .. } => file
+                    .get_mut()
+                    .map(Box::as_mut)
+                    .ok_or(zumen_sdk::Error::Invalid),
+                Model::Held(_) => Err(zumen_sdk::Error::Invalid),
+            };
+        }
+        self.file_mut(cx)
+    }
+
+    /// 編集できたファイルを文書の正にする。失敗時は直前の保存結果と未変更のファイルモデルを保つ。
+    #[cfg(any(feature = "drawing", feature = "plugin"))]
+    pub(super) fn finish_file_edit(&mut self) {
+        #[cfg(feature = "drawing")]
+        if let Model::Saved { file, .. } = &mut self.model
+            && let Some(edited) = file.take()
+        {
+            self.model = Model::Held(edited);
+            self.live = Live::Absent;
+            self.lifted = OnceCell::new();
         }
     }
 
@@ -223,6 +280,35 @@ impl Resident {
             self.restore(drawing, replay);
         }
         self.live = live;
+    }
+
+    /// 遅延を選んだ文書だけ、必要になったときに現在のバイト列とハッシュをそろえる。
+    pub(crate) fn current_hash(
+        &self,
+        previous: zumen_drawing::Hash,
+        cx: &mut Cx<'_>,
+    ) -> Result<zumen_drawing::Hash, super::Failed> {
+        #[cfg(feature = "drawing")]
+        if let Some((_, hash)) = self.deferred_output(cx)? {
+            return Ok(hash);
+        }
+        #[cfg(not(feature = "drawing"))]
+        let _ = cx;
+        Ok(previous)
+    }
+
+    #[cfg(feature = "drawing")]
+    pub(super) fn deferred_output(
+        &self,
+        cx: &mut Cx<'_>,
+    ) -> Result<Option<(&[u8], zumen_drawing::Hash)>, super::Failed> {
+        if let Model::Saved { saved, .. } = &self.model {
+            return Ok(saved
+                .materialized(&self.live, cx)
+                .map_err(|_| super::Failed)?
+                .map(|s| (s.output(), s.hash)));
+        }
+        Ok(None)
     }
 
     /// SXF の文書のアーカイブ（P2Z・SFZ）と属性ファイル（SAF）を移して、文書エンジンが保存したバイト列の形式にする。
@@ -413,18 +499,98 @@ impl SavedKind {
 
 #[cfg(feature = "drawing")]
 impl Saved {
+    pub(super) fn written(bytes: Vec<u8>, kind: SavedKind) -> Self {
+        Self {
+            contents: Contents::Written(bytes),
+            kind,
+        }
+    }
+
+    pub(super) fn deferred(kind: SavedKind) -> Self {
+        Self {
+            contents: Contents::Deferred(OnceCell::new()),
+            kind,
+        }
+    }
+
+    fn materialized(
+        &self,
+        live: &Live,
+        cx: &mut Cx<'_>,
+    ) -> Result<Option<&Materialized>, zumen_sdk::Error> {
+        let Contents::Deferred(cell) = &self.contents else {
+            return Ok(None);
+        };
+        if let Some(snapshot) = cell.get() {
+            return Ok(Some(snapshot));
+        }
+        let inner = match live {
+            Live::Acad(engine) => engine.save(cx),
+            Live::Jww(engine) => engine.save(cx),
+            Live::Sxf(engine) => engine.save(cx),
+            _ => return Err(zumen_sdk::Error::Invalid),
+        }
+        .inspect_err(|error| {
+            if let zumen_sdk::Error::Stopped(stop) = error {
+                let diagnostic = stop.to_diagnostic();
+                if !cx
+                    .diag
+                    .iter()
+                    .any(|other| other.code() == diagnostic.code())
+                {
+                    cx.report(diagnostic);
+                }
+            }
+        })?;
+        let archive = match &self.kind {
+            SavedKind::Sxf(Some(archive), _) => {
+                archive.check_write(&inner, cx).map_err(|stop| {
+                    cx.report(stop.to_diagnostic());
+                    zumen_sdk::Error::Stopped(stop)
+                })?;
+                Some(archive.write(&inner).ok_or_else(|| {
+                    cx.report(zumen_base::Diagnostic::new(
+                        zumen_base::codes::SXF_ARCHIVE_UNSUPPORTED,
+                    ));
+                    zumen_sdk::Error::Unsupported
+                })?)
+            }
+            _ => None,
+        };
+        let hash = zumen_drawing::Hash::document_checked(archive.as_deref().unwrap_or(&inner), cx)
+            .map_err(|stop| {
+                cx.report(stop.to_diagnostic());
+                zumen_sdk::Error::Stopped(stop)
+            })?;
+        // 予算停止時には途中の計算を保存せず、同じ文書エンジンから再試行する。
+        Ok(Some(cell.get_or_init(|| Materialized {
+            inner,
+            archive,
+            hash,
+        })))
+    }
+
     /// 保存したバイト列からファイルモデルを読み直す。読み直しの診断は返さず、止まった理由と読めなかった理由だけを返す
-    fn read(&self, cx: &mut Cx<'_>) -> Result<DrawingFile, zumen_sdk::Error> {
+    fn read(&self, live: &Live, cx: &mut Cx<'_>) -> Result<DrawingFile, zumen_sdk::Error> {
         use zumen_base::Diagnostics;
         use zumen_sdk::Codec;
+        let bytes = match &self.contents {
+            Contents::Written(bytes) => bytes.as_slice(),
+            Contents::Deferred(_) => {
+                &self
+                    .materialized(live, cx)?
+                    .ok_or(zumen_sdk::Error::Invalid)?
+                    .inner
+            }
+        };
         let mut quiet = Diagnostics::with_max_places(cx.diag.max_places());
         let read = {
             let cx = &mut Cx::new(cx.budget, &mut quiet, cx.cancel);
             match &self.kind {
-                SavedKind::Dxf => zumen_acad::Dxf::read(&self.bytes, cx).map(DrawingFile::Dxf),
-                SavedKind::Dwg => zumen_acad::Dwg::read(&self.bytes, cx).map(DrawingFile::Dwg),
-                SavedKind::Jww => zumen_jww::Jww::read(&self.bytes, cx).map(DrawingFile::Jww),
-                SavedKind::Sxf(archive, attributes) => zumen_sxf::Sxf::read(&self.bytes, cx)
+                SavedKind::Dxf => zumen_acad::Dxf::read(bytes, cx).map(DrawingFile::Dxf),
+                SavedKind::Dwg => zumen_acad::Dwg::read(bytes, cx).map(DrawingFile::Dwg),
+                SavedKind::Jww => zumen_jww::Jww::read(bytes, cx).map(DrawingFile::Jww),
+                SavedKind::Sxf(archive, attributes) => zumen_sxf::Sxf::read(bytes, cx)
                     .map(|file| DrawingFile::Sxf(file, archive.clone(), attributes.clone())),
             }
         };

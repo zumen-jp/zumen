@@ -5,7 +5,7 @@ XYZ（台帳の `xyz`、座標と属性を区切って並べた点群のテキ�
 ## API
 
 - 見分けるマーカーがないので、判定の規則に入れない。`open` の `format` に `xyz` を書いたときだけ、XYZ として開く。`format` に書けるのは `xyz` だけで、ほかの値は `call.value.invalid` を返す。
-- `pointcloud` の op で、要約と点を返す（[LAS・LAZ](las.md) と同じ）。書き出しは [#973](https://github.com/zumen-jp/zumen/issues/973) で足す。
+- `pointcloud` の op で、要約と点を返す（[LAS・LAZ](las.md) と同じ）。`convert`・`convert_estimate` の `format` に `xyz` を指定すると、元の並びの点を UTF-8 で書く。
 - ID の規則のバージョン（`capabilities` の `id_rules`）は 1 とする。点群の領域モデルは点ごとの永続 ID を持たず、八分木の節のキーと区画の中の行で点を扱う（[ID と編集の前提条件](../../schema/README.md#id-と編集の前提条件)）。
 
 ## 行と列
@@ -17,6 +17,15 @@ XYZ（台帳の `xyz`、座標と属性を区切って並べた点群のテキ�
 - 色の値がどれも 255 までなら 8 ビットとし、257 倍して 16 ビットにする。強度が 0〜1 の小数なら、65535 倍する。
 - XYZ は座標系を書かないので、座標系を不明にして `xyz.crs.missing` を返す。
 
+## 書き出し
+
+既定は東・北・高さのコンマ区切りで見出しを付けません。強度と色の両方がある点群は 7 列の XYZIRGB で書きます。[国土交通データプラットフォームの付属ファイル要件 3.2](https://www.mlit.go.jp/tec/content/001763352.pdf)
+
+- `xyz.columns` は `xyz`・`xyzi`・`xyzrgb`・`xyzirgb`、`xyz.delimiter` は `comma`・`space`・`tab`・`semicolon` を指定できます。`xyz.header: true` で `# X,Y,Z` などの列名を先頭に書きます。指定した属性がない点群と空の点群は断ります。
+- `xyz.precision` は小数点以下 0〜17 桁です。省略時は元の座標に戻せる桁数を使います。桁を減らした点の数と各軸の最大絶対誤差を `pointcloud.position.approximated` で知らせます。
+- 色は元が 8 ビット整数で表せるときは 8 ビット、それ以外は 16 ビットで書きます。全チャンネルが 255 以下の 16 ビット色は、読み手が 8 ビットと解釈するため 8 ビットに丸め、変わった点の数を `xyz.color.approximated` で示します。
+- 指定から外した列・分類・反射・時刻・座標系、入力で点群モデルに移らなかった PLY の面や E57 の画像・球座標などは種類・件数・場所を `pointcloud.attribute.dropped` で返します。出力バイト数は `decoded_bytes` で数えます。
+
 ## まだしないこと
 
 - JavaScript のラッパーが、`format` を名指した `open` で、形式を持つモジュールを選ぶこと（#380）。
@@ -26,7 +35,12 @@ XYZ（台帳の `xyz`、座標と属性を区切って並べた点群のテキ�
 | 形式 | 向き | 段 |
 | --- | --- | --- |
 | `xyz` | 読み | `external` |
+| `xyz` | 書き | `external` |
 
 段の意味は[形式台帳の書き方](../../formats/README.md#確かめた度合い)に、根拠は[形式と権利の一覧](README.md#format-xyz)にあります。PDAL の公開サンプルの見出しに続く 9 点を NumPy 2.5.4 で読み、同じ入力の LAS を laspy 2.7.0 で読んだ全座標と順序を照らしました。公開 API の点集合・件数・範囲は両者と一致し、見出し 1 行と座標系の欠落を診断しました。色・強度を含む列の解釈は合成入力による推定です。[入力と照合手順](../../xtask/verify/laspy/README.md#公開-xyz-との照合)
 
+書き出した XYZIRGB の座標・強度・色・点数と行順は、PDAL と NumPy で読み直して照合します。[書き出しの外部照合](../../xtask/verify/laspy/check_export.py)
+
 - CloudCompare が書いた XYZ との照合は #504 で行う。
+
+5 列など属性を解釈できない幅では、座標に続く全セルを `extra-columns` として数えます。変換の見積もりと診断は元の行のバイト範囲を示します。LAS・E57 の未対応の水平 EPSG は `crs` の欠落を 1 件と数えます。

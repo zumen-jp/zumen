@@ -31,7 +31,7 @@
 
 PDF・XLSX・CSV・JWC・JWS・電子小黒板の信憑性確認・CEDXM・BE-Bridge・Stem は調査時点でコアの対象外です。PDF のように提出需要のある形式にも、呼び出し側で扱う選択があります。[PDF と表をコアから外した変更](https://github.com/zumen-jp/zumen/commit/903a9ea0429e6b07be9c2c41525bd42282cc0412)
 
-**読める形式は書けるようにするのが基本です。** 書かない形式は、理由と見直す条件を形式の文書に書きます。基盤地図情報・CityGML・拡張 DM・PLY・E57 は書き出しを作りません（[書かない形式](https://zumen.dev/formats/#no-write)）。点群の XYZ と LAS 1.4（[#973](https://github.com/zumen-jp/zumen/issues/973)）、TIFF とワールドファイル・GeoTIFF（[#974](https://github.com/zumen-jp/zumen/issues/974)）、ST-Bridge 2.0.2（[#975](https://github.com/zumen-jp/zumen/issues/975)）、J-LandXML（[#976](https://github.com/zumen-jp/zumen/issues/976)）は書き出しを足します。
+**読める形式は書けるようにするのが基本です。** 書かない形式は、理由と見直す条件を形式の文書に書きます。基盤地図情報・CityGML・拡張 DM・PLY・E57 は書き出しを作りません（[書かない形式](https://zumen.dev/formats/#no-write)）。点群は [XYZ](formats/xyz.md) と [LAS 1.4](formats/las.md) に書き出せます。ST-Bridge 2.0.2（[#975](https://github.com/zumen-jp/zumen/issues/975)）、J-LandXML（[#976](https://github.com/zumen-jp/zumen/issues/976)）は書き出しを足します。TIFF のページは無圧縮 TIFF と TFW、標高格子は Float32 GeoTIFF に[書き出せます](formats/tiff.md#tiff-とワールドファイルgeotiff-の書き出し)。
 
 ## 削除すると何が減るか
 

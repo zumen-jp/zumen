@@ -35,6 +35,30 @@ pub(super) fn creator(format: &str) -> Option<Creator> {
     }
 }
 
+#[cfg(feature = "bim")]
+#[derive(Clone, Copy)]
+enum BuildingWriter {
+    StBridge,
+    Plugin(plugin::Plugin, plugin::BuildingLowerFn),
+}
+
+#[cfg(feature = "bim")]
+impl BuildingWriter {
+    fn find(format: &str) -> Option<Self> {
+        if format == "stbridge" {
+            return Some(Self::StBridge);
+        }
+        plugin::find_building_lower(format).map(|(plugin, lower)| Self::Plugin(plugin, lower))
+    }
+
+    fn lower(self) -> plugin::BuildingLowerFn {
+        match self {
+            Self::StBridge => plugin::lower_building::<zumen_stbridge::Stb>,
+            Self::Plugin(_, lower) => lower,
+        }
+    }
+}
+
 impl Session {
     /// `create` の要求を、形式ごとの経路へ渡す
     #[cfg(any(feature = "drawing", feature = "bim"))]
@@ -65,6 +89,7 @@ impl Session {
         feature = "drawing",
         feature = "civil",
         feature = "bim",
+        feature = "pointcloud",
         feature = "plugin"
     ))]
     pub(super) fn convert_op(
@@ -72,6 +97,29 @@ impl Session {
         request: &ConvertRequest,
         cx: &mut Cx<'_>,
     ) -> Result<ConvertResult, Failed> {
+        if request.landxml.is_some() && request.format != "landxml" {
+            return Err(fail(cx, invalid_value("/landxml")));
+        }
+        if request.xyz.is_some() && request.format != "xyz" {
+            return Err(fail(cx, invalid_value("/xyz")));
+        }
+        if request.las.is_some() && request.format != "las" {
+            return Err(fail(cx, invalid_value("/las")));
+        }
+        #[cfg(feature = "pointcloud")]
+        if matches!(request.format.as_str(), "xyz" | "las") {
+            if request.ifc.is_some() {
+                return Err(fail(cx, invalid_value("/ifc")));
+            }
+            return self.convert_cloud(request, cx);
+        }
+        #[cfg(any(feature = "drawing", feature = "civil", feature = "pointcloud"))]
+        if request.format == "landxml" {
+            if request.ifc.is_some() {
+                return Err(fail(cx, invalid_value("/ifc")));
+            }
+            return self.convert_landxml(request, cx);
+        }
         #[cfg(feature = "bim")]
         if request.format == IFC {
             return self.convert_ifc(request, cx);
@@ -80,8 +128,8 @@ impl Session {
             return Err(fail(cx, invalid_value("/ifc")));
         }
         #[cfg(feature = "bim")]
-        if let Some((plugin, lower_fn)) = plugin::find_building_lower(&request.format) {
-            return self.convert_building_plugin(request, plugin, lower_fn, cx);
+        if let Some(writer) = BuildingWriter::find(&request.format) {
+            return self.convert_building(request, writer, cx);
         }
         #[cfg(any(feature = "drawing", feature = "civil", feature = "plugin"))]
         {
@@ -102,12 +150,41 @@ impl Session {
     }
 
     /// `convert_estimate` の要求を、形式ごとの経路へ渡す
-    #[cfg(any(feature = "drawing", feature = "bim", feature = "plugin"))]
+    #[cfg(any(
+        feature = "drawing",
+        feature = "civil",
+        feature = "bim",
+        feature = "pointcloud",
+        feature = "plugin"
+    ))]
     pub(super) fn convert_estimate_op(
         &mut self,
         request: &messages::ConvertEstimateRequest,
         cx: &mut Cx<'_>,
     ) -> Result<messages::ConvertEstimateResult, Failed> {
+        if request.landxml.is_some() && request.format != "landxml" {
+            return Err(fail(cx, invalid_value("/landxml")));
+        }
+        if request.xyz.is_some() && request.format != "xyz" {
+            return Err(fail(cx, invalid_value("/xyz")));
+        }
+        if request.las.is_some() && request.format != "las" {
+            return Err(fail(cx, invalid_value("/las")));
+        }
+        #[cfg(feature = "pointcloud")]
+        if matches!(request.format.as_str(), "xyz" | "las") {
+            if request.ifc.is_some() {
+                return Err(fail(cx, invalid_value("/ifc")));
+            }
+            return self.estimate_cloud(request, cx);
+        }
+        #[cfg(any(feature = "drawing", feature = "civil", feature = "pointcloud"))]
+        if request.format == "landxml" {
+            if request.ifc.is_some() {
+                return Err(fail(cx, invalid_value("/ifc")));
+            }
+            return self.estimate_landxml(request, cx);
+        }
         #[cfg(feature = "bim")]
         if request.format == IFC {
             return self.convert_estimate_ifc(request, cx);
@@ -116,8 +193,8 @@ impl Session {
             return Err(fail(cx, invalid_value("/ifc")));
         }
         #[cfg(feature = "bim")]
-        if let Some((plugin, lower_fn)) = plugin::find_building_lower(&request.format) {
-            return self.convert_estimate_building_plugin(request, plugin, lower_fn, cx);
+        if let Some(writer) = BuildingWriter::find(&request.format) {
+            return self.convert_estimate_building(request, writer, cx);
         }
         #[cfg(any(feature = "drawing", feature = "plugin"))]
         {
@@ -317,27 +394,31 @@ impl Session {
         })
     }
 
-    /// 建物モデルの文書を、登録した建物の形式プラグインへ変換して開く（#946）
+    /// 建物モデルの文書を、ST-Bridge または登録した建物の形式へ変換して開く（#946）
     #[cfg(feature = "bim")]
-    fn convert_building_plugin(
+    fn convert_building(
         &mut self,
         request: &ConvertRequest,
-        plugin: plugin::Plugin,
-        lower_fn: plugin::BuildingLowerFn,
+        writer: BuildingWriter,
         cx: &mut Cx<'_>,
     ) -> Result<ConvertResult, Failed> {
-        let prepared =
-            self.prepare_building_plugin(&request.doc, &request.to, lower_fn, 0, false, cx)?;
-        let building_hash = zumen_building::Hash::document_checked(&prepared.bytes, cx)
-            .map_err(|stop| stopped(cx, stop))?;
-        let hash = Hash(building_hash.0);
-        let plugin::Reader::Building(read_fn) = plugin.read else {
-            return Err(fail(cx, unsupported(&request.doc, self.op)));
+        let prepared = self.prepare_building(&request.doc, &request.to, writer, 0, false, cx)?;
+        let model = match writer {
+            BuildingWriter::StBridge => {
+                building::read_stbridge(&prepared.bytes, cx).ok_or(Failed)??
+            }
+            BuildingWriter::Plugin(plugin, _) => {
+                let hash = zumen_building::Hash::document_checked(&prepared.bytes, cx)
+                    .map_err(|stop| stopped(cx, stop))?;
+                let plugin::Reader::Building(read_fn) = plugin.read else {
+                    return Err(fail(cx, unsupported(&request.doc, self.op)));
+                };
+                let building = zumen_sdk::quietly(cx, |cx| read_fn(&prepared.bytes, cx))
+                    .map_err(|error| formats::plugin_failed(cx, error))?;
+                building::model_from_plugin(plugin, building, &prepared.bytes, hash, cx)?
+            }
         };
-        let building = zumen_sdk::quietly(cx, |cx| read_fn(&prepared.bytes, cx))
-            .map_err(|error| formats::plugin_failed(cx, error))?;
-        let model =
-            building::model_from_plugin(plugin, building, &prepared.bytes, building_hash, cx)?;
+        let hash = Hash(model.hash.0);
         self.docs
             .insert(request.to.clone(), Document::from_building(model, cx)?);
         self.blobs.push(Some(Blob {
@@ -352,18 +433,16 @@ impl Session {
         })
     }
 
-    /// 建物モデルの文書を、登録した建物の形式プラグインへ変換したときの見積もりを返す（#946）
+    /// 建物モデルの文書を、ST-Bridge または登録した建物の形式へ変換したときの見積もりを返す（#946）
     #[cfg(feature = "bim")]
-    fn convert_estimate_building_plugin(
+    fn convert_estimate_building(
         &mut self,
         request: &messages::ConvertEstimateRequest,
-        _plugin: plugin::Plugin,
-        lower_fn: plugin::BuildingLowerFn,
+        writer: BuildingWriter,
         cx: &mut Cx<'_>,
     ) -> Result<messages::ConvertEstimateResult, Failed> {
         let limit = request.limit.unwrap_or(100);
-        let prepared =
-            self.prepare_building_plugin(&request.doc, &request.to, lower_fn, limit, true, cx)?;
+        let prepared = self.prepare_building(&request.doc, &request.to, writer, limit, true, cx)?;
         let hash = Hash::document_checked(&prepared.bytes, cx).map_err(|stop| stopped(cx, stop))?;
         let input_diagnostics = conversion_input_diagnostics(&prepared.input_diagnostics, cx)?;
         Ok(messages::ConvertEstimateResult {
@@ -378,13 +457,13 @@ impl Session {
         })
     }
 
-    /// 建物プラグインの見積もりと実変換で、名前・lift・書き手までを共用する
+    /// 建物の見積もりと実変換で、名前・lift・書き手までを共用する
     #[cfg(feature = "bim")]
-    fn prepare_building_plugin(
+    fn prepare_building(
         &self,
         doc: &str,
         to: &str,
-        lower_fn: plugin::BuildingLowerFn,
+        writer: BuildingWriter,
         limit: u64,
         collect_input: bool,
         cx: &mut Cx<'_>,
@@ -396,13 +475,15 @@ impl Session {
         let model = self.model(doc, self.op, cx)?;
         in_input_order(cx, |cx| {
             let lift = |cx: &mut Cx<'_>| -> Result<Option<Building>, Stop> {
-                match &model.file {
-                    Some(file) => match file.lift_geometry(cx) {
-                        Ok(building) => Ok(Some(building)),
-                        Err(zumen_sdk::Error::Stopped(stop)) => Err(stop),
-                        Err(_) => Ok(None),
-                    },
-                    None => Ok(Some(model.building.clone())),
+                let lifted = match (&model.file, &model.stbridge, writer) {
+                    (Some(file), _, _) => file.lift_geometry(cx),
+                    (_, Some(file), BuildingWriter::StBridge) => file.lift_structure(cx),
+                    _ => return Ok(Some(model.building.clone())),
+                };
+                match lifted {
+                    Ok(building) => Ok(Some(building)),
+                    Err(zumen_sdk::Error::Stopped(stop)) => Err(stop),
+                    Err(_) => Ok(None),
                 }
             };
             let (building, input_diagnostics) = if collect_input {
@@ -417,7 +498,7 @@ impl Session {
             let Some(building) = building.map_err(|_| Failed)? else {
                 return Err(Failed);
             };
-            let lowered = lower_fn(&building, limit, cx)
+            let lowered = writer.lower()(&building, limit, cx)
                 .map_err(|error| formats::plugin_failed(cx, error))?;
             Ok(PreparedIfc {
                 bytes: lowered.bytes,

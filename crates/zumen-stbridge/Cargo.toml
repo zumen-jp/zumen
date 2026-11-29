@@ -1,6 +1,6 @@
 [package]
 name = "zumen-stbridge"
-description = "zumen の ST-Bridge（構造の XML）の読み取りと、建物モデルへの移し（#400）"
+description = "zumen の ST-Bridge（構造の XML）と建物モデルの間の変換"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,6 +17,7 @@ formats = ["stbridge"]
 libm = { version = "0.2.16", default-features = false }
 zumen-base = { version = "0.5.0", path = "../zumen-base" }
 zumen-building = { version = "0.5.0", path = "../zumen-building" }
+zumen-geom3d = { version = "0.5.0", path = "../zumen-geom3d" }
 zumen-sdk = { version = "0.5.0", path = "../zumen-sdk" }
 zumen-xml = { version = "0.5.0", path = "../zumen-xml" }
 

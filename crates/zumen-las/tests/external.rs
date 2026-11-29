@@ -386,6 +386,33 @@ fn reads_known_values_in_all_point_formats() {
 }
 
 #[test]
+fn writes_formats_six_and_seven_with_wkt_and_quantized_bounds() {
+    let oracle = oracle();
+    for format in [6, 7] {
+        let (_, cloud, _) = open(&fixture(format), false);
+        let options = zumen_las::export::Options {
+            scale: [0.25, 0.5, 0.125],
+            offset: Some([100.0, -200.0, 30.0]),
+        };
+        let mut budget = Budget::default();
+        let mut diag = Diagnostics::new();
+        let token = CancelToken::new();
+        let mut cx = Cx::new(&mut budget, &mut diag, &token);
+        let (bytes, changes) = zumen_las::export::write(&cloud, &options, &mut cx).unwrap();
+        assert_eq!(changes.rounded, 0);
+        let (file, reread, _) = open(&bytes, false);
+        assert_eq!(file.header.point_format, format);
+        assert_eq!(file.header.version, (1, 4));
+        assert_eq!(reread.crs, cloud.crs);
+        assert_eq!(reread.vertical, cloud.vertical);
+        assert_eq!(reread.points, cloud.points);
+        if let Some(ref oracle) = oracle {
+            compare(&file, &reread, &external(oracle, &bytes));
+        }
+    }
+}
+
+#[test]
 fn compares_synthetic_and_public_las_with_laspy() {
     let Some(oracle) = oracle() else {
         return;

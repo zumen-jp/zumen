@@ -63,3 +63,9 @@ PDAL が対で配る XYZ と LAS の 9 点を照らします。XYZ の見出し�
 cargo build --locked -p zumen-cli
 python -I xtask/verify/laspy/check_xyz.py target/debug/zumen
 ```
+
+## 点群の書き出しを照らす
+
+`check_export.py <zumen CLI> <pdal>` は laspy・NumPy と pyproj を持つ Python で実行します。平面直角 IX 系・JGD2011 標高の 2 点を作り、`convert_estimate` と `convert` のハッシュ、LAS 1.4 の点形式 7 と XYZIRGB の座標・強度・RGB・点の順序を PDAL のテキスト出力と照らします。LAS は laspy で反射番号・分類・GPS 時刻と時刻の基準も照らし、pyproj で水平・鉛直の EPSG コードを確かめます。形式 6・7 のヘッダーと各列は Rust の `writes_formats_six_and_seven_with_wkt_and_quantized_bounds` でも検査します。
+
+同じ点を水平 EPSG:32654 で書いた追加の入力について、XYZ と LAS の見積もり・実変換の双方が水平座標系の欠落を 1 件として返すことも照らします。

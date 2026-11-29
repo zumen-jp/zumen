@@ -166,6 +166,22 @@
     },
     {
       "take": 0
-    }
+    },
+    { "push": { "name": "scan.tfw", "hex": "320a302e350a310a2d330a3130300a3230300a" } },
+    {
+      "call": { "v": 1, "op": "open", "input": "scan.tif", "doc": "ortho", "world_file": { "input": "scan.tfw", "crs": 6677 } },
+      "expect": { "/result/format": "tiff" }
+    },
+    {
+      "call": { "v": 1, "op": "raster", "doc": "ortho", "format": "tiff", "window": { "column": 1, "row": 0, "width": 2, "height": 1 } },
+      "expect": { "/result/width": 2, "/result/height": 1, "/result/world_file_blob": 1, "/blobs/0/kind": "image", "/blobs/1/kind": "file" }
+    },
+    { "take": 0 },
+    { "take": 1 },
+    {
+      "call": { "v": 1, "op": "raster", "doc": "dem.tif", "format": "geotiff" },
+      "expect": { "/result/width": 2, "/result/height": 2, "/blobs/0/kind": "image" }
+    },
+    { "take": 0 }
   ]
 }

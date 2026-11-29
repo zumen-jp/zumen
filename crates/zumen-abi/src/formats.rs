@@ -43,21 +43,22 @@ pub(crate) const DRAWING: &[Registration] = &[
     Registration::of::<Sxf>(Rights::Public, "sxf", true, 2),
     Registration::of::<Jww>(Rights::Public, "jwcad", true, 1),
     Registration::of::<Sima>(Rights::Public, "sima", true, 1),
-    Registration::of::<Tiff>(Rights::Public, "tiff", false, 1),
+    // 土木・点群は TIFF を読める。書き出しには図面モジュールの raster を使う。
+    Registration::of::<Tiff>(Rights::Public, "tiff", cfg!(feature = "drawing"), 1),
 ];
 
 /// 図面でない形式（土木・地理・点群・建物）
 pub(crate) const READ_ONLY: &[Registration] = &[
-    Registration::of::<zumen_landxml::LandXml>(Rights::Public, "landxml", false, 1),
+    Registration::of::<zumen_landxml::LandXml>(Rights::Public, "landxml", true, 1),
     Registration::of::<zumen_citygml::CityGml>(Rights::Public, "citygml", false, 1),
     Registration::of::<zumen_fgd::Fgd>(Rights::Public, "fgd", false, 1),
     Registration::of::<zumen_extdm::ExtDm>(Rights::Public, "extdm", false, 1),
     Registration::of::<zumen_geojson::GeoJson>(Rights::Public, "geojson", true, 1),
-    Registration::of::<zumen_las::Las>(Rights::Public, "las", false, 1),
+    Registration::of::<zumen_las::Las>(Rights::Public, "las", true, 1),
     Registration::of::<zumen_ply::Ply>(Rights::Public, "ply", false, 1),
-    Registration::of::<zumen_xyz::Xyz>(Rights::Public, "xyz", false, 1),
+    Registration::of::<zumen_xyz::Xyz>(Rights::Public, "xyz", true, 1),
     Registration::of::<zumen_e57::E57>(Rights::Public, "e57", false, 1),
-    Registration::of::<zumen_stbridge::Stb>(Rights::Public, "stbridge", false, 1),
+    Registration::of::<zumen_stbridge::Stb>(Rights::Public, "stbridge", true, 1),
     Registration::of::<zumen_ifc::Ifc>(Rights::Public, "ifc", true, 1),
 ];
 
@@ -232,6 +233,15 @@ pub(crate) fn read(
     cx: &mut Cx<'_>,
 ) -> Result<Opened, Failed> {
     let name = request.doc.as_deref().unwrap_or(&request.input);
+    if request.world_file.is_some()
+        && !(cfg!(any(
+            feature = "drawing",
+            feature = "civil",
+            feature = "pointcloud"
+        )) && Tiff::SIGNATURES.iter().any(|rule| rule.matches(bytes)))
+    {
+        return Err(fail(cx, invalid_value("/world_file")));
+    }
     // 節を選ぶ条件は、点群のモジュールが範囲で読む COPC にだけ使う（#899）。COPC かは読み始めてから見分ける
     if request.pointcloud.is_some() && !(cfg!(feature = "pointcloud") && bytes.starts_with(b"LASF"))
     {
@@ -328,7 +338,12 @@ pub(crate) fn read(
         ));
     }
     #[cfg(feature = "drawing")]
-    let doc = with_attributes(read_drawing(bytes, cx)?, request.saf.as_deref(), inputs, cx)?;
+    let doc = with_attributes(
+        read_drawing(bytes, request.world_file.as_ref(), inputs, cx)?,
+        request.saf.as_deref(),
+        inputs,
+        cx,
+    )?;
     // プラグインのモジュールは、プラグインの形式と（変換書き出しを持つときは）図面モデルのバイナリを読む（決定 0247・#946）
     #[cfg(all(feature = "plugin", not(feature = "drawing")))]
     let doc = if plugin::has_drawing_lower() && binary::matches(bytes) {
@@ -381,7 +396,7 @@ pub(crate) fn read(
         not(feature = "drawing")
     ))]
     if Tiff::SIGNATURES.iter().any(|rule| rule.matches(bytes)) {
-        let file = Tiff::read(bytes, cx).map_err(|_| Failed)?;
+        let file = read_tiff(bytes, request.world_file.as_ref(), inputs, cx)?;
         let _ = Hash::document_checked(bytes, cx).map_err(|stop| stopped(cx, stop))?;
         return Ok(Opened::document(
             name,
@@ -465,10 +480,44 @@ fn with_attributes(
     Ok(Some(DrawingFile::Sxf(file, archive, attributes)))
 }
 
+#[cfg(any(feature = "drawing", feature = "civil", feature = "pointcloud"))]
+fn read_tiff(
+    bytes: &[u8],
+    world_file: Option<&crate::messages::WorldFileInput>,
+    inputs: &BTreeMap<String, Vec<u8>>,
+    cx: &mut Cx<'_>,
+) -> Result<TiffFile, Failed> {
+    let mut file = Tiff::read(bytes, cx).map_err(|_| Failed)?;
+    if let Some(sidecar) = world_file {
+        if !name::is_safe(&sidecar.input) {
+            return Err(fail(cx, invalid_value("/world_file/input")));
+        }
+        let bytes = inputs
+            .get(&sidecar.input)
+            .ok_or_else(|| fail(cx, input_missing(&sidecar.input)))?;
+        let crs = sidecar
+            .crs
+            .map(|code| {
+                u32::try_from(code)
+                    .ok()
+                    .and_then(zumen_crs::Crs::from_epsg)
+                    .ok_or_else(|| fail(cx, invalid_value("/world_file/crs")))
+            })
+            .transpose()?;
+        file.apply_world_file(bytes, crs, cx).map_err(|_| Failed)?;
+    }
+    Ok(file)
+}
+
 /// 図面の形式なら読む。どの図面の形式でもなければ `None`。形式は、コーデックが持つ判定の規則で決める
 /// （決定 0007・0008）。入力の大きさは、コーデックが確かめる
 #[cfg(feature = "drawing")]
-fn read_drawing(bytes: &[u8], cx: &mut Cx<'_>) -> Result<Option<DrawingFile>, Failed> {
+fn read_drawing(
+    bytes: &[u8],
+    world_file: Option<&crate::messages::WorldFileInput>,
+    inputs: &BTreeMap<String, Vec<u8>>,
+    cx: &mut Cx<'_>,
+) -> Result<Option<DrawingFile>, Failed> {
     // 図面モデルのバイナリ（決定 0247）。始まりの 4 バイトは、コアのどの形式とも重ならない
     if binary::matches(bytes) {
         let (source, drawing) = binary::read(bytes, cx).map_err(|_| Failed)?;
@@ -489,7 +538,7 @@ fn read_drawing(bytes: &[u8], cx: &mut Cx<'_>) -> Result<Option<DrawingFile>, Fa
     } else if format == Some(Sima::FORMAT) {
         DrawingFile::Sima(Sima::read(bytes, cx).map_err(|_| Failed)?)
     } else if format == Some(Tiff::FORMAT) {
-        DrawingFile::Tiff(Tiff::read(bytes, cx).map_err(|_| Failed)?)
+        DrawingFile::Tiff(read_tiff(bytes, world_file, inputs, cx)?)
     } else if let Some((sxf, archive)) = packed::read(bytes, cx)? {
         // P2Z・SFZ（#385）。SXF の項目のない ZIP は、ifcZIP などとして後で試す
         let file = Sxf::read(&sxf, cx).map_err(|_| Failed)?;
@@ -603,7 +652,8 @@ mod tests {
                 "{format}: 読みの確かめた度合いがない"
             );
             assert_eq!(
-                verified(format, "write"),
+                verified(format, "write")
+                    && (format != Tiff::FORMAT || crate::abi::has_op("raster")),
                 registration.write,
                 "{format}: 書きの確かめた度合いが、書けるかと合わない"
             );

@@ -21,8 +21,12 @@ mod ifc_ops;
 mod intersection_ops;
 #[cfg(any(feature = "drawing", feature = "bim"))]
 mod l1_ops;
+#[cfg(any(feature = "drawing", feature = "civil", feature = "pointcloud"))]
+mod landxml_convert;
 #[cfg(feature = "drawing")]
 mod measurement_ops;
+#[cfg(feature = "pointcloud")]
+mod pointcloud_convert;
 mod pointcloud_ops;
 #[cfg(feature = "drawing")]
 mod region_ops;
@@ -490,18 +494,33 @@ impl Session {
             Request::Entities(request) => self.entities(request, &mut cx).map(|r| Box::new(r) as _),
             #[cfg(any(feature = "drawing", feature = "plugin"))]
             Request::Apply(request) => self.apply(request, &mut cx).map(|r| Box::new(r) as _),
+            #[cfg(feature = "drawing")]
+            Request::ApplyDeferred(request) => self
+                .apply_deferred(request, &mut cx)
+                .map(|r| Box::new(r) as _),
+            #[cfg(feature = "drawing")]
+            Request::SaveDeferred(request) => self
+                .save_deferred(request, &mut cx)
+                .map(|r| Box::new(r) as _),
             #[cfg(any(feature = "drawing", feature = "bim"))]
             Request::Create(request) => self.create_op(request, &mut cx).map(|r| Box::new(r) as _),
             #[cfg(any(
                 feature = "drawing",
                 feature = "civil",
                 feature = "bim",
+                feature = "pointcloud",
                 feature = "plugin"
             ))]
             Request::Convert(request) => {
                 self.convert_op(request, &mut cx).map(|r| Box::new(r) as _)
             }
-            #[cfg(any(feature = "drawing", feature = "bim", feature = "plugin"))]
+            #[cfg(any(
+                feature = "drawing",
+                feature = "civil",
+                feature = "bim",
+                feature = "pointcloud",
+                feature = "plugin"
+            ))]
             Request::ConvertEstimate(request) => self
                 .convert_estimate_op(request, &mut cx)
                 .map(|r| Box::new(r) as _),
@@ -627,6 +646,10 @@ impl Session {
             Request::DeliveryCheck(request) => self
                 .delivery_check(request, &mut cx)
                 .map(|r| Box::new(r) as _),
+            #[cfg(any(feature = "drawing", feature = "civil"))]
+            Request::CivilApply(request) => {
+                self.civil_apply(request, &mut cx).map(|r| Box::new(r) as _)
+            }
             #[cfg(feature = "drawing")]
             Request::DeliveryApply(request) => self
                 .delivery_apply(request, &mut cx)
@@ -907,6 +930,8 @@ fn common(request: &Request) -> &RequestCommon {
         Request::Drawing(request) => &request.request_common,
         Request::Entities(request) => &request.request_common,
         Request::Apply(request) => &request.request_common,
+        Request::ApplyDeferred(request) => &request.request_common,
+        Request::SaveDeferred(request) => &request.request_common,
         Request::Create(request) => &request.request_common,
         Request::Convert(request) => &request.request_common,
         Request::ConvertEstimate(request) => &request.request_common,
@@ -938,6 +963,7 @@ fn common(request: &Request) -> &RequestCommon {
         Request::BcfRead(request) => &request.request_common,
         Request::BcfWrite(request) => &request.request_common,
         Request::Civil(request) => &request.request_common,
+        Request::CivilApply(request) => &request.request_common,
         Request::Pointcloud(request) => &request.request_common,
         Request::Deviation(request) => &request.request_common,
         Request::CivilDrawing(request) => &request.request_common,

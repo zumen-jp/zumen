@@ -24,6 +24,39 @@ pub struct GeoTransform {
 }
 
 impl GeoTransform {
+    /// Esri World File の A, D, B, E, C, F の 6 行を読む。座標の原点は左上の画素の中心。
+    pub fn from_world_file(bytes: &[u8], cx: &mut Cx<'_>) -> Result<Self, zumen_sdk::Error> {
+        use zumen_base::Kind;
+        cx.check(Kind::InputBytes, bytes.len() as u64)
+            .and_then(|()| cx.check(Kind::Work, bytes.len() as u64))
+            .map_err(|s| crate::stopped(cx, s, None))?;
+        let text = std::str::from_utf8(bytes).map_err(|_| crate::invalid(cx, 0))?;
+        let mut lines = text.trim_ascii().lines();
+        let mut coefficients = [0.0; 6];
+        for coefficient in &mut coefficients {
+            *coefficient = lines
+                .next()
+                .and_then(|s| s.trim_ascii().parse::<f64>().ok())
+                .filter(|v| v.is_finite())
+                .ok_or_else(|| crate::invalid(cx, 0))?;
+        }
+        let [a, d, b, e, c, f] = coefficients;
+        let determinant = a * e - b * d;
+        if lines.next().is_some() || !determinant.is_finite() || determinant == 0.0 {
+            return Err(crate::invalid(cx, 0));
+        }
+        Ok(Self {
+            matrix: [c, a, b, f, d, e],
+        })
+    }
+
+    /// 画素窓の左上の中心を原点に、回転・せん断を含む 6 係数を TFW に書く。
+    pub(crate) fn world_file(self, raster_type: RasterType, col: u32, row: u32) -> Option<String> {
+        let (c, f) = self.cell_center(col, row, raster_type)?;
+        let [_, a, b, _, d, e] = self.matrix;
+        Some(format!("{a}\n{d}\n{b}\n{e}\n{c}\n{f}\n"))
+    }
+
     /// 連続画素座標 `(col, row)` をモデル座標 `(x, y)` に写す
     pub fn apply(self, col: f64, row: f64) -> Option<(f64, f64)> {
         let [m0, m1, m2, m3, m4, m5] = self.matrix;

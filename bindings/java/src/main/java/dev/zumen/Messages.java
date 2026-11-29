@@ -232,6 +232,11 @@ public final class Messages {
             return "deviation".equals(json.get("op")) ? new DeviationRequest(json) : null;
         }
 
+        /** op が civil_apply の形なら、そのビュー。違えば null */
+        public CivilApplyRequest asCivilApplyRequest() {
+            return "civil_apply".equals(json.get("op")) ? new CivilApplyRequest(json) : null;
+        }
+
         /** op が civil_drawing の形なら、そのビュー。違えば null */
         public CivilDrawingRequest asCivilDrawingRequest() {
             return "civil_drawing".equals(json.get("op")) ? new CivilDrawingRequest(json) : null;
@@ -320,6 +325,16 @@ public final class Messages {
         /** op が l1_apply の形なら、そのビュー。違えば null */
         public L1ApplyRequest asL1ApplyRequest() {
             return "l1_apply".equals(json.get("op")) ? new L1ApplyRequest(json) : null;
+        }
+
+        /** op が apply_deferred の形なら、そのビュー。違えば null */
+        public ApplyDeferredRequest asApplyDeferredRequest() {
+            return "apply_deferred".equals(json.get("op")) ? new ApplyDeferredRequest(json) : null;
+        }
+
+        /** op が save_deferred の形なら、そのビュー。違えば null */
+        public SaveDeferredRequest asSaveDeferredRequest() {
+            return "save_deferred".equals(json.get("op")) ? new SaveDeferredRequest(json) : null;
         }
     }
 
@@ -919,6 +934,17 @@ public final class Messages {
             return this;
         }
 
+        /** TIFF の先頭ページの地理参照に使うワールドファイル。明示すると埋め込みの変換より優先する */
+        public WorldFileInput getWorldFile() {
+            return Json.read(json.get("world_file"), WorldFileInput::of);
+        }
+
+        /** {@link #getWorldFile()} を書く。null ならフィールドを除く */
+        public OpenRequest withWorldFile(WorldFileInput value) {
+            put("world_file", value);
+            return this;
+        }
+
         /** SXF の属性ファイル（SAF）を入れた入力の名前。zm_push で渡したもの。属性ファイル用の属性付加機構（$$ATRF$$）の要素に、属性を sxf.saf の拡張で結ぶ（決定 0249）。書かなければ、P2Z・SFZ の中の、図面と同じ名前の SAF を使う。SXF でない入力には使えない。マイナーバージョン 63 から */
         public String getSaf() {
             return Json.read(json.get("saf"), Json::string);
@@ -949,6 +975,47 @@ public final class Messages {
         /** {@link #getPointcloud()} を書く。null ならフィールドを除く */
         public OpenRequest withPointcloud(OpenPointcloud value) {
             put("pointcloud", value);
+            return this;
+        }
+    }
+
+    /** zm_push した TFW と任意の水平座標参照系 */
+    public static final class WorldFileInput extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public WorldFileInput(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static WorldFileInput of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new WorldFileInput(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public WorldFileInput() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 6 行のワールドファイルを渡した入力の名前 */
+        public String getInput() {
+            return Json.read(json.get("input"), Json::string);
+        }
+
+        /** {@link #getInput()} を書く。null ならフィールドを除く */
+        public WorldFileInput withInput(String value) {
+            put("input", value);
+            return this;
+        }
+
+        /** 水平座標参照系の EPSG コード。省略時は元の GeoTIFF タグの値を保つ */
+        public Long getCrs() {
+            return Json.read(json.get("crs"), Json::integer);
+        }
+
+        /** {@link #getCrs()} を書く。null ならフィールドを除く */
+        public WorldFileInput withCrs(Long value) {
+            put("crs", value);
             return this;
         }
     }
@@ -10518,6 +10585,304 @@ public final class Messages {
         }
     }
 
+    /** 図面の文書エンジンに編集を確定し、ファイルと文書ハッシュの生成を遅らせる。対象は DXF・DWG・JWW・SXF の文書エンジンが直接扱える編集。save_deferred でファイルを受け取れる。 */
+    public static final class ApplyDeferredRequest extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public ApplyDeferredRequest(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static ApplyDeferredRequest of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new ApplyDeferredRequest(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public ApplyDeferredRequest() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("op", "apply_deferred");
+        }
+
+        /** メッセージのスキーマのメジャーバージョン。今は 1 */
+        public Long getV() {
+            return Json.read(json.get("v"), Json::integer);
+        }
+
+        /** {@link #getV()} を書く。null ならフィールドを除く */
+        public ApplyDeferredRequest withV(Long value) {
+            put("v", value);
+            return this;
+        }
+
+        /** 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010） */
+        public Budget getBudget() {
+            return Json.read(json.get("budget"), Budget::of);
+        }
+
+        /** {@link #getBudget()} を書く。null ならフィールドを除く */
+        public ApplyDeferredRequest withBudget(Budget value) {
+            put("budget", value);
+            return this;
+        }
+
+        /** 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010） */
+        public Boolean getPartial() {
+            return Json.read(json.get("partial"), Json::bool);
+        }
+
+        /** {@link #getPartial()} を書く。null ならフィールドを除く */
+        public ApplyDeferredRequest withPartial(Boolean value) {
+            put("partial", value);
+            return this;
+        }
+
+        /** 診断ごとに返す場所の数。書かなければ 16（決定 0009） */
+        public Long getMaxPlaces() {
+            return Json.read(json.get("max_places"), Json::integer);
+        }
+
+        /** {@link #getMaxPlaces()} を書く。null ならフィールドを除く */
+        public ApplyDeferredRequest withMaxPlaces(Long value) {
+            put("max_places", value);
+            return this;
+        }
+
+        /** 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010） */
+        public Long getTimeLimitMs() {
+            return Json.read(json.get("time_limit_ms"), Json::integer);
+        }
+
+        /** {@link #getTimeLimitMs()} を書く。null ならフィールドを除く */
+        public ApplyDeferredRequest withTimeLimitMs(Long value) {
+            put("time_limit_ms", value);
+            return this;
+        }
+
+        /** op の名前 */
+        public String getOp() {
+            return Json.read(json.get("op"), Json::string);
+        }
+
+        /** {@link #getOp()} を書く。null ならフィールドを除く */
+        public ApplyDeferredRequest withOp(String value) {
+            put("op", value);
+            return this;
+        }
+
+        /** 文書の名前。open で作ったもの */
+        public String getDoc() {
+            return Json.read(json.get("doc"), Json::string);
+        }
+
+        /** {@link #getDoc()} を書く。null ならフィールドを除く */
+        public ApplyDeferredRequest withDoc(String value) {
+            put("doc", value);
+            return this;
+        }
+
+        /** 読んだときの文書のハッシュ（drawing の hash）。書けば、今の文書と同じときだけ当てる */
+        public String getHash() {
+            return Json.read(json.get("hash"), Json::string);
+        }
+
+        /** {@link #getHash()} を書く。null ならフィールドを除く */
+        public ApplyDeferredRequest withHash(String value) {
+            put("hash", value);
+            return this;
+        }
+
+        /** 変更。並べた順に当てる */
+        public List<Edit> getEdits() {
+            return Json.read(json.get("edits"), v0 -> Json.list(v0, Edit::of));
+        }
+
+        /** {@link #getEdits()} を書く。null ならフィールドを除く */
+        public ApplyDeferredRequest withEdits(List<Edit> value) {
+            put("edits", value);
+            return this;
+        }
+    }
+
+    /** 確定した編集の結果。文書ハッシュとファイルは保存を求めたときに返す。 */
+    public static final class ApplyDeferredResult extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public ApplyDeferredResult(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static ApplyDeferredResult of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new ApplyDeferredResult(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public ApplyDeferredResult() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 変更ごとの結果。要求の edits と同じ順 */
+        public List<Applied> getApplied() {
+            return Json.read(json.get("applied"), v0 -> Json.list(v0, Applied::of));
+        }
+
+        /** {@link #getApplied()} を書く。null ならフィールドを除く */
+        public ApplyDeferredResult withApplied(List<Applied> value) {
+            put("applied", value);
+            return this;
+        }
+
+        /** true ならレコード位置から作る ID がずれる可能性があり、次に使う前に entities で確認する */
+        public Boolean getCheckIds() {
+            return Json.read(json.get("check_ids"), Json::bool);
+        }
+
+        /** {@link #getCheckIds()} を書く。null ならフィールドを除く */
+        public ApplyDeferredResult withCheckIds(Boolean value) {
+            put("check_ids", value);
+            return this;
+        }
+    }
+
+    /** 遅延を指定して編集した文書を、全体を保存する方式で書き出す。 */
+    public static final class SaveDeferredRequest extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public SaveDeferredRequest(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static SaveDeferredRequest of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new SaveDeferredRequest(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public SaveDeferredRequest() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("op", "save_deferred");
+        }
+
+        /** メッセージのスキーマのメジャーバージョン。今は 1 */
+        public Long getV() {
+            return Json.read(json.get("v"), Json::integer);
+        }
+
+        /** {@link #getV()} を書く。null ならフィールドを除く */
+        public SaveDeferredRequest withV(Long value) {
+            put("v", value);
+            return this;
+        }
+
+        /** 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010） */
+        public Budget getBudget() {
+            return Json.read(json.get("budget"), Budget::of);
+        }
+
+        /** {@link #getBudget()} を書く。null ならフィールドを除く */
+        public SaveDeferredRequest withBudget(Budget value) {
+            put("budget", value);
+            return this;
+        }
+
+        /** 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010） */
+        public Boolean getPartial() {
+            return Json.read(json.get("partial"), Json::bool);
+        }
+
+        /** {@link #getPartial()} を書く。null ならフィールドを除く */
+        public SaveDeferredRequest withPartial(Boolean value) {
+            put("partial", value);
+            return this;
+        }
+
+        /** 診断ごとに返す場所の数。書かなければ 16（決定 0009） */
+        public Long getMaxPlaces() {
+            return Json.read(json.get("max_places"), Json::integer);
+        }
+
+        /** {@link #getMaxPlaces()} を書く。null ならフィールドを除く */
+        public SaveDeferredRequest withMaxPlaces(Long value) {
+            put("max_places", value);
+            return this;
+        }
+
+        /** 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010） */
+        public Long getTimeLimitMs() {
+            return Json.read(json.get("time_limit_ms"), Json::integer);
+        }
+
+        /** {@link #getTimeLimitMs()} を書く。null ならフィールドを除く */
+        public SaveDeferredRequest withTimeLimitMs(Long value) {
+            put("time_limit_ms", value);
+            return this;
+        }
+
+        /** op の名前 */
+        public String getOp() {
+            return Json.read(json.get("op"), Json::string);
+        }
+
+        /** {@link #getOp()} を書く。null ならフィールドを除く */
+        public SaveDeferredRequest withOp(String value) {
+            put("op", value);
+            return this;
+        }
+
+        /** 文書の名前。open で作ったもの */
+        public String getDoc() {
+            return Json.read(json.get("doc"), Json::string);
+        }
+
+        /** {@link #getDoc()} を書く。null ならフィールドを除く */
+        public SaveDeferredRequest withDoc(String value) {
+            put("doc", value);
+            return this;
+        }
+    }
+
+    /** 保存した現在の文書。 */
+    public static final class SaveDeferredResult extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public SaveDeferredResult(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static SaveDeferredResult of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new SaveDeferredResult(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public SaveDeferredResult() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 書き戻した文書のハッシュ。次の apply の前提条件に使う */
+        public String getHash() {
+            return Json.read(json.get("hash"), Json::string);
+        }
+
+        /** {@link #getHash()} を書く。null ならフィールドを除く */
+        public SaveDeferredResult withHash(String value) {
+            put("hash", value);
+            return this;
+        }
+
+        /** 保存したファイルの blob 番号 */
+        public Long getBlob() {
+            return Json.read(json.get("blob"), Json::integer);
+        }
+
+        /** {@link #getBlob()} を書く。null ならフィールドを除く */
+        public SaveDeferredResult withBlob(Long value) {
+            put("blob", value);
+            return this;
+        }
+    }
+
     /**
      * apply の書き戻しの保存の仕方。full は全体を書く保存で、今までと同じバイト列を返す。compact は、DWG（R2007 を除く）を文書エンジンで当てるときだけ、後ろに足す保存で書く。変更・追加したオブジェクトを後ろに足し、変えないページは圧縮し直さないので、大きな図面で短い。blob と文書のハッシュは full と違うことがあり、読み直した図面モデル・ID・要素のハッシュ・診断は、出所と診断の場所のバイト範囲を除いて full と同じ。そのバイト範囲は、続く読み取りも含めて、返した blob のもの。ほかの形式と、文書エンジンで当てない DWG は full と同じ
      *
@@ -10872,7 +11237,7 @@ public final class Messages {
             return this;
         }
 
-        /** 書く形式の名前（capabilities の formats の id）。dxf・sxf（P21）・jww・geojson・sima・ifc、または書き出しフックを登録したプラグインの形式。sxf・jww はマイナーバージョン 85 から */
+        /** 書く形式の名前（capabilities の formats の id）。landxml（1.8）・xyz・las・dxf・sxf（P21）・jww・geojson・sima・ifc・stbridge（2.0.2）、または書き出しフックを登録したプラグインの形式。sxf・jww はマイナーバージョン 85 から */
         public String getFormat() {
             return Json.read(json.get("format"), Json::string);
         }
@@ -10891,6 +11256,39 @@ public final class Messages {
         /** {@link #getTo()} を書く。null ならフィールドを除く */
         public ConvertRequest withTo(String value) {
             put("to", value);
+            return this;
+        }
+
+        /** J-LandXML Ver.1.8 を新しく作るときの必須情報。1.131 から */
+        public LandxmlOutput getLandxml() {
+            return Json.read(json.get("landxml"), LandxmlOutput::of);
+        }
+
+        /** {@link #getLandxml()} を書く。null ならフィールドを除く */
+        public ConvertRequest withLandxml(LandxmlOutput value) {
+            put("landxml", value);
+            return this;
+        }
+
+        /** 点群を XYZ に書く設定。format が xyz のときに使う。1.128 から */
+        public XyzOutput getXyz() {
+            return Json.read(json.get("xyz"), XyzOutput::of);
+        }
+
+        /** {@link #getXyz()} を書く。null ならフィールドを除く */
+        public ConvertRequest withXyz(XyzOutput value) {
+            put("xyz", value);
+            return this;
+        }
+
+        /** 点群を非圧縮の LAS 1.4 に書く設定。format が las のときに使う。1.128 から */
+        public LasOutput getLas() {
+            return Json.read(json.get("las"), LasOutput::of);
+        }
+
+        /** {@link #getLas()} を書く。null ならフィールドを除く */
+        public ConvertRequest withLas(LasOutput value) {
+            put("las", value);
             return this;
         }
 
@@ -11065,7 +11463,7 @@ public final class Messages {
             return this;
         }
 
-        /** 書く形式の名前（capabilities の formats の id）。dxf・sxf（P21）・jww・ifc、または書き出しフックを登録したプラグインの形式 */
+        /** 書く形式の名前（capabilities の formats の id）。landxml（1.8）・xyz・las・dxf・sxf（P21）・jww・ifc・stbridge（2.0.2）、または書き出しフックを登録したプラグインの形式 */
         public String getFormat() {
             return Json.read(json.get("format"), Json::string);
         }
@@ -11084,6 +11482,39 @@ public final class Messages {
         /** {@link #getTo()} を書く。null ならフィールドを除く */
         public ConvertEstimateRequest withTo(String value) {
             put("to", value);
+            return this;
+        }
+
+        /** J-LandXML Ver.1.8 を新しく作るときの必須情報。1.131 から */
+        public LandxmlOutput getLandxml() {
+            return Json.read(json.get("landxml"), LandxmlOutput::of);
+        }
+
+        /** {@link #getLandxml()} を書く。null ならフィールドを除く */
+        public ConvertEstimateRequest withLandxml(LandxmlOutput value) {
+            put("landxml", value);
+            return this;
+        }
+
+        /** 点群を XYZ に書く設定。format が xyz のときに使う。1.128 から */
+        public XyzOutput getXyz() {
+            return Json.read(json.get("xyz"), XyzOutput::of);
+        }
+
+        /** {@link #getXyz()} を書く。null ならフィールドを除く */
+        public ConvertEstimateRequest withXyz(XyzOutput value) {
+            put("xyz", value);
+            return this;
+        }
+
+        /** 点群を非圧縮の LAS 1.4 に書く設定。format が las のときに使う。1.128 から */
+        public LasOutput getLas() {
+            return Json.read(json.get("las"), LasOutput::of);
+        }
+
+        /** {@link #getLas()} を書く。null ならフィールドを除く */
+        public ConvertEstimateRequest withLas(LasOutput value) {
+            put("las", value);
             return this;
         }
 
@@ -11106,6 +11537,207 @@ public final class Messages {
         /** {@link #getLimit()} を書く。null ならフィールドを除く */
         public ConvertEstimateRequest withLimit(Long value) {
             put("limit", value);
+            return this;
+        }
+    }
+
+    /** プロジェクト名、事業段階、ファイルを作成する日と時刻。時計や入力ファイルの情報から補わない */
+    public static final class LandxmlOutput extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public LandxmlOutput(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static LandxmlOutput of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new LandxmlOutput(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public LandxmlOutput() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** プロジェクト名 */
+        public String getProject() {
+            return Json.read(json.get("project"), Json::string);
+        }
+
+        /** {@link #getProject()} を書く。null ならフィールドを除く */
+        public LandxmlOutput withProject(String value) {
+            put("project", value);
+            return this;
+        }
+
+        /** 事業段階（詳細設計など） */
+        public String getProjectPhase() {
+            return Json.read(json.get("project_phase"), Json::string);
+        }
+
+        /** {@link #getProjectPhase()} を書く。null ならフィールドを除く */
+        public LandxmlOutput withProjectPhase(String value) {
+            put("project_phase", value);
+            return this;
+        }
+
+        /** 作成日（YYYY-MM-DD） */
+        public String getDate() {
+            return Json.read(json.get("date"), Json::string);
+        }
+
+        /** {@link #getDate()} を書く。null ならフィールドを除く */
+        public LandxmlOutput withDate(String value) {
+            put("date", value);
+            return this;
+        }
+
+        /** 作成時刻（HH:MM:SS または HH:MM:SSZ） */
+        public String getTime() {
+            return Json.read(json.get("time"), Json::string);
+        }
+
+        /** {@link #getTime()} を書く。null ならフィールドを除く */
+        public LandxmlOutput withTime(String value) {
+            put("time", value);
+            return this;
+        }
+    }
+
+    /** XYZ の書式。座標の並びは東・北・高さ */
+    public static final class XyzOutput extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public XyzOutput(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static XyzOutput of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new XyzOutput(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public XyzOutput() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 区切り文字。既定は comma */
+        public String getDelimiter() {
+            return Json.read(json.get("delimiter"), Json::string);
+        }
+
+        /** {@link #getDelimiter()} を書く。null ならフィールドを除く */
+        public XyzOutput withDelimiter(String value) {
+            put("delimiter", value);
+            return this;
+        }
+
+        /** 省略時は強度と色を両方持てば xyzirgb、ほかは xyz。指定した列が入力になければ失敗 */
+        public String getColumns() {
+            return Json.read(json.get("columns"), Json::string);
+        }
+
+        /** {@link #getColumns()} を書く。null ならフィールドを除く */
+        public XyzOutput withColumns(String value) {
+            put("columns", value);
+            return this;
+        }
+
+        /** 座標の小数点以下の桁数。省略時は元の値に戻る桁数 */
+        public Long getPrecision() {
+            return Json.read(json.get("precision"), Json::integer);
+        }
+
+        /** {@link #getPrecision()} を書く。null ならフィールドを除く */
+        public XyzOutput withPrecision(Long value) {
+            put("precision", value);
+            return this;
+        }
+
+        /** 列名の行を先頭に書く。既定は false */
+        public Boolean getHeader() {
+            return Json.read(json.get("header"), Json::bool);
+        }
+
+        /** {@link #getHeader()} を書く。null ならフィールドを除く */
+        public XyzOutput withHeader(Boolean value) {
+            put("header", value);
+            return this;
+        }
+    }
+
+    /**
+     * 座標・強度・色の列の並び
+     *
+     * 列挙の値。知らない値も受け取る
+     */
+    public static final class XyzColumns {
+        private XyzColumns() {}
+
+        public static final String XYZ = "xyz";
+
+        public static final String XYZI = "xyzi";
+
+        public static final String XYZRGB = "xyzrgb";
+
+        public static final String XYZIRGB = "xyzirgb";
+    }
+
+    /**
+     * XYZ の区切り文字
+     *
+     * 列挙の値。知らない値も受け取る
+     */
+    public static final class XyzDelimiter {
+        private XyzDelimiter() {}
+
+        public static final String COMMA = "comma";
+
+        public static final String SPACE = "space";
+
+        public static final String TAB = "tab";
+
+        public static final String SEMICOLON = "semicolon";
+    }
+
+    /** LAS 1.4 の座標は (整数 × scale) + offset とする */
+    public static final class LasOutput extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public LasOutput(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static LasOutput of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new LasOutput(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public LasOutput() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 東・北・高さの正の倍率。既定は各 0.001 */
+        public List<Double> getScale() {
+            return Json.read(json.get("scale"), v0 -> Json.list(v0, Json::number));
+        }
+
+        /** {@link #getScale()} を書く。null ならフィールドを除く */
+        public LasOutput withScale(List<Double> value) {
+            put("scale", value);
+            return this;
+        }
+
+        /** 東・北・高さの原点。省略時は最初の点 */
+        public List<Double> getOffset() {
+            return Json.read(json.get("offset"), v0 -> Json.list(v0, Json::number));
+        }
+
+        /** {@link #getOffset()} を書く。null ならフィールドを除く */
+        public LasOutput withOffset(List<Double> value) {
+            put("offset", value);
             return this;
         }
     }
@@ -16897,7 +17529,7 @@ public final class Messages {
         }
     }
 
-    /** 開いた TIFF・GeoTIFF の指定ページの画素を RGBA8・非インターレースの PNG に復号し、画像の blob で返す（#877）。複数ページの TIFF は page で 1 から数えるページ番号を選ぶ（書かなければ 1）。max_side を指定すると、長辺が max_side 以下になるよう縦横比を保って縮小して返す（最大 16777216 画素）。マイナーバージョン 73 から */
+    /** 開いた TIFF・GeoTIFF の指定ページを書き出す。既定は RGBA8・非インターレースの PNG（#877）。複数ページの TIFF は page で 1 から数えるページ番号を選ぶ（書かなければ 1）。max_side を指定すると、長辺が max_side 以下になるよう縦横比を保って縮小して返す（最大 16777216 画素）。マイナーバージョン 73 から */
     public static final class RasterRequest extends Message {
         /** 読んだ JSON のオブジェクトを包む */
         public RasterRequest(Map<String, Object> json) {
@@ -17004,7 +17636,29 @@ public final class Messages {
             return this;
         }
 
-        /** 出力の長辺の最大ピクセル数。元の長辺がこれを超えるときだけ縦横比を保って縮小する */
+        /** 出力形式。既定は png。tiff は無圧縮画像と TFW、geotiff は Float32 の標高格子 */
+        public String getFormat() {
+            return Json.read(json.get("format"), Json::string);
+        }
+
+        /** {@link #getFormat()} を書く。null ならフィールドを除く */
+        public RasterRequest withFormat(String value) {
+            put("format", value);
+            return this;
+        }
+
+        /** TIFF・GeoTIFF に書くピクセル範囲。省略時はページ全体 */
+        public RasterWindow getWindow() {
+            return Json.read(json.get("window"), RasterWindow::of);
+        }
+
+        /** {@link #getWindow()} を書く。null ならフィールドを除く */
+        public RasterRequest withWindow(RasterWindow value) {
+            put("window", value);
+            return this;
+        }
+
+        /** 出力の長辺の最大ピクセル数。PNG で元の長辺がこれを超えるときだけ縦横比を保って縮小する */
         public Long getMaxSide() {
             return Json.read(json.get("max_side"), Json::integer);
         }
@@ -17016,7 +17670,85 @@ public final class Messages {
         }
     }
 
-    /** 復号した PNG 画像のサイズ・元のページサイズ・総ページ数と、画像の blob の番号 */
+    /**
+     * ラスターの出力形式
+     *
+     * 列挙の値。知らない値も受け取る
+     */
+    public static final class RasterFormat {
+        private RasterFormat() {}
+
+        public static final String PNG = "png";
+
+        public static final String TIFF = "tiff";
+
+        public static final String GEOTIFF = "geotiff";
+    }
+
+    /** 表示向きを反映したページの左上から数えるピクセル窓 */
+    public static final class RasterWindow extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public RasterWindow(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static RasterWindow of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new RasterWindow(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public RasterWindow() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 左端の列（0 始まり） */
+        public Long getColumn() {
+            return Json.read(json.get("column"), Json::integer);
+        }
+
+        /** {@link #getColumn()} を書く。null ならフィールドを除く */
+        public RasterWindow withColumn(Long value) {
+            put("column", value);
+            return this;
+        }
+
+        /** 上端の行（0 始まり） */
+        public Long getRow() {
+            return Json.read(json.get("row"), Json::integer);
+        }
+
+        /** {@link #getRow()} を書く。null ならフィールドを除く */
+        public RasterWindow withRow(Long value) {
+            put("row", value);
+            return this;
+        }
+
+        /** 出力の列数 */
+        public Long getWidth() {
+            return Json.read(json.get("width"), Json::integer);
+        }
+
+        /** {@link #getWidth()} を書く。null ならフィールドを除く */
+        public RasterWindow withWidth(Long value) {
+            put("width", value);
+            return this;
+        }
+
+        /** 出力の行数 */
+        public Long getHeight() {
+            return Json.read(json.get("height"), Json::integer);
+        }
+
+        /** {@link #getHeight()} を書く。null ならフィールドを除く */
+        public RasterWindow withHeight(Long value) {
+            put("height", value);
+            return this;
+        }
+    }
+
+    /** 書き出したラスターのサイズ・元のページサイズ・総ページ数と、画像の blob の番号 */
     public static final class RasterResult extends Message {
         /** 読んだ JSON のオブジェクトを包む */
         public RasterResult(Map<String, Object> json) {
@@ -17034,7 +17766,7 @@ public final class Messages {
             super(new LinkedHashMap<String, Object>());
         }
 
-        /** 出力した PNG の幅（ピクセル） */
+        /** 出力したラスターの幅（ピクセル） */
         public Long getWidth() {
             return Json.read(json.get("width"), Json::integer);
         }
@@ -17045,7 +17777,7 @@ public final class Messages {
             return this;
         }
 
-        /** 出力した PNG の高さ（ピクセル） */
+        /** 出力したラスターの高さ（ピクセル） */
         public Long getHeight() {
             return Json.read(json.get("height"), Json::integer);
         }
@@ -17100,7 +17832,18 @@ public final class Messages {
             return this;
         }
 
-        /** PNG 画像の blob の番号（種類は image）。zm_take で取り出す */
+        /** tiff のときの TFW の blob 番号（種類は file） */
+        public Long getWorldFileBlob() {
+            return Json.read(json.get("world_file_blob"), Json::integer);
+        }
+
+        /** {@link #getWorldFileBlob()} を書く。null ならフィールドを除く */
+        public RasterResult withWorldFileBlob(Long value) {
+            put("world_file_blob", value);
+            return this;
+        }
+
+        /** ラスターの blob の番号（種類は image）。zm_take で取り出す */
         public Long getBlob() {
             return Json.read(json.get("blob"), Json::integer);
         }
@@ -32779,6 +33522,218 @@ public final class Messages {
         }
     }
 
+    /** 原本の指定した土木座標だけを変更し file blob を返す。J-LandXML 1.8 の TIN・PVI・横断の点に対応する */
+    public static final class CivilApplyRequest extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public CivilApplyRequest(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static CivilApplyRequest of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new CivilApplyRequest(json);
+        }
+
+        /** タグのフィールドだけを持つオブジェクトから作る */
+        public CivilApplyRequest() {
+            super(new LinkedHashMap<String, Object>());
+            json.put("op", "civil_apply");
+        }
+
+        /** メッセージのスキーマのメジャーバージョン。今は 1 */
+        public Long getV() {
+            return Json.read(json.get("v"), Json::integer);
+        }
+
+        /** {@link #getV()} を書く。null ならフィールドを除く */
+        public CivilApplyRequest withV(Long value) {
+            put("v", value);
+            return this;
+        }
+
+        /** 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010） */
+        public Budget getBudget() {
+            return Json.read(json.get("budget"), Budget::of);
+        }
+
+        /** {@link #getBudget()} を書く。null ならフィールドを除く */
+        public CivilApplyRequest withBudget(Budget value) {
+            put("budget", value);
+            return this;
+        }
+
+        /** 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010） */
+        public Boolean getPartial() {
+            return Json.read(json.get("partial"), Json::bool);
+        }
+
+        /** {@link #getPartial()} を書く。null ならフィールドを除く */
+        public CivilApplyRequest withPartial(Boolean value) {
+            put("partial", value);
+            return this;
+        }
+
+        /** 診断ごとに返す場所の数。書かなければ 16（決定 0009） */
+        public Long getMaxPlaces() {
+            return Json.read(json.get("max_places"), Json::integer);
+        }
+
+        /** {@link #getMaxPlaces()} を書く。null ならフィールドを除く */
+        public CivilApplyRequest withMaxPlaces(Long value) {
+            put("max_places", value);
+            return this;
+        }
+
+        /** 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010） */
+        public Long getTimeLimitMs() {
+            return Json.read(json.get("time_limit_ms"), Json::integer);
+        }
+
+        /** {@link #getTimeLimitMs()} を書く。null ならフィールドを除く */
+        public CivilApplyRequest withTimeLimitMs(Long value) {
+            put("time_limit_ms", value);
+            return this;
+        }
+
+        /** op の名前 */
+        public String getOp() {
+            return Json.read(json.get("op"), Json::string);
+        }
+
+        /** {@link #getOp()} を書く。null ならフィールドを除く */
+        public CivilApplyRequest withOp(String value) {
+            put("op", value);
+            return this;
+        }
+
+        /** 元の入力の名前 */
+        public String getInput() {
+            return Json.read(json.get("input"), Json::string);
+        }
+
+        /** {@link #getInput()} を書く。null ならフィールドを除く */
+        public CivilApplyRequest withInput(String value) {
+            put("input", value);
+            return this;
+        }
+
+        /** 指定したときに照らす原本の文書ハッシュ */
+        public String getHash() {
+            return Json.read(json.get("hash"), Json::string);
+        }
+
+        /** {@link #getHash()} を書く。null ならフィールドを除く */
+        public CivilApplyRequest withHash(String value) {
+            put("hash", value);
+            return this;
+        }
+
+        /** 原本上の点の変更 */
+        public List<CivilCoordinateEdit> getEdits() {
+            return Json.read(json.get("edits"), v0 -> Json.list(v0, CivilCoordinateEdit::of));
+        }
+
+        /** {@link #getEdits()} を書く。null ならフィールドを除く */
+        public CivilApplyRequest withEdits(List<CivilCoordinateEdit> value) {
+            put("edits", value);
+            return this;
+        }
+    }
+
+    /** 開始タグの位置で点を指定する。種別ごとの座標の順・桁数に従う */
+    public static final class CivilCoordinateEdit extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public CivilCoordinateEdit(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static CivilCoordinateEdit of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new CivilCoordinateEdit(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public CivilCoordinateEdit() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 開始タグの原本での開始バイト位置 */
+        public Long getStart() {
+            return Json.read(json.get("start"), Json::integer);
+        }
+
+        /** {@link #getStart()} を書く。null ならフィールドを除く */
+        public CivilCoordinateEdit withStart(Long value) {
+            put("start", value);
+            return this;
+        }
+
+        /** TIN は北・東・標高、PVI は累加距離・標高、横断は離れ・高さ */
+        public List<Double> getCoordinates() {
+            return Json.read(json.get("coordinates"), v0 -> Json.list(v0, Json::number));
+        }
+
+        /** {@link #getCoordinates()} を書く。null ならフィールドを除く */
+        public CivilCoordinateEdit withCoordinates(List<Double> value) {
+            put("coordinates", value);
+            return this;
+        }
+    }
+
+    /** 座標を変更したファイルの情報。入力は元のまま残す */
+    public static final class CivilApplyResult extends Message {
+        /** 読んだ JSON のオブジェクトを包む */
+        public CivilApplyResult(Map<String, Object> json) {
+            super(json);
+        }
+
+        /** JSON の値を包む。オブジェクトでなければ null */
+        public static CivilApplyResult of(Object value) {
+            Map<String, Object> json = Json.object(value);
+            return json == null ? null : new CivilApplyResult(json);
+        }
+
+        /** 空のオブジェクトから作る */
+        public CivilApplyResult() {
+            super(new LinkedHashMap<String, Object>());
+        }
+
+        /** 元の入力名 */
+        public String getInput() {
+            return Json.read(json.get("input"), Json::string);
+        }
+
+        /** {@link #getInput()} を書く。null ならフィールドを除く */
+        public CivilApplyResult withInput(String value) {
+            put("input", value);
+            return this;
+        }
+
+        /** 変更後のバイト列の文書ハッシュ */
+        public String getHash() {
+            return Json.read(json.get("hash"), Json::string);
+        }
+
+        /** {@link #getHash()} を書く。null ならフィールドを除く */
+        public CivilApplyResult withHash(String value) {
+            put("hash", value);
+            return this;
+        }
+
+        /** 適用した変更の数 */
+        public Long getApplied() {
+            return Json.read(json.get("applied"), Json::integer);
+        }
+
+        /** {@link #getApplied()} を書く。null ならフィールドを除く */
+        public CivilApplyResult withApplied(Long value) {
+            put("applied", value);
+            return this;
+        }
+    }
+
     /** open で開いた J-LandXML・IFC4.3・SIMA の文書の線形から、平面図・縦断図・横断図の図面モデルを作り（決定 0231）、用紙を 1 枚選んで新しい DXF の文書として開く（決定 0239）。尺度・文字の高さ・測点の間隔は、プロファイルを渡せば語彙 civil-drawing と text-height から読み、渡さなければ作図の慣習の値にする。縦断図は用紙の要素に焼き込む（決定 0238）。書いたファイルは blobs で返す。作った文書は scene と check に渡せる。図面のモジュールに置く。マイナーバージョン 51 から */
     public static final class CivilDrawingRequest extends Message {
         /** 読んだ JSON のオブジェクトを包む */
@@ -37453,6 +38408,8 @@ public final class Messages {
 
         public static final String DEVIATION = "deviation";
 
+        public static final String CIVIL_APPLY = "civil_apply";
+
         public static final String CIVIL_DRAWING = "civil_drawing";
 
         public static final String GEO = "geo";
@@ -37488,5 +38445,9 @@ public final class Messages {
         public static final String L1_RECORD = "l1_record";
 
         public static final String L1_APPLY = "l1_apply";
+
+        public static final String APPLY_DEFERRED = "apply_deferred";
+
+        public static final String SAVE_DEFERRED = "save_deferred";
     }
 }

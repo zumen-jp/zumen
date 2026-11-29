@@ -122,6 +122,8 @@ fn encode_element(building: &Building, element: ElementRef, out: &mut Canon<'_>)
     put("extension", c.extension.get(element), out);
     put("geometry", building.geometry(element), out);
     put("property-details", c.property_details.get(element), out);
+    put("structural-nodes", c.structural_nodes.get(element), out);
+    put("node-order", c.node_order.get(element), out);
     // コンポーネントの終わり。種類の名前は空でないので、空の名前と重ならない
     "".encode(out);
 }
@@ -369,6 +371,15 @@ impl Encode for Id {
 }
 
 /// 要素への参照は、指す先の ID で入れる。ない要素なら、番号を別のタグで入れる
+impl Encode for crate::StructuralNode {
+    fn encode(&self, out: &mut Canon<'_>) {
+        self.tag.encode(out);
+        self.point.encode(out);
+        self.kind.encode(out);
+        self.storey.encode(out);
+    }
+}
+
 impl Encode for ElementRef {
     fn encode(&self, out: &mut Canon<'_>) {
         match out.building.id(*self) {

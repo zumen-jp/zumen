@@ -8,7 +8,7 @@ pub const ABI_VERSION: u32 = 1;
 /// メッセージのスキーマのメジャーバージョン。要求と応答の `v`
 pub const SCHEMA_MAJOR: u64 = 1;
 /// メッセージのスキーマのマイナーバージョン。`capabilities` が返す
-pub const SCHEMA_MINOR: u64 = 127;
+pub const SCHEMA_MINOR: u64 = 132;
 
 /// 状態コード。理由は応答の診断で返す
 #[non_exhaustive]
@@ -114,6 +114,8 @@ pub const MODULES: &[Module] = &[
             "drawing",
             "entities",
             "apply",
+            "apply_deferred",
+            "save_deferred",
             "create",
             "convert",
             "convert_estimate",
@@ -124,6 +126,7 @@ pub const MODULES: &[Module] = &[
             "review_adopt",
             "review_scene",
             "civil",
+            "civil_apply",
             "civil_drawing",
             "delivery_check",
             "delivery_apply",
@@ -189,7 +192,9 @@ pub const MODULES: &[Module] = &[
             "close",
             "describe",
             "convert",
+            "convert_estimate",
             "civil",
+            "civil_apply",
             "geo",
             "scene3d",
             "scene3d_export",
@@ -206,6 +211,8 @@ pub const MODULES: &[Module] = &[
             "open",
             "close",
             "describe",
+            "convert",
+            "convert_estimate",
             "civil",
             "pointcloud",
             "deviation",
@@ -234,6 +241,8 @@ pub fn has_op(op: &str) -> bool {
                 | "drawing"
                 | "entities"
                 | "apply"
+                | "apply_deferred"
+                | "save_deferred"
                 | "create"
                 | "convert"
                 | "convert_estimate"
@@ -244,6 +253,7 @@ pub fn has_op(op: &str) -> bool {
                 | "review_adopt"
                 | "review_scene"
                 | "civil"
+                | "civil_apply"
                 | "civil_drawing"
                 | "delivery_check"
                 | "delivery_apply"
@@ -301,7 +311,9 @@ pub fn has_op(op: &str) -> bool {
                     | "close"
                     | "describe"
                     | "convert"
+                    | "convert_estimate"
                     | "civil"
+                    | "civil_apply"
                     | "geo"
                     | "scene3d"
                     | "scene3d_export"
@@ -315,6 +327,8 @@ pub fn has_op(op: &str) -> bool {
                     | "open"
                     | "close"
                     | "describe"
+                    | "convert"
+                    | "convert_estimate"
                     | "civil"
                     | "pointcloud"
                     | "deviation"

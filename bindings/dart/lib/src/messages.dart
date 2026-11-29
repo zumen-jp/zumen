@@ -121,6 +121,9 @@ class Request extends Message {
   /// op が deviation の形なら、そのビュー。違えば null
   DeviationRequest? get asDeviationRequest => taggedView('op', 'deviation', DeviationRequest.fromJson);
 
+  /// op が civil_apply の形なら、そのビュー。違えば null
+  CivilApplyRequest? get asCivilApplyRequest => taggedView('op', 'civil_apply', CivilApplyRequest.fromJson);
+
   /// op が civil_drawing の形なら、そのビュー。違えば null
   CivilDrawingRequest? get asCivilDrawingRequest => taggedView('op', 'civil_drawing', CivilDrawingRequest.fromJson);
 
@@ -174,6 +177,12 @@ class Request extends Message {
 
   /// op が l1_apply の形なら、そのビュー。違えば null
   L1ApplyRequest? get asL1ApplyRequest => taggedView('op', 'l1_apply', L1ApplyRequest.fromJson);
+
+  /// op が apply_deferred の形なら、そのビュー。違えば null
+  ApplyDeferredRequest? get asApplyDeferredRequest => taggedView('op', 'apply_deferred', ApplyDeferredRequest.fromJson);
+
+  /// op が save_deferred の形なら、そのビュー。違えば null
+  SaveDeferredRequest? get asSaveDeferredRequest => taggedView('op', 'save_deferred', SaveDeferredRequest.fromJson);
 }
 
 /// どの op の要求にも置けるフィールド
@@ -406,6 +415,10 @@ class OpenRequest extends Message {
   String? get format => readField('format', asString);
   set format(String? value) => writeField('format', value);
 
+  /// TIFF の先頭ページの地理参照に使うワールドファイル。明示すると埋め込みの変換より優先する
+  WorldFileInput? get worldFile => readField('world_file', objectOf(WorldFileInput.fromJson));
+  set worldFile(WorldFileInput? value) => writeField('world_file', value);
+
   /// SXF の属性ファイル（SAF）を入れた入力の名前。zm_push で渡したもの。属性ファイル用の属性付加機構（$$ATRF$$）の要素に、属性を sxf.saf の拡張で結ぶ（決定 0249）。書かなければ、P2Z・SFZ の中の、図面と同じ名前の SAF を使う。SXF でない入力には使えない。マイナーバージョン 63 から
   String? get saf => readField('saf', asString);
   set saf(String? value) => writeField('saf', value);
@@ -417,6 +430,23 @@ class OpenRequest extends Message {
   /// COPC を、この条件に掛かる八分木の節の範囲だけで読む。足りない範囲は needs で求める。作った文書は読んだ節の点だけを持ち、pointcloud・scene3d はその点を扱う。条件を変えるときは開き直す。書かなければ全体を読む。COPC でない入力には使えない（#899、決定 0232）。マイナーバージョン 104 から
   OpenPointcloud? get pointcloud => readField('pointcloud', objectOf(OpenPointcloud.fromJson));
   set pointcloud(OpenPointcloud? value) => writeField('pointcloud', value);
+}
+
+/// zm_push した TFW と任意の水平座標参照系
+class WorldFileInput extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  WorldFileInput.fromJson(super.json);
+
+  /// 空のオブジェクトから作る
+  WorldFileInput() : super({});
+
+  /// 6 行のワールドファイルを渡した入力の名前
+  String? get input => readField('input', asString);
+  set input(String? value) => writeField('input', value);
+
+  /// 水平座標参照系の EPSG コード。省略時は元の GeoTIFF タグの値を保つ
+  core.int? get crs => readField('crs', asInt);
+  set crs(core.int? value) => writeField('crs', value);
 }
 
 /// COPC の八分木の節を選ぶ条件。pointcloud の op の同じ名前のフィールドと同じ規則で節を選ぶ
@@ -4271,6 +4301,122 @@ class ApplyRequest extends Message {
   set save(String? value) => writeField('save', value);
 }
 
+/// 図面の文書エンジンに編集を確定し、ファイルと文書ハッシュの生成を遅らせる。対象は DXF・DWG・JWW・SXF の文書エンジンが直接扱える編集。save_deferred でファイルを受け取れる。
+class ApplyDeferredRequest extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  ApplyDeferredRequest.fromJson(super.json);
+
+  /// タグのフィールドだけを持つオブジェクトから作る
+  ApplyDeferredRequest() : super({'op': 'apply_deferred'});
+
+  /// メッセージのスキーマのメジャーバージョン。今は 1
+  core.int? get v => readField('v', asInt);
+  set v(core.int? value) => writeField('v', value);
+
+  /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+  Budget? get budget => readField('budget', objectOf(Budget.fromJson));
+  set budget(Budget? value) => writeField('budget', value);
+
+  /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+  core.bool? get partial => readField('partial', asBool);
+  set partial(core.bool? value) => writeField('partial', value);
+
+  /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+  core.int? get maxPlaces => readField('max_places', asInt);
+  set maxPlaces(core.int? value) => writeField('max_places', value);
+
+  /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+  core.int? get timeLimitMs => readField('time_limit_ms', asInt);
+  set timeLimitMs(core.int? value) => writeField('time_limit_ms', value);
+
+  /// op の名前
+  String? get op => readField('op', asString);
+  set op(String? value) => writeField('op', value);
+
+  /// 文書の名前。open で作ったもの
+  String? get doc => readField('doc', asString);
+  set doc(String? value) => writeField('doc', value);
+
+  /// 読んだときの文書のハッシュ（drawing の hash）。書けば、今の文書と同じときだけ当てる
+  String? get hash => readField('hash', asString);
+  set hash(String? value) => writeField('hash', value);
+
+  /// 変更。並べた順に当てる
+  List<Edit>? get edits => readField('edits', listOf(objectOf(Edit.fromJson)));
+  set edits(List<Edit>? value) => writeField('edits', value);
+}
+
+/// 確定した編集の結果。文書ハッシュとファイルは保存を求めたときに返す。
+class ApplyDeferredResult extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  ApplyDeferredResult.fromJson(super.json);
+
+  /// 空のオブジェクトから作る
+  ApplyDeferredResult() : super({});
+
+  /// 変更ごとの結果。要求の edits と同じ順
+  List<Applied>? get applied => readField('applied', listOf(objectOf(Applied.fromJson)));
+  set applied(List<Applied>? value) => writeField('applied', value);
+
+  /// true ならレコード位置から作る ID がずれる可能性があり、次に使う前に entities で確認する
+  core.bool? get checkIds => readField('check_ids', asBool);
+  set checkIds(core.bool? value) => writeField('check_ids', value);
+}
+
+/// 遅延を指定して編集した文書を、全体を保存する方式で書き出す。
+class SaveDeferredRequest extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  SaveDeferredRequest.fromJson(super.json);
+
+  /// タグのフィールドだけを持つオブジェクトから作る
+  SaveDeferredRequest() : super({'op': 'save_deferred'});
+
+  /// メッセージのスキーマのメジャーバージョン。今は 1
+  core.int? get v => readField('v', asInt);
+  set v(core.int? value) => writeField('v', value);
+
+  /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+  Budget? get budget => readField('budget', objectOf(Budget.fromJson));
+  set budget(Budget? value) => writeField('budget', value);
+
+  /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+  core.bool? get partial => readField('partial', asBool);
+  set partial(core.bool? value) => writeField('partial', value);
+
+  /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+  core.int? get maxPlaces => readField('max_places', asInt);
+  set maxPlaces(core.int? value) => writeField('max_places', value);
+
+  /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+  core.int? get timeLimitMs => readField('time_limit_ms', asInt);
+  set timeLimitMs(core.int? value) => writeField('time_limit_ms', value);
+
+  /// op の名前
+  String? get op => readField('op', asString);
+  set op(String? value) => writeField('op', value);
+
+  /// 文書の名前。open で作ったもの
+  String? get doc => readField('doc', asString);
+  set doc(String? value) => writeField('doc', value);
+}
+
+/// 保存した現在の文書。
+class SaveDeferredResult extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  SaveDeferredResult.fromJson(super.json);
+
+  /// 空のオブジェクトから作る
+  SaveDeferredResult() : super({});
+
+  /// 書き戻した文書のハッシュ。次の apply の前提条件に使う
+  String? get hash => readField('hash', asString);
+  set hash(String? value) => writeField('hash', value);
+
+  /// 保存したファイルの blob 番号
+  core.int? get blob => readField('blob', asInt);
+  set blob(core.int? value) => writeField('blob', value);
+}
+
 /// apply の書き戻しの保存の仕方。full は全体を書く保存で、今までと同じバイト列を返す。compact は、DWG（R2007 を除く）を文書エンジンで当てるときだけ、後ろに足す保存で書く。変更・追加したオブジェクトを後ろに足し、変えないページは圧縮し直さないので、大きな図面で短い。blob と文書のハッシュは full と違うことがあり、読み直した図面モデル・ID・要素のハッシュ・診断は、出所と診断の場所のバイト範囲を除いて full と同じ。そのバイト範囲は、続く読み取りも含めて、返した blob のもの。ほかの形式と、文書エンジンで当てない DWG は full と同じ
 ///
 /// 列挙の値。知らない値も受け取る
@@ -4410,13 +4556,25 @@ class ConvertRequest extends Message {
   String? get doc => readField('doc', asString);
   set doc(String? value) => writeField('doc', value);
 
-  /// 書く形式の名前（capabilities の formats の id）。dxf・sxf（P21）・jww・geojson・sima・ifc、または書き出しフックを登録したプラグインの形式。sxf・jww はマイナーバージョン 85 から
+  /// 書く形式の名前（capabilities の formats の id）。landxml（1.8）・xyz・las・dxf・sxf（P21）・jww・geojson・sima・ifc・stbridge（2.0.2）、または書き出しフックを登録したプラグインの形式。sxf・jww はマイナーバージョン 85 から
   String? get format => readField('format', asString);
   set format(String? value) => writeField('format', value);
 
   /// 作る文書の名前
   String? get to => readField('to', asString);
   set to(String? value) => writeField('to', value);
+
+  /// J-LandXML Ver.1.8 を新しく作るときの必須情報。1.131 から
+  LandxmlOutput? get landxml => readField('landxml', objectOf(LandxmlOutput.fromJson));
+  set landxml(LandxmlOutput? value) => writeField('landxml', value);
+
+  /// 点群を XYZ に書く設定。format が xyz のときに使う。1.128 から
+  XyzOutput? get xyz => readField('xyz', objectOf(XyzOutput.fromJson));
+  set xyz(XyzOutput? value) => writeField('xyz', value);
+
+  /// 点群を非圧縮の LAS 1.4 に書く設定。format が las のときに使う。1.128 から
+  LasOutput? get las => readField('las', objectOf(LasOutput.fromJson));
+  set las(LasOutput? value) => writeField('las', value);
 
   /// IFC を書く設定。format が ifc のときに必須で、ほかの形式では書けない。マイナーバージョン 109 から
   IfcOutput? get ifc => readField('ifc', objectOf(IfcOutput.fromJson));
@@ -4484,13 +4642,25 @@ class ConvertEstimateRequest extends Message {
   String? get doc => readField('doc', asString);
   set doc(String? value) => writeField('doc', value);
 
-  /// 書く形式の名前（capabilities の formats の id）。dxf・sxf（P21）・jww・ifc、または書き出しフックを登録したプラグインの形式
+  /// 書く形式の名前（capabilities の formats の id）。landxml（1.8）・xyz・las・dxf・sxf（P21）・jww・ifc・stbridge（2.0.2）、または書き出しフックを登録したプラグインの形式
   String? get format => readField('format', asString);
   set format(String? value) => writeField('format', value);
 
   /// 予定する文書の名前。convert と同じ条件で検査するが、名前を確保しない
   String? get to => readField('to', asString);
   set to(String? value) => writeField('to', value);
+
+  /// J-LandXML Ver.1.8 を新しく作るときの必須情報。1.131 から
+  LandxmlOutput? get landxml => readField('landxml', objectOf(LandxmlOutput.fromJson));
+  set landxml(LandxmlOutput? value) => writeField('landxml', value);
+
+  /// 点群を XYZ に書く設定。format が xyz のときに使う。1.128 から
+  XyzOutput? get xyz => readField('xyz', objectOf(XyzOutput.fromJson));
+  set xyz(XyzOutput? value) => writeField('xyz', value);
+
+  /// 点群を非圧縮の LAS 1.4 に書く設定。format が las のときに使う。1.128 から
+  LasOutput? get las => readField('las', objectOf(LasOutput.fromJson));
+  set las(LasOutput? value) => writeField('las', value);
 
   /// IFC を書く設定。format が ifc のときに必須で、ほかの形式では書けない。マイナーバージョン 109 から
   IfcOutput? get ifc => readField('ifc', objectOf(IfcOutput.fromJson));
@@ -4499,6 +4669,93 @@ class ConvertEstimateRequest extends Message {
   /// 書き手と読み取り段階のそれぞれで返す明細の最大件数。省略時は 100。総数と全件集計はこの上限によらない
   core.int? get limit => readField('limit', asInt);
   set limit(core.int? value) => writeField('limit', value);
+}
+
+/// プロジェクト名、事業段階、ファイルを作成する日と時刻。時計や入力ファイルの情報から補わない
+class LandxmlOutput extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  LandxmlOutput.fromJson(super.json);
+
+  /// 空のオブジェクトから作る
+  LandxmlOutput() : super({});
+
+  /// プロジェクト名
+  String? get project => readField('project', asString);
+  set project(String? value) => writeField('project', value);
+
+  /// 事業段階（詳細設計など）
+  String? get projectPhase => readField('project_phase', asString);
+  set projectPhase(String? value) => writeField('project_phase', value);
+
+  /// 作成日（YYYY-MM-DD）
+  String? get date => readField('date', asString);
+  set date(String? value) => writeField('date', value);
+
+  /// 作成時刻（HH:MM:SS または HH:MM:SSZ）
+  String? get time => readField('time', asString);
+  set time(String? value) => writeField('time', value);
+}
+
+/// XYZ の書式。座標の並びは東・北・高さ
+class XyzOutput extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  XyzOutput.fromJson(super.json);
+
+  /// 空のオブジェクトから作る
+  XyzOutput() : super({});
+
+  /// 区切り文字。既定は comma
+  String? get delimiter => readField('delimiter', asString);
+  set delimiter(String? value) => writeField('delimiter', value);
+
+  /// 省略時は強度と色を両方持てば xyzirgb、ほかは xyz。指定した列が入力になければ失敗
+  String? get columns => readField('columns', asString);
+  set columns(String? value) => writeField('columns', value);
+
+  /// 座標の小数点以下の桁数。省略時は元の値に戻る桁数
+  core.int? get precision => readField('precision', asInt);
+  set precision(core.int? value) => writeField('precision', value);
+
+  /// 列名の行を先頭に書く。既定は false
+  core.bool? get header => readField('header', asBool);
+  set header(core.bool? value) => writeField('header', value);
+}
+
+/// 座標・強度・色の列の並び
+///
+/// 列挙の値。知らない値も受け取る
+abstract final class XyzColumns {
+  static const xyz = 'xyz';
+  static const xyzi = 'xyzi';
+  static const xyzrgb = 'xyzrgb';
+  static const xyzirgb = 'xyzirgb';
+}
+
+/// XYZ の区切り文字
+///
+/// 列挙の値。知らない値も受け取る
+abstract final class XyzDelimiter {
+  static const comma = 'comma';
+  static const space = 'space';
+  static const tab = 'tab';
+  static const semicolon = 'semicolon';
+}
+
+/// LAS 1.4 の座標は (整数 × scale) + offset とする
+class LasOutput extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  LasOutput.fromJson(super.json);
+
+  /// 空のオブジェクトから作る
+  LasOutput() : super({});
+
+  /// 東・北・高さの正の倍率。既定は各 0.001
+  List<core.double>? get scale => readField('scale', listOf(asDouble));
+  set scale(List<core.double>? value) => writeField('scale', value);
+
+  /// 東・北・高さの原点。省略時は最初の点
+  List<core.double>? get offset => readField('offset', listOf(asDouble));
+  set offset(List<core.double>? value) => writeField('offset', value);
 }
 
 /// 新しい IFC を書く設定（#395）。コアは時計を読まないので、時刻は呼び出し元が渡す
@@ -6779,7 +7036,7 @@ class RenderResult extends Message {
   set blob(core.int? value) => writeField('blob', value);
 }
 
-/// 開いた TIFF・GeoTIFF の指定ページの画素を RGBA8・非インターレースの PNG に復号し、画像の blob で返す（#877）。複数ページの TIFF は page で 1 から数えるページ番号を選ぶ（書かなければ 1）。max_side を指定すると、長辺が max_side 以下になるよう縦横比を保って縮小して返す（最大 16777216 画素）。マイナーバージョン 73 から
+/// 開いた TIFF・GeoTIFF の指定ページを書き出す。既定は RGBA8・非インターレースの PNG（#877）。複数ページの TIFF は page で 1 から数えるページ番号を選ぶ（書かなければ 1）。max_side を指定すると、長辺が max_side 以下になるよう縦横比を保って縮小して返す（最大 16777216 画素）。マイナーバージョン 73 から
 class RasterRequest extends Message {
   /// 読んだ JSON のオブジェクトを包む
   RasterRequest.fromJson(super.json);
@@ -6819,12 +7076,54 @@ class RasterRequest extends Message {
   core.int? get page => readField('page', asInt);
   set page(core.int? value) => writeField('page', value);
 
-  /// 出力の長辺の最大ピクセル数。元の長辺がこれを超えるときだけ縦横比を保って縮小する
+  /// 出力形式。既定は png。tiff は無圧縮画像と TFW、geotiff は Float32 の標高格子
+  String? get format => readField('format', asString);
+  set format(String? value) => writeField('format', value);
+
+  /// TIFF・GeoTIFF に書くピクセル範囲。省略時はページ全体
+  RasterWindow? get window => readField('window', objectOf(RasterWindow.fromJson));
+  set window(RasterWindow? value) => writeField('window', value);
+
+  /// 出力の長辺の最大ピクセル数。PNG で元の長辺がこれを超えるときだけ縦横比を保って縮小する
   core.int? get maxSide => readField('max_side', asInt);
   set maxSide(core.int? value) => writeField('max_side', value);
 }
 
-/// 復号した PNG 画像のサイズ・元のページサイズ・総ページ数と、画像の blob の番号
+/// ラスターの出力形式
+///
+/// 列挙の値。知らない値も受け取る
+abstract final class RasterFormat {
+  static const png = 'png';
+  static const tiff = 'tiff';
+  static const geotiff = 'geotiff';
+}
+
+/// 表示向きを反映したページの左上から数えるピクセル窓
+class RasterWindow extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  RasterWindow.fromJson(super.json);
+
+  /// 空のオブジェクトから作る
+  RasterWindow() : super({});
+
+  /// 左端の列（0 始まり）
+  core.int? get column => readField('column', asInt);
+  set column(core.int? value) => writeField('column', value);
+
+  /// 上端の行（0 始まり）
+  core.int? get row => readField('row', asInt);
+  set row(core.int? value) => writeField('row', value);
+
+  /// 出力の列数
+  core.int? get width => readField('width', asInt);
+  set width(core.int? value) => writeField('width', value);
+
+  /// 出力の行数
+  core.int? get height => readField('height', asInt);
+  set height(core.int? value) => writeField('height', value);
+}
+
+/// 書き出したラスターのサイズ・元のページサイズ・総ページ数と、画像の blob の番号
 class RasterResult extends Message {
   /// 読んだ JSON のオブジェクトを包む
   RasterResult.fromJson(super.json);
@@ -6832,11 +7131,11 @@ class RasterResult extends Message {
   /// 空のオブジェクトから作る
   RasterResult() : super({});
 
-  /// 出力した PNG の幅（ピクセル）
+  /// 出力したラスターの幅（ピクセル）
   core.int? get width => readField('width', asInt);
   set width(core.int? value) => writeField('width', value);
 
-  /// 出力した PNG の高さ（ピクセル）
+  /// 出力したラスターの高さ（ピクセル）
   core.int? get height => readField('height', asInt);
   set height(core.int? value) => writeField('height', value);
 
@@ -6856,7 +7155,11 @@ class RasterResult extends Message {
   core.int? get pages => readField('pages', asInt);
   set pages(core.int? value) => writeField('pages', value);
 
-  /// PNG 画像の blob の番号（種類は image）。zm_take で取り出す
+  /// tiff のときの TFW の blob 番号（種類は file）
+  core.int? get worldFileBlob => readField('world_file_blob', asInt);
+  set worldFileBlob(core.int? value) => writeField('world_file_blob', value);
+
+  /// ラスターの blob の番号（種類は image）。zm_take で取り出す
   core.int? get blob => readField('blob', asInt);
   set blob(core.int? value) => writeField('blob', value);
 }
@@ -13104,6 +13407,89 @@ class GeoGeometry extends Message {
   set faces(core.int? value) => writeField('faces', value);
 }
 
+/// 原本の指定した土木座標だけを変更し file blob を返す。J-LandXML 1.8 の TIN・PVI・横断の点に対応する
+class CivilApplyRequest extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  CivilApplyRequest.fromJson(super.json);
+
+  /// タグのフィールドだけを持つオブジェクトから作る
+  CivilApplyRequest() : super({'op': 'civil_apply'});
+
+  /// メッセージのスキーマのメジャーバージョン。今は 1
+  core.int? get v => readField('v', asInt);
+  set v(core.int? value) => writeField('v', value);
+
+  /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+  Budget? get budget => readField('budget', objectOf(Budget.fromJson));
+  set budget(Budget? value) => writeField('budget', value);
+
+  /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+  core.bool? get partial => readField('partial', asBool);
+  set partial(core.bool? value) => writeField('partial', value);
+
+  /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+  core.int? get maxPlaces => readField('max_places', asInt);
+  set maxPlaces(core.int? value) => writeField('max_places', value);
+
+  /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+  core.int? get timeLimitMs => readField('time_limit_ms', asInt);
+  set timeLimitMs(core.int? value) => writeField('time_limit_ms', value);
+
+  /// op の名前
+  String? get op => readField('op', asString);
+  set op(String? value) => writeField('op', value);
+
+  /// 元の入力の名前
+  String? get input => readField('input', asString);
+  set input(String? value) => writeField('input', value);
+
+  /// 指定したときに照らす原本の文書ハッシュ
+  String? get hash => readField('hash', asString);
+  set hash(String? value) => writeField('hash', value);
+
+  /// 原本上の点の変更
+  List<CivilCoordinateEdit>? get edits => readField('edits', listOf(objectOf(CivilCoordinateEdit.fromJson)));
+  set edits(List<CivilCoordinateEdit>? value) => writeField('edits', value);
+}
+
+/// 開始タグの位置で点を指定する。種別ごとの座標の順・桁数に従う
+class CivilCoordinateEdit extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  CivilCoordinateEdit.fromJson(super.json);
+
+  /// 空のオブジェクトから作る
+  CivilCoordinateEdit() : super({});
+
+  /// 開始タグの原本での開始バイト位置
+  core.int? get start => readField('start', asInt);
+  set start(core.int? value) => writeField('start', value);
+
+  /// TIN は北・東・標高、PVI は累加距離・標高、横断は離れ・高さ
+  List<core.double>? get coordinates => readField('coordinates', listOf(asDouble));
+  set coordinates(List<core.double>? value) => writeField('coordinates', value);
+}
+
+/// 座標を変更したファイルの情報。入力は元のまま残す
+class CivilApplyResult extends Message {
+  /// 読んだ JSON のオブジェクトを包む
+  CivilApplyResult.fromJson(super.json);
+
+  /// 空のオブジェクトから作る
+  CivilApplyResult() : super({});
+
+  /// 元の入力名
+  String? get input => readField('input', asString);
+  set input(String? value) => writeField('input', value);
+
+  /// 変更後のバイト列の文書ハッシュ
+  String? get hash => readField('hash', asString);
+  set hash(String? value) => writeField('hash', value);
+
+  /// 適用した変更の数
+  core.int? get applied => readField('applied', asInt);
+  set applied(core.int? value) => writeField('applied', value);
+}
+
 /// open で開いた J-LandXML・IFC4.3・SIMA の文書の線形から、平面図・縦断図・横断図の図面モデルを作り（決定 0231）、用紙を 1 枚選んで新しい DXF の文書として開く（決定 0239）。尺度・文字の高さ・測点の間隔は、プロファイルを渡せば語彙 civil-drawing と text-height から読み、渡さなければ作図の慣習の値にする。縦断図は用紙の要素に焼き込む（決定 0238）。書いたファイルは blobs で返す。作った文書は scene と check に渡せる。図面のモジュールに置く。マイナーバージョン 51 から
 class CivilDrawingRequest extends Message {
   /// 読んだ JSON のオブジェクトを包む
@@ -14991,6 +15377,7 @@ abstract final class Operations {
   static const civil = 'civil';
   static const pointcloud = 'pointcloud';
   static const deviation = 'deviation';
+  static const civilApply = 'civil_apply';
   static const civilDrawing = 'civil_drawing';
   static const geo = 'geo';
   static const deliveryCheck = 'delivery_check';
@@ -15009,4 +15396,6 @@ abstract final class Operations {
   static const l1Records = 'l1_records';
   static const l1Record = 'l1_record';
   static const l1Apply = 'l1_apply';
+  static const applyDeferred = 'apply_deferred';
+  static const saveDeferred = 'save_deferred';
 }

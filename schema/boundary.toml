@@ -10,7 +10,7 @@ abi = 1
 # メッセージのスキーマ（schema/messages.json）のメジャーバージョン。要求と応答の v
 schema-major = 1
 # メッセージのスキーマのマイナーバージョン。op・フィールド・列挙の値を足すたびに上げる
-schema-minor = 127
+schema-minor = 132
 
 # 状態コード。理由は応答の診断で返す
 
@@ -165,8 +165,8 @@ name = "drawing"
 description = "図面（DXF・DWG・SXF・JWW・SIMA・TIFF と、図面モデルのバイナリ）と、図面のレビュー。土木の線形（J-LandXML・SIMA）と、線形から作る図。電子納品の成果品・工事写真・ボーリング交換用データ"
 formats = ["dxf", "dwg", "sxf", "jww", "sima", "tiff", "landxml", "drawing"]
 ops = [
-    "capabilities", "open", "close", "describe", "drawing", "entities", "apply", "create", "convert", "convert_estimate", "tables", "scene",
-    "check", "review_carry", "review_adopt", "review_scene", "civil", "civil_drawing", "delivery_check", "delivery_apply", "photo", "boring",
+    "capabilities", "open", "close", "describe", "drawing", "entities", "apply", "apply_deferred", "save_deferred", "create", "convert", "convert_estimate", "tables", "scene",
+    "check", "review_carry", "review_adopt", "review_scene", "civil", "civil_apply", "civil_drawing", "delivery_check", "delivery_apply", "photo", "boring",
     "lift", "render", "calibrations", "measure_distance", "measure", "intersect", "regions", "construct", "raster", "georeference", "drawing_diff", "extract_tables",
     "l1_records", "l1_record", "l1_apply",
 ]
@@ -187,14 +187,14 @@ ops = [
 name = "civil"
 description = "土木の線形（J-LandXML・SIMA）と、地理の地物（CityGML・基盤地図情報・拡張 DM・GeoJSON・SIMA・GeoTIFF）"
 formats = ["landxml", "citygml", "fgd", "extdm", "geojson", "sima", "tiff"]
-ops = ["capabilities", "open", "close", "describe", "convert", "civil", "geo", "scene3d", "scene3d_export", "tiles3d_export", "georeference"]
+ops = ["capabilities", "open", "close", "describe", "convert", "convert_estimate", "civil", "civil_apply", "geo", "scene3d", "scene3d_export", "tiles3d_export", "georeference"]
 
 # 点群のモジュール（決定 0232・0253）。設計の TIN との差のために、J-LandXML も読む
 [[modules]]
 name = "pointcloud"
 description = "点群（LAS・LAZ・PLY・XYZ・E57・GeoTIFF の DEM）と、設計の TIN（J-LandXML）との差"
 formats = ["las", "ply", "xyz", "e57", "tiff", "landxml"]
-ops = ["capabilities", "open", "close", "describe", "civil", "pointcloud", "deviation", "scene3d", "scene3d_export", "tiles3d_export"]
+ops = ["capabilities", "open", "close", "describe", "convert", "convert_estimate", "civil", "pointcloud", "deviation", "scene3d", "scene3d_export", "tiles3d_export"]
 
 # プラグインのモジュールの土台（決定 0247）。プラグインの crate と一緒に作り、コアの形式は持たない。読んだ図面は、
 # lift で図面モデルのバイナリにして、図面のモジュールの open に渡す

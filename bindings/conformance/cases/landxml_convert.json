@@ -1,0 +1,14 @@
+{
+  "description": "J-LandXML 1.8 の新規ファイルの全バイト・見積もり・開き直した線形と縦断を照らす。",
+  "module": "civil",
+  "steps": [
+    {"push": {"name": "source.xml", "text": "<LandXML xmlns=\"http://www.landxml.org/schema/LandXML-1.2\"><CoordinateSystem horizontalDatum=\"JGD2011\" horizontalCoordinateSystemName=\"9(X,Y)\" verticalDatum=\"T.P.\"/><Alignments><Alignment name=\"route\" staStart=\"50\"><CoordGeom><Line><Start>10 20</Start><End>110 20</End></Line></CoordGeom><Profile><ProfAlign name=\"v\"><PVI>50 3</PVI><PVI>150 13</PVI></ProfAlign></Profile><CrossSects><CrossSect sta=\"55\"><DesignCrossSectSurf name=\"A\" side=\"left\"><CrossSectPnt>-2 5</CrossSectPnt></DesignCrossSectSurf></CrossSect></CrossSects></Alignment></Alignments><Surfaces><Surface name=\"T\"><Definition surfType=\"TIN\"><Pnts><P id=\"4\">1 2 3</P><P id=\"3\">4 5 6</P><P id=\"7\">7 9 11</P></Pnts><Faces><F>7 4 3</F></Faces></Definition></Surface></Surfaces></LandXML>"}},
+    {"call": {"v": 1, "op": "open", "input": "source.xml"}, "expect": {"/result/format": "landxml"}},
+    {"call": {"v": 1, "op": "convert", "doc": "source.xml", "format": "landxml", "to": "new.xml"}, "status": "failed", "expect": {"/diagnostics/0/code": "call.value.invalid"}},
+    {"call": {"v": 1, "op": "convert", "doc": "source.xml", "format": "landxml", "to": "new.xml", "landxml": {"project": "工区 & 1", "project_phase": "詳細", "date": "2023-02-29", "time": "00:01:02"}}, "status": "failed", "expect": {"/diagnostics/0/code": "call.value.invalid"}},
+    {"call": {"v": 1, "op": "convert_estimate", "doc": "source.xml", "format": "landxml", "to": "new.xml", "landxml": {"project": "工区 & 1", "project_phase": "詳細", "date": "2024-02-29", "time": "00:01:02"}, "limit": 0}, "expect": {"/result/estimate/elements": 4}},
+    {"call": {"v": 1, "op": "convert", "doc": "source.xml", "format": "landxml", "to": "new.xml", "landxml": {"project": "工区 & 1", "project_phase": "詳細", "date": "2024-02-29", "time": "00:01:02"}}, "expect": {"/result/elements": 4}},
+    {"take": 0},
+    {"call": {"v": 1, "op": "civil", "doc": "new.xml", "id": "route", "distances": [50]}, "expect": {"/result/positions/0/northing": 60.0, "/result/positions/0/easting": 20.0, "/result/positions/0/height": 8.0}}
+  ]
+}

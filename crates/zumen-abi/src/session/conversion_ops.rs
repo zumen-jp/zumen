@@ -409,7 +409,13 @@ impl Session {
 }
 
 /// 予定する変換の結果。図面・プラグイン・IFC の見積もりで共用する
-#[cfg(any(feature = "drawing", feature = "bim", feature = "plugin"))]
+#[cfg(any(
+    feature = "drawing",
+    feature = "bim",
+    feature = "civil",
+    feature = "pointcloud",
+    feature = "plugin"
+))]
 pub(super) fn conversion_estimate(
     to: &str,
     format: &str,
@@ -451,7 +457,13 @@ pub(super) fn conversion_estimate(
     }
 }
 
-#[cfg(any(feature = "drawing", feature = "bim", feature = "plugin"))]
+#[cfg(any(
+    feature = "drawing",
+    feature = "bim",
+    feature = "civil",
+    feature = "pointcloud",
+    feature = "plugin"
+))]
 fn conversion_fidelity(
     value: zumen_sdk::conversion::ConversionFidelity,
 ) -> messages::ConversionFidelity {
@@ -466,7 +478,13 @@ fn conversion_fidelity(
     }
 }
 
-#[cfg(any(feature = "drawing", feature = "bim", feature = "plugin"))]
+#[cfg(any(
+    feature = "drawing",
+    feature = "bim",
+    feature = "civil",
+    feature = "pointcloud",
+    feature = "plugin"
+))]
 fn source_of(place: &Ref) -> Source {
     Source {
         record: place.record(),

@@ -197,6 +197,50 @@ fn lists_only_the_formats_of_the_modules_it_has() {
         enabled("drawing") || enabled("civil") || enabled("pointcloud")
     );
     assert_eq!(has_format("sima"), enabled("drawing") || enabled("civil"));
+
+    let value = zumen_json::parse(capabilities.as_bytes()).unwrap();
+    let Some(Value::Array(formats)) = value.pointer("/result/formats") else {
+        panic!("形式の一覧がない");
+    };
+    for (id, writable) in [
+        ("tiff", enabled("drawing")),
+        (
+            "landxml",
+            enabled("drawing") || enabled("civil") || enabled("pointcloud"),
+        ),
+        ("xyz", enabled("pointcloud")),
+        ("las", enabled("pointcloud")),
+        ("stbridge", enabled("bim")),
+    ] {
+        let write = formats
+            .iter()
+            .find(|entry| matches!(entry.pointer("/id"), Some(Value::String(name)) if name == id))
+            .and_then(|entry| entry.pointer("/write"));
+        assert_eq!(
+            write,
+            has_format(id).then_some(&Value::Bool(writable)),
+            "{id}"
+        );
+    }
+}
+
+#[cfg(any(feature = "drawing", feature = "civil", feature = "pointcloud"))]
+#[test]
+fn converts_landxml_in_each_module_that_opens_it() {
+    let mut session = Session::new(b"").unwrap();
+    session
+        .push(
+            b"a.xml",
+            br#"<LandXML xmlns="http://www.landxml.org/schema/LandXML-1.2" version="1.2"/>"#,
+        )
+        .unwrap();
+    let (status, response) = call(&mut session, r#"{"v":1,"op":"open","input":"a.xml"}"#);
+    assert_eq!(status, Status::Ok, "{response}");
+    let (status, response) = call(
+        &mut session,
+        r#"{"v":1,"op":"convert","doc":"a.xml","format":"landxml","to":"b.xml","landxml":{"project":"道路","project_phase":"設計","date":"2026-11-29","time":"12:00:00Z"}}"#,
+    );
+    assert_eq!(status, Status::Ok, "{response}");
 }
 
 #[test]
@@ -275,6 +319,7 @@ fn opens_tiff_in_drawing_civil_and_pointcloud_modules_and_rejects_elsewhere() {
 
     let mut session = Session::new(b"").unwrap();
     session.push(b"a.tif", &tiff).unwrap();
+    session.push(b"a.tfw", b"1\n0\n0\n-1\n10\n20\n").unwrap();
     let (status, response) = call(&mut session, r#"{"v":1,"op":"open","input":"a.tif"}"#);
     if cfg!(any(
         feature = "drawing",
@@ -286,6 +331,17 @@ fn opens_tiff_in_drawing_civil_and_pointcloud_modules_and_rejects_elsewhere() {
         if cfg!(feature = "drawing") {
             let (r_status, r_resp) = call(&mut session, r#"{"v":1,"op":"raster","doc":"a.tif"}"#);
             assert_eq!(r_status, Status::Ok, "{r_resp}");
+            let (status, response) = call(
+                &mut session,
+                r#"{"v":1,"op":"open","input":"a.tif","doc":"map.tif","world_file":{"input":"a.tfw"}}"#,
+            );
+            assert_eq!(status, Status::Ok, "{response}");
+            let (status, response) = call(
+                &mut session,
+                r#"{"v":1,"op":"raster","doc":"map.tif","format":"tiff"}"#,
+            );
+            assert_eq!(status, Status::Ok, "{response}");
+            assert!(response.contains("world_file_blob"), "{response}");
         }
         if cfg!(feature = "civil") {
             let (g_status, g_resp) = call(&mut session, r#"{"v":1,"op":"geo","doc":"a.tif"}"#);

@@ -184,6 +184,11 @@ public struct Request: Message {
         taggedView("op", "deviation")
     }
 
+    /// op が civil_apply の形なら、そのビュー。違えば nil
+    public var asCivilApplyRequest: CivilApplyRequest? {
+        taggedView("op", "civil_apply")
+    }
+
     /// op が civil_drawing の形なら、そのビュー。違えば nil
     public var asCivilDrawingRequest: CivilDrawingRequest? {
         taggedView("op", "civil_drawing")
@@ -272,6 +277,16 @@ public struct Request: Message {
     /// op が l1_apply の形なら、そのビュー。違えば nil
     public var asL1ApplyRequest: L1ApplyRequest? {
         taggedView("op", "l1_apply")
+    }
+
+    /// op が apply_deferred の形なら、そのビュー。違えば nil
+    public var asApplyDeferredRequest: ApplyDeferredRequest? {
+        taggedView("op", "apply_deferred")
+    }
+
+    /// op が save_deferred の形なら、そのビュー。違えば nil
+    public var asSaveDeferredRequest: SaveDeferredRequest? {
+        taggedView("op", "save_deferred")
     }
 }
 
@@ -638,6 +653,12 @@ public struct OpenRequest: Message {
         set { writeField("format", newValue) }
     }
 
+    /// TIFF の先頭ページの地理参照に使うワールドファイル。明示すると埋め込みの変換より優先する
+    public var worldFile: WorldFileInput? {
+        get { readField("world_file") }
+        set { writeField("world_file", newValue) }
+    }
+
     /// SXF の属性ファイル（SAF）を入れた入力の名前。zm_push で渡したもの。属性ファイル用の属性付加機構（$$ATRF$$）の要素に、属性を sxf.saf の拡張で結ぶ（決定 0249）。書かなければ、P2Z・SFZ の中の、図面と同じ名前の SAF を使う。SXF でない入力には使えない。マイナーバージョン 63 から
     public var saf: String? {
         get { readField("saf") }
@@ -654,6 +675,34 @@ public struct OpenRequest: Message {
     public var pointcloud: OpenPointcloud? {
         get { readField("pointcloud") }
         set { writeField("pointcloud", newValue) }
+    }
+}
+
+/// zm_push した TFW と任意の水平座標参照系
+public struct WorldFileInput: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 6 行のワールドファイルを渡した入力の名前
+    public var input: String? {
+        get { readField("input") }
+        set { writeField("input", newValue) }
+    }
+
+    /// 水平座標参照系の EPSG コード。省略時は元の GeoTIFF タグの値を保つ
+    public var crs: Int64? {
+        get { readField("crs") }
+        set { writeField("crs", newValue) }
     }
 }
 
@@ -6539,6 +6588,190 @@ public struct ApplyRequest: Message {
     }
 }
 
+/// 図面の文書エンジンに編集を確定し、ファイルと文書ハッシュの生成を遅らせる。対象は DXF・DWG・JWW・SXF の文書エンジンが直接扱える編集。save_deferred でファイルを受け取れる。
+public struct ApplyDeferredRequest: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["op": .string("apply_deferred")]
+    }
+
+    /// メッセージのスキーマのメジャーバージョン。今は 1
+    public var v: Int64? {
+        get { readField("v") }
+        set { writeField("v", newValue) }
+    }
+
+    /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+    public var budget: Budget? {
+        get { readField("budget") }
+        set { writeField("budget", newValue) }
+    }
+
+    /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+    public var partial: Bool? {
+        get { readField("partial") }
+        set { writeField("partial", newValue) }
+    }
+
+    /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+    public var maxPlaces: Int64? {
+        get { readField("max_places") }
+        set { writeField("max_places", newValue) }
+    }
+
+    /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+    public var timeLimitMs: Int64? {
+        get { readField("time_limit_ms") }
+        set { writeField("time_limit_ms", newValue) }
+    }
+
+    /// op の名前
+    public var op: String? {
+        get { readField("op") }
+        set { writeField("op", newValue) }
+    }
+
+    /// 文書の名前。open で作ったもの
+    public var doc: String? {
+        get { readField("doc") }
+        set { writeField("doc", newValue) }
+    }
+
+    /// 読んだときの文書のハッシュ（drawing の hash）。書けば、今の文書と同じときだけ当てる
+    public var hash: String? {
+        get { readField("hash") }
+        set { writeField("hash", newValue) }
+    }
+
+    /// 変更。並べた順に当てる
+    public var edits: [Edit]? {
+        get { readField("edits") }
+        set { writeField("edits", newValue) }
+    }
+}
+
+/// 確定した編集の結果。文書ハッシュとファイルは保存を求めたときに返す。
+public struct ApplyDeferredResult: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 変更ごとの結果。要求の edits と同じ順
+    public var applied: [Applied]? {
+        get { readField("applied") }
+        set { writeField("applied", newValue) }
+    }
+
+    /// true ならレコード位置から作る ID がずれる可能性があり、次に使う前に entities で確認する
+    public var checkIds: Bool? {
+        get { readField("check_ids") }
+        set { writeField("check_ids", newValue) }
+    }
+}
+
+/// 遅延を指定して編集した文書を、全体を保存する方式で書き出す。
+public struct SaveDeferredRequest: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["op": .string("save_deferred")]
+    }
+
+    /// メッセージのスキーマのメジャーバージョン。今は 1
+    public var v: Int64? {
+        get { readField("v") }
+        set { writeField("v", newValue) }
+    }
+
+    /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+    public var budget: Budget? {
+        get { readField("budget") }
+        set { writeField("budget", newValue) }
+    }
+
+    /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+    public var partial: Bool? {
+        get { readField("partial") }
+        set { writeField("partial", newValue) }
+    }
+
+    /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+    public var maxPlaces: Int64? {
+        get { readField("max_places") }
+        set { writeField("max_places", newValue) }
+    }
+
+    /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+    public var timeLimitMs: Int64? {
+        get { readField("time_limit_ms") }
+        set { writeField("time_limit_ms", newValue) }
+    }
+
+    /// op の名前
+    public var op: String? {
+        get { readField("op") }
+        set { writeField("op", newValue) }
+    }
+
+    /// 文書の名前。open で作ったもの
+    public var doc: String? {
+        get { readField("doc") }
+        set { writeField("doc", newValue) }
+    }
+}
+
+/// 保存した現在の文書。
+public struct SaveDeferredResult: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 書き戻した文書のハッシュ。次の apply の前提条件に使う
+    public var hash: String? {
+        get { readField("hash") }
+        set { writeField("hash", newValue) }
+    }
+
+    /// 保存したファイルの blob 番号
+    public var blob: Int64? {
+        get { readField("blob") }
+        set { writeField("blob", newValue) }
+    }
+}
+
 /// apply の書き戻しの保存の仕方。full は全体を書く保存で、今までと同じバイト列を返す。compact は、DWG（R2007 を除く）を文書エンジンで当てるときだけ、後ろに足す保存で書く。変更・追加したオブジェクトを後ろに足し、変えないページは圧縮し直さないので、大きな図面で短い。blob と文書のハッシュは full と違うことがあり、読み直した図面モデル・ID・要素のハッシュ・診断は、出所と診断の場所のバイト範囲を除いて full と同じ。そのバイト範囲は、続く読み取りも含めて、返した blob のもの。ほかの形式と、文書エンジンで当てない DWG は full と同じ
 ///
 /// 列挙の値。知らない値も受け取る
@@ -6754,7 +6987,7 @@ public struct ConvertRequest: Message {
         set { writeField("doc", newValue) }
     }
 
-    /// 書く形式の名前（capabilities の formats の id）。dxf・sxf（P21）・jww・geojson・sima・ifc、または書き出しフックを登録したプラグインの形式。sxf・jww はマイナーバージョン 85 から
+    /// 書く形式の名前（capabilities の formats の id）。landxml（1.8）・xyz・las・dxf・sxf（P21）・jww・geojson・sima・ifc・stbridge（2.0.2）、または書き出しフックを登録したプラグインの形式。sxf・jww はマイナーバージョン 85 から
     public var format: String? {
         get { readField("format") }
         set { writeField("format", newValue) }
@@ -6764,6 +6997,24 @@ public struct ConvertRequest: Message {
     public var to: String? {
         get { readField("to") }
         set { writeField("to", newValue) }
+    }
+
+    /// J-LandXML Ver.1.8 を新しく作るときの必須情報。1.131 から
+    public var landxml: LandxmlOutput? {
+        get { readField("landxml") }
+        set { writeField("landxml", newValue) }
+    }
+
+    /// 点群を XYZ に書く設定。format が xyz のときに使う。1.128 から
+    public var xyz: XyzOutput? {
+        get { readField("xyz") }
+        set { writeField("xyz", newValue) }
+    }
+
+    /// 点群を非圧縮の LAS 1.4 に書く設定。format が las のときに使う。1.128 から
+    public var las: LasOutput? {
+        get { readField("las") }
+        set { writeField("las", newValue) }
     }
 
     /// IFC を書く設定。format が ifc のときに必須で、ほかの形式では書けない。マイナーバージョン 109 から
@@ -6870,7 +7121,7 @@ public struct ConvertEstimateRequest: Message {
         set { writeField("doc", newValue) }
     }
 
-    /// 書く形式の名前（capabilities の formats の id）。dxf・sxf（P21）・jww・ifc、または書き出しフックを登録したプラグインの形式
+    /// 書く形式の名前（capabilities の formats の id）。landxml（1.8）・xyz・las・dxf・sxf（P21）・jww・ifc・stbridge（2.0.2）、または書き出しフックを登録したプラグインの形式
     public var format: String? {
         get { readField("format") }
         set { writeField("format", newValue) }
@@ -6880,6 +7131,24 @@ public struct ConvertEstimateRequest: Message {
     public var to: String? {
         get { readField("to") }
         set { writeField("to", newValue) }
+    }
+
+    /// J-LandXML Ver.1.8 を新しく作るときの必須情報。1.131 から
+    public var landxml: LandxmlOutput? {
+        get { readField("landxml") }
+        set { writeField("landxml", newValue) }
+    }
+
+    /// 点群を XYZ に書く設定。format が xyz のときに使う。1.128 から
+    public var xyz: XyzOutput? {
+        get { readField("xyz") }
+        set { writeField("xyz", newValue) }
+    }
+
+    /// 点群を非圧縮の LAS 1.4 に書く設定。format が las のときに使う。1.128 から
+    public var las: LasOutput? {
+        get { readField("las") }
+        set { writeField("las", newValue) }
     }
 
     /// IFC を書く設定。format が ifc のときに必須で、ほかの形式では書けない。マイナーバージョン 109 から
@@ -6892,6 +7161,134 @@ public struct ConvertEstimateRequest: Message {
     public var limit: Int64? {
         get { readField("limit") }
         set { writeField("limit", newValue) }
+    }
+}
+
+/// プロジェクト名、事業段階、ファイルを作成する日と時刻。時計や入力ファイルの情報から補わない
+public struct LandxmlOutput: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// プロジェクト名
+    public var project: String? {
+        get { readField("project") }
+        set { writeField("project", newValue) }
+    }
+
+    /// 事業段階（詳細設計など）
+    public var projectPhase: String? {
+        get { readField("project_phase") }
+        set { writeField("project_phase", newValue) }
+    }
+
+    /// 作成日（YYYY-MM-DD）
+    public var date: String? {
+        get { readField("date") }
+        set { writeField("date", newValue) }
+    }
+
+    /// 作成時刻（HH:MM:SS または HH:MM:SSZ）
+    public var time: String? {
+        get { readField("time") }
+        set { writeField("time", newValue) }
+    }
+}
+
+/// XYZ の書式。座標の並びは東・北・高さ
+public struct XyzOutput: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 区切り文字。既定は comma
+    public var delimiter: String? {
+        get { readField("delimiter") }
+        set { writeField("delimiter", newValue) }
+    }
+
+    /// 省略時は強度と色を両方持てば xyzirgb、ほかは xyz。指定した列が入力になければ失敗
+    public var columns: String? {
+        get { readField("columns") }
+        set { writeField("columns", newValue) }
+    }
+
+    /// 座標の小数点以下の桁数。省略時は元の値に戻る桁数
+    public var precision: Int64? {
+        get { readField("precision") }
+        set { writeField("precision", newValue) }
+    }
+
+    /// 列名の行を先頭に書く。既定は false
+    public var header: Bool? {
+        get { readField("header") }
+        set { writeField("header", newValue) }
+    }
+}
+
+/// 座標・強度・色の列の並び
+///
+/// 列挙の値。知らない値も受け取る
+public enum XyzColumns {
+    public static let xyz = "xyz"
+    public static let xyzi = "xyzi"
+    public static let xyzrgb = "xyzrgb"
+    public static let xyzirgb = "xyzirgb"
+}
+
+/// XYZ の区切り文字
+///
+/// 列挙の値。知らない値も受け取る
+public enum XyzDelimiter {
+    public static let comma = "comma"
+    public static let space = "space"
+    public static let tab = "tab"
+    public static let semicolon = "semicolon"
+}
+
+/// LAS 1.4 の座標は (整数 × scale) + offset とする
+public struct LasOutput: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 東・北・高さの正の倍率。既定は各 0.001
+    public var scale: [Double]? {
+        get { readField("scale") }
+        set { writeField("scale", newValue) }
+    }
+
+    /// 東・北・高さの原点。省略時は最初の点
+    public var offset: [Double]? {
+        get { readField("offset") }
+        set { writeField("offset", newValue) }
     }
 }
 
@@ -10396,7 +10793,7 @@ public struct RenderResult: Message {
     }
 }
 
-/// 開いた TIFF・GeoTIFF の指定ページの画素を RGBA8・非インターレースの PNG に復号し、画像の blob で返す（#877）。複数ページの TIFF は page で 1 から数えるページ番号を選ぶ（書かなければ 1）。max_side を指定すると、長辺が max_side 以下になるよう縦横比を保って縮小して返す（最大 16777216 画素）。マイナーバージョン 73 から
+/// 開いた TIFF・GeoTIFF の指定ページを書き出す。既定は RGBA8・非インターレースの PNG（#877）。複数ページの TIFF は page で 1 から数えるページ番号を選ぶ（書かなければ 1）。max_side を指定すると、長辺が max_side 以下になるよう縦横比を保って縮小して返す（最大 16777216 画素）。マイナーバージョン 73 から
 public struct RasterRequest: Message {
     /// 包んでいる JSON のオブジェクト
     public var json: [String: JSON]
@@ -10459,14 +10856,75 @@ public struct RasterRequest: Message {
         set { writeField("page", newValue) }
     }
 
-    /// 出力の長辺の最大ピクセル数。元の長辺がこれを超えるときだけ縦横比を保って縮小する
+    /// 出力形式。既定は png。tiff は無圧縮画像と TFW、geotiff は Float32 の標高格子
+    public var format: String? {
+        get { readField("format") }
+        set { writeField("format", newValue) }
+    }
+
+    /// TIFF・GeoTIFF に書くピクセル範囲。省略時はページ全体
+    public var window: RasterWindow? {
+        get { readField("window") }
+        set { writeField("window", newValue) }
+    }
+
+    /// 出力の長辺の最大ピクセル数。PNG で元の長辺がこれを超えるときだけ縦横比を保って縮小する
     public var maxSide: Int64? {
         get { readField("max_side") }
         set { writeField("max_side", newValue) }
     }
 }
 
-/// 復号した PNG 画像のサイズ・元のページサイズ・総ページ数と、画像の blob の番号
+/// ラスターの出力形式
+///
+/// 列挙の値。知らない値も受け取る
+public enum RasterFormat {
+    public static let png = "png"
+    public static let tiff = "tiff"
+    public static let geotiff = "geotiff"
+}
+
+/// 表示向きを反映したページの左上から数えるピクセル窓
+public struct RasterWindow: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 左端の列（0 始まり）
+    public var column: Int64? {
+        get { readField("column") }
+        set { writeField("column", newValue) }
+    }
+
+    /// 上端の行（0 始まり）
+    public var row: Int64? {
+        get { readField("row") }
+        set { writeField("row", newValue) }
+    }
+
+    /// 出力の列数
+    public var width: Int64? {
+        get { readField("width") }
+        set { writeField("width", newValue) }
+    }
+
+    /// 出力の行数
+    public var height: Int64? {
+        get { readField("height") }
+        set { writeField("height", newValue) }
+    }
+}
+
+/// 書き出したラスターのサイズ・元のページサイズ・総ページ数と、画像の blob の番号
 public struct RasterResult: Message {
     /// 包んでいる JSON のオブジェクト
     public var json: [String: JSON]
@@ -10481,13 +10939,13 @@ public struct RasterResult: Message {
         json = [:]
     }
 
-    /// 出力した PNG の幅（ピクセル）
+    /// 出力したラスターの幅（ピクセル）
     public var width: Int64? {
         get { readField("width") }
         set { writeField("width", newValue) }
     }
 
-    /// 出力した PNG の高さ（ピクセル）
+    /// 出力したラスターの高さ（ピクセル）
     public var height: Int64? {
         get { readField("height") }
         set { writeField("height", newValue) }
@@ -10517,7 +10975,13 @@ public struct RasterResult: Message {
         set { writeField("pages", newValue) }
     }
 
-    /// PNG 画像の blob の番号（種類は image）。zm_take で取り出す
+    /// tiff のときの TFW の blob 番号（種類は file）
+    public var worldFileBlob: Int64? {
+        get { readField("world_file_blob") }
+        set { writeField("world_file_blob", newValue) }
+    }
+
+    /// ラスターの blob の番号（種類は image）。zm_take で取り出す
     public var blob: Int64? {
         get { readField("blob") }
         set { writeField("blob", newValue) }
@@ -20166,6 +20630,138 @@ public struct GeoGeometry: Message {
     }
 }
 
+/// 原本の指定した土木座標だけを変更し file blob を返す。J-LandXML 1.8 の TIN・PVI・横断の点に対応する
+public struct CivilApplyRequest: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// タグのフィールドだけを持つオブジェクトから作る
+    public init() {
+        json = ["op": .string("civil_apply")]
+    }
+
+    /// メッセージのスキーマのメジャーバージョン。今は 1
+    public var v: Int64? {
+        get { readField("v") }
+        set { writeField("v", newValue) }
+    }
+
+    /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+    public var budget: Budget? {
+        get { readField("budget") }
+        set { writeField("budget", newValue) }
+    }
+
+    /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+    public var partial: Bool? {
+        get { readField("partial") }
+        set { writeField("partial", newValue) }
+    }
+
+    /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+    public var maxPlaces: Int64? {
+        get { readField("max_places") }
+        set { writeField("max_places", newValue) }
+    }
+
+    /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+    public var timeLimitMs: Int64? {
+        get { readField("time_limit_ms") }
+        set { writeField("time_limit_ms", newValue) }
+    }
+
+    /// op の名前
+    public var op: String? {
+        get { readField("op") }
+        set { writeField("op", newValue) }
+    }
+
+    /// 元の入力の名前
+    public var input: String? {
+        get { readField("input") }
+        set { writeField("input", newValue) }
+    }
+
+    /// 指定したときに照らす原本の文書ハッシュ
+    public var hash: String? {
+        get { readField("hash") }
+        set { writeField("hash", newValue) }
+    }
+
+    /// 原本上の点の変更
+    public var edits: [CivilCoordinateEdit]? {
+        get { readField("edits") }
+        set { writeField("edits", newValue) }
+    }
+}
+
+/// 開始タグの位置で点を指定する。種別ごとの座標の順・桁数に従う
+public struct CivilCoordinateEdit: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 開始タグの原本での開始バイト位置
+    public var start: Int64? {
+        get { readField("start") }
+        set { writeField("start", newValue) }
+    }
+
+    /// TIN は北・東・標高、PVI は累加距離・標高、横断は離れ・高さ
+    public var coordinates: [Double]? {
+        get { readField("coordinates") }
+        set { writeField("coordinates", newValue) }
+    }
+}
+
+/// 座標を変更したファイルの情報。入力は元のまま残す
+public struct CivilApplyResult: Message {
+    /// 包んでいる JSON のオブジェクト
+    public var json: [String: JSON]
+
+    /// 読んだ JSON のオブジェクトを包む
+    public init(json: [String: JSON]) {
+        self.json = json
+    }
+
+    /// 空のオブジェクトから作る
+    public init() {
+        json = [:]
+    }
+
+    /// 元の入力名
+    public var input: String? {
+        get { readField("input") }
+        set { writeField("input", newValue) }
+    }
+
+    /// 変更後のバイト列の文書ハッシュ
+    public var hash: String? {
+        get { readField("hash") }
+        set { writeField("hash", newValue) }
+    }
+
+    /// 適用した変更の数
+    public var applied: Int64? {
+        get { readField("applied") }
+        set { writeField("applied", newValue) }
+    }
+}
+
 /// open で開いた J-LandXML・IFC4.3・SIMA の文書の線形から、平面図・縦断図・横断図の図面モデルを作り（決定 0231）、用紙を 1 枚選んで新しい DXF の文書として開く（決定 0239）。尺度・文字の高さ・測点の間隔は、プロファイルを渡せば語彙 civil-drawing と text-height から読み、渡さなければ作図の慣習の値にする。縦断図は用紙の要素に焼き込む（決定 0238）。書いたファイルは blobs で返す。作った文書は scene と check に渡せる。図面のモジュールに置く。マイナーバージョン 51 から
 public struct CivilDrawingRequest: Message {
     /// 包んでいる JSON のオブジェクト
@@ -23059,6 +23655,7 @@ public enum Operations {
     public static let civil = "civil"
     public static let pointcloud = "pointcloud"
     public static let deviation = "deviation"
+    public static let civilApply = "civil_apply"
     public static let civilDrawing = "civil_drawing"
     public static let geo = "geo"
     public static let deliveryCheck = "delivery_check"
@@ -23077,4 +23674,6 @@ public enum Operations {
     public static let l1Records = "l1_records"
     public static let l1Record = "l1_record"
     public static let l1Apply = "l1_apply"
+    public static let applyDeferred = "apply_deferred"
+    public static let saveDeferred = "save_deferred"
 }

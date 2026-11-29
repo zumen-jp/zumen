@@ -21,22 +21,32 @@ pub(crate) fn delivery_check(
     profiles: &[(&str, &[u8])],
     cx: &mut Cx<'_>,
 ) -> Result<DeliveryCheckResult, Failed> {
-    let package = match source {
-        Source::Files(files) => zumen_delivery::read(&files, cx),
-        Source::Archive(bytes) => zumen_delivery::read_zip(bytes, cx),
+    fn failed(cx: &mut Cx<'_>, error: zumen_sdk::Error) -> Failed {
+        match error {
+            zumen_sdk::Error::Stopped(stop) => stopped(cx, stop),
+            _ => Failed,
+        }
+    }
+    let extracted;
+    let files = match source {
+        Source::Files(files) => files,
+        Source::Archive(bytes) => {
+            extracted =
+                zumen_delivery::extract_zip(bytes, cx).map_err(|error| failed(cx, error))?;
+            extracted
+                .iter()
+                .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
+                .collect()
+        }
     };
-    let package: Package = package.map_err(|error| match error {
-        zumen_sdk::Error::Stopped(stop) => stopped(cx, stop),
-        // ほかの理由は、読む処理が診断として足してある
-        _ => Failed,
-    })?;
+    let package: Package = zumen_delivery::read(&files, cx).map_err(|error| failed(cx, error))?;
     let (chain, report) = match &request.profile {
         None => (Vec::new(), zumen_delivery::Report::default()),
         Some(profile) => {
             let (chain, values) = zumen_profile::rules(profiles, &profile.id, &profile.edition, cx)
                 .map_err(|error| profile_failed(cx, error))?;
-            let report =
-                zumen_delivery::check(&package, &values, cx).map_err(|stop| stopped(cx, stop))?;
+            let report = zumen_delivery::check_with_files(&package, &values, &files, cx)
+                .map_err(|stop| stopped(cx, stop))?;
             (chain, report)
         }
     };

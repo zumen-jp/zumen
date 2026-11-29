@@ -261,3 +261,57 @@ fn photos_are_checked_against_the_management_file() {
         .unwrap();
     assert_eq!(pixels.level, Severity::Info);
 }
+
+#[test]
+fn landxml_profile_checks_nested_deliverables_and_ignores_unrelated_xml() {
+    const SOURCE: &str = r#"<LandXML xmlns="http://www.landxml.org/schema/LandXML-1.2" date="2026-11-29" time="12:00:00" version="1.2">
+    <Project name="road"><Feature><Property label="projectPhase" value="詳細"/><Property label="applicationCriterion" value="MlitLandXmlVer.1.8"/></Feature></Project>
+    <Application name="test" version="1"/><CoordinateSystem/><Units><Metric areaUnit="squareMeter" linearUnit="meter" volumeUnit="cubicMeter" temperatureUnit="celsius" pressureUnit="HPA"/></Units>
+    <Alignments><Alignment name="alignment" length="12" staStart="100"><Profile><ProfAlign name="profile"><PVI>100.1234 1.2500</PVI></ProfAlign></Profile></Alignment></Alignments>
+    <Surfaces><Surface name="terrain"><Definition surfType="TIN"><Pnts><P id="1">0 1.123 2.250</P></Pnts></Definition></Surface></Surfaces></LandXML>"#;
+    let check_input = |src: &str| {
+        let files = [
+            ("BIMCIM/ORG/model.xml", src.as_bytes()),
+            ("BIMCIM/ORG/info.xml", &b"<metadata/>"[..]),
+        ];
+        with_cx(|cx| {
+            let profile = include_bytes!("../../../profiles/jlandxml/1.8/profile.json");
+            let (_, values) =
+                zumen_profile::rules(&[("profile.json", profile)], "jlandxml", "1.8", cx).unwrap();
+            let package = read(&files, cx).unwrap();
+            zumen_delivery::check_with_files(&package, &values, &files, cx).unwrap()
+        })
+        .0
+    };
+    assert!(check_input(SOURCE).findings.is_empty());
+    let absent = check_input("<metadata/>");
+    assert_eq!(absent.findings.len(), 1);
+    assert_eq!(
+        absent.findings[0].diagnostic.code(),
+        codes::PROFILE_DELIVERY_REQUIRED_INVALID
+    );
+    assert!(
+        check_input(&SOURCE.replace(
+            "</Project>",
+            "<Feature><ProfAlign><PVI>bad</PVI></ProfAlign></Feature></Project>"
+        ))
+        .findings
+        .is_empty()
+    );
+    let invalid = SOURCE
+        .replace("MlitLandXmlVer.1.8", "MlitLandXmlVer.1.7")
+        .replace("1.123 2.250", "1.1234 2.250")
+        .replace("100.1234", "100.12345")
+        .replace("HPA", "unknown")
+        .replace("id=\"1\"", "")
+        .replace("name=\"road\"", "");
+    let report = check_input(&invalid);
+    assert_eq!(report.rules[0].findings, 6);
+    for f in &report.findings {
+        assert_eq!(
+            f.diagnostic.code(),
+            codes::PROFILE_DELIVERY_JLANDXML_INVALID
+        );
+        assert!(f.diagnostic.places()[0].bytes().is_some());
+    }
+}

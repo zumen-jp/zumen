@@ -1,0 +1,126 @@
+{
+  "description": "J-LandXML 1.8 の点の書き戻しと、重複・予算・ハッシュ不一致後の原本の再利用",
+  "module": "civil",
+  "steps": [
+    {
+      "push": {
+        "name": "road.xml",
+        "text": "<LandXML xmlns=\"http://www.landxml.org/schema/LandXML-1.2\" version=\"1.2\">\n<Project name=\"設計\"><Feature><Property label=\"applicationCriterion\" value=\"MlitLandXmlVer.1.8\"/></Feature></Project>\n<Surfaces><Surface><Definition surfType=\"TIN\"><Pnts><P id='17'>1 2 3</P></Pnts><Faces><F>8 17 2</F></Faces></Definition></Surface></Surfaces>\n<Alignments><Alignment><Profile><ProfAlign><PVI>12 13<!--注記--></PVI></ProfAlign></Profile><CrossSects><CrossSect><DesignCrossSectSurf><CrossSectPnt code='CL'>-8 2</CrossSectPnt></DesignCrossSectSurf></CrossSect></CrossSects></Alignment></Alignments>\n<Feature xmlns=\"urn:other\"><PVI>1 2</PVI></Feature></LandXML>"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "civil_apply",
+        "input": "road.xml",
+        "edits": [
+          {
+            "start": 246,
+            "coordinates": [
+              8.25,
+              9.5,
+              -1
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "/result/applied": 1,
+        "/diagnostics": []
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "civil_apply",
+        "input": "road.xml",
+        "edits": [
+          {
+            "start": 246,
+            "coordinates": [
+              8.25,
+              9.5,
+              -1
+            ]
+          },
+          {
+            "start": 246,
+            "coordinates": [
+              8.25,
+              9.5,
+              -1
+            ]
+          }
+        ]
+      },
+      "status": "failed",
+      "expect": {
+        "/blobs": []
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "civil_apply",
+        "input": "road.xml",
+        "edits": [
+          {
+            "start": 246,
+            "coordinates": [
+              8.25,
+              9.5,
+              -1
+            ]
+          }
+        ],
+        "budget": {
+          "work": 1
+        }
+      },
+      "status": "failed",
+      "expect": {
+        "/blobs": []
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "civil_apply",
+        "input": "road.xml",
+        "edits": [],
+        "hash": "v2:00000000000000000000000000000000"
+      },
+      "status": "failed",
+      "expect": {
+        "/blobs": []
+      },
+      "absent": [
+        "/result"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "civil_apply",
+        "input": "road.xml",
+        "edits": []
+      },
+      "expect": {
+        "/result/applied": 0,
+        "/diagnostics": []
+      }
+    },
+    {
+      "take": 0
+    }
+  ]
+}

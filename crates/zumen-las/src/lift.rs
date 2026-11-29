@@ -5,6 +5,7 @@
 
 use zumen_base::{Diagnostic, Kind, Ref, codes};
 use zumen_crs::{Crs, VerticalCrs};
+use zumen_pointcloud::export::Omission;
 use zumen_pointcloud::{Octree, PointCloud, Points};
 use zumen_sdk::{Cx, Error};
 
@@ -23,10 +24,12 @@ const GEOGRAPHIC_KEY: u16 = 2048;
 const VERTICAL_KEY: u16 = 4096;
 
 pub(crate) fn lift(file: &LasFile, cx: &mut Cx<'_>) -> Result<PointCloud, Error> {
-    let points = parts(file, cx)?;
-    let (crs, vertical, unsupported_vertical_epsg) = crs(file, cx);
+    let (points, mut omissions) = parts(file, cx)?;
+    let (crs, vertical, unsupported_vertical_epsg) = crs(file, &mut omissions, cx)?;
     let octree = Octree::build(&points, cx)?;
     Ok(PointCloud {
+        omissions,
+        las_adjusted_time: Some(file.header.global_encoding & 1 != 0),
         crs,
         vertical,
         unsupported_vertical_epsg,
@@ -40,7 +43,7 @@ pub(crate) fn lift(file: &LasFile, cx: &mut Cx<'_>) -> Result<PointCloud, Error>
 }
 
 /// 点の列。八分木は作らない
-pub(crate) fn parts(file: &LasFile, cx: &mut Cx<'_>) -> Result<Points, Error> {
+pub(crate) fn parts(file: &LasFile, cx: &mut Cx<'_>) -> Result<(Points, Vec<Omission>), Error> {
     let header = &file.header;
     let format = header.point_format;
     let length = usize::from(header.record_length);
@@ -66,6 +69,7 @@ pub(crate) fn parts(file: &LasFile, cx: &mut Cx<'_>) -> Result<Points, Error> {
         color: color_at.map(|_| Vec::with_capacity(count)),
         ..Points::default()
     };
+    let mut lost_counts = [0u64; 4];
     let [sx, sy, sz] = header.scale;
     let [ox, oy, oz] = header.offset;
     for record in file.points.chunks_exact(length.max(1)) {
@@ -82,6 +86,25 @@ pub(crate) fn parts(file: &LasFile, cx: &mut Cx<'_>) -> Result<Points, Error> {
             column.push(u16_at(record, 12).unwrap_or(0));
         }
         let flags = byte(14);
+        // どの点形式にもある属性は、変換先の既定値（ゼロ）に変わる点だけを数える。
+        let changed = if legacy {
+            [
+                byte(16) != 0,
+                byte(17) != 0,
+                u16_at(record, 18) != Some(0),
+                flags & 0xc0 != 0 || byte(15) & 0xe0 != 0,
+            ]
+        } else {
+            [
+                u16_at(record, 18) != Some(0),
+                byte(17) != 0,
+                u16_at(record, 20) != Some(0),
+                byte(15) != 0,
+            ]
+        };
+        for (n, changed) in lost_counts.iter_mut().zip(changed) {
+            *n += u64::from(changed);
+        }
         if let Some(column) = &mut points.returns {
             column.push(if legacy {
                 [flags & 0x07, (flags >> 3) & 0x07]
@@ -100,7 +123,46 @@ pub(crate) fn parts(file: &LasFile, cx: &mut Cx<'_>) -> Result<Points, Error> {
         }
     }
     dropped(file, cx);
-    Ok(points)
+    let mut omissions = Vec::new();
+    let source = if header.compressed {
+        Ref::default()
+    } else {
+        let start = u64::from(header.point_offset);
+        Ref::at_bytes(start, start + file.points.len() as u64)
+    };
+    for (name, n) in ["scan-angle", "user-data", "point-source", "flags"]
+        .into_iter()
+        .zip(lost_counts)
+    {
+        Omission::record(&mut omissions, name, n, source.clone(), cx)?;
+    }
+    for (name, present) in [
+        ("near-infrared", matches!(format, 8 | 10)),
+        ("waveform", matches!(format, 4 | 5 | 9 | 10)),
+        (
+            "extra-bytes",
+            base_length(format).is_some_and(|base| header.record_length > base),
+        ),
+    ] {
+        if present {
+            Omission::record(&mut omissions, name, count as u64, source.clone(), cx)?;
+        }
+    }
+    for vlr in &file.vlrs {
+        if !matches!(
+            vlr.user.as_str(),
+            "LASF_Projection" | "laszip encoded" | "copc"
+        ) {
+            Omission::record(
+                &mut omissions,
+                "vlr",
+                1,
+                Ref::at_bytes(vlr.span.start, vlr.span.end),
+                cx,
+            )?;
+        }
+    }
+    Ok((points, omissions))
 }
 
 /// 点群の領域モデルに持たない属性を知らせる
@@ -125,20 +187,21 @@ fn dropped(file: &LasFile, cx: &mut Cx<'_>) {
 }
 
 /// 水平と高さの座標系。扱えなければ知らせて `None` にする
+type ResolvedCrs = (Option<Crs>, Option<VerticalCrs>, Option<u32>);
+
 pub(crate) fn crs(
     file: &LasFile,
+    omissions: &mut Vec<Omission>,
     cx: &mut Cx<'_>,
-) -> (Option<Crs>, Option<VerticalCrs>, Option<u32>) {
-    let codes_found = if file.header.wkt() {
-        file.vlr(PROJECTION, WKT)
-            .map(|vlr| zumen_crs::wkt_codes(&String::from_utf8_lossy(&vlr.data)))
-    } else {
-        file.vlr(PROJECTION, GEO_KEYS)
-            .map(|vlr| key_codes(&vlr.data))
-    };
-    let Some((horizontal, vertical)) = codes_found else {
+) -> Result<ResolvedCrs, Error> {
+    let Some(vlr) = file.vlr(PROJECTION, if file.header.wkt() { WKT } else { GEO_KEYS }) else {
         cx.report(Diagnostic::new(codes::LAS_CRS_MISSING));
-        return (None, None, None);
+        return Ok((None, None, None));
+    };
+    let (horizontal, vertical) = if file.header.wkt() {
+        zumen_crs::wkt_codes(&String::from_utf8_lossy(&vlr.data))
+    } else {
+        key_codes(&vlr.data)
     };
     // 点は地図の空間に置くので、経緯度の座標系は受けない
     let plane = horizontal
@@ -147,6 +210,13 @@ pub(crate) fn crs(
     let crs = match (plane, horizontal.first()) {
         (Some(crs), _) => Some(crs),
         (None, Some(code)) => {
+            Omission::record(
+                omissions,
+                "crs",
+                1,
+                Ref::at_bytes(vlr.span.start, vlr.span.end),
+                cx,
+            )?;
             cx.report(Diagnostic::new(codes::LAS_CRS_UNSUPPORTED).with("epsg", u64::from(*code)));
             None
         }
@@ -163,11 +233,11 @@ pub(crate) fn crs(
             Diagnostic::new(codes::LAS_VERTICAL_CRS_UNSUPPORTED).with("epsg", u64::from(*code)),
         );
     }
-    (
+    Ok((
         crs,
         height,
         vertical.first().copied().filter(|_| height.is_none()),
-    )
+    ))
 }
 
 /// GeoTIFF のキーの表から、水平と高さの EPSG のコード

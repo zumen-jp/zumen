@@ -224,6 +224,90 @@ fn read_tiff_with_diag(bytes: &[u8]) -> (Result<TiffFile, Error>, Diagnostics) {
     (res, diag)
 }
 
+#[test]
+fn writes_cropped_world_file_and_float32_grid() {
+    use zumen_tiff::{DemGrid, RasterWindow, TiffOutput};
+    // ビッグエンディアン、右上原点の 3×2 符号付き 16 ビット標高格子。左から 3,2,1 / 6,5,欠損。
+    let b = TiffBuilder::new(true);
+    let tags = vec![
+        b.long(256, &[3]),
+        b.long(257, &[2]),
+        b.short(258, &[16]),
+        b.short(259, &[1]),
+        b.short(262, &[1]),
+        b.short(274, &[2]),
+        b.short(277, &[1]),
+        b.long(278, &[2]),
+        b.short(339, &[2]),
+        TiffBuilder::ascii(42113, "-99"),
+    ];
+    let strip: Vec<_> = [1i16, 2, 3, -99, 5, 6]
+        .into_iter()
+        .flat_map(i16::to_be_bytes)
+        .collect();
+    let bytes = build_tiff(true, vec![(tags, vec![strip], 273, 279)]);
+    let mut budget = Budget::default();
+    let mut diag = Diagnostics::new();
+    let cancel = CancelToken::new();
+    let mut cx = Cx::new(&mut budget, &mut diag, &cancel);
+    let mut file = Tiff::read(&bytes, &mut cx).unwrap();
+    let crs = Crs::from_epsg(6677);
+    file.apply_world_file(b"2\r\n0.5\r\n1\r\n-3\r\n100\r\n200\r\n", crs, &mut cx)
+        .unwrap();
+    let window = Some(RasterWindow {
+        column: 1,
+        row: 0,
+        width: 2,
+        height: 2,
+    });
+    let image = file
+        .export_page(1, window, TiffOutput::Image, &mut cx)
+        .unwrap();
+    assert_eq!(
+        image.world_file.as_deref(),
+        Some("2\n0.5\n1\n-3\n102\n200.5\n")
+    );
+    let mut reopened = Tiff::read(&image.bytes, &mut cx).unwrap();
+    reopened
+        .apply_world_file(image.world_file.as_ref().unwrap().as_bytes(), crs, &mut cx)
+        .unwrap();
+    let raw: DemGrid = reopened.lift(&mut cx).unwrap();
+    assert_eq!(raw.cell(0, 0), Some([102., 200.5, 2.]));
+    assert_eq!(raw.cell(0, 1), Some([103., 197.5, 5.]));
+    assert_eq!(raw.cell(1, 1), None);
+    let dem = file
+        .export_page(1, window, TiffOutput::Elevation, &mut cx)
+        .unwrap();
+    assert!(dem.world_file.is_none());
+    let dem = Tiff::read(&dem.bytes, &mut cx).unwrap();
+    let page = dem.page(0).unwrap();
+    assert_eq!(
+        (page.bits_per_sample, page.sample_format),
+        (32, SampleFormat::Float)
+    );
+    let geo = page.geo.as_ref().unwrap();
+    assert_eq!(geo.crs, crs);
+    assert!(geo.nodata.unwrap().is_nan());
+    let grid: DemGrid = dem.lift(&mut cx).unwrap();
+    assert_eq!(grid.cell(1, 0), Some([104., 201., 1.]));
+    assert_eq!(grid.cell(1, 1), None);
+    let before = file.page(0).unwrap().clone();
+    for malformed in [
+        b"1\n0\n0\n0\n1\n1".as_slice(),
+        b"1\n0\n0\n-1\nNaN\n0",
+        b"1\n0\n0\n-1\n0\n0\n7",
+    ] {
+        assert!(file.apply_world_file(malformed, crs, &mut cx).is_err());
+        assert_eq!(file.page(0).unwrap(), &before);
+    }
+    let mut tiny = Budget::new(Limits::default().with(Kind::DecodedBytes, Limit::Finite(2)));
+    let mut cx = Cx::new(&mut tiny, &mut diag, &cancel);
+    assert!(matches!(
+        file.export_page(1, window, TiffOutput::Elevation, &mut cx),
+        Err(Error::Stopped(_))
+    ));
+}
+
 /// テスト用の最小 TIFF LZW エンコーダー（MSB 先頭・early-change）
 fn encode_tiff_lzw(data: &[u8]) -> Vec<u8> {
     struct MsbWriter {

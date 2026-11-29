@@ -360,6 +360,7 @@ pub(crate) fn read_tiff(src: &[u8], cx: &mut Cx) -> Result<TiffFile, Error> {
         records,
         endian,
         pages,
+        has_world_file: false,
     })
 }
 
@@ -1438,7 +1439,7 @@ pub(crate) fn get_packed_sample(row: &[u8], x: usize, bps: u16) -> u8 {
     }
 }
 
-fn set_packed_sample(row: &mut [u8], x: usize, bps: u16, val: u8) {
+pub(crate) fn set_packed_sample(row: &mut [u8], x: usize, bps: u16, val: u8) {
     match bps {
         1 => {
             if let Some(slot) = row.get_mut(x / 8) {

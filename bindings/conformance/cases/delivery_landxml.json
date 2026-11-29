@@ -1,0 +1,64 @@
+{
+  "description": "納品した J-LandXML 1.8 の TIN の余分な桁を、フォルダーと ZIP の双方で検出する",
+  "module": "drawing",
+  "steps": [
+    {
+      "push": {
+        "name": "jlandxml.json",
+        "text": "{\"edition\":\"1.8\",\"format\":\"0.1\",\"id\":\"jlandxml\",\"license\":\"CC-BY-4.0\",\"revision\":1,\"rules\":[{\"check\":\"delivery-jlandxml-1.8\",\"id\":\"exchange\",\"level\":\"warning\",\"source\":{\"document\":\"standard\",\"section\":\"4-3-1・4-3-4・4-3-35・4-3-42・4-3-43、座標の桁は運用ガイドライン 5.4\"}}],\"sources\":{\"guide\":{\"checked\":\"2026-11-29\",\"publisher\":\"国土交通省\",\"title\":\"LandXML1.2に準じた3次元設計データ交換標準の運用ガイドライン（案）\",\"url\":\"https://www.mlit.go.jp/tec/content/001395567.pdf\",\"version\":\"令和3年3月\"},\"standard\":{\"checked\":\"2026-11-29\",\"publisher\":\"一般社団法人 OCF\",\"title\":\"LandXML1.2に準じた3次元設計データ交換標準（案）\",\"url\":\"https://ocf.or.jp/j-landxml/standard/\",\"version\":\"Ver.1.8\"}},\"title\":\"J-LandXML 1.8 の納品検査\"}"
+      }
+    },
+    {
+      "push": {
+        "name": "delivery/BIMCIM/ORG/design.xml",
+        "text": "<LandXML xmlns=\"http://www.landxml.org/schema/LandXML-1.2\" date=\"2026-11-29\" time=\"12:00:00\" version=\"1.2\">\n    <Project name=\"road\"><Feature><Property label=\"projectPhase\" value=\"詳細\"/><Property label=\"applicationCriterion\" value=\"MlitLandXmlVer.1.8\"/></Feature></Project>\n    <Application name=\"test\" version=\"1\"/><CoordinateSystem/><Units><Metric areaUnit=\"squareMeter\" linearUnit=\"meter\" volumeUnit=\"cubicMeter\" temperatureUnit=\"celsius\" pressureUnit=\"HPA\"/></Units>\n    <Alignments><Alignment name=\"alignment\" length=\"12\" staStart=\"100\"><Profile><ProfAlign name=\"profile\"><PVI>100.1234 1.2500</PVI></ProfAlign></Profile></Alignment></Alignments>\n    <Surfaces><Surface name=\"terrain\"><Definition surfType=\"TIN\"><Pnts><P id=\"1\">0 1.1239 2.250</P></Pnts></Definition></Surface></Surfaces></LandXML>"
+      }
+    },
+    {
+      "push": {
+        "name": "submission.zip",
+        "hex": "504b030414000000000000002100ec81ceb924030000240300001500000042494d43494d2f4f52472f64657369676e2e786d6c3c4c616e64584d4c20786d6c6e733d22687474703a2f2f7777772e6c616e64786d6c2e6f72672f736368656d612f4c616e64584d4c2d312e322220646174653d22323032362d31312d3239222074696d653d2231323a30303a3030222076657273696f6e3d22312e32223e0a202020203c50726f6a656374206e616d653d22726f6164223e3c466561747572653e3c50726f7065727479206c6162656c3d2270726f6a6563745068617365222076616c75653d22e8a9b3e7b4b0222f3e3c50726f7065727479206c6162656c3d226170706c69636174696f6e437269746572696f6e222076616c75653d224d6c69744c616e64586d6c5665722e312e38222f3e3c2f466561747572653e3c2f50726f6a6563743e0a202020203c4170706c69636174696f6e206e616d653d2274657374222076657273696f6e3d2231222f3e3c436f6f7264696e61746553797374656d2f3e3c556e6974733e3c4d65747269632061726561556e69743d227371756172654d6574657222206c696e656172556e69743d226d657465722220766f6c756d65556e69743d2263756269634d65746572222074656d7065726174757265556e69743d2263656c7369757322207072657373757265556e69743d22485041222f3e3c2f556e6974733e0a202020203c416c69676e6d656e74733e3c416c69676e6d656e74206e616d653d22616c69676e6d656e7422206c656e6774683d223132222073746153746172743d22313030223e3c50726f66696c653e3c50726f66416c69676e206e616d653d2270726f66696c65223e3c5056493e3130302e3132333420312e323530303c2f5056493e3c2f50726f66416c69676e3e3c2f50726f66696c653e3c2f416c69676e6d656e743e3c2f416c69676e6d656e74733e0a202020203c53757266616365733e3c53757266616365206e616d653d227465727261696e223e3c446566696e6974696f6e2073757266547970653d2254494e223e3c506e74733e3c502069643d2231223e3020312e3132333920322e3235303c2f503e3c2f506e74733e3c2f446566696e6974696f6e3e3c2f537572666163653e3c2f53757266616365733e3c2f4c616e64584d4c3e504b0102140014000000000000002100ec81ceb9240300002403000015000000000000000000000080010000000042494d43494d2f4f52472f64657369676e2e786d6c504b0506000000000100010043000000570300000000"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "delivery_check",
+        "root": "delivery/",
+        "profiles": [
+          "jlandxml.json"
+        ],
+        "profile": {
+          "id": "jlandxml",
+          "edition": "1.8"
+        }
+      },
+      "expect": {
+        "/result/total": 1,
+        "/result/findings/0/diagnostic/code": "profile.delivery-jlandxml.invalid",
+        "/result/findings/0/rule": "exchange",
+        "/diagnostics": []
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "delivery_check",
+        "archive": "submission.zip",
+        "profiles": [
+          "jlandxml.json"
+        ],
+        "profile": {
+          "id": "jlandxml",
+          "edition": "1.8"
+        }
+      },
+      "expect": {
+        "/result/total": 1,
+        "/result/findings/0/diagnostic/code": "profile.delivery-jlandxml.invalid",
+        "/result/findings/0/rule": "exchange",
+        "/diagnostics": []
+      }
+    }
+  ]
+}

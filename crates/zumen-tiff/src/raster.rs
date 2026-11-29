@@ -172,14 +172,14 @@ pub(crate) enum DemCell {
     Unreadable,
 }
 
-/// 単バンド DEM 格子の `(disp_x, disp_y)` のセルを読み、欠損値・非有限値を分ける。
-pub(crate) fn read_dem_cell(
+/// 格納された標本値。書き出しでは NoData と標本値を格納精度のまま照合する。
+pub(crate) fn raw_dem_value(
     endian: Endian,
     page: &DecodedIfd,
     native: &[u8],
     disp_x: u32,
     disp_y: u32,
-) -> DemCell {
+) -> Option<f64> {
     let (rx, ry) = map_display_to_raw(
         page.orientation,
         page.raw_width,
@@ -189,7 +189,7 @@ pub(crate) fn read_dem_cell(
     );
     let idx = ry * (page.raw_width as usize) + rx;
     let bps = page.info.bits_per_sample;
-    let val = match (page.info.sample_format, bps) {
+    match (page.info.sample_format, bps) {
         (SampleFormat::Float, 32) => endian.read_f32(native, idx * 4).map(f64::from),
         (SampleFormat::Float, 64) => endian.read_f64(native, idx * 8),
         (SampleFormat::Int, 8) => native.get(idx).map(|v| f64::from(*v as i8)),
@@ -199,7 +199,18 @@ pub(crate) fn read_dem_cell(
         (SampleFormat::UInt, 16) => endian.read_u16(native, idx * 2).map(f64::from),
         (SampleFormat::UInt, 32) => endian.read_u32(native, idx * 4).map(f64::from),
         _ => None,
-    };
+    }
+}
+
+/// 単バンド DEM 格子の `(disp_x, disp_y)` のセルを読み、欠損値・非有限値を分ける。
+pub(crate) fn read_dem_cell(
+    endian: Endian,
+    page: &DecodedIfd,
+    native: &[u8],
+    disp_x: u32,
+    disp_y: u32,
+) -> DemCell {
+    let val = raw_dem_value(endian, page, native, disp_x, disp_y);
     let Some(val) = val else {
         return DemCell::Unreadable;
     };

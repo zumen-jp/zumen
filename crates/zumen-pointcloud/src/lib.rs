@@ -14,6 +14,7 @@ use std::collections::BTreeSet;
 use zumen_base::{Cx, Kind, Ref, Stop};
 use zumen_crs::{Crs, VerticalCrs};
 
+pub mod export;
 #[cfg(feature = "scene3d")]
 pub mod scene3d;
 
@@ -26,6 +27,10 @@ pub struct PointCloud {
     pub vertical: Option<VerticalCrs>,
     /// 元の点群が指定した、扱えない鉛直 EPSG コード。基準の省略と区別する
     pub unsupported_vertical_epsg: Option<u32>,
+    /// 読み取り時に領域モデルから落ちた値。変換時にも件数と出所を返す
+    pub omissions: Vec<export::Omission>,
+    /// LAS の GPS 時刻の表現。true は調整済み標準 GPS 時刻、false は週内秒。他形式で基準不明なら None
+    pub las_adjusted_time: Option<bool>,
     /// 点
     pub points: Points,
     /// 八分木の索引

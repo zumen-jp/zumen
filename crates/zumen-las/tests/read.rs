@@ -232,6 +232,13 @@ fn tells_unknown_crs_and_short_records() {
     bytes.truncate(bytes.len() - 34 * 10 - 5);
     let (_, cloud, codes) = open(&bytes).unwrap();
     assert_eq!(cloud.points.len(), 89);
+    let loss = cloud
+        .omissions
+        .iter()
+        .find(|o| o.attribute == "crs")
+        .unwrap();
+    assert_eq!(loss.values, 1);
+    assert!(loss.source.bytes().is_some());
     assert_eq!(cloud.crs, None);
     let mut expected = vec![codes::LAS_POINTS_INVALID];
     expected.extend(dropped());

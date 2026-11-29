@@ -271,7 +271,11 @@ impl Session {
             return Err(fail(cx, invalid_value("/doc")));
         }
         let (drawing, replay) = match self.docs.get_mut(&request.doc) {
-            Some(Document::Drawing { file, .. }) => file.take_lift(cx).map_err(|_| Failed)?,
+            Some(Document::Drawing { file, hash }) => {
+                // 従来の apply は失敗時に元の文書エンジンを捨てる場合がある。先に直前の編集を保存する。
+                *hash = file.current_hash(*hash, cx)?;
+                file.take_lift(cx).map_err(|_| Failed)?
+            }
             Some(_) => return Err(fail(cx, unsupported(&request.doc, self.op))),
             None => {
                 return Err(fail(
@@ -299,45 +303,12 @@ impl Session {
         drawing: &Drawing2D,
         cx: &mut Cx<'_>,
     ) -> Result<ApplyResult, Failed> {
-        // 移せなかった ATTDEF は図面モデルの定義に現れない。どの定義の属性かを API で判定できないため、
-        // 安全に属性を作れない記号の追加は拒否する。
-        let mut symbol_add = None;
-        for (index, edit) in request.edits.iter().enumerate() {
-            cx.check(Kind::Work, 1).map_err(|stop| stopped(cx, stop))?;
-            if matches!(edit, messages::Edit::Add(edit) if matches!(edit.geometry, messages::Geometry::Symbol(_)))
-            {
-                symbol_add = Some(index);
-                break;
-            }
-        }
-        if let Some(index) = symbol_add {
-            let diagnostics = u64::try_from(cx.diag.len()).unwrap_or(u64::MAX);
-            cx.check(Kind::Work, diagnostics)
-                .map_err(|stop| stopped(cx, stop))?;
-            let invalid_definitions = cx.diag.iter().any(|diagnostic| {
-                matches!(diagnostic.param("kind"), Some(zumen_base::Value::Text(kind)) if kind == "ATTDEF")
-            });
-            if invalid_definitions {
-                return Err(fail(
-                    cx,
-                    invalid_value(format!("/edits/{index}/geometry/attributes")),
-                ));
-            }
-        }
-        if batch::needed(request, cx)? {
+        validate_symbol_add(&request.edits, cx)?;
+        if batch::needed(&request.edits, cx)? {
             return self.apply_with_tables(request, drawing, cx);
         }
         let changes = changes(request, drawing, cx)?;
-        let extended_copy = request.edits.iter().any(|edit| match edit {
-            messages::Edit::Copy(c) => {
-                c.place.is_some()
-                    || c.from_doc
-                        .as_deref()
-                        .is_some_and(|from| from != request.doc)
-            }
-            _ => false,
-        });
-        if extended_copy {
+        if extended_copy(&request.edits, &request.doc) {
             #[cfg(feature = "drawing")]
             {
                 let kept = self.take_live(&request.doc);
@@ -646,7 +617,10 @@ impl Session {
             ));
         };
         // 書き出しが予算や中断で止まっても、元の文書は変更しない。
-        let (applied, hash, bytes, ids_shifted) = match file.file_mut(cx).map_err(|_| Failed)? {
+        let (applied, hash, bytes, ids_shifted) = match file
+            .file_for_edit(cx)
+            .map_err(|_| Failed)?
+        {
             DrawingFile::Plugin(doc) => {
                 let (Some(plugin::Applier::Drawing(apply_fn)), Some(source_bytes)) =
                     (doc.plugin.apply, doc.bytes.as_deref())
@@ -764,6 +738,7 @@ impl Session {
                 (applied, hash, bytes, shifted)
             }
         };
+        file.finish_file_edit();
         *current_hash = hash;
         self.blobs.push(Some(Blob {
             kind: BlobKind::File,
@@ -815,8 +790,13 @@ impl Session {
 
     /// 名前の文書の図面モデルを借りる。常駐させたものがあれば、変換し直さずに貸す（`docs/live.md`）
     pub(super) fn lift(&self, doc: &str, cx: &mut Cx<'_>) -> Result<Cow<'_, Drawing2D>, Failed> {
-        let (file, _) = self.drawing_file(doc, cx)?;
-        file.lift(cx).map_err(|_| Failed)
+        if !name::is_safe(doc) {
+            return Err(fail(cx, invalid_value("/doc")));
+        }
+        match self.document(doc, cx)? {
+            Document::Drawing { file, .. } => file.lift(cx).map_err(|_| Failed),
+            _ => Err(fail(cx, unsupported(doc, self.op))),
+        }
     }
 
     pub(super) fn drawing_file(
@@ -828,10 +808,51 @@ impl Session {
             return Err(fail(cx, invalid_value("/doc")));
         }
         match self.document(doc, cx)? {
-            Document::Drawing { file, hash } => Ok((file, *hash)),
+            Document::Drawing { file, hash } => Ok((file, file.current_hash(*hash, cx)?)),
             _ => Err(fail(cx, unsupported(doc, self.op))),
         }
     }
+}
+
+/// 配置先を指定するか、別の文書から複写する変更を含むか。
+#[cfg(any(feature = "drawing", feature = "plugin"))]
+fn extended_copy(edits: &[messages::Edit], doc: &str) -> bool {
+    edits.iter().any(|edit| match edit {
+        messages::Edit::Copy(c) => {
+            c.place.is_some() || c.from_doc.as_deref().is_some_and(|from| from != doc)
+        }
+        _ => false,
+    })
+}
+
+#[cfg(any(feature = "drawing", feature = "plugin"))]
+fn validate_symbol_add(edits: &[messages::Edit], cx: &mut Cx<'_>) -> Result<(), Failed> {
+    // 移せなかった ATTDEF は図面モデルの定義に現れない。どの定義の属性かを API で判定できないため、
+    // 安全に属性を作れない記号の追加は拒否する。
+    let mut symbol_add = None;
+    for (index, edit) in edits.iter().enumerate() {
+        cx.check(Kind::Work, 1).map_err(|stop| stopped(cx, stop))?;
+        if matches!(edit, messages::Edit::Add(edit) if matches!(edit.geometry, messages::Geometry::Symbol(_)))
+        {
+            symbol_add = Some(index);
+            break;
+        }
+    }
+    if let Some(index) = symbol_add {
+        let diagnostics = u64::try_from(cx.diag.len()).unwrap_or(u64::MAX);
+        cx.check(Kind::Work, diagnostics)
+            .map_err(|stop| stopped(cx, stop))?;
+        let invalid_definitions = cx.diag.iter().any(|diagnostic| {
+                matches!(diagnostic.param("kind"), Some(zumen_base::Value::Text(kind)) if kind == "ATTDEF")
+            });
+        if invalid_definitions {
+            return Err(fail(
+                cx,
+                invalid_value(format!("/edits/{index}/geometry/attributes")),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// 文書の点の表し方の要約（決定 0193）

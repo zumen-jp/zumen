@@ -1,0 +1,126 @@
+{
+  "description": "文書エンジンで先に確定し、保存時か文書ハッシュの読み取り時に全体を書き出す。予算停止後も同じ編集を保存できる。",
+  "module": "drawing",
+  "steps": [
+    {
+      "push": {
+        "file": "samples/dwg/zumen-layout-r2000.dwg",
+        "name": "a.dwg"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "open",
+        "input": "a.dwg"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "apply_deferred",
+        "doc": "a.dwg",
+        "edits": [
+          {
+            "kind": "add",
+            "place": "space/0",
+            "geometry": {
+              "shape": "line",
+              "start": [
+                0,
+                1
+              ],
+              "end": [
+                10,
+                1
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "/result/applied/0/id": "space/0/h397",
+        "/result/applied/0/hash": "v2:f101f2217877509d8d81491f92d5b744",
+        "/result/check_ids": false
+      },
+      "absent": [
+        "/result/hash",
+        "/blobs/0"
+      ]
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "entities",
+        "doc": "a.dwg",
+        "fields": [
+          "kind",
+          "hash"
+        ],
+        "limit": 6
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "save_deferred",
+        "doc": "a.dwg",
+        "budget": {
+          "work": 1
+        }
+      },
+      "status": "failed"
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "save_deferred",
+        "doc": "a.dwg"
+      },
+      "expect": {
+        "/result/blob": 0
+      }
+    },
+    {
+      "take": 0
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing",
+        "doc": "a.dwg"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "apply_deferred",
+        "doc": "a.dwg",
+        "edits": [
+          {
+            "kind": "remove",
+            "id": "space/0/h397",
+            "hash": "v2:f101f2217877509d8d81491f92d5b744"
+          }
+        ]
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "drawing",
+        "doc": "a.dwg"
+      }
+    },
+    {
+      "call": {
+        "v": 1,
+        "op": "save_deferred",
+        "doc": "a.dwg"
+      }
+    },
+    {
+      "take": 0
+    }
+  ]
+}

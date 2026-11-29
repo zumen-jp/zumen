@@ -349,6 +349,8 @@ pub struct CrossSectionLine {
     pub height_reference: CrossSectionHeight,
     /// 役割
     pub role: SurfaceRole,
+    /// 点と同じ添字の構成点コード。省略した末尾と空の要素は不明。横断面間の同一構成点への参照に使う。
+    pub point_codes: Vec<Option<String>>,
     /// 点
     pub points: Vec<[f64; 2]>,
     /// 出所

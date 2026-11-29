@@ -40,6 +40,7 @@ export type Request =
   | CivilRequest
   | PointcloudRequest
   | DeviationRequest
+  | CivilApplyRequest
   | CivilDrawingRequest
   | GeoRequest
   | DeliveryCheckRequest
@@ -57,7 +58,9 @@ export type Request =
   | Tiles3dExportRequest
   | L1RecordsRequest
   | L1RecordRequest
-  | L1ApplyRequest;
+  | L1ApplyRequest
+  | ApplyDeferredRequest
+  | SaveDeferredRequest;
 
 /** どの op の要求にも置けるフィールド */
 export interface RequestCommon {
@@ -156,12 +159,22 @@ export interface OpenRequest extends RequestCommon {
   size?: number;
   /** 見分けるマーカーのない形式（xyz・extdm・geojson）を名指して読む。書かなければ、入力から判定する（決定 0232）。マイナーバージョン 49 から。extdm はマイナーバージョン 62 から。geojson はマイナーバージョン 71 から */
   format?: string;
+  /** TIFF の先頭ページの地理参照に使うワールドファイル。明示すると埋め込みの変換より優先する */
+  world_file?: WorldFileInput;
   /** SXF の属性ファイル（SAF）を入れた入力の名前。zm_push で渡したもの。属性ファイル用の属性付加機構（$$ATRF$$）の要素に、属性を sxf.saf の拡張で結ぶ（決定 0249）。書かなければ、P2Z・SFZ の中の、図面と同じ名前の SAF を使う。SXF でない入力には使えない。マイナーバージョン 63 から */
   saf?: string;
   /** IFC-SPF・ifcZIP の 8 ビットのエスケープを読む文字コード。省略時は auto。文書の building_apply 後も指定を保つ。IFC 以外の入力には使えない。マイナーバージョン 76 から */
   ifc_text_encoding?: IfcTextEncoding;
   /** COPC を、この条件に掛かる八分木の節の範囲だけで読む。足りない範囲は needs で求める。作った文書は読んだ節の点だけを持ち、pointcloud・scene3d はその点を扱う。条件を変えるときは開き直す。書かなければ全体を読む。COPC でない入力には使えない（#899、決定 0232）。マイナーバージョン 104 から */
   pointcloud?: OpenPointcloud;
+}
+
+/** zm_push した TFW と任意の水平座標参照系 */
+export interface WorldFileInput {
+  /** 6 行のワールドファイルを渡した入力の名前 */
+  input: string;
+  /** 水平座標参照系の EPSG コード。省略時は元の GeoTIFF タグの値を保つ */
+  crs?: number;
 }
 
 /** COPC の八分木の節を選ぶ条件。pointcloud の op の同じ名前のフィールドと同じ規則で節を選ぶ */
@@ -1974,6 +1987,42 @@ export interface ApplyRequest extends RequestCommon {
   save?: ApplySave;
 }
 
+/** 図面の文書エンジンに編集を確定し、ファイルと文書ハッシュの生成を遅らせる。対象は DXF・DWG・JWW・SXF の文書エンジンが直接扱える編集。save_deferred でファイルを受け取れる。 */
+export interface ApplyDeferredRequest extends RequestCommon {
+  /** op の名前 */
+  op: "apply_deferred";
+  /** 文書の名前。open で作ったもの */
+  doc: string;
+  /** 読んだときの文書のハッシュ（drawing の hash）。書けば、今の文書と同じときだけ当てる */
+  hash?: string;
+  /** 変更。並べた順に当てる */
+  edits: Edit[];
+}
+
+/** 確定した編集の結果。文書ハッシュとファイルは保存を求めたときに返す。 */
+export interface ApplyDeferredResult {
+  /** 変更ごとの結果。要求の edits と同じ順 */
+  applied: Applied[];
+  /** true ならレコード位置から作る ID がずれる可能性があり、次に使う前に entities で確認する */
+  check_ids: boolean;
+}
+
+/** 遅延を指定して編集した文書を、全体を保存する方式で書き出す。 */
+export interface SaveDeferredRequest extends RequestCommon {
+  /** op の名前 */
+  op: "save_deferred";
+  /** 文書の名前。open で作ったもの */
+  doc: string;
+}
+
+/** 保存した現在の文書。 */
+export interface SaveDeferredResult {
+  /** 書き戻した文書のハッシュ。次の apply の前提条件に使う */
+  hash: string;
+  /** 保存したファイルの blob 番号 */
+  blob: number;
+}
+
 /** apply の書き戻しの保存の仕方。full は全体を書く保存で、今までと同じバイト列を返す。compact は、DWG（R2007 を除く）を文書エンジンで当てるときだけ、後ろに足す保存で書く。変更・追加したオブジェクトを後ろに足し、変えないページは圧縮し直さないので、大きな図面で短い。blob と文書のハッシュは full と違うことがあり、読み直した図面モデル・ID・要素のハッシュ・診断は、出所と診断の場所のバイト範囲を除いて full と同じ。そのバイト範囲は、続く読み取りも含めて、返した blob のもの。ほかの形式と、文書エンジンで当てない DWG は full と同じ */
 export type ApplySave =
   | "full"
@@ -2022,10 +2071,16 @@ export interface ConvertRequest extends RequestCommon {
   op: "convert";
   /** 書く元の文書の名前。open で作ったもの */
   doc: string;
-  /** 書く形式の名前（capabilities の formats の id）。dxf・sxf（P21）・jww・geojson・sima・ifc、または書き出しフックを登録したプラグインの形式。sxf・jww はマイナーバージョン 85 から */
+  /** 書く形式の名前（capabilities の formats の id）。landxml（1.8）・xyz・las・dxf・sxf（P21）・jww・geojson・sima・ifc・stbridge（2.0.2）、または書き出しフックを登録したプラグインの形式。sxf・jww はマイナーバージョン 85 から */
   format: string;
   /** 作る文書の名前 */
   to: string;
+  /** J-LandXML Ver.1.8 を新しく作るときの必須情報。1.131 から */
+  landxml?: LandxmlOutput;
+  /** 点群を XYZ に書く設定。format が xyz のときに使う。1.128 から */
+  xyz?: XyzOutput;
+  /** 点群を非圧縮の LAS 1.4 に書く設定。format が las のときに使う。1.128 から */
+  las?: LasOutput;
   /** IFC を書く設定。format が ifc のときに必須で、ほかの形式では書けない。マイナーバージョン 109 から */
   ifc?: IfcOutput;
 }
@@ -2048,14 +2103,68 @@ export interface ConvertEstimateRequest extends RequestCommon {
   op: "convert_estimate";
   /** 書く元の文書の名前 */
   doc: string;
-  /** 書く形式の名前（capabilities の formats の id）。dxf・sxf（P21）・jww・ifc、または書き出しフックを登録したプラグインの形式 */
+  /** 書く形式の名前（capabilities の formats の id）。landxml（1.8）・xyz・las・dxf・sxf（P21）・jww・ifc・stbridge（2.0.2）、または書き出しフックを登録したプラグインの形式 */
   format: string;
   /** 予定する文書の名前。convert と同じ条件で検査するが、名前を確保しない */
   to: string;
+  /** J-LandXML Ver.1.8 を新しく作るときの必須情報。1.131 から */
+  landxml?: LandxmlOutput;
+  /** 点群を XYZ に書く設定。format が xyz のときに使う。1.128 から */
+  xyz?: XyzOutput;
+  /** 点群を非圧縮の LAS 1.4 に書く設定。format が las のときに使う。1.128 から */
+  las?: LasOutput;
   /** IFC を書く設定。format が ifc のときに必須で、ほかの形式では書けない。マイナーバージョン 109 から */
   ifc?: IfcOutput;
   /** 書き手と読み取り段階のそれぞれで返す明細の最大件数。省略時は 100。総数と全件集計はこの上限によらない */
   limit?: number;
+}
+
+/** プロジェクト名、事業段階、ファイルを作成する日と時刻。時計や入力ファイルの情報から補わない */
+export interface LandxmlOutput {
+  /** プロジェクト名 */
+  project: string;
+  /** 事業段階（詳細設計など） */
+  project_phase: string;
+  /** 作成日（YYYY-MM-DD） */
+  date: string;
+  /** 作成時刻（HH:MM:SS または HH:MM:SSZ） */
+  time: string;
+}
+
+/** XYZ の書式。座標の並びは東・北・高さ */
+export interface XyzOutput {
+  /** 区切り文字。既定は comma */
+  delimiter?: XyzDelimiter;
+  /** 省略時は強度と色を両方持てば xyzirgb、ほかは xyz。指定した列が入力になければ失敗 */
+  columns?: XyzColumns;
+  /** 座標の小数点以下の桁数。省略時は元の値に戻る桁数 */
+  precision?: number;
+  /** 列名の行を先頭に書く。既定は false */
+  header?: boolean;
+}
+
+/** 座標・強度・色の列の並び */
+export type XyzColumns =
+  | "xyz"
+  | "xyzi"
+  | "xyzrgb"
+  | "xyzirgb"
+  | (string & {});
+
+/** XYZ の区切り文字 */
+export type XyzDelimiter =
+  | "comma"
+  | "space"
+  | "tab"
+  | "semicolon"
+  | (string & {});
+
+/** LAS 1.4 の座標は (整数 × scale) + offset とする */
+export interface LasOutput {
+  /** 東・北・高さの正の倍率。既定は各 0.001 */
+  scale?: number[];
+  /** 東・北・高さの原点。省略時は最初の点 */
+  offset?: number[];
 }
 
 /** 新しい IFC を書く設定（#395）。コアは時計を読まないので、時刻は呼び出し元が渡す */
@@ -3129,7 +3238,7 @@ export interface RenderResult {
   blob: number;
 }
 
-/** 開いた TIFF・GeoTIFF の指定ページの画素を RGBA8・非インターレースの PNG に復号し、画像の blob で返す（#877）。複数ページの TIFF は page で 1 から数えるページ番号を選ぶ（書かなければ 1）。max_side を指定すると、長辺が max_side 以下になるよう縦横比を保って縮小して返す（最大 16777216 画素）。マイナーバージョン 73 から */
+/** 開いた TIFF・GeoTIFF の指定ページを書き出す。既定は RGBA8・非インターレースの PNG（#877）。複数ページの TIFF は page で 1 から数えるページ番号を選ぶ（書かなければ 1）。max_side を指定すると、長辺が max_side 以下になるよう縦横比を保って縮小して返す（最大 16777216 画素）。マイナーバージョン 73 から */
 export interface RasterRequest extends RequestCommon {
   /** op の名前 */
   op: "raster";
@@ -3137,15 +3246,38 @@ export interface RasterRequest extends RequestCommon {
   doc: string;
   /** ページ番号（IFD の 1 から始まる番号）。書かなければ 1 */
   page?: number;
-  /** 出力の長辺の最大ピクセル数。元の長辺がこれを超えるときだけ縦横比を保って縮小する */
+  /** 出力形式。既定は png。tiff は無圧縮画像と TFW、geotiff は Float32 の標高格子 */
+  format?: RasterFormat;
+  /** TIFF・GeoTIFF に書くピクセル範囲。省略時はページ全体 */
+  window?: RasterWindow;
+  /** 出力の長辺の最大ピクセル数。PNG で元の長辺がこれを超えるときだけ縦横比を保って縮小する */
   max_side?: number;
 }
 
-/** 復号した PNG 画像のサイズ・元のページサイズ・総ページ数と、画像の blob の番号 */
-export interface RasterResult {
-  /** 出力した PNG の幅（ピクセル） */
+/** ラスターの出力形式 */
+export type RasterFormat =
+  | "png"
+  | "tiff"
+  | "geotiff"
+  | (string & {});
+
+/** 表示向きを反映したページの左上から数えるピクセル窓 */
+export interface RasterWindow {
+  /** 左端の列（0 始まり） */
+  column: number;
+  /** 上端の行（0 始まり） */
+  row: number;
+  /** 出力の列数 */
   width: number;
-  /** 出力した PNG の高さ（ピクセル） */
+  /** 出力の行数 */
+  height: number;
+}
+
+/** 書き出したラスターのサイズ・元のページサイズ・総ページ数と、画像の blob の番号 */
+export interface RasterResult {
+  /** 出力したラスターの幅（ピクセル） */
+  width: number;
+  /** 出力したラスターの高さ（ピクセル） */
   height: number;
   /** 元のページの幅（ピクセル） */
   source_width: number;
@@ -3155,7 +3287,9 @@ export interface RasterResult {
   page: number;
   /** 文書に含まれる総ページ（IFD）数 */
   pages: number;
-  /** PNG 画像の blob の番号（種類は image）。zm_take で取り出す */
+  /** tiff のときの TFW の blob 番号（種類は file） */
+  world_file_blob?: number;
+  /** ラスターの blob の番号（種類は image）。zm_take で取り出す */
   blob: number;
 }
 
@@ -6078,6 +6212,36 @@ export interface GeoGeometry {
   faces?: number;
 }
 
+/** 原本の指定した土木座標だけを変更し file blob を返す。J-LandXML 1.8 の TIN・PVI・横断の点に対応する */
+export interface CivilApplyRequest extends RequestCommon {
+  /** op の名前 */
+  op: "civil_apply";
+  /** 元の入力の名前 */
+  input: string;
+  /** 指定したときに照らす原本の文書ハッシュ */
+  hash?: string;
+  /** 原本上の点の変更 */
+  edits: CivilCoordinateEdit[];
+}
+
+/** 開始タグの位置で点を指定する。種別ごとの座標の順・桁数に従う */
+export interface CivilCoordinateEdit {
+  /** 開始タグの原本での開始バイト位置 */
+  start: number;
+  /** TIN は北・東・標高、PVI は累加距離・標高、横断は離れ・高さ */
+  coordinates: number[];
+}
+
+/** 座標を変更したファイルの情報。入力は元のまま残す */
+export interface CivilApplyResult {
+  /** 元の入力名 */
+  input: string;
+  /** 変更後のバイト列の文書ハッシュ */
+  hash: string;
+  /** 適用した変更の数 */
+  applied: number;
+}
+
 /** open で開いた J-LandXML・IFC4.3・SIMA の文書の線形から、平面図・縦断図・横断図の図面モデルを作り（決定 0231）、用紙を 1 枚選んで新しい DXF の文書として開く（決定 0239）。尺度・文字の高さ・測点の間隔は、プロファイルを渡せば語彙 civil-drawing と text-height から読み、渡さなければ作図の慣習の値にする。縦断図は用紙の要素に焼き込む（決定 0238）。書いたファイルは blobs で返す。作った文書は scene と check に渡せる。図面のモジュールに置く。マイナーバージョン 51 から */
 export interface CivilDrawingRequest extends RequestCommon {
   /** op の名前 */
@@ -6967,6 +7131,7 @@ export interface Operations {
   civil: { request: CivilRequest; result: CivilResult };
   pointcloud: { request: PointcloudRequest; result: PointcloudResult };
   deviation: { request: DeviationRequest; result: DeviationResult };
+  civil_apply: { request: CivilApplyRequest; result: CivilApplyResult };
   civil_drawing: { request: CivilDrawingRequest; result: CivilDrawingResult };
   geo: { request: GeoRequest; result: GeoResult };
   delivery_check: { request: DeliveryCheckRequest; result: DeliveryCheckResult };
@@ -6985,4 +7150,6 @@ export interface Operations {
   l1_records: { request: L1RecordsRequest; result: L1RecordsResult };
   l1_record: { request: L1RecordRequest; result: L1RecordResult };
   l1_apply: { request: L1ApplyRequest; result: L1ApplyResult };
+  apply_deferred: { request: ApplyDeferredRequest; result: ApplyDeferredResult };
+  save_deferred: { request: SaveDeferredRequest; result: SaveDeferredResult };
 }

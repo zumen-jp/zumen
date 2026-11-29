@@ -41,6 +41,7 @@
         { "$ref": "#/$defs/civil_request" },
         { "$ref": "#/$defs/pointcloud_request" },
         { "$ref": "#/$defs/deviation_request" },
+        { "$ref": "#/$defs/civil_apply_request" },
         { "$ref": "#/$defs/civil_drawing_request" },
         { "$ref": "#/$defs/geo_request" },
         { "$ref": "#/$defs/delivery_check_request" },
@@ -58,7 +59,9 @@
         { "$ref": "#/$defs/tiles3d_export_request" },
         { "$ref": "#/$defs/l1_records_request" },
         { "$ref": "#/$defs/l1_record_request" },
-        { "$ref": "#/$defs/l1_apply_request" }
+        { "$ref": "#/$defs/l1_apply_request" },
+        { "$ref": "#/$defs/apply_deferred_request" },
+        { "$ref": "#/$defs/save_deferred_request" }
       ]
     },
     "request_common": {
@@ -185,6 +188,7 @@
           "description": "見分けるマーカーのない形式（xyz・extdm・geojson）を名指して読む。書かなければ、入力から判定する（決定 0232）。マイナーバージョン 49 から。extdm はマイナーバージョン 62 から。geojson はマイナーバージョン 71 から",
           "type": "string"
         },
+        "world_file": { "description": "TIFF の先頭ページの地理参照に使うワールドファイル。明示すると埋め込みの変換より優先する", "$ref": "#/$defs/world_file_input" },
         "saf": {
           "description": "SXF の属性ファイル（SAF）を入れた入力の名前。zm_push で渡したもの。属性ファイル用の属性付加機構（$$ATRF$$）の要素に、属性を sxf.saf の拡張で結ぶ（決定 0249）。書かなければ、P2Z・SFZ の中の、図面と同じ名前の SAF を使う。SXF でない入力には使えない。マイナーバージョン 63 から",
           "type": "string"
@@ -200,6 +204,16 @@
       },
       "required": ["op", "input"],
       "unevaluatedProperties": false
+    },
+    "world_file_input": {
+      "description": "zm_push した TFW と任意の水平座標参照系",
+      "type": "object",
+      "properties": {
+        "input": { "description": "6 行のワールドファイルを渡した入力の名前", "type": "string" },
+        "crs": { "description": "水平座標参照系の EPSG コード。省略時は元の GeoTIFF タグの値を保つ", "type": "integer", "minimum": 1, "maximum": 4294967295 }
+      },
+      "required": ["input"],
+      "additionalProperties": false
     },
     "open_pointcloud": {
       "description": "COPC の八分木の節を選ぶ条件。pointcloud の op の同じ名前のフィールドと同じ規則で節を選ぶ",
@@ -2106,6 +2120,108 @@
       "required": ["op", "doc", "edits"],
       "unevaluatedProperties": false
     },
+    "apply_deferred_request": {
+      "description": "図面の文書エンジンに編集を確定し、ファイルと文書ハッシュの生成を遅らせる。対象は DXF・DWG・JWW・SXF の文書エンジンが直接扱える編集。save_deferred でファイルを受け取れる。",
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "#/$defs/request_common"
+        }
+      ],
+      "properties": {
+        "op": {
+          "description": "op の名前",
+          "const": "apply_deferred"
+        },
+        "doc": {
+          "description": "文書の名前。open で作ったもの",
+          "type": "string"
+        },
+        "hash": {
+          "description": "読んだときの文書のハッシュ（drawing の hash）。書けば、今の文書と同じときだけ当てる",
+          "type": "string"
+        },
+        "edits": {
+          "description": "変更。並べた順に当てる",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/edit"
+          }
+        }
+      },
+      "required": [
+        "op",
+        "doc",
+        "edits"
+      ],
+      "unevaluatedProperties": false
+    },
+    "apply_deferred_result": {
+      "description": "確定した編集の結果。文書ハッシュとファイルは保存を求めたときに返す。",
+      "type": "object",
+      "properties": {
+        "applied": {
+          "description": "変更ごとの結果。要求の edits と同じ順",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/applied"
+          }
+        },
+        "check_ids": {
+          "description": "true ならレコード位置から作る ID がずれる可能性があり、次に使う前に entities で確認する",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "applied",
+        "check_ids"
+      ],
+      "additionalProperties": false
+    },
+    "save_deferred_request": {
+      "description": "遅延を指定して編集した文書を、全体を保存する方式で書き出す。",
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "#/$defs/request_common"
+        }
+      ],
+      "properties": {
+        "op": {
+          "description": "op の名前",
+          "const": "save_deferred"
+        },
+        "doc": {
+          "description": "文書の名前。open で作ったもの",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "doc"
+      ],
+      "unevaluatedProperties": false
+    },
+    "save_deferred_result": {
+      "description": "保存した現在の文書。",
+      "type": "object",
+      "properties": {
+        "hash": {
+          "description": "書き戻した文書のハッシュ。次の apply の前提条件に使う",
+          "type": "string"
+        },
+        "blob": {
+          "description": "保存したファイルの blob 番号",
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "hash",
+        "blob"
+      ],
+      "additionalProperties": false
+    },
     "apply_save": {
       "description": "apply の書き戻しの保存の仕方。full は全体を書く保存で、今までと同じバイト列を返す。compact は、DWG（R2007 を除く）を文書エンジンで当てるときだけ、後ろに足す保存で書く。変更・追加したオブジェクトを後ろに足し、変えないページは圧縮し直さないので、大きな図面で短い。blob と文書のハッシュは full と違うことがあり、読み直した図面モデル・ID・要素のハッシュ・診断は、出所と診断の場所のバイト範囲を除いて full と同じ。そのバイト範囲は、続く読み取りも含めて、返した blob のもの。ほかの形式と、文書エンジンで当てない DWG は full と同じ",
       "type": "string",
@@ -2165,8 +2281,11 @@
       "properties": {
         "op": { "description": "op の名前", "const": "convert" },
         "doc": { "description": "書く元の文書の名前。open で作ったもの", "type": "string" },
-        "format": { "description": "書く形式の名前（capabilities の formats の id）。dxf・sxf（P21）・jww・geojson・sima・ifc、または書き出しフックを登録したプラグインの形式。sxf・jww はマイナーバージョン 85 から", "type": "string" },
+        "format": { "description": "書く形式の名前（capabilities の formats の id）。landxml（1.8）・xyz・las・dxf・sxf（P21）・jww・geojson・sima・ifc・stbridge（2.0.2）、または書き出しフックを登録したプラグインの形式。sxf・jww はマイナーバージョン 85 から", "type": "string" },
         "to": { "description": "作る文書の名前", "type": "string" },
+        "landxml": { "description": "J-LandXML Ver.1.8 を新しく作るときの必須情報。1.131 から", "$ref": "#/$defs/landxml_output" },
+        "xyz": { "description": "点群を XYZ に書く設定。format が xyz のときに使う。1.128 から", "$ref": "#/$defs/xyz_output" },
+        "las": { "description": "点群を非圧縮の LAS 1.4 に書く設定。format が las のときに使う。1.128 から", "$ref": "#/$defs/las_output" },
         "ifc": { "description": "IFC を書く設定。format が ifc のときに必須で、ほかの形式では書けない。マイナーバージョン 109 から", "$ref": "#/$defs/ifc_output" }
       },
       "required": ["op", "doc", "format", "to"],
@@ -2191,13 +2310,50 @@
       "properties": {
         "op": { "description": "op の名前", "const": "convert_estimate" },
         "doc": { "description": "書く元の文書の名前", "type": "string" },
-        "format": { "description": "書く形式の名前（capabilities の formats の id）。dxf・sxf（P21）・jww・ifc、または書き出しフックを登録したプラグインの形式", "type": "string" },
+        "format": { "description": "書く形式の名前（capabilities の formats の id）。landxml（1.8）・xyz・las・dxf・sxf（P21）・jww・ifc・stbridge（2.0.2）、または書き出しフックを登録したプラグインの形式", "type": "string" },
         "to": { "description": "予定する文書の名前。convert と同じ条件で検査するが、名前を確保しない", "type": "string" },
+        "landxml": { "description": "J-LandXML Ver.1.8 を新しく作るときの必須情報。1.131 から", "$ref": "#/$defs/landxml_output" },
+        "xyz": { "description": "点群を XYZ に書く設定。format が xyz のときに使う。1.128 から", "$ref": "#/$defs/xyz_output" },
+        "las": { "description": "点群を非圧縮の LAS 1.4 に書く設定。format が las のときに使う。1.128 から", "$ref": "#/$defs/las_output" },
         "ifc": { "description": "IFC を書く設定。format が ifc のときに必須で、ほかの形式では書けない。マイナーバージョン 109 から", "$ref": "#/$defs/ifc_output" },
         "limit": { "description": "書き手と読み取り段階のそれぞれで返す明細の最大件数。省略時は 100。総数と全件集計はこの上限によらない", "type": "integer", "minimum": 0, "maximum": 1000 }
       },
       "required": ["op", "doc", "format", "to"],
       "unevaluatedProperties": false
+    },
+    "landxml_output": {
+      "description": "プロジェクト名、事業段階、ファイルを作成する日と時刻。時計や入力ファイルの情報から補わない",
+      "type": "object",
+      "properties": {
+        "project": { "description": "プロジェクト名", "type": "string" },
+        "project_phase": { "description": "事業段階（詳細設計など）", "type": "string" },
+        "date": { "description": "作成日（YYYY-MM-DD）", "type": "string" },
+        "time": { "description": "作成時刻（HH:MM:SS または HH:MM:SSZ）", "type": "string" }
+      },
+      "required": ["project", "project_phase", "date", "time"],
+      "additionalProperties": false
+    },
+    "xyz_output": {
+      "description": "XYZ の書式。座標の並びは東・北・高さ",
+      "type": "object",
+      "properties": {
+        "delimiter": { "description": "区切り文字。既定は comma", "$ref": "#/$defs/xyz_delimiter" },
+        "columns": { "description": "省略時は強度と色を両方持てば xyzirgb、ほかは xyz。指定した列が入力になければ失敗", "$ref": "#/$defs/xyz_columns" },
+        "precision": { "description": "座標の小数点以下の桁数。省略時は元の値に戻る桁数", "type": "integer", "minimum": 0, "maximum": 17 },
+        "header": { "description": "列名の行を先頭に書く。既定は false", "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "xyz_columns": { "description": "座標・強度・色の列の並び", "type": "string", "enum": ["xyz", "xyzi", "xyzrgb", "xyzirgb"] },
+    "xyz_delimiter": { "description": "XYZ の区切り文字", "type": "string", "enum": ["comma", "space", "tab", "semicolon"] },
+    "las_output": {
+      "description": "LAS 1.4 の座標は (整数 × scale) + offset とする",
+      "type": "object",
+      "properties": {
+        "scale": { "description": "東・北・高さの正の倍率。既定は各 0.001", "type": "array", "items": { "type": "number" } },
+        "offset": { "description": "東・北・高さの原点。省略時は最初の点", "type": "array", "items": { "type": "number" } }
+      },
+      "additionalProperties": false
     },
     "ifc_output": {
       "description": "新しい IFC を書く設定（#395）。コアは時計を読まないので、時刻は呼び出し元が渡す",
@@ -3236,29 +3392,48 @@
       "additionalProperties": false
     },
     "raster_request": {
-      "description": "開いた TIFF・GeoTIFF の指定ページの画素を RGBA8・非インターレースの PNG に復号し、画像の blob で返す（#877）。複数ページの TIFF は page で 1 から数えるページ番号を選ぶ（書かなければ 1）。max_side を指定すると、長辺が max_side 以下になるよう縦横比を保って縮小して返す（最大 16777216 画素）。マイナーバージョン 73 から",
+      "description": "開いた TIFF・GeoTIFF の指定ページを書き出す。既定は RGBA8・非インターレースの PNG（#877）。複数ページの TIFF は page で 1 から数えるページ番号を選ぶ（書かなければ 1）。max_side を指定すると、長辺が max_side 以下になるよう縦横比を保って縮小して返す（最大 16777216 画素）。マイナーバージョン 73 から",
       "type": "object",
       "allOf": [{ "$ref": "#/$defs/request_common" }],
       "properties": {
         "op": { "description": "op の名前", "const": "raster" },
         "doc": { "description": "文書の名前。open で作ったもの", "type": "string" },
         "page": { "description": "ページ番号（IFD の 1 から始まる番号）。書かなければ 1", "type": "integer", "minimum": 1 },
-        "max_side": { "description": "出力の長辺の最大ピクセル数。元の長辺がこれを超えるときだけ縦横比を保って縮小する", "type": "integer", "minimum": 1, "maximum": 16384 }
+        "format": { "description": "出力形式。既定は png。tiff は無圧縮画像と TFW、geotiff は Float32 の標高格子", "$ref": "#/$defs/raster_format" },
+        "window": { "description": "TIFF・GeoTIFF に書くピクセル範囲。省略時はページ全体", "$ref": "#/$defs/raster_window" },
+        "max_side": { "description": "出力の長辺の最大ピクセル数。PNG で元の長辺がこれを超えるときだけ縦横比を保って縮小する", "type": "integer", "minimum": 1, "maximum": 16384 }
       },
       "required": ["op", "doc"],
       "unevaluatedProperties": false
     },
-    "raster_result": {
-      "description": "復号した PNG 画像のサイズ・元のページサイズ・総ページ数と、画像の blob の番号",
+    "raster_format": {
+      "description": "ラスターの出力形式",
+      "type": "string", "enum": ["png", "tiff", "geotiff"]
+    },
+    "raster_window": {
+      "description": "表示向きを反映したページの左上から数えるピクセル窓",
       "type": "object",
       "properties": {
-        "width": { "description": "出力した PNG の幅（ピクセル）", "type": "integer", "minimum": 1, "maximum": 4294967295 },
-        "height": { "description": "出力した PNG の高さ（ピクセル）", "type": "integer", "minimum": 1, "maximum": 4294967295 },
+        "column": { "description": "左端の列（0 始まり）", "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "row": { "description": "上端の行（0 始まり）", "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "width": { "description": "出力の列数", "type": "integer", "minimum": 1, "maximum": 4294967295 },
+        "height": { "description": "出力の行数", "type": "integer", "minimum": 1, "maximum": 4294967295 }
+      },
+      "required": ["column", "row", "width", "height"],
+      "additionalProperties": false
+    },
+    "raster_result": {
+      "description": "書き出したラスターのサイズ・元のページサイズ・総ページ数と、画像の blob の番号",
+      "type": "object",
+      "properties": {
+        "width": { "description": "出力したラスターの幅（ピクセル）", "type": "integer", "minimum": 1, "maximum": 4294967295 },
+        "height": { "description": "出力したラスターの高さ（ピクセル）", "type": "integer", "minimum": 1, "maximum": 4294967295 },
         "source_width": { "description": "元のページの幅（ピクセル）", "type": "integer", "minimum": 1, "maximum": 4294967295 },
         "source_height": { "description": "元のページの高さ（ピクセル）", "type": "integer", "minimum": 1, "maximum": 4294967295 },
         "page": { "description": "復号したページ番号（1 から）", "type": "integer", "minimum": 1 },
         "pages": { "description": "文書に含まれる総ページ（IFD）数", "type": "integer", "minimum": 1 },
-        "blob": { "description": "PNG 画像の blob の番号（種類は image）。zm_take で取り出す", "type": "integer", "minimum": 0 }
+        "world_file_blob": { "description": "tiff のときの TFW の blob 番号（種類は file）", "type": "integer", "minimum": 0 },
+        "blob": { "description": "ラスターの blob の番号（種類は image）。zm_take で取り出す", "type": "integer", "minimum": 0 }
       },
       "required": ["width", "height", "source_width", "source_height", "page", "pages", "blob"],
       "additionalProperties": false
@@ -7459,6 +7634,40 @@
         "faces": { "description": "立体と面の集まりの面の数", "type": "integer", "minimum": 0 }
       },
       "required": ["form", "points"],
+      "additionalProperties": false
+    },
+    "civil_apply_request": {
+      "description": "原本の指定した土木座標だけを変更し file blob を返す。J-LandXML 1.8 の TIN・PVI・横断の点に対応する",
+      "type": "object",
+      "allOf": [{ "$ref": "#/$defs/request_common" }],
+      "properties": {
+        "op": { "description": "op の名前", "const": "civil_apply" },
+        "input": { "description": "元の入力の名前", "type": "string" },
+        "hash": { "description": "指定したときに照らす原本の文書ハッシュ", "type": "string" },
+        "edits": { "description": "原本上の点の変更", "type": "array", "items": { "$ref": "#/$defs/civil_coordinate_edit" } }
+      },
+      "required": ["op", "input", "edits"],
+      "unevaluatedProperties": false
+    },
+    "civil_coordinate_edit": {
+      "description": "開始タグの位置で点を指定する。種別ごとの座標の順・桁数に従う",
+      "type": "object",
+      "properties": {
+        "start": { "description": "開始タグの原本での開始バイト位置", "type": "integer", "minimum": 0 },
+        "coordinates": { "description": "TIN は北・東・標高、PVI は累加距離・標高、横断は離れ・高さ", "type": "array", "items": { "type": "number" } }
+      },
+      "required": ["start", "coordinates"],
+      "additionalProperties": false
+    },
+    "civil_apply_result": {
+      "description": "座標を変更したファイルの情報。入力は元のまま残す",
+      "type": "object",
+      "properties": {
+        "input": { "description": "元の入力名", "type": "string" },
+        "hash": { "description": "変更後のバイト列の文書ハッシュ", "type": "string" },
+        "applied": { "description": "適用した変更の数", "type": "integer", "minimum": 0 }
+      },
+      "required": ["input", "hash", "applied"],
       "additionalProperties": false
     },
     "civil_drawing_request": {

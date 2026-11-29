@@ -1064,7 +1064,7 @@ impl Session {
         match document {
             #[cfg(feature = "drawing")]
             Document::Drawing { file, hash } => {
-                let doc_hash = hash.to_string();
+                let doc_hash = file.current_hash(*hash, cx)?.to_string();
                 let drawing_file = file.file(cx).map_err(|_| Failed)?;
                 match drawing_file {
                     DrawingFile::Dxf(dxf) => {
@@ -1230,7 +1230,7 @@ impl Session {
         match document {
             #[cfg(feature = "drawing")]
             Document::Drawing { file, hash } => {
-                let doc_hash = hash.to_string();
+                let doc_hash = file.current_hash(*hash, cx)?.to_string();
                 let drawing_file = file.file(cx).map_err(|_| Failed)?;
                 match drawing_file {
                     DrawingFile::Dxf(dxf) => {
@@ -1488,7 +1488,7 @@ impl Session {
             match document {
                 #[cfg(feature = "drawing")]
                 Document::Drawing { file, hash } => {
-                    let current_hash = hash.to_string();
+                    let current_hash = file.current_hash(*hash, cx)?.to_string();
                     let drawing_file = file.file(cx).map_err(|_| Failed)?;
                     // まず L1 編集に対応する形式かを確かめる
                     let is_supported = matches!(
@@ -1612,6 +1612,7 @@ impl Session {
                     let updated_model = building::Model {
                         format: model.format,
                         file: Some(new_ifc),
+                        stbridge: None,
                         building,
                         hash: new_hash,
                         entry: model.entry.clone(),

@@ -200,6 +200,11 @@ func (u Request) AsDeviationRequest() *DeviationRequest {
 	return asTagged[DeviationRequest](u, "op", "deviation")
 }
 
+// AsCivilApplyRequest は、op が civil_apply の形なら、その型で読む。違えば nil。
+func (u Request) AsCivilApplyRequest() *CivilApplyRequest {
+	return asTagged[CivilApplyRequest](u, "op", "civil_apply")
+}
+
 // AsCivilDrawingRequest は、op が civil_drawing の形なら、その型で読む。違えば nil。
 func (u Request) AsCivilDrawingRequest() *CivilDrawingRequest {
 	return asTagged[CivilDrawingRequest](u, "op", "civil_drawing")
@@ -288,6 +293,16 @@ func (u Request) AsL1RecordRequest() *L1RecordRequest {
 // AsL1ApplyRequest は、op が l1_apply の形なら、その型で読む。違えば nil。
 func (u Request) AsL1ApplyRequest() *L1ApplyRequest {
 	return asTagged[L1ApplyRequest](u, "op", "l1_apply")
+}
+
+// AsApplyDeferredRequest は、op が apply_deferred の形なら、その型で読む。違えば nil。
+func (u Request) AsApplyDeferredRequest() *ApplyDeferredRequest {
+	return asTagged[ApplyDeferredRequest](u, "op", "apply_deferred")
+}
+
+// AsSaveDeferredRequest は、op が save_deferred の形なら、その型で読む。違えば nil。
+func (u Request) AsSaveDeferredRequest() *SaveDeferredRequest {
+	return asTagged[SaveDeferredRequest](u, "op", "save_deferred")
 }
 
 // RequestCommon: どの op の要求にも置けるフィールド
@@ -443,6 +458,9 @@ type OpenRequest struct {
 	// 見分けるマーカーのない形式（xyz・extdm・geojson）を名指して読む。書かなければ、入力から判定する（決定 0232）。マイナーバージョン 49 から。extdm はマイナーバージョン 62 から。geojson はマイナーバージョン 71 から
 	Format *string `json:"format,omitempty"`
 
+	// TIFF の先頭ページの地理参照に使うワールドファイル。明示すると埋め込みの変換より優先する
+	WorldFile *WorldFileInput `json:"world_file,omitempty"`
+
 	// SXF の属性ファイル（SAF）を入れた入力の名前。zm_push で渡したもの。属性ファイル用の属性付加機構（$$ATRF$$）の要素に、属性を sxf.saf の拡張で結ぶ（決定 0249）。書かなければ、P2Z・SFZ の中の、図面と同じ名前の SAF を使う。SXF でない入力には使えない。マイナーバージョン 63 から
 	Saf *string `json:"saf,omitempty"`
 
@@ -458,6 +476,15 @@ func (m OpenRequest) MarshalJSON() ([]byte, error) {
 	type plain OpenRequest
 	m.Op = "open"
 	return json.Marshal(plain(m))
+}
+
+// WorldFileInput: zm_push した TFW と任意の水平座標参照系
+type WorldFileInput struct {
+	// 6 行のワールドファイルを渡した入力の名前
+	Input *string `json:"input,omitempty"`
+
+	// 水平座標参照系の EPSG コード。省略時は元の GeoTIFF タグの値を保つ
+	Crs *int64 `json:"crs,omitempty"`
 }
 
 // OpenPointcloud: COPC の八分木の節を選ぶ条件。pointcloud の op の同じ名前のフィールドと同じ規則で節を選ぶ
@@ -3765,6 +3792,92 @@ func (m ApplyRequest) MarshalJSON() ([]byte, error) {
 	return json.Marshal(plain(m))
 }
 
+// ApplyDeferredRequest: 図面の文書エンジンに編集を確定し、ファイルと文書ハッシュの生成を遅らせる。対象は DXF・DWG・JWW・SXF の文書エンジンが直接扱える編集。save_deferred でファイルを受け取れる。
+type ApplyDeferredRequest struct {
+	// メッセージのスキーマのメジャーバージョン。今は 1
+	V *int64 `json:"v,omitempty"`
+
+	// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+	Budget *Budget `json:"budget,omitempty"`
+
+	// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+	Partial *bool `json:"partial,omitempty"`
+
+	// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+	MaxPlaces *int64 `json:"max_places,omitempty"`
+
+	// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+	TimeLimitMs *int64 `json:"time_limit_ms,omitempty"`
+
+	// op の名前
+	Op string `json:"op,omitempty"`
+
+	// 文書の名前。open で作ったもの
+	Doc *string `json:"doc,omitempty"`
+
+	// 読んだときの文書のハッシュ（drawing の hash）。書けば、今の文書と同じときだけ当てる
+	Hash *string `json:"hash,omitempty"`
+
+	// 変更。並べた順に当てる
+	Edits []Edit `json:"edits,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m ApplyDeferredRequest) MarshalJSON() ([]byte, error) {
+	type plain ApplyDeferredRequest
+	m.Op = "apply_deferred"
+	return json.Marshal(plain(m))
+}
+
+// ApplyDeferredResult: 確定した編集の結果。文書ハッシュとファイルは保存を求めたときに返す。
+type ApplyDeferredResult struct {
+	// 変更ごとの結果。要求の edits と同じ順
+	Applied []Applied `json:"applied,omitempty"`
+
+	// true ならレコード位置から作る ID がずれる可能性があり、次に使う前に entities で確認する
+	CheckIds *bool `json:"check_ids,omitempty"`
+}
+
+// SaveDeferredRequest: 遅延を指定して編集した文書を、全体を保存する方式で書き出す。
+type SaveDeferredRequest struct {
+	// メッセージのスキーマのメジャーバージョン。今は 1
+	V *int64 `json:"v,omitempty"`
+
+	// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+	Budget *Budget `json:"budget,omitempty"`
+
+	// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+	Partial *bool `json:"partial,omitempty"`
+
+	// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+	MaxPlaces *int64 `json:"max_places,omitempty"`
+
+	// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+	TimeLimitMs *int64 `json:"time_limit_ms,omitempty"`
+
+	// op の名前
+	Op string `json:"op,omitempty"`
+
+	// 文書の名前。open で作ったもの
+	Doc *string `json:"doc,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m SaveDeferredRequest) MarshalJSON() ([]byte, error) {
+	type plain SaveDeferredRequest
+	m.Op = "save_deferred"
+	return json.Marshal(plain(m))
+}
+
+// SaveDeferredResult: 保存した現在の文書。
+type SaveDeferredResult struct {
+	// 書き戻した文書のハッシュ。次の apply の前提条件に使う
+	Hash *string `json:"hash,omitempty"`
+
+	// 保存したファイルの blob 番号
+	Blob *int64 `json:"blob,omitempty"`
+}
+
 // ApplySave: apply の書き戻しの保存の仕方。full は全体を書く保存で、今までと同じバイト列を返す。compact は、DWG（R2007 を除く）を文書エンジンで当てるときだけ、後ろに足す保存で書く。変更・追加したオブジェクトを後ろに足し、変えないページは圧縮し直さないので、大きな図面で短い。blob と文書のハッシュは full と違うことがあり、読み直した図面モデル・ID・要素のハッシュ・診断は、出所と診断の場所のバイト範囲を除いて full と同じ。そのバイト範囲は、続く読み取りも含めて、返した blob のもの。ほかの形式と、文書エンジンで当てない DWG は full と同じ
 //
 // 列挙の値。知らない値も受け取る。
@@ -3866,11 +3979,20 @@ type ConvertRequest struct {
 	// 書く元の文書の名前。open で作ったもの
 	Doc *string `json:"doc,omitempty"`
 
-	// 書く形式の名前（capabilities の formats の id）。dxf・sxf（P21）・jww・geojson・sima・ifc、または書き出しフックを登録したプラグインの形式。sxf・jww はマイナーバージョン 85 から
+	// 書く形式の名前（capabilities の formats の id）。landxml（1.8）・xyz・las・dxf・sxf（P21）・jww・geojson・sima・ifc・stbridge（2.0.2）、または書き出しフックを登録したプラグインの形式。sxf・jww はマイナーバージョン 85 から
 	Format *string `json:"format,omitempty"`
 
 	// 作る文書の名前
 	To *string `json:"to,omitempty"`
+
+	// J-LandXML Ver.1.8 を新しく作るときの必須情報。1.131 から
+	Landxml *LandxmlOutput `json:"landxml,omitempty"`
+
+	// 点群を XYZ に書く設定。format が xyz のときに使う。1.128 から
+	Xyz *XyzOutput `json:"xyz,omitempty"`
+
+	// 点群を非圧縮の LAS 1.4 に書く設定。format が las のときに使う。1.128 から
+	Las *LasOutput `json:"las,omitempty"`
 
 	// IFC を書く設定。format が ifc のときに必須で、ほかの形式では書けない。マイナーバージョン 109 から
 	Ifc *IfcOutput `json:"ifc,omitempty"`
@@ -3921,11 +4043,20 @@ type ConvertEstimateRequest struct {
 	// 書く元の文書の名前
 	Doc *string `json:"doc,omitempty"`
 
-	// 書く形式の名前（capabilities の formats の id）。dxf・sxf（P21）・jww・ifc、または書き出しフックを登録したプラグインの形式
+	// 書く形式の名前（capabilities の formats の id）。landxml（1.8）・xyz・las・dxf・sxf（P21）・jww・ifc・stbridge（2.0.2）、または書き出しフックを登録したプラグインの形式
 	Format *string `json:"format,omitempty"`
 
 	// 予定する文書の名前。convert と同じ条件で検査するが、名前を確保しない
 	To *string `json:"to,omitempty"`
+
+	// J-LandXML Ver.1.8 を新しく作るときの必須情報。1.131 から
+	Landxml *LandxmlOutput `json:"landxml,omitempty"`
+
+	// 点群を XYZ に書く設定。format が xyz のときに使う。1.128 から
+	Xyz *XyzOutput `json:"xyz,omitempty"`
+
+	// 点群を非圧縮の LAS 1.4 に書く設定。format が las のときに使う。1.128 から
+	Las *LasOutput `json:"las,omitempty"`
 
 	// IFC を書く設定。format が ifc のときに必須で、ほかの形式では書けない。マイナーバージョン 109 から
 	Ifc *IfcOutput `json:"ifc,omitempty"`
@@ -3939,6 +4070,79 @@ func (m ConvertEstimateRequest) MarshalJSON() ([]byte, error) {
 	type plain ConvertEstimateRequest
 	m.Op = "convert_estimate"
 	return json.Marshal(plain(m))
+}
+
+// LandxmlOutput: プロジェクト名、事業段階、ファイルを作成する日と時刻。時計や入力ファイルの情報から補わない
+type LandxmlOutput struct {
+	// プロジェクト名
+	Project *string `json:"project,omitempty"`
+
+	// 事業段階（詳細設計など）
+	ProjectPhase *string `json:"project_phase,omitempty"`
+
+	// 作成日（YYYY-MM-DD）
+	Date *string `json:"date,omitempty"`
+
+	// 作成時刻（HH:MM:SS または HH:MM:SSZ）
+	Time *string `json:"time,omitempty"`
+}
+
+// XyzOutput: XYZ の書式。座標の並びは東・北・高さ
+type XyzOutput struct {
+	// 区切り文字。既定は comma
+	Delimiter *XyzDelimiter `json:"delimiter,omitempty"`
+
+	// 省略時は強度と色を両方持てば xyzirgb、ほかは xyz。指定した列が入力になければ失敗
+	Columns *XyzColumns `json:"columns,omitempty"`
+
+	// 座標の小数点以下の桁数。省略時は元の値に戻る桁数
+	Precision *int64 `json:"precision,omitempty"`
+
+	// 列名の行を先頭に書く。既定は false
+	Header *bool `json:"header,omitempty"`
+}
+
+// XyzColumns: 座標・強度・色の列の並び
+//
+// 列挙の値。知らない値も受け取る。
+type XyzColumns string
+
+// XyzColumnsXyz は xyz。
+const XyzColumnsXyz XyzColumns = "xyz"
+
+// XyzColumnsXyzi は xyzi。
+const XyzColumnsXyzi XyzColumns = "xyzi"
+
+// XyzColumnsXyzrgb は xyzrgb。
+const XyzColumnsXyzrgb XyzColumns = "xyzrgb"
+
+// XyzColumnsXyzirgb は xyzirgb。
+const XyzColumnsXyzirgb XyzColumns = "xyzirgb"
+
+// XyzDelimiter: XYZ の区切り文字
+//
+// 列挙の値。知らない値も受け取る。
+type XyzDelimiter string
+
+// XyzDelimiterComma は comma。
+const XyzDelimiterComma XyzDelimiter = "comma"
+
+// XyzDelimiterSpace は space。
+const XyzDelimiterSpace XyzDelimiter = "space"
+
+// XyzDelimiterTab は tab。
+const XyzDelimiterTab XyzDelimiter = "tab"
+
+// XyzDelimiterSemicolon は semicolon。
+const XyzDelimiterSemicolon XyzDelimiter = "semicolon"
+
+// LasOutput: LAS 1.4 の座標は (整数 × scale) + offset とする
+type LasOutput struct {
+	// 東・北・高さの正の倍率。既定は各 0.001
+	Scale []float64 `json:"scale,omitempty"`
+
+	// 東・北・高さの原点。省略時は最初の点
+	Offset []float64 `json:"offset,omitempty"`
 }
 
 // IfcOutput: 新しい IFC を書く設定（#395）。コアは時計を読まないので、時刻は呼び出し元が渡す
@@ -5786,7 +5990,7 @@ type RenderResult struct {
 	Blob *int64 `json:"blob,omitempty"`
 }
 
-// RasterRequest: 開いた TIFF・GeoTIFF の指定ページの画素を RGBA8・非インターレースの PNG に復号し、画像の blob で返す（#877）。複数ページの TIFF は page で 1 から数えるページ番号を選ぶ（書かなければ 1）。max_side を指定すると、長辺が max_side 以下になるよう縦横比を保って縮小して返す（最大 16777216 画素）。マイナーバージョン 73 から
+// RasterRequest: 開いた TIFF・GeoTIFF の指定ページを書き出す。既定は RGBA8・非インターレースの PNG（#877）。複数ページの TIFF は page で 1 から数えるページ番号を選ぶ（書かなければ 1）。max_side を指定すると、長辺が max_side 以下になるよう縦横比を保って縮小して返す（最大 16777216 画素）。マイナーバージョン 73 から
 type RasterRequest struct {
 	// メッセージのスキーマのメジャーバージョン。今は 1
 	V *int64 `json:"v,omitempty"`
@@ -5812,7 +6016,13 @@ type RasterRequest struct {
 	// ページ番号（IFD の 1 から始まる番号）。書かなければ 1
 	Page *int64 `json:"page,omitempty"`
 
-	// 出力の長辺の最大ピクセル数。元の長辺がこれを超えるときだけ縦横比を保って縮小する
+	// 出力形式。既定は png。tiff は無圧縮画像と TFW、geotiff は Float32 の標高格子
+	Format *RasterFormat `json:"format,omitempty"`
+
+	// TIFF・GeoTIFF に書くピクセル範囲。省略時はページ全体
+	Window *RasterWindow `json:"window,omitempty"`
+
+	// 出力の長辺の最大ピクセル数。PNG で元の長辺がこれを超えるときだけ縦横比を保って縮小する
 	MaxSide *int64 `json:"max_side,omitempty"`
 }
 
@@ -5823,12 +6033,41 @@ func (m RasterRequest) MarshalJSON() ([]byte, error) {
 	return json.Marshal(plain(m))
 }
 
-// RasterResult: 復号した PNG 画像のサイズ・元のページサイズ・総ページ数と、画像の blob の番号
-type RasterResult struct {
-	// 出力した PNG の幅（ピクセル）
+// RasterFormat: ラスターの出力形式
+//
+// 列挙の値。知らない値も受け取る。
+type RasterFormat string
+
+// RasterFormatPng は png。
+const RasterFormatPng RasterFormat = "png"
+
+// RasterFormatTiff は tiff。
+const RasterFormatTiff RasterFormat = "tiff"
+
+// RasterFormatGeotiff は geotiff。
+const RasterFormatGeotiff RasterFormat = "geotiff"
+
+// RasterWindow: 表示向きを反映したページの左上から数えるピクセル窓
+type RasterWindow struct {
+	// 左端の列（0 始まり）
+	Column *int64 `json:"column,omitempty"`
+
+	// 上端の行（0 始まり）
+	Row *int64 `json:"row,omitempty"`
+
+	// 出力の列数
 	Width *int64 `json:"width,omitempty"`
 
-	// 出力した PNG の高さ（ピクセル）
+	// 出力の行数
+	Height *int64 `json:"height,omitempty"`
+}
+
+// RasterResult: 書き出したラスターのサイズ・元のページサイズ・総ページ数と、画像の blob の番号
+type RasterResult struct {
+	// 出力したラスターの幅（ピクセル）
+	Width *int64 `json:"width,omitempty"`
+
+	// 出力したラスターの高さ（ピクセル）
 	Height *int64 `json:"height,omitempty"`
 
 	// 元のページの幅（ピクセル）
@@ -5843,7 +6082,10 @@ type RasterResult struct {
 	// 文書に含まれる総ページ（IFD）数
 	Pages *int64 `json:"pages,omitempty"`
 
-	// PNG 画像の blob の番号（種類は image）。zm_take で取り出す
+	// tiff のときの TFW の blob 番号（種類は file）
+	WorldFileBlob *int64 `json:"world_file_blob,omitempty"`
+
+	// ラスターの blob の番号（種類は image）。zm_take で取り出す
 	Blob *int64 `json:"blob,omitempty"`
 }
 
@@ -10648,6 +10890,64 @@ type GeoGeometry struct {
 	Faces *int64 `json:"faces,omitempty"`
 }
 
+// CivilApplyRequest: 原本の指定した土木座標だけを変更し file blob を返す。J-LandXML 1.8 の TIN・PVI・横断の点に対応する
+type CivilApplyRequest struct {
+	// メッセージのスキーマのメジャーバージョン。今は 1
+	V *int64 `json:"v,omitempty"`
+
+	// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+	Budget *Budget `json:"budget,omitempty"`
+
+	// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+	Partial *bool `json:"partial,omitempty"`
+
+	// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+	MaxPlaces *int64 `json:"max_places,omitempty"`
+
+	// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+	TimeLimitMs *int64 `json:"time_limit_ms,omitempty"`
+
+	// op の名前
+	Op string `json:"op,omitempty"`
+
+	// 元の入力の名前
+	Input *string `json:"input,omitempty"`
+
+	// 指定したときに照らす原本の文書ハッシュ
+	Hash *string `json:"hash,omitempty"`
+
+	// 原本上の点の変更
+	Edits []CivilCoordinateEdit `json:"edits,omitempty"`
+}
+
+// MarshalJSON は、タグのフィールドを入れて書く。
+func (m CivilApplyRequest) MarshalJSON() ([]byte, error) {
+	type plain CivilApplyRequest
+	m.Op = "civil_apply"
+	return json.Marshal(plain(m))
+}
+
+// CivilCoordinateEdit: 開始タグの位置で点を指定する。種別ごとの座標の順・桁数に従う
+type CivilCoordinateEdit struct {
+	// 開始タグの原本での開始バイト位置
+	Start *int64 `json:"start,omitempty"`
+
+	// TIN は北・東・標高、PVI は累加距離・標高、横断は離れ・高さ
+	Coordinates []float64 `json:"coordinates,omitempty"`
+}
+
+// CivilApplyResult: 座標を変更したファイルの情報。入力は元のまま残す
+type CivilApplyResult struct {
+	// 元の入力名
+	Input *string `json:"input,omitempty"`
+
+	// 変更後のバイト列の文書ハッシュ
+	Hash *string `json:"hash,omitempty"`
+
+	// 適用した変更の数
+	Applied *int64 `json:"applied,omitempty"`
+}
+
 // CivilDrawingRequest: open で開いた J-LandXML・IFC4.3・SIMA の文書の線形から、平面図・縦断図・横断図の図面モデルを作り（決定 0231）、用紙を 1 枚選んで新しい DXF の文書として開く（決定 0239）。尺度・文字の高さ・測点の間隔は、プロファイルを渡せば語彙 civil-drawing と text-height から読み、渡さなければ作図の慣習の値にする。縦断図は用紙の要素に焼き込む（決定 0238）。書いたファイルは blobs で返す。作った文書は scene と check に渡せる。図面のモジュールに置く。マイナーバージョン 51 から
 type CivilDrawingRequest struct {
 	// メッセージのスキーマのメジャーバージョン。今は 1
@@ -12346,6 +12646,9 @@ const OpPointcloud = "pointcloud"
 // OpDeviation は、op の名前 deviation。
 const OpDeviation = "deviation"
 
+// OpCivilApply は、op の名前 civil_apply。
+const OpCivilApply = "civil_apply"
+
 // OpCivilDrawing は、op の名前 civil_drawing。
 const OpCivilDrawing = "civil_drawing"
 
@@ -12399,3 +12702,9 @@ const OpL1Record = "l1_record"
 
 // OpL1Apply は、op の名前 l1_apply。
 const OpL1Apply = "l1_apply"
+
+// OpApplyDeferred は、op の名前 apply_deferred。
+const OpApplyDeferred = "apply_deferred"
+
+// OpSaveDeferred は、op の名前 save_deferred。
+const OpSaveDeferred = "save_deferred"

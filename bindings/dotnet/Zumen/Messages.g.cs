@@ -60,6 +60,7 @@ namespace Zumen.Messages
             ["civil"] = typeof(CivilRequest),
             ["pointcloud"] = typeof(PointcloudRequest),
             ["deviation"] = typeof(DeviationRequest),
+            ["civil_apply"] = typeof(CivilApplyRequest),
             ["civil_drawing"] = typeof(CivilDrawingRequest),
             ["geo"] = typeof(GeoRequest),
             ["delivery_check"] = typeof(DeliveryCheckRequest),
@@ -78,6 +79,8 @@ namespace Zumen.Messages
             ["l1_records"] = typeof(L1RecordsRequest),
             ["l1_record"] = typeof(L1RecordRequest),
             ["l1_apply"] = typeof(L1ApplyRequest),
+            ["apply_deferred"] = typeof(ApplyDeferredRequest),
+            ["save_deferred"] = typeof(SaveDeferredRequest),
         };
     }
 
@@ -388,6 +391,12 @@ namespace Zumen.Messages
         public string? Format { get; init; }
 
         /// <summary>
+        /// TIFF の先頭ページの地理参照に使うワールドファイル。明示すると埋め込みの変換より優先する
+        /// </summary>
+        [JsonPropertyName("world_file")]
+        public WorldFileInput? WorldFile { get; init; }
+
+        /// <summary>
         /// SXF の属性ファイル（SAF）を入れた入力の名前。zm_push で渡したもの。属性ファイル用の属性付加機構（$$ATRF$$）の要素に、属性を sxf.saf の拡張で結ぶ（決定 0249）。書かなければ、P2Z・SFZ の中の、図面と同じ名前の SAF を使う。SXF でない入力には使えない。マイナーバージョン 63 から
         /// </summary>
         [JsonPropertyName("saf")]
@@ -404,6 +413,24 @@ namespace Zumen.Messages
         /// </summary>
         [JsonPropertyName("pointcloud")]
         public OpenPointcloud? Pointcloud { get; init; }
+    }
+
+    /// <summary>
+    /// zm_push した TFW と任意の水平座標参照系
+    /// </summary>
+    public sealed record WorldFileInput
+    {
+        /// <summary>
+        /// 6 行のワールドファイルを渡した入力の名前
+        /// </summary>
+        [JsonPropertyName("input")]
+        public string Input { get; init; } = default!;
+
+        /// <summary>
+        /// 水平座標参照系の EPSG コード。省略時は元の GeoTIFF タグの値を保つ
+        /// </summary>
+        [JsonPropertyName("crs")]
+        public uint? Crs { get; init; }
     }
 
     /// <summary>
@@ -5314,6 +5341,150 @@ namespace Zumen.Messages
     }
 
     /// <summary>
+    /// 図面の文書エンジンに編集を確定し、ファイルと文書ハッシュの生成を遅らせる。対象は DXF・DWG・JWW・SXF の文書エンジンが直接扱える編集。save_deferred でファイルを受け取れる。
+    /// </summary>
+    public sealed record ApplyDeferredRequest
+    {
+        /// <summary>
+        /// メッセージのスキーマのメジャーバージョン。今は 1
+        /// </summary>
+        [JsonPropertyName("v")]
+        public ulong V { get; init; }
+
+        /// <summary>
+        /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+        /// </summary>
+        [JsonPropertyName("budget")]
+        public Budget? Budget { get; init; }
+
+        /// <summary>
+        /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+        /// </summary>
+        [JsonPropertyName("partial")]
+        public bool? Partial { get; init; }
+
+        /// <summary>
+        /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+        /// </summary>
+        [JsonPropertyName("max_places")]
+        public ulong? MaxPlaces { get; init; }
+
+        /// <summary>
+        /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+        /// </summary>
+        [JsonPropertyName("time_limit_ms")]
+        public ulong? TimeLimitMs { get; init; }
+
+        /// <summary>
+        /// op の名前
+        /// </summary>
+        [JsonPropertyName("op")]
+        public string Op { get; init; } = "apply_deferred";
+
+        /// <summary>
+        /// 文書の名前。open で作ったもの
+        /// </summary>
+        [JsonPropertyName("doc")]
+        public string Doc { get; init; } = default!;
+
+        /// <summary>
+        /// 読んだときの文書のハッシュ（drawing の hash）。書けば、今の文書と同じときだけ当てる
+        /// </summary>
+        [JsonPropertyName("hash")]
+        public string? Hash { get; init; }
+
+        /// <summary>
+        /// 変更。並べた順に当てる
+        /// </summary>
+        [JsonPropertyName("edits")]
+        public IReadOnlyList<JsonAny> Edits { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// 確定した編集の結果。文書ハッシュとファイルは保存を求めたときに返す。
+    /// </summary>
+    public sealed record ApplyDeferredResult
+    {
+        /// <summary>
+        /// 変更ごとの結果。要求の edits と同じ順
+        /// </summary>
+        [JsonPropertyName("applied")]
+        public IReadOnlyList<Applied> Applied { get; init; } = default!;
+
+        /// <summary>
+        /// true ならレコード位置から作る ID がずれる可能性があり、次に使う前に entities で確認する
+        /// </summary>
+        [JsonPropertyName("check_ids")]
+        public bool CheckIds { get; init; }
+    }
+
+    /// <summary>
+    /// 遅延を指定して編集した文書を、全体を保存する方式で書き出す。
+    /// </summary>
+    public sealed record SaveDeferredRequest
+    {
+        /// <summary>
+        /// メッセージのスキーマのメジャーバージョン。今は 1
+        /// </summary>
+        [JsonPropertyName("v")]
+        public ulong V { get; init; }
+
+        /// <summary>
+        /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+        /// </summary>
+        [JsonPropertyName("budget")]
+        public Budget? Budget { get; init; }
+
+        /// <summary>
+        /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+        /// </summary>
+        [JsonPropertyName("partial")]
+        public bool? Partial { get; init; }
+
+        /// <summary>
+        /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+        /// </summary>
+        [JsonPropertyName("max_places")]
+        public ulong? MaxPlaces { get; init; }
+
+        /// <summary>
+        /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+        /// </summary>
+        [JsonPropertyName("time_limit_ms")]
+        public ulong? TimeLimitMs { get; init; }
+
+        /// <summary>
+        /// op の名前
+        /// </summary>
+        [JsonPropertyName("op")]
+        public string Op { get; init; } = "save_deferred";
+
+        /// <summary>
+        /// 文書の名前。open で作ったもの
+        /// </summary>
+        [JsonPropertyName("doc")]
+        public string Doc { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// 保存した現在の文書。
+    /// </summary>
+    public sealed record SaveDeferredResult
+    {
+        /// <summary>
+        /// 書き戻した文書のハッシュ。次の apply の前提条件に使う
+        /// </summary>
+        [JsonPropertyName("hash")]
+        public string Hash { get; init; } = default!;
+
+        /// <summary>
+        /// 保存したファイルの blob 番号
+        /// </summary>
+        [JsonPropertyName("blob")]
+        public ulong Blob { get; init; }
+    }
+
+    /// <summary>
     /// apply の書き戻しの保存の仕方。full は全体を書く保存で、今までと同じバイト列を返す。compact は、DWG（R2007 を除く）を文書エンジンで当てるときだけ、後ろに足す保存で書く。変更・追加したオブジェクトを後ろに足し、変えないページは圧縮し直さないので、大きな図面で短い。blob と文書のハッシュは full と違うことがあり、読み直した図面モデル・ID・要素のハッシュ・診断は、出所と診断の場所のバイト範囲を除いて full と同じ。そのバイト範囲は、続く読み取りも含めて、返した blob のもの。ほかの形式と、文書エンジンで当てない DWG は full と同じ
     /// </summary>
     public static class ApplySave
@@ -5492,7 +5663,7 @@ namespace Zumen.Messages
         public string Doc { get; init; } = default!;
 
         /// <summary>
-        /// 書く形式の名前（capabilities の formats の id）。dxf・sxf（P21）・jww・geojson・sima・ifc、または書き出しフックを登録したプラグインの形式。sxf・jww はマイナーバージョン 85 から
+        /// 書く形式の名前（capabilities の formats の id）。landxml（1.8）・xyz・las・dxf・sxf（P21）・jww・geojson・sima・ifc・stbridge（2.0.2）、または書き出しフックを登録したプラグインの形式。sxf・jww はマイナーバージョン 85 から
         /// </summary>
         [JsonPropertyName("format")]
         public string Format { get; init; } = default!;
@@ -5502,6 +5673,24 @@ namespace Zumen.Messages
         /// </summary>
         [JsonPropertyName("to")]
         public string To { get; init; } = default!;
+
+        /// <summary>
+        /// J-LandXML Ver.1.8 を新しく作るときの必須情報。1.131 から
+        /// </summary>
+        [JsonPropertyName("landxml")]
+        public LandxmlOutput? Landxml { get; init; }
+
+        /// <summary>
+        /// 点群を XYZ に書く設定。format が xyz のときに使う。1.128 から
+        /// </summary>
+        [JsonPropertyName("xyz")]
+        public XyzOutput? Xyz { get; init; }
+
+        /// <summary>
+        /// 点群を非圧縮の LAS 1.4 に書く設定。format が las のときに使う。1.128 から
+        /// </summary>
+        [JsonPropertyName("las")]
+        public LasOutput? Las { get; init; }
 
         /// <summary>
         /// IFC を書く設定。format が ifc のときに必須で、ほかの形式では書けない。マイナーバージョン 109 から
@@ -5588,7 +5777,7 @@ namespace Zumen.Messages
         public string Doc { get; init; } = default!;
 
         /// <summary>
-        /// 書く形式の名前（capabilities の formats の id）。dxf・sxf（P21）・jww・ifc、または書き出しフックを登録したプラグインの形式
+        /// 書く形式の名前（capabilities の formats の id）。landxml（1.8）・xyz・las・dxf・sxf（P21）・jww・ifc・stbridge（2.0.2）、または書き出しフックを登録したプラグインの形式
         /// </summary>
         [JsonPropertyName("format")]
         public string Format { get; init; } = default!;
@@ -5598,6 +5787,24 @@ namespace Zumen.Messages
         /// </summary>
         [JsonPropertyName("to")]
         public string To { get; init; } = default!;
+
+        /// <summary>
+        /// J-LandXML Ver.1.8 を新しく作るときの必須情報。1.131 から
+        /// </summary>
+        [JsonPropertyName("landxml")]
+        public LandxmlOutput? Landxml { get; init; }
+
+        /// <summary>
+        /// 点群を XYZ に書く設定。format が xyz のときに使う。1.128 から
+        /// </summary>
+        [JsonPropertyName("xyz")]
+        public XyzOutput? Xyz { get; init; }
+
+        /// <summary>
+        /// 点群を非圧縮の LAS 1.4 に書く設定。format が las のときに使う。1.128 から
+        /// </summary>
+        [JsonPropertyName("las")]
+        public LasOutput? Las { get; init; }
 
         /// <summary>
         /// IFC を書く設定。format が ifc のときに必須で、ほかの形式では書けない。マイナーバージョン 109 から
@@ -5610,6 +5817,114 @@ namespace Zumen.Messages
         /// </summary>
         [JsonPropertyName("limit")]
         public uint? Limit { get; init; }
+    }
+
+    /// <summary>
+    /// プロジェクト名、事業段階、ファイルを作成する日と時刻。時計や入力ファイルの情報から補わない
+    /// </summary>
+    public sealed record LandxmlOutput
+    {
+        /// <summary>
+        /// プロジェクト名
+        /// </summary>
+        [JsonPropertyName("project")]
+        public string Project { get; init; } = default!;
+
+        /// <summary>
+        /// 事業段階（詳細設計など）
+        /// </summary>
+        [JsonPropertyName("project_phase")]
+        public string ProjectPhase { get; init; } = default!;
+
+        /// <summary>
+        /// 作成日（YYYY-MM-DD）
+        /// </summary>
+        [JsonPropertyName("date")]
+        public string Date { get; init; } = default!;
+
+        /// <summary>
+        /// 作成時刻（HH:MM:SS または HH:MM:SSZ）
+        /// </summary>
+        [JsonPropertyName("time")]
+        public string Time { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// XYZ の書式。座標の並びは東・北・高さ
+    /// </summary>
+    public sealed record XyzOutput
+    {
+        /// <summary>
+        /// 区切り文字。既定は comma
+        /// </summary>
+        [JsonPropertyName("delimiter")]
+        public string? Delimiter { get; init; }
+
+        /// <summary>
+        /// 省略時は強度と色を両方持てば xyzirgb、ほかは xyz。指定した列が入力になければ失敗
+        /// </summary>
+        [JsonPropertyName("columns")]
+        public string? Columns { get; init; }
+
+        /// <summary>
+        /// 座標の小数点以下の桁数。省略時は元の値に戻る桁数
+        /// </summary>
+        [JsonPropertyName("precision")]
+        public uint? Precision { get; init; }
+
+        /// <summary>
+        /// 列名の行を先頭に書く。既定は false
+        /// </summary>
+        [JsonPropertyName("header")]
+        public bool? Header { get; init; }
+    }
+
+    /// <summary>
+    /// 座標・強度・色の列の並び
+    /// </summary>
+    public static class XyzColumns
+    {
+        /// <summary>xyz</summary>
+        public const string Xyz = "xyz";
+        /// <summary>xyzi</summary>
+        public const string Xyzi = "xyzi";
+        /// <summary>xyzrgb</summary>
+        public const string Xyzrgb = "xyzrgb";
+        /// <summary>xyzirgb</summary>
+        public const string Xyzirgb = "xyzirgb";
+    }
+
+    /// <summary>
+    /// XYZ の区切り文字
+    /// </summary>
+    public static class XyzDelimiter
+    {
+        /// <summary>comma</summary>
+        public const string Comma = "comma";
+        /// <summary>space</summary>
+        public const string Space = "space";
+        /// <summary>tab</summary>
+        public const string Tab = "tab";
+        /// <summary>semicolon</summary>
+        public const string Semicolon = "semicolon";
+    }
+
+    /// <summary>
+    /// LAS 1.4 の座標は (整数 × scale) + offset とする
+    /// </summary>
+    public sealed record LasOutput
+    {
+        /// <summary>
+        /// 東・北・高さの正の倍率。既定は各 0.001
+        /// </summary>
+        [JsonPropertyName("scale")]
+        public IReadOnlyList<double>? Scale { get; init; }
+
+        /// <summary>
+        /// 東・北・高さの原点。省略時は最初の点
+        /// </summary>
+        [JsonPropertyName("offset")]
+        public IReadOnlyList<double>? Offset { get; init; }
     }
 
     /// <summary>
@@ -8554,7 +8869,7 @@ namespace Zumen.Messages
     }
 
     /// <summary>
-    /// 開いた TIFF・GeoTIFF の指定ページの画素を RGBA8・非インターレースの PNG に復号し、画像の blob で返す（#877）。複数ページの TIFF は page で 1 から数えるページ番号を選ぶ（書かなければ 1）。max_side を指定すると、長辺が max_side 以下になるよう縦横比を保って縮小して返す（最大 16777216 画素）。マイナーバージョン 73 から
+    /// 開いた TIFF・GeoTIFF の指定ページを書き出す。既定は RGBA8・非インターレースの PNG（#877）。複数ページの TIFF は page で 1 から数えるページ番号を選ぶ（書かなければ 1）。max_side を指定すると、長辺が max_side 以下になるよう縦横比を保って縮小して返す（最大 16777216 画素）。マイナーバージョン 73 から
     /// </summary>
     public sealed record RasterRequest
     {
@@ -8607,25 +8922,80 @@ namespace Zumen.Messages
         public ulong? Page { get; init; }
 
         /// <summary>
-        /// 出力の長辺の最大ピクセル数。元の長辺がこれを超えるときだけ縦横比を保って縮小する
+        /// 出力形式。既定は png。tiff は無圧縮画像と TFW、geotiff は Float32 の標高格子
+        /// </summary>
+        [JsonPropertyName("format")]
+        public string? Format { get; init; }
+
+        /// <summary>
+        /// TIFF・GeoTIFF に書くピクセル範囲。省略時はページ全体
+        /// </summary>
+        [JsonPropertyName("window")]
+        public RasterWindow? Window { get; init; }
+
+        /// <summary>
+        /// 出力の長辺の最大ピクセル数。PNG で元の長辺がこれを超えるときだけ縦横比を保って縮小する
         /// </summary>
         [JsonPropertyName("max_side")]
         public uint? MaxSide { get; init; }
     }
 
     /// <summary>
-    /// 復号した PNG 画像のサイズ・元のページサイズ・総ページ数と、画像の blob の番号
+    /// ラスターの出力形式
     /// </summary>
-    public sealed record RasterResult
+    public static class RasterFormat
+    {
+        /// <summary>png</summary>
+        public const string Png = "png";
+        /// <summary>tiff</summary>
+        public const string Tiff = "tiff";
+        /// <summary>geotiff</summary>
+        public const string Geotiff = "geotiff";
+    }
+
+    /// <summary>
+    /// 表示向きを反映したページの左上から数えるピクセル窓
+    /// </summary>
+    public sealed record RasterWindow
     {
         /// <summary>
-        /// 出力した PNG の幅（ピクセル）
+        /// 左端の列（0 始まり）
+        /// </summary>
+        [JsonPropertyName("column")]
+        public uint Column { get; init; }
+
+        /// <summary>
+        /// 上端の行（0 始まり）
+        /// </summary>
+        [JsonPropertyName("row")]
+        public uint Row { get; init; }
+
+        /// <summary>
+        /// 出力の列数
         /// </summary>
         [JsonPropertyName("width")]
         public uint Width { get; init; }
 
         /// <summary>
-        /// 出力した PNG の高さ（ピクセル）
+        /// 出力の行数
+        /// </summary>
+        [JsonPropertyName("height")]
+        public uint Height { get; init; }
+    }
+
+    /// <summary>
+    /// 書き出したラスターのサイズ・元のページサイズ・総ページ数と、画像の blob の番号
+    /// </summary>
+    public sealed record RasterResult
+    {
+        /// <summary>
+        /// 出力したラスターの幅（ピクセル）
+        /// </summary>
+        [JsonPropertyName("width")]
+        public uint Width { get; init; }
+
+        /// <summary>
+        /// 出力したラスターの高さ（ピクセル）
         /// </summary>
         [JsonPropertyName("height")]
         public uint Height { get; init; }
@@ -8655,7 +9025,13 @@ namespace Zumen.Messages
         public ulong Pages { get; init; }
 
         /// <summary>
-        /// PNG 画像の blob の番号（種類は image）。zm_take で取り出す
+        /// tiff のときの TFW の blob 番号（種類は file）
+        /// </summary>
+        [JsonPropertyName("world_file_blob")]
+        public ulong? WorldFileBlob { get; init; }
+
+        /// <summary>
+        /// ラスターの blob の番号（種類は image）。zm_take で取り出す
         /// </summary>
         [JsonPropertyName("blob")]
         public ulong Blob { get; init; }
@@ -16571,6 +16947,108 @@ namespace Zumen.Messages
     }
 
     /// <summary>
+    /// 原本の指定した土木座標だけを変更し file blob を返す。J-LandXML 1.8 の TIN・PVI・横断の点に対応する
+    /// </summary>
+    public sealed record CivilApplyRequest
+    {
+        /// <summary>
+        /// メッセージのスキーマのメジャーバージョン。今は 1
+        /// </summary>
+        [JsonPropertyName("v")]
+        public ulong V { get; init; }
+
+        /// <summary>
+        /// 予算の単位ごとの上限。書かない単位は既定値にする（決定 0010）
+        /// </summary>
+        [JsonPropertyName("budget")]
+        public Budget? Budget { get; init; }
+
+        /// <summary>
+        /// 予算で止まったとき、止まった所までの結果を求める。書かなければ false（決定 0010）
+        /// </summary>
+        [JsonPropertyName("partial")]
+        public bool? Partial { get; init; }
+
+        /// <summary>
+        /// 診断ごとに返す場所の数。書かなければ 16（決定 0009）
+        /// </summary>
+        [JsonPropertyName("max_places")]
+        public ulong? MaxPlaces { get; init; }
+
+        /// <summary>
+        /// 時間の上限（ミリ秒）。ネイティブの API が時計を見て止める。止まる所は環境で変わる。wasm では受け付けない（決定 0010）
+        /// </summary>
+        [JsonPropertyName("time_limit_ms")]
+        public ulong? TimeLimitMs { get; init; }
+
+        /// <summary>
+        /// op の名前
+        /// </summary>
+        [JsonPropertyName("op")]
+        public string Op { get; init; } = "civil_apply";
+
+        /// <summary>
+        /// 元の入力の名前
+        /// </summary>
+        [JsonPropertyName("input")]
+        public string Input { get; init; } = default!;
+
+        /// <summary>
+        /// 指定したときに照らす原本の文書ハッシュ
+        /// </summary>
+        [JsonPropertyName("hash")]
+        public string? Hash { get; init; }
+
+        /// <summary>
+        /// 原本上の点の変更
+        /// </summary>
+        [JsonPropertyName("edits")]
+        public IReadOnlyList<CivilCoordinateEdit> Edits { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// 開始タグの位置で点を指定する。種別ごとの座標の順・桁数に従う
+    /// </summary>
+    public sealed record CivilCoordinateEdit
+    {
+        /// <summary>
+        /// 開始タグの原本での開始バイト位置
+        /// </summary>
+        [JsonPropertyName("start")]
+        public ulong Start { get; init; }
+
+        /// <summary>
+        /// TIN は北・東・標高、PVI は累加距離・標高、横断は離れ・高さ
+        /// </summary>
+        [JsonPropertyName("coordinates")]
+        public IReadOnlyList<double> Coordinates { get; init; } = default!;
+    }
+
+    /// <summary>
+    /// 座標を変更したファイルの情報。入力は元のまま残す
+    /// </summary>
+    public sealed record CivilApplyResult
+    {
+        /// <summary>
+        /// 元の入力名
+        /// </summary>
+        [JsonPropertyName("input")]
+        public string Input { get; init; } = default!;
+
+        /// <summary>
+        /// 変更後のバイト列の文書ハッシュ
+        /// </summary>
+        [JsonPropertyName("hash")]
+        public string Hash { get; init; } = default!;
+
+        /// <summary>
+        /// 適用した変更の数
+        /// </summary>
+        [JsonPropertyName("applied")]
+        public ulong Applied { get; init; }
+    }
+
+    /// <summary>
     /// open で開いた J-LandXML・IFC4.3・SIMA の文書の線形から、平面図・縦断図・横断図の図面モデルを作り（決定 0231）、用紙を 1 枚選んで新しい DXF の文書として開く（決定 0239）。尺度・文字の高さ・測点の間隔は、プロファイルを渡せば語彙 civil-drawing と text-height から読み、渡さなければ作図の慣習の値にする。縦断図は用紙の要素に焼き込む（決定 0238）。書いたファイルは blobs で返す。作った文書は scene と check に渡せる。図面のモジュールに置く。マイナーバージョン 51 から
     /// </summary>
     public sealed record CivilDrawingRequest
@@ -18926,6 +19404,7 @@ namespace Zumen.Messages
                 ["civil"] = (typeof(CivilRequest), typeof(CivilResult)),
                 ["pointcloud"] = (typeof(PointcloudRequest), typeof(PointcloudResult)),
                 ["deviation"] = (typeof(DeviationRequest), typeof(DeviationResult)),
+                ["civil_apply"] = (typeof(CivilApplyRequest), typeof(CivilApplyResult)),
                 ["civil_drawing"] = (typeof(CivilDrawingRequest), typeof(CivilDrawingResult)),
                 ["geo"] = (typeof(GeoRequest), typeof(GeoResult)),
                 ["delivery_check"] = (typeof(DeliveryCheckRequest), typeof(DeliveryCheckResult)),
@@ -18944,6 +19423,8 @@ namespace Zumen.Messages
                 ["l1_records"] = (typeof(L1RecordsRequest), typeof(L1RecordsResult)),
                 ["l1_record"] = (typeof(L1RecordRequest), typeof(L1RecordResult)),
                 ["l1_apply"] = (typeof(L1ApplyRequest), typeof(L1ApplyResult)),
+                ["apply_deferred"] = (typeof(ApplyDeferredRequest), typeof(ApplyDeferredResult)),
+                ["save_deferred"] = (typeof(SaveDeferredRequest), typeof(SaveDeferredResult)),
             };
     }
 }

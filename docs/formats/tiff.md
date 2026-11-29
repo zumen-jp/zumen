@@ -1,6 +1,6 @@
-# TIFF・GeoTIFF の読み取り
+# TIFF・GeoTIFF の読み書き
 
-スキャンした完成図、SXF や CAD のラスター参照画像、UAV 写真測量のオルソ画像、数値標高モデル（DEM）の GeoTIFF を `zumen-tiff` で読みます（#877）。書き出しはまだ行いません。地理参照した画像の TIFF とワールドファイル、標高格子の GeoTIFF の書き出しは [#974](https://github.com/zumen-jp/zumen/issues/974) で足します。
+スキャンした完成図、SXF や CAD のラスター参照画像、UAV 写真測量のオルソ画像、数値標高モデル（DEM）の GeoTIFF を `zumen-tiff` で読みます（#877）。地理参照したページを TIFF とワールドファイルに、標高格子を Float32 GeoTIFF に書き出せます（#974）。
 
 ## 典拠と範囲
 
@@ -68,16 +68,29 @@
 
 経緯度座標系の DEM と、DEM でない GeoTIFF（オルソ画像など）の `scene3d` は、これまでどおり `GeoModel` の地物の道を通る。外枠の `Form::Area` は高さを持たないので、形を除いた診断を返す。これらには `surface` を指定できない。
 
+## TIFF とワールドファイル・GeoTIFF の書き出し
+
+`open.world_file` に `{"input":"map.tfw","crs":6677}` を渡すと、先頭ページの表示画素に TFW のアフィン変換を適用します。`input` はあらかじめ登録した入力名です。TFW には左上画素の中心と、列・行の増分があり、回転・せん断も指定できます。埋め込みの変換がある場合は指定した TFW を優先します。`crs` は任意で、省略時は元の水平 EPSG を使います。TFW 単独で座標系を推定しません。[GDAL の World File 仕様](https://gdal.org/en/stable/drivers/raster/wld.html)
+
+`raster` の `format` は既定の `png`、`tiff`、`geotiff` から選びます。TIFF の L1 ページを直接書き分ける経路です。`page` は 1 始まり、`window` は向きを反映したページの左上から数える `column`・`row`（0 始まり）と `width`・`height` です。省略すればページ全体を出します。
+
+- `tiff` は元の標本型・ビット深さ・各画素の値・色表・アルファ・NoData を保つ無圧縮 TIFF と、切り出した左上の画素中心に合わせた TFW を返します。画像は `blob`、TFW は `world_file_blob` で取り出し、同じ基底名の `.tif` と `.tfw` に保存します。TIFF と TFW の組には CRS が入らないため、受け手で座標系を指定します。
+- `geotiff` は単バンドの標高格子を Float32 に丸めます。元の水平 EPSG・既知の鉛直 EPSG・セル基準・アフィンを格納し、欠損セルは NaN と `GDAL_NODATA` にそろえます。水平座標系が不明な格子や、Float32 の有限範囲を超える標高は診断して停止します。
+- 出力は選んだページ 1 枚の無圧縮ストリップです。元の文書と ID は保ちます。切り出し範囲と出力バイト数を確かめて予算を適用し、失敗・予算超過・中断時に部分出力は登録しません。リサンプリング・座標系変換、元ファイルの任意の追加タグの保存、BigTIFF・JPEG 圧縮の出力は対象外です。
+
 ## 確かめた度合い
 
 | 形式 | 向き | 段 |
 | --- | --- | --- |
 | `tiff` | 読み | `external` |
+| `tiff` | 書き | `external` |
 
 段の意味は[形式台帳の書き方](../../formats/README.md#確かめた度合い)に、根拠は[形式と権利の一覧](README.md#format-tiff)にあります。
 
 - 単体テスト（`crates/zumen-tiff/tests/tiff.rs`）で、両エンディアン・複数 IFD・循環 IFD・ストリップとタイル・Chunky と Planar・全対応圧縮方式と `Predictor=2`・全対応色空間とビット深さ・GeoTIFF の座標変換（`PixelIsArea`・`PixelIsPoint`）・`Drawing2D`・`GeoModel`・`PointCloud` への持ち上げ・`raster` の PNG 出力と縮小・展開爆弾に対する `DecodedBytes` 予算停止・決定性を確かめた。
 - 外部実装との照合テスト（`crates/zumen-tiff/tests/external.rs`・`xtask/verify/tiff/verify.py`）で、Pillow 13.0.0 と tifffile 2026.11.12 が生成した各圧縮方式（無圧縮・PackBits・LZW・Deflate・CCITT Group 4）・タイル配置・16 ビット RGB・複数ページ・GeoTIFF オルソ・Float32 DEM（`GDAL_NODATA` 付き）を読み、`raster` が出力した PNG の全画素、外枠座標、DEM 点群の座標と標高を照合した。
+
+- 書き出しは公開サンプル 5 件の第 1 ページの切り出しと、回転・せん断のある合成格子の 4 組を GDAL 3.12.2 と照合し、全画素とアフィンを確認しました。Float32 GeoTIFF は欠損マスク・水平 EPSG・セル基準も一致しました。QGIS 4.4.0 の地図レンダラーで、4 出力の画素中心の色と欠損の透過が一致しました。[照合手順](../../xtask/verify/tiff/README.md#書き出した-tiff-の照合)
 
 ## 公開サンプルと外部照合（#955）
 
@@ -86,4 +99,4 @@
 - 照合に使った外部実装: `rasterio` 1.5.2（同梱 GDAL 3.12.2）・`tifffile` 2026.11.12・`Pillow` 13.0.0（Python 3.14.8）。
 - 照合結果: 5 ファイル・計 10 ページ（IFD）すべてについて、RGB 8 bit タイル DEFLATE COG・`PixelIsPoint`＋`GDAL_NODATA=0`・uint16 LZW＋`Predictor=2`（リトルエンディアンおよびビッグエンディアン `MM\0*`）・グレースケール＋アルファ 3 ページ COG の全画素が最大差 0 で一致し、GeoJSON 外枠（`PixelIsPoint` の半画素シフトを含む）も GDAL と最大差 `0.0` 度で一致しました。
 - 併せて、`ZUMEN_TIFF_PYTHON` 経由で `cargo test --locked -p zumen-tiff --test external` を再実行し、合成の全圧縮方式（CCITT Group 4 を含む）と Float32 DEM の一致を再確認しました。
-- 未確認の残件: QGIS 実機での表示照合と、実測 UAV オルソ・実測 Float32 DEM の外部 GeoTIFF での確認（手元環境に QGIS が未導入のため未実施。第三者の公開サンプル 5 件による外部照合が揃ったため、台帳の `tiff` 読みは統合時に `external` へ引き上げ可能です）。
+- 読みの残件は実測 UAV オルソと実測 Float32 DEM の照合です。公開サンプル 5 件を根拠に、台帳の読みを `external` としています。

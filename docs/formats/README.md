@@ -36,8 +36,8 @@
 | [jws](#format-jws) | JWS（Jw\_cad の図形） | jwcad | drawing | `public` | `none` |  |  |
 | [jww](#format-jww) | JWW（Jw\_cad for Windows の図面） | jwcad | drawing | `public` | `core` | `application` | `application` |
 | [kokuban](#format-kokuban) | 電子小黒板の情報と信憑性確認（改ざん検知） | jpeg | delivery | `permission` | `none` |  |  |
-| [landxml](#format-landxml) | J-LandXML（LandXML 1.2 に準じた 3 次元設計データ交換標準） | landxml | civil | `public` | `core` | `external` |  |
-| [las](#format-las) | LAS・LAZ | las | pointcloud | `public` | `core` | `external` |  |
+| [landxml](#format-landxml) | J-LandXML（LandXML 1.2 に準じた 3 次元設計データ交換標準） | landxml | civil | `public` | `core` | `external` | `external` |
+| [las](#format-las) | LAS・LAZ | las | pointcloud | `public` | `core` | `external` | `external` |
 | [obj](#format-obj) | Wavefront OBJ | obj | building・civil・geo・pointcloud | `public` | `core` |  | `external` |
 | [par](#format-par) | TKY2JGD・PatchJGD のパラメーターのファイル（座標の補正量の格子） | par | geo | `public` | `core` | `external` |  |
 | [pdf](#format-pdf) | PDF | pdf | drawing | `unknown` | `none` |  |  |
@@ -45,15 +45,15 @@
 | [png](#format-png) | PNG | png | drawing | `public` | `core` |  | `external` |
 | [saf](#format-saf) | SXF の属性ファイル（SAF） | sxf | drawing・delivery | `public` | `core` | `application` |  |
 | [sima](#format-sima) | SIMA 共通フォーマット | sima | drawing・civil・geo | `public` | `core` | `synthetic` | `external` |
-| [stbridge](#format-stbridge) | ST-Bridge | stbridge | building | `public` | `core` | `external` |  |
+| [stbridge](#format-stbridge) | ST-Bridge | stbridge | building | `public` | `core` | `external` | `external` |
 | [stem](#format-stem) | Stem（設備機器ライブラリデータ交換仕様） | stem | building | `unknown` | `none` |  |  |
 | [stl](#format-stl) | STL（バイナリ） | stl | building・civil・geo・pointcloud | `public` | `core` |  | `external` |
 | [svg](#format-svg) | SVG | svg | drawing | `public` | `core` |  | `external` |
 | [sxf](#format-sxf) | SXF（SFC・P21 と、それを ZIP に入れた SFZ・P2Z） | sxf | drawing | `public` | `core` | `application` | `application` |
-| [tiff](#format-tiff) | TIFF・GeoTIFF | tiff | drawing・geo・pointcloud | `public` | `core` | `external` |  |
+| [tiff](#format-tiff) | TIFF・GeoTIFF | tiff | drawing・geo・pointcloud | `public` | `core` | `external` | `external` |
 | [tiles3d](#format-tiles3d) | 3D Tiles 1.1 | tiles3d | building・civil・geo・pointcloud | `public` | `core` |  | `external` |
 | [xlsx](#format-xlsx) | Excel の表（xlsx） | xlsx | delivery | `public` | `none` |  |  |
-| [xyz](#format-xyz) | XYZ（座標を並べた点群のテキスト） | xyz | pointcloud | `public` | `core` | `external` |  |
+| [xyz](#format-xyz) | XYZ（座標を並べた点群のテキスト） | xyz | pointcloud | `public` | `core` | `external` | `external` |
 
 ## 仕様の入手先
 
@@ -981,9 +981,13 @@
 - 読みで使った公開サンプル: [samples/landxml/](../../samples/landxml/)・[https://www.maff.go.jp/j/nousin/sekkei/01\_hojo-seichi.xml](https://www.maff.go.jp/j/nousin/sekkei/01_hojo-seichi.xml)・[https://www.maff.go.jp/j/nousin/sekkei/02\_douro-keihan.xml](https://www.maff.go.jp/j/nousin/sekkei/02_douro-keihan.xml)
 - 読みで照らした、ファイルに添えられた値: KoTIN spirals.xml の SpiralReference 終点座標（samples/landxml/kotin-spirals.xml）・農林水産省 01\_hojo-seichi.xml・02\_douro-keihan.xml（V-nasClair 書き出し）の全要素・TIN・断面・Roadways 原本値
 - 読みで照らした外部の実装: SciPy 1.18.1
+- 書きの確かめた度合い: `external`（確認日: 2026-11-29）
+- 書きの確かめた範囲: 1.8 の新規文書 4 件（公開 KoTIN の線形・縦断・横断と自作 TIN）を KoTIN 1.0.0 配布版の読み手で開き、TIN の全頂点と面参照を照合した。公開サンプルと SciPy で線形の終点・縦断・横断の 31 項目と TIN 重心の標高を照合し、xmllint で XML を検査し、OCF Ver.1.8 付録の XSD と照合した。元の XML の TIN・PVI・横断の点だけを変更する編集は合成入力で検査した。商用 CAD 表示と納品案件ごとの検定は未実施（#976）
+- 書きで照らした外部の実装: KoTIN 1.0.0・SciPy 1.18.1・libxml2 2.15.4
 - issue: [zumen-jp/zumen#366](https://github.com/zumen-jp/zumen/issues/366)
 - issue: [zumen-jp/zumen#368](https://github.com/zumen-jp/zumen/issues/368)
 - issue: [zumen-jp/zumen#955](https://github.com/zumen-jp/zumen/issues/955)
+- issue: [zumen-jp/zumen#976](https://github.com/zumen-jp/zumen/issues/976)
 - 形式の文書: [docs/formats/landxml.md](../../docs/formats/landxml.md)
 
 ### format-las
@@ -1003,6 +1007,9 @@
 - 読みの確かめた範囲: PDAL が作った公開サンプル 1 件（非圧縮 LAS 1.2、点形式 3、synthetic フラグを持つ 1 点）を laspy 2.7.0 と照合した。ヘッダーの点数・尺度・原点・範囲と、座標・強度・分類・反射・GPS 時刻・RGB を比較した。実測の点群は使っていない。自前の合成 LAS 1.2 の点形式 0〜3、1.3 の 4・5、1.4 の 6〜10 も同じ値を比較し、LAZ 1.0〜1.4（順序圧縮 v1/v2・層別圧縮 v3/v4・固定長と可変長のチャンク）も lazrs が圧縮した合成データから元の LAS と同じ点レコードを展開できることと、壊れた入力でパニックしないことを確かめた（#510）。PDAL の LAZ の公開サンプル 1 件（LAS 1.2、点形式 3、順序圧縮の 1065 点）も laspy 2.7.0 と lazrs 0.9.0 で読んだ値と全点を照合した（#504）。external の根拠は PDAL の 2 つの公開サンプル。公開サンプルの応答・診断は適合テストでネイティブと wasm のハッシュを比較する。座標系・VLR/EVLR の内容・落とす属性・波形の外部データ・層別圧縮の LAZ と COPC の公開サンプル・5 MB 超の実データ・基準になるアプリとの照合はまだ（#371・#504）
 - 読みで使った公開サンプル: [samples/las/](../../samples/las/)
 - 読みで照らした外部の実装: laspy 2.7.0・lazrs 0.9.0
+- 書きの確かめた度合い: `external`（確認日: 2026-11-29）
+- 書きの確かめた範囲: 非圧縮 LAS 1.4 の形式 6・7 を laspy で読み直し、座標・強度・分類・反射・時刻・色・範囲を照合。形式 7 の 2 点は PDAL での座標・強度・色、laspy と pyproj での平面 IX 系・鉛直基準も照らす。LAZ の書きは対象外
+- 書きで照らした外部の実装: laspy 2.7.0・PDAL 2.10.2
 - 既知の crate: las・laz
 - issue: [zumen-jp/zumen#371](https://github.com/zumen-jp/zumen/issues/371)
 - issue: [zumen-jp/zumen#504](https://github.com/zumen-jp/zumen/issues/504)
@@ -1150,6 +1157,9 @@
 - 読みの確かめた範囲: 2.0 系と 2.1 系を読み、建物モデルへ移す。柱・梁・ブレース・スラブ・壁は、矩形・円・I 形・角形鋼管・円形鋼管と板の断面を押し出した形を持つ（鋼材の丸みは入れない）。MIT の公開サンプルの HoaryFox の 2.0.2 の鉄骨の架構を STBDotNet 0.2.3 でも読み、部材 307・階 6 の数と ID・名前、部材・階・断面・鋼材の規格の属性の値 4492 個と参照、部材の配置の原点と材軸の向きを照らし、食い違いは 0（xtask/verify/stbridge、毎晩の CI）。external の根拠はこの 1 件。XML Schema に合わせて書いた合成のサンプル 2 件（2.1 の架構、Shift\_JIS の 2.0 の壁と開口）と STB-DiffChecker の 2.1.0 の一組は、部材の数・種類・配置・開口・診断と形の評価を自前の試験で確かめた synthetic の範囲。断面の形の寸法と位置、局所の X の向き、階への所属は外部の実装と照らしていない。開口の形・部材の端のずれ・ハンチ・配筋は移さない。書き戻さない
 - 読みで使った公開サンプル: [samples/stbridge/](../../samples/stbridge/)
 - 読みで照らした外部の実装: STBDotNet 0.2.3
+- 書きの確かめた度合い: `external`（確認日: 2026-11-29）
+- 書きの確かめた範囲: 公開サンプル 2 件と合成サンプル 2 件から、構造節点・階・平行通り芯・一定断面の部材を 2.0.2 の XML に書き、公式 XSD で検査し、STBDotNet と STB-DiffChecker で読み直した。HoaryFox の節点 126・階 6・通り芯 10・部材 307・断面 60・鋼材規格 59 の属性と参照が STBDotNet で一致した。書き出す版は 2.0.2。構造計算ソフトでの取り込みは未確認
+- 書きで照らした外部の実装: STBDotNet 0.2.3・STB-DiffChecker 2fb1230
 - 既知の crate: stb-parser
 - issue: [zumen-jp/zumen#400](https://github.com/zumen-jp/zumen/issues/400)
 - issue: [zumen-jp/zumen#402](https://github.com/zumen-jp/zumen/issues/402)
@@ -1235,6 +1245,9 @@
 - 読みの確かめた範囲: 第三者の MIT 公開 GeoTIFF サンプル 5 件・計 10 IFD（samples/tiff/、RGB DEFLATE COG・PixelIsPoint+GDAL\_NODATA=0・uint16 LZW+Predictor=2 LE/BE・Gray+Alpha 3-IFD COG）を rasterio 1.5.2（GDAL 3.12.2）・tifffile 2026.11.12・Pillow 13.0.0 と照合し、全画素最大差 0・GeoJSON 外枠最大差 0.0 度で一致した（xtask/verify/tiff/check\_samples.py、#955）。さらに単体・外部合成テスト（crates/zumen-tiff/tests/{tiff,external}.rs）で全対応圧縮方式（CCITT Group 4 含む）・Float32 DEM・展開爆弾の DecodedBytes 予算停止・決定性を確かめた。QGIS 実機表示照合と実測 UAV オルソ・Float32 DEM は未実施（#504）
 - 読みで使った公開サンプル: [samples/tiff/](../../samples/tiff/)
 - 読みで照らした外部の実装: rasterio (GDAL) 1.5.2 (GDAL 3.12.2)・tifffile 2026.11.12・Pillow 13.0.0
+- 書きの確かめた度合い: `external`（確認日: 2026-11-29）
+- 書きの確かめた範囲: raster の無圧縮 TIFF と TFW は公開 GeoTIFF 5 件を切り出し、全画素と座標変換を GDAL で照合。回転・せん断を持つ合成格子 2 種（PixelIsArea・PixelIsPoint）から TIFF と Float32 GeoTIFF を 4 組書き、全画素・欠損マスク・座標を GDAL で照合。GeoTIFF の水平 EPSG・セル基準も一致した。QGIS 4.4.0 の地図レンダラーで 4 出力の画素中心と欠損の透過を照合（#974）
+- 書きで照らした外部の実装: rasterio (GDAL) 1.5.2 (GDAL 3.12.2)・QGIS 4.4.0
 - 既知の crate: tiff・geotiff
 - issue: [zumen-jp/zumen#504](https://github.com/zumen-jp/zumen/issues/504)
 - issue: [zumen-jp/zumen#877](https://github.com/zumen-jp/zumen/issues/877)
@@ -1276,5 +1289,8 @@
 - 読みで使った公開サンプル: [samples/xyz/pdal-tile-1.xyz](../../samples/xyz/pdal-tile-1.xyz)
 - 読みで照らした、ファイルに添えられた値: PDAL が同じコミットで配るタイル分割の入力 LAS の全座標（samples/las/pdal-tile-1.las）
 - 読みで照らした外部の実装: NumPy 2.5.4・laspy 2.7.0
+- 書きの確かめた度合い: `external`（確認日: 2026-11-29）
+- 書きの確かめた範囲: 2 点の XYZIRGB の座標・強度・RGB・順序を PDAL と NumPy で照合。ほかの列の選択、区切り・見出し・桁数と丸めは合成の試験で確かめる
+- 書きで照らした外部の実装: PDAL 2.10.2・NumPy 2.5.4
 - issue: [zumen-jp/zumen#373](https://github.com/zumen-jp/zumen/issues/373)
 - 形式の文書: [docs/formats/xyz.md](../../docs/formats/xyz.md)

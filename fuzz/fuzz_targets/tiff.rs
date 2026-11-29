@@ -8,7 +8,7 @@ use zumen_drawing::Drawing2D;
 use zumen_geo::GeoModel;
 use zumen_pointcloud::PointCloud;
 use zumen_sdk::{Codec, Lift};
-use zumen_tiff::Tiff;
+use zumen_tiff::{RasterWindow, Tiff, TiffOutput};
 
 fuzz_target!(|data: &[u8]| {
     let result = zumen_sdk::testkit::survives_with(data, |src, cx| {
@@ -25,7 +25,29 @@ fuzz_target!(|data: &[u8]| {
             Err(e @ zumen_sdk::Error::Stopped(_)) => return Err(e),
             Err(_) => None,
         };
-        Ok((drawing.spaces.len(), geo.features.len(), cloud, png))
+        let mut exports = Vec::new();
+        if let Some(page) = file.page(0) {
+            let window = RasterWindow {
+                column: 0,
+                row: 0,
+                width: page.width.min(64),
+                height: page.height.min(64),
+            };
+            for format in [TiffOutput::Image, TiffOutput::Elevation] {
+                match file.export_page(1, Some(window), format, cx) {
+                    Ok(export) => exports.push((export.bytes, export.world_file)),
+                    Err(e @ zumen_sdk::Error::Stopped(_)) => return Err(e),
+                    Err(_) => {}
+                }
+            }
+        }
+        Ok((
+            drawing.spaces.len(),
+            geo.features.len(),
+            cloud,
+            png,
+            exports,
+        ))
     });
     if let Err(message) = result {
         panic!("{message}");

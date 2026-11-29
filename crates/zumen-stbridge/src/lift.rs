@@ -179,11 +179,13 @@ const OPEN_SECTION: &str = "StbSecOpen";
 struct NodePoint {
     point: [f64; 3],
     story: Option<ElementRef>,
+    index: usize,
 }
 
 /// 作っている途中のもの
 struct Builder<'f, 'c, 'x> {
     file: &'f StbFile,
+    structure: bool,
     cx: &'c mut Cx<'x>,
     building: Building,
     /// 移さない要素の名前
@@ -294,6 +296,45 @@ fn about_z(degrees: f64) -> Transform {
     let radians = degrees.to_radians();
     let (s, c) = (libm::sin(radians), libm::cos(radians));
     Transform([[c, -s, 0.0, 0.0], [s, c, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]])
+}
+
+/// ST-Bridge 2.0.2 の StbParallelAxes。局所 X が通り方向、左側への離れが distance。
+fn parallel_axis(
+    instance: usize,
+    tag: Option<String>,
+    distance: f64,
+) -> zumen_building::GeometryGridAxis {
+    use zumen_building::{
+        Coordinates, CurveGraph, CurveItem, CurveKind, CurveRef, CurveSource, GeometryGridAxis,
+        GeometrySource, GridAxisDefinition,
+    };
+    GeometryGridAxis {
+        definition: GridAxisDefinition {
+            set: GridSet::U,
+            tag,
+            same_sense: true,
+        },
+        curve: CurveGraph {
+            root: CurveRef(0),
+            items: vec![CurveItem {
+                kind: CurveKind::Line {
+                    point: Coordinates::Two([0.0, distance]),
+                    direction: Coordinates::Two([1.0, 0.0]),
+                    magnitude: 1.0,
+                },
+                source: CurveSource {
+                    instance: Some(instance as u64),
+                    records: Vec::new(),
+                },
+            }],
+            length_unit: Some(millimetre()),
+            angle_unit: None,
+        },
+        source: GeometrySource {
+            instance: Some(instance as u64),
+            ..Default::default()
+        },
+    }
 }
 
 /// 材軸を局所の Z にする配置。材軸が鉛直なら局所の X を全体の X に、そうでなければ水平にとり、材軸のまわりに
@@ -451,6 +492,17 @@ impl<'f, 'c, 'x> Builder<'f, 'c, 'x> {
 
 impl Lift<Building> for StbFile {
     fn lift(&self, cx: &mut Cx) -> Result<Building, Error> {
+        self.lift_with_structure(false, cx)
+    }
+}
+
+impl StbFile {
+    /// 構造形式へ書き出すため、節点・階・部材と通り芯の関係、平行軸の直線も取得する。
+    pub fn lift_structure(&self, cx: &mut Cx) -> Result<Building, Error> {
+        self.lift_with_structure(true, cx)
+    }
+
+    fn lift_with_structure(&self, structure: bool, cx: &mut Cx) -> Result<Building, Error> {
         let root = self.xml().root();
         let common = self.child(root, b"StbCommon");
         let model = self.child(root, b"StbModel");
@@ -463,6 +515,7 @@ impl Lift<Building> for StbFile {
             });
         let mut builder = Builder {
             file: self,
+            structure,
             cx,
             building: Building::new(Document {
                 project_name: project_name.clone(),
@@ -573,30 +626,74 @@ impl Lift<Building> for StbFile {
             }
         }
 
-        // 節点。要素にはせず、部材の配置と階に使う
+        // 同じ座標でも ID の異なる節点を結合しない。所属階の宣言と、部材の階の推定は別に持つ。
         let mut nodes: BTreeMap<String, NodePoint> = BTreeMap::new();
+        let mut structural_nodes = Vec::new();
         if let Some(list) = self.child(model, b"StbNodes") {
             for node in self.children(list) {
                 builder.cx.check(Kind::Work, 1)?;
+                if structure && self.name(node) != b"StbNode" {
+                    builder.unsupported(node);
+                    continue;
+                }
                 let Some(id) = self.attribute(node, "id") else {
                     continue;
                 };
                 let id = id.trim().to_owned();
-                let point = [
-                    number(self.attribute(node, "X")).unwrap_or(0.0),
-                    number(self.attribute(node, "Y")).unwrap_or(0.0),
-                    number(self.attribute(node, "Z")).unwrap_or(0.0),
-                ];
+                let coordinates = ["X", "Y", "Z"].map(|key| number(self.attribute(node, key)));
+                if structure && coordinates.contains(&None) {
+                    builder.dropped(node, "coordinates");
+                    continue;
+                }
+                let point = coordinates.map(|v| v.unwrap_or(0.0));
+                if nodes.contains_key(&id) {
+                    if structure {
+                        builder.dropped(node, "duplicate_id");
+                    }
+                    continue;
+                }
                 // 階の節点の一覧にない節点は、代表高さが最も近い階に属するとみなす
-                let story = node_story.get(&id).copied().or_else(|| {
+                let declared = node_story.get(&id).copied();
+                if declared.is_none() {
+                    builder.cx.check(Kind::Work, stories.len() as u64)?;
+                }
+                let story = declared.or_else(|| {
                     let [_, _, z] = point;
                     stories
                         .iter()
                         .min_by(|a, b| (a.1 - z).abs().total_cmp(&(b.1 - z).abs()))
                         .map(|(story, _)| *story)
                 });
-                nodes.entry(id).or_insert(NodePoint { point, story });
+                let index = structural_nodes.len();
+                if structure {
+                    builder
+                        .cx
+                        .check(Kind::DecodedBytes, 192 + id.len() as u64)?;
+                    structural_nodes.push(zumen_building::StructuralNode {
+                        tag: id.clone(),
+                        point,
+                        kind: self.attribute(node, "kind"),
+                        storey: declared,
+                    });
+                }
+                nodes.insert(
+                    id,
+                    NodePoint {
+                        point,
+                        story,
+                        index,
+                    },
+                );
             }
+        }
+        if let Some(owner) = building
+            && !structural_nodes.is_empty()
+        {
+            builder
+                .building
+                .components
+                .structural_nodes
+                .insert(owner, structural_nodes);
         }
 
         // 通り芯。軸の組ごとに IfcGrid、軸ごとに IfcGridAxis にする
@@ -627,11 +724,43 @@ impl Lift<Building> for StbFile {
                 );
                 let set = builder.set_of(group);
                 let mut members = Vec::new();
+                let mut curves = Vec::new();
                 for axis in self.children(group).collect::<Vec<_>>() {
                     let Some(target) = builder.push(axis)? else {
                         continue;
                     };
                     builder.class(target, "IfcGridAxis", None, axis);
+                    if structure
+                        && self.name(group) == b"StbParallelAxes"
+                        && self.name(axis) == b"StbParallelAxis"
+                        && let Some(distance) = number(self.attribute(axis, "distance"))
+                    {
+                        builder.cx.check(Kind::DecodedBytes, 512)?;
+                        curves.push(parallel_axis(axis, self.attribute(axis, "name"), distance));
+                    }
+                    if structure
+                        && let (Some(owner), Some(list)) =
+                            (building, self.child(axis, b"StbNodeIdList"))
+                    {
+                        let mut order = Vec::new();
+                        for entry in self.children(list) {
+                            builder.cx.check(Kind::Work, 1)?;
+                            let Some(id) = self.attribute(entry, "id") else {
+                                continue;
+                            };
+                            if let Some(node) = nodes.get(id.trim()) {
+                                builder.cx.check(Kind::DecodedBytes, 8)?;
+                                order.push(node.index);
+                            } else {
+                                builder.missing(entry, "id", &id);
+                            }
+                        }
+                        builder
+                            .building
+                            .components
+                            .node_order
+                            .insert(target, (owner, order));
+                    }
                     builder.building.components.identity.insert(
                         target,
                         Identity {
@@ -654,6 +783,26 @@ impl Lift<Building> for StbFile {
                         .properties
                         .insert(target, Properties { sets: vec![set] });
                     members.push((GridSet::U, target));
+                }
+                if !curves.is_empty() && curves.len() == members.len() {
+                    let source = zumen_building::GeometrySource {
+                        instance: Some(group as u64),
+                        ..Default::default()
+                    };
+                    let data = GeometryData {
+                        root: None,
+                        nodes: Vec::new(),
+                        styles: Vec::new(),
+                        source: source.clone(),
+                        grid: Some(zumen_building::Acquired::Value(
+                            zumen_building::GeometryGrid {
+                                axes: curves,
+                                layout: None,
+                                source,
+                            },
+                        )),
+                    };
+                    builder.geometry(grid, data)?;
                 }
                 builder
                     .building
@@ -853,12 +1002,16 @@ impl Builder<'_, '_, '_> {
         };
         let rotate = number(file.attribute(member, "rotate")).unwrap_or(0.0);
         let mut extent = Extent::None;
+        let mut order = Vec::new();
         let (placement, story) = match kind.nodes {
             Nodes::BottomTop => {
                 let bottom = node(self, "id_node_bottom");
                 let top = node(self, "id_node_top");
                 match (bottom, top) {
                     (Some(b), Some(t)) => {
+                        if self.structure {
+                            order.extend([b.index, t.index]);
+                        }
                         extent = Extent::Line(distance(b.point, t.point));
                         (linear(b.point, t.point, rotate), t.story)
                     }
@@ -870,6 +1023,9 @@ impl Builder<'_, '_, '_> {
                 let end = node(self, "id_node_end");
                 match (start, end) {
                     (Some(s), Some(e)) => {
+                        if self.structure {
+                            order.extend([s.index, e.index]);
+                        }
                         let [_, _, sz] = s.point;
                         let [_, _, ez] = e.point;
                         let story = if upper && ez > sz { e.story } else { s.story };
@@ -885,11 +1041,20 @@ impl Builder<'_, '_, '_> {
                     .map(|order| file.text(order))
                     .unwrap_or_default();
                 let mut points = Vec::new();
+                let mut complete = true;
                 for id in ids(&text) {
+                    self.cx.check(Kind::Work, 1)?;
+                    self.cx.check(Kind::DecodedBytes, 96)?;
                     match nodes.get(&id) {
                         Some(found) => points.push(*found),
-                        None => self.missing(member, "StbNodeIdOrder", &id),
+                        None => {
+                            self.missing(member, "StbNodeIdOrder", &id);
+                            complete = false;
+                        }
                     }
+                }
+                if self.structure && complete {
+                    order.extend(points.iter().map(|p| p.index));
                 }
                 let story = match kind.nodes {
                     Nodes::OrderFirst => points.first(),
@@ -903,6 +1068,9 @@ impl Builder<'_, '_, '_> {
             }
             Nodes::Single => match node(self, "id_node") {
                 Some(n) => {
+                    if self.structure {
+                        order.push(n.index);
+                    }
                     let [x, y, z] = n.point;
                     (
                         Some(Transform::translation(x, y, z).then(&about_z(rotate))),
@@ -912,6 +1080,14 @@ impl Builder<'_, '_, '_> {
                 None => (None, None),
             },
         };
+        if let Some(owner) = building
+            && !order.is_empty()
+        {
+            self.building
+                .components
+                .node_order
+                .insert(target, (owner, order));
+        }
         match placement {
             Some(local) => self.place(target, None, local),
             None => {
@@ -942,10 +1118,14 @@ impl Builder<'_, '_, '_> {
             }
         }
         if let Some(Figure::Line {
-            steel: Some(steel), ..
+            steel: Some((steel, specification)),
+            ..
         }) = figure
         {
             sets.push(self.set_of(*steel));
+            if self.structure {
+                sets.push(self.set_of(*specification));
+            }
         }
         self.building
             .components
@@ -1001,6 +1181,10 @@ impl Builder<'_, '_, '_> {
                 return Ok(());
             }
         };
+        self.geometry(target, data)
+    }
+
+    fn geometry(&mut self, target: ElementRef, data: GeometryData) -> Result<(), Error> {
         let stopped = |error: GeometryError| match error {
             GeometryError::Stopped(stop) => Error::Stopped(stop),
             _ => Error::Invalid,
@@ -1031,6 +1215,13 @@ impl Builder<'_, '_, '_> {
         sections: &BTreeMap<String, Vec<usize>>,
     ) -> Option<usize> {
         let id = self.file.attribute(member, attribute)?;
+        if self.file.attribute(member, "kind_structure").as_deref() == Some("UNDEFINED") {
+            return sections
+                .get(id.trim())?
+                .iter()
+                .copied()
+                .find(|&s| self.file.name(s) == b"StbSecUndefined");
+        }
         let candidates: Vec<usize> = sections
             .get(id.trim())?
             .iter()

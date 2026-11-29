@@ -1,0 +1,35 @@
+{
+  "edition": "1.8",
+  "format": "0.1",
+  "id": "jlandxml",
+  "license": "CC-BY-4.0",
+  "revision": 1,
+  "rules": [
+    {
+      "check": "delivery-jlandxml-1.8",
+      "id": "exchange",
+      "level": "warning",
+      "source": {
+        "document": "standard",
+        "section": "4-3-1・4-3-4・4-3-35・4-3-42・4-3-43、座標の桁は運用ガイドライン 5.4"
+      }
+    }
+  ],
+  "sources": {
+    "guide": {
+      "checked": "2026-11-29",
+      "publisher": "国土交通省",
+      "title": "LandXML1.2に準じた3次元設計データ交換標準の運用ガイドライン（案）",
+      "url": "https://www.mlit.go.jp/tec/content/001395567.pdf",
+      "version": "令和3年3月"
+    },
+    "standard": {
+      "checked": "2026-11-29",
+      "publisher": "一般社団法人 OCF",
+      "title": "LandXML1.2に準じた3次元設計データ交換標準（案）",
+      "url": "https://ocf.or.jp/j-landxml/standard/",
+      "version": "Ver.1.8"
+    }
+  },
+  "title": "J-LandXML 1.8 の納品検査"
+}

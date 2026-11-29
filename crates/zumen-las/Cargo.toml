@@ -13,6 +13,7 @@ publish = true
 formats = ["las"]
 
 [dependencies]
+libm = { version = "0.2.16", default-features = false }
 zumen-base = { version = "0.5.0", path = "../zumen-base" }
 zumen-crs = { version = "0.5.0", path = "../zumen-crs" }
 zumen-pointcloud = { version = "0.5.0", path = "../zumen-pointcloud" }

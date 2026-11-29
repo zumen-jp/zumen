@@ -1142,6 +1142,7 @@ impl<'f> Lifter<'f> {
                 side: None,
                 height_reference: CrossSectionHeight::FormationOffset,
                 role: SurfaceRole::Design,
+                point_codes: Vec::new(),
                 points,
                 source: at_bytes(profile.span()),
             };

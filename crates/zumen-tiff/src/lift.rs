@@ -61,7 +61,7 @@ pub(crate) fn lift_drawing(file: &TiffFile, cx: &mut Cx) -> Result<Drawing2D, Er
             .map_err(|s| stopped(cx, s, Some(page.info.source.clone())))?;
 
         let space_id = SpaceId(u32::try_from(idx).unwrap_or(u32::MAX));
-        let (unit, corners) = page_drawing_frame(page);
+        let (unit, corners) = page_drawing_frame(page, idx == 0 && file.has_world_file);
 
         let mut elements = Vec::new();
         let prev_dr = drafts.len();
@@ -216,16 +216,19 @@ pub(crate) fn lift_drawing(file: &TiffFile, cx: &mut Cx) -> Result<Drawing2D, Er
     Ok(drawing)
 }
 
-fn page_drawing_frame(page: &DecodedIfd) -> (Unit, [(f64, f64); 4]) {
+fn page_drawing_frame(page: &DecodedIfd, has_world_file: bool) -> (Unit, [(f64, f64); 4]) {
     let w = page.info.width;
     let h = page.info.height;
     if let Some(geo) = &page.info.geo
-        && let Some(crs) = geo.crs
-        && crs.zone().is_some()
         && let Some(tf) = geo.transform
         && let Some(corners) = tf.footprint_corners(w, h, geo.raster_type)
     {
-        return (Unit::Meter, corners);
+        if geo.crs.is_some_and(|crs| crs.zone().is_some()) {
+            return (Unit::Meter, corners);
+        }
+        if has_world_file && geo.crs.is_none() {
+            return (Unit::Unknown, corners);
+        }
     }
 
     // 非 GeoTIFF（または経緯度画像）は解像度タグがあれば mm 実寸にし、なければピクセル座標にする
@@ -630,6 +633,8 @@ pub(crate) fn lift_pointcloud(file: &TiffFile, cx: &mut Cx) -> Result<PointCloud
         Octree::build(&points, cx).map_err(|s| stopped(cx, s, Some(page.info.source.clone())))?;
 
     Ok(PointCloud {
+        omissions: Vec::new(),
+        las_adjusted_time: None,
         crs: Some(crs),
         vertical: geo.vertical_crs,
         unsupported_vertical_epsg: geo.unsupported_vertical_epsg,

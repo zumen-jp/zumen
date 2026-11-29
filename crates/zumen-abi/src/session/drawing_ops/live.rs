@@ -9,6 +9,7 @@
 //! 文書のハッシュは今までの経路と違うことがあり、出所と診断の場所は、そのバイト列の位置に合わせる（[`on_acad`]）。
 
 use super::*;
+mod deferred;
 use crate::packed::Packed;
 use crate::session::resident::{Live, Resident, Saved, SavedKind};
 use zumen_acad::{AcadLive, LiveFormat, SourceLayout};
@@ -289,13 +290,11 @@ impl Session {
             Kept::Jww => SavedKind::Jww,
             Kept::Sxf(_) => file.take_sxf_parts(),
         };
-        let saved = Saved {
-            bytes: match saved {
-                Kept::Sxf(inner) => inner,
-                _ => bytes.clone(),
-            },
-            kind,
+        let inner = match saved {
+            Kept::Sxf(inner) => inner,
+            _ => bytes.clone(),
         };
+        let saved = Saved::written(inner, kind);
         file.commit_live(saved, reread, lifted, live);
         *current = hash;
         #[cfg(test)]
@@ -349,11 +348,28 @@ fn on_acad(
     save: Option<messages::ApplySave>,
     cx: &mut Cx<'_>,
 ) -> Result<Done, Fault> {
+    let dwg = objects.is_some();
+    let applied = apply_acad(engine, objects, changes, cx).map_err(|Failed| Fault::Kept)?;
+    let layout = match save {
+        Some(messages::ApplySave::Compact) if dwg => SourceLayout::Compact,
+        _ => SourceLayout::Full,
+    };
+    let done =
+        finish(engine, applied, dwg, layout, drawing, changes, cx).map_err(|Failed| Fault::Lost)?;
+    engine.set_source_layout(layout);
+    Ok(done)
+}
+
+fn apply_acad(
+    engine: &mut AcadLive,
+    objects: Option<Diagnostics>,
+    changes: &Changes,
+    cx: &mut Cx<'_>,
+) -> Result<Vec<Applied>, Failed> {
     // 文書エンジンは、読み直して参照の経路で当てたときだけ、オブジェクトの表と同じ診断を返す。そこで、文書エンジンの
     // 診断も別に集め、参照の経路に入らなかったときだけ、表の診断を前に足す。apply の診断は届いた順にまとめるので、
     // まとめたものを移しても件数・場所・順は 1 件ずつ足したときと同じ
     let max_places = cx.diag.max_places();
-    let dwg = objects.is_some();
     let objects = objects.unwrap_or_else(|| Diagnostics::with_max_places(max_places));
     let mut reported = Diagnostics::with_max_places(max_places);
     let (applied, rereads) =
@@ -363,15 +379,7 @@ fn on_acad(
     }
     moved(cx, &reported);
     // 文書エンジンは、断ったときと止まったときに状態を変えない
-    let applied = applied.map_err(|error| Fault::refused(cx, error))?;
-    let layout = match save {
-        Some(messages::ApplySave::Compact) if dwg => SourceLayout::Compact,
-        _ => SourceLayout::Full,
-    };
-    let done =
-        finish(engine, applied, dwg, layout, drawing, changes, cx).map_err(|Failed| Fault::Lost)?;
-    engine.set_source_layout(layout);
-    Ok(done)
+    applied.map_err(|error| engine_failed(cx, error))
 }
 
 /// JWW を [`JwwLive`] で当てる。保存・ハッシュは、今までの経路の書き出し・ハッシュと同じ順にする

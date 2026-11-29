@@ -49,6 +49,7 @@ enum Plan {
         elements: Vec<String>,
     },
     Unreferenced,
+    LandXml,
     Standard {
         element: String,
         values: Vec<String>,
@@ -147,6 +148,7 @@ fn plan(check: &str, object: &Object) -> Option<Plan> {
             elements: texts(object.get("elements"))?,
         },
         "delivery-unreferenced" => Plan::Unreferenced,
+        "delivery-jlandxml-1.8" => Plan::LandXml,
         "delivery-standard" => Plan::Standard {
             element: text(object.get("element"))?.to_string(),
             values: texts(object.get("values")).filter(|values| !values.is_empty())?,
@@ -320,6 +322,7 @@ fn below<'a>(record: &'a Record, name: &str) -> Option<&'a Record> {
 fn is_unsupported(diagnostic: &Diagnostic) -> bool {
     [
         codes::PROFILE_DELIVERY_STANDARD_UNSUPPORTED,
+        codes::PROFILE_RULE_UNSUPPORTED,
         codes::PROFILE_DELIVERY_PHOTO_DATE_UNSUPPORTED,
         codes::PROFILE_DELIVERY_PHOTO_PIXELS_UNSUPPORTED,
     ]
@@ -366,6 +369,25 @@ pub fn check(
     values: &[(String, Value)],
     cx: &mut Cx<'_>,
 ) -> Result<Report, Stop> {
+    check_contents(package, values, None, cx)
+}
+
+/// 成果品原本も使って照合する。J-LandXML の規則は入れ子のフォルダーの XML も読む。
+pub fn check_with_files(
+    package: &Package,
+    values: &[(String, Value)],
+    files: &[(&str, &[u8])],
+    cx: &mut Cx<'_>,
+) -> Result<Report, Stop> {
+    check_contents(package, values, Some(files), cx)
+}
+
+fn check_contents(
+    package: &Package,
+    values: &[(String, Value)],
+    files: Option<&[(&str, &[u8])]>,
+    cx: &mut Cx<'_>,
+) -> Result<Report, Stop> {
     let mut report = Report::default();
     // どれかの管理ファイルが指すファイルの名前
     let referenced: BTreeSet<&str> = package
@@ -397,6 +419,45 @@ pub fn check(
         };
         match &rule.plan {
             _ if !active => {}
+            Plan::LandXml => match files {
+                Some(files) => {
+                    // read と同じく安全な名前だけを使い、同名の入力は最初のものを採る。
+                    cx.check(Kind::DecodedBytes, (files.len() as u64).saturating_mul(32))?;
+                    // 名前の検査・接頭辞との照合・安定ソートで比較するバイトを先に数える。
+                    let scans = 5u64
+                        .saturating_add(u64::from(files.len().max(1).ilog2()).saturating_mul(2))
+                        .saturating_add(rule.folders.len() as u64)
+                        .saturating_add(rule.except.len() as u64);
+                    let mut targets = Vec::with_capacity(files.len());
+                    for (name, bytes) in files {
+                        cx.check(Kind::Work, (name.len() as u64 + 1).saturating_mul(scans))?;
+                        if rule.covers(name)
+                            && crate::is_safe(name)
+                            && name
+                                .rsplit_once('.')
+                                .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("xml"))
+                        {
+                            targets.push((*name, *bytes));
+                        }
+                    }
+                    targets.sort_by_key(|(name, _)| *name);
+                    targets.dedup_by_key(|(name, _)| *name);
+                    let mut found = false;
+                    for (name, bytes) in targets {
+                        found |= crate::landxml::inspect(name, bytes, &mut findings, cx)?;
+                    }
+                    if !found {
+                        findings.push(
+                            Diagnostic::new(codes::PROFILE_DELIVERY_REQUIRED_INVALID)
+                                .with("name", "J-LandXML"),
+                        );
+                    }
+                }
+                None => findings.push(
+                    Diagnostic::new(codes::PROFILE_RULE_UNSUPPORTED)
+                        .with("check", rule.check.as_str()),
+                ),
+            },
             Plan::Name(plan) => {
                 for file in package.files.iter().filter(|file| rule.covers(&file.name)) {
                     cx.check(Kind::Work, 1)?;

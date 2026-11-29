@@ -360,8 +360,8 @@ pub fn read(src: &Source<'_>, query: &Query, cx: &mut Cx<'_>) -> Result<Copc, Mi
         vlrs,
         points,
     };
-    let columns = crate::lift::parts(&file, cx)?;
-    let (crs, vertical, unsupported_vertical_epsg) = crate::lift::crs(&file, cx);
+    let (columns, mut omissions) = crate::lift::parts(&file, cx)?;
+    let (crs, vertical, unsupported_vertical_epsg) = crate::lift::crs(&file, &mut omissions, cx)?;
     if columns.len() as u64 != total {
         return Err(invalid(cx, "chunk-range", None));
     }
@@ -370,6 +370,8 @@ pub fn read(src: &Source<'_>, query: &Query, cx: &mut Cx<'_>) -> Result<Copc, Mi
         header,
         info,
         cloud: PointCloud {
+            omissions,
+            las_adjusted_time: Some(file.header.global_encoding & 1 != 0),
             crs,
             vertical,
             unsupported_vertical_epsg,

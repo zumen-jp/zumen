@@ -10,7 +10,11 @@
 //! 直接依存する Rust API は安定化の対象外であり、マイナーバージョン間で互換性なく変更することがある。
 //! Rust からは `zumen`（プラグインは `zumen-sdk`・`zumen-abi`）を使う。
 
+mod coordinate;
+pub mod export;
 mod lift;
+
+pub use coordinate::{CoordinateEdit, CoordinateKind, edit_coordinates};
 
 use zumen_base::{ByteRange, Kind};
 use zumen_civil::CivilModel;

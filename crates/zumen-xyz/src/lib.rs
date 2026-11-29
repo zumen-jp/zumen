@@ -13,6 +13,8 @@ use zumen_base::{Diagnostic, Kind, Ref, codes};
 use zumen_pointcloud::{Octree, PointCloud, Points};
 use zumen_sdk::{Codec, Cx, Error, FileModel, Lift, RecordInfo, Signature};
 
+pub mod export;
+
 /// XYZ のコーデック
 pub struct Xyz;
 
@@ -122,12 +124,23 @@ impl Lift<PointCloud> for XyzFile {
             ..Points::default()
         };
         // 列の数から属性を推定する: 4 は強度、6 は色、7 は強度と色
+        let mut omissions = Vec::new();
         let (intensity, color) = match self.columns {
             3 => (None, None),
             4 => (Some(3), None),
             6 => (None, Some(3)),
             7 => (Some(3), Some(4)),
             other => {
+                // 座標以外の各セルを数え、明細が元の行を指せるようにする。
+                for &(start, end) in &self.spans {
+                    zumen_pointcloud::export::Omission::record(
+                        &mut omissions,
+                        "extra-columns",
+                        other.saturating_sub(3) as u64,
+                        Ref::at_bytes(start, end),
+                        cx,
+                    )?;
+                }
                 cx.report(Diagnostic::new(codes::XYZ_COLUMN_DROPPED).with("columns", other as u64));
                 (None, None)
             }
@@ -167,6 +180,8 @@ impl Lift<PointCloud> for XyzFile {
         let octree = Octree::build(&points, cx)?;
         let end = self.spans.last().map_or(0, |span| span.1);
         Ok(PointCloud {
+            omissions,
+            las_adjusted_time: None,
             crs: None,
             vertical: None,
             unsupported_vertical_epsg: None,

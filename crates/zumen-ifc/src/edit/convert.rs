@@ -1307,7 +1307,7 @@ impl Plan<'_, '_> {
         {
             dropped.push("identity");
         }
-        let present: [(&'static str, bool); 10] = [
+        let present: [(&'static str, bool); 12] = [
             ("classification", c.classification.get(element).is_some()),
             ("representation", c.representation.get(element).is_some()),
             ("style", c.style.get(element).is_some()),
@@ -1321,6 +1321,11 @@ impl Plan<'_, '_> {
             ("connection", c.connection.get(element).is_some()),
             ("zone", c.zone.get(element).is_some()),
             ("extension", c.extension.get(element).is_some()),
+            (
+                "structural_nodes",
+                c.structural_nodes.get(element).is_some(),
+            ),
+            ("node_order", c.node_order.get(element).is_some()),
         ];
         dropped.extend(present.iter().filter(|(_, p)| *p).map(|(name, _)| *name));
         if c.parent

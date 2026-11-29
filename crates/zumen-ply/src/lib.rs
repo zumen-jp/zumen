@@ -345,8 +345,17 @@ impl Lift<PointCloud> for PlyFile {
     fn lift(&self, cx: &mut Cx) -> Result<PointCloud, Error> {
         let mut points = Points::default();
         let mut span = (0, 0);
+        let mut omissions = Vec::new();
         for element in &self.elements {
+            let source = Ref::at_bytes(element.span.0, element.span.1);
             if element.name != "vertex" {
+                zumen_pointcloud::export::Omission::record(
+                    &mut omissions,
+                    &element.name,
+                    element.count,
+                    source,
+                    cx,
+                )?;
                 cx.report(
                     Diagnostic::new(codes::PLY_ELEMENT_DROPPED)
                         .with("element", element.name.as_str())
@@ -356,10 +365,23 @@ impl Lift<PointCloud> for PlyFile {
             }
             span = element.span;
             points = vertices(element, cx)?;
+            for property in &element.properties {
+                if property.list.is_some() || role(&property.name).is_none() {
+                    zumen_pointcloud::export::Omission::record(
+                        &mut omissions,
+                        &property.name,
+                        element.count,
+                        source.clone(),
+                        cx,
+                    )?;
+                }
+            }
         }
         cx.report(Diagnostic::new(codes::PLY_CRS_MISSING));
         let octree = Octree::build(&points, cx)?;
         Ok(PointCloud {
+            omissions,
+            las_adjusted_time: None,
             crs: None,
             vertical: None,
             unsupported_vertical_epsg: None,

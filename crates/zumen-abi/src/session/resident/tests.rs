@@ -1158,3 +1158,102 @@ fn compact_save_reads_back_like_the_engine_and_keeps_ids_and_hashes() {
     differed.dedup();
     assert!(differed.contains(&"a.dwg"), "{differed:?}");
 }
+
+#[test]
+fn deferred_output_matches_full_save_and_can_retry() {
+    for (name, bytes) in engine_samples() {
+        let mut eager = opened(name, &bytes);
+        let mut deferred = opened(name, &bytes);
+        let request =
+            |op: &str, rest: &str| format!(r#"{{"v":1,"op":"{op}","doc":"{name}"{rest}}}"#);
+        let empty = r#","edits":[]"#;
+        let (status, expected, blobs) = answer(&mut eager, &request("apply", empty));
+        assert_eq!(status, Status::Ok, "{name}");
+        let (status, reply, initial) = answer(&mut deferred, &request("apply_deferred", empty));
+        assert_eq!(
+            status,
+            Status::Ok,
+            "{name}: {}",
+            String::from_utf8_lossy(&reply)
+        );
+        assert!(result_hash(&reply).is_none() && initial.is_empty());
+        let pending = |session: &Session| matches!(&resident(session,name).model, Model::Saved {saved, ..} if matches!(&saved.contents,Contents::Deferred(cell) if cell.get().is_none()));
+        assert!(pending(&deferred));
+        assert_eq!(
+            elements(&mut eager, name),
+            elements(&mut deferred, name),
+            "{name}"
+        );
+        assert!(pending(&deferred), "{name}");
+        // まだ保存していない状態から、もう一度編集する。
+        let (_, expected2, blobs2) = answer(&mut eager, &request("apply", empty));
+        let (status, _, new_blobs) = answer(&mut deferred, &request("apply_deferred", empty));
+        assert_eq!(status, Status::Ok, "{name}");
+        assert!(new_blobs.is_empty() && pending(&deferred));
+        assert_eq!(blobs, blobs2);
+        assert_eq!(result_hash(&expected), result_hash(&expected2));
+        let (status, reply, _) = answer(
+            &mut deferred,
+            &request("save_deferred", r#","budget":{"work":1}"#),
+        );
+        assert_ne!(status, Status::Ok, "{name}");
+        assert!(
+            stopped_on_budget(&reply),
+            "{name}: {}",
+            String::from_utf8_lossy(&reply)
+        );
+        assert!(pending(&deferred));
+        let (status, reply, saved) = answer(&mut deferred, &request("save_deferred", ""));
+        assert_eq!(status, Status::Ok, "{name}");
+        assert_eq!(result_hash(&reply), result_hash(&expected), "{name}");
+        assert_eq!(saved, blobs, "{name}");
+        assert!(!pending(&deferred));
+        for read in reads(name, "") {
+            same(&mut eager, &mut deferred, &read);
+        }
+        // 従来の編集へ切り替えても直前の内容と文書ハッシュを使う。
+        same(&mut eager, &mut deferred, &request("apply", empty));
+    }
+}
+
+#[test]
+fn deferred_edit_is_visible_before_saving_and_kept_after_refusal() {
+    let (name, bytes) = SAMPLES[2];
+    let mut eager = opened(name, bytes);
+    let mut deferred = opened(name, bytes);
+    let add = format!(
+        r#"{{"v":1,"op":"apply","doc":"{name}","edits":[{{"kind":"add","place":"space/0","geometry":{{"shape":"line","start":[0,1],"end":[10,1]}}}}]}}"#
+    );
+    let (status, eager_reply, eager_blob) = answer(&mut eager, &add);
+    assert_eq!(status, Status::Ok);
+    let (status, reply, blobs) = answer(
+        &mut deferred,
+        &add.replace(r#""apply""#, r#""apply_deferred""#),
+    );
+    assert_eq!(status, Status::Ok);
+    assert!(blobs.is_empty());
+    assert_eq!(
+        zumen_json::parse(&eager_reply)
+            .unwrap()
+            .pointer("/result/applied"),
+        zumen_json::parse(&reply)
+            .unwrap()
+            .pointer("/result/applied")
+    );
+    assert_eq!(elements(&mut deferred, name), elements(&mut eager, name));
+    let stale = format!(
+        r#"{{"v":1,"op":"apply_deferred","doc":"{name}","hash":"v2:00000000000000000000000000000000","edits":[]}}"#
+    );
+    assert_ne!(answer(&mut deferred, &stale).0, Status::Ok);
+    assert_ne!(
+        answer(&mut deferred, &stale.replace("apply_deferred", "apply")).0,
+        Status::Ok
+    );
+    let drawing = format!(r#"{{"v":1,"op":"drawing","doc":"{name}"}}"#);
+    same(&mut deferred, &mut eager, &drawing);
+    let save = format!(r#"{{"v":1,"op":"save_deferred","doc":"{name}"}}"#);
+    let (status, reply, blob) = answer(&mut deferred, &save);
+    assert_eq!(status, Status::Ok);
+    assert_eq!(result_hash(&reply), result_hash(&eager_reply));
+    assert_eq!(blob, eager_blob);
+}

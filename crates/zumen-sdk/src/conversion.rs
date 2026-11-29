@@ -186,6 +186,48 @@ impl Report {
         self.record_with_reasons(kind, fidelity, source, output_elements, &[], cx)
     }
 
+    /// 種類・忠実度・出所が共通の項目をまとめて数える。明細は残りの上限まで作る。
+    pub fn record_repeated(
+        &mut self,
+        kind: &str,
+        fidelity: ConversionFidelity,
+        source: &Ref,
+        items: u64,
+        outputs_per_item: u64,
+        cx: &mut Cx<'_>,
+    ) -> Result<(), Error> {
+        if items == 0 {
+            return Ok(());
+        }
+        self.total.checked_add(items).ok_or(Error::Invalid)?;
+        let outputs = items.checked_mul(outputs_per_item).ok_or(Error::Invalid)?;
+        if let Some(previous) = self.counts.get(kind).and_then(|rows| rows.get(&fidelity)) {
+            previous.1.checked_add(outputs).ok_or(Error::Invalid)?;
+        }
+        let details = self
+            .limit
+            .saturating_sub(self.details.len() as u64)
+            .max(1)
+            .min(items);
+        // 上限がゼロでも先頭の一件で集計行を確保する。
+        for _ in 0..details {
+            self.record(kind, fidelity, source, outputs_per_item, cx)?;
+        }
+        let rest = items - details;
+        let counts = self
+            .counts
+            .get_mut(kind)
+            .and_then(|groups| groups.get_mut(&fidelity))
+            .ok_or(Error::Invalid)?;
+        self.total = self.total.checked_add(rest).ok_or(Error::Invalid)?;
+        counts.0 = counts.0.checked_add(rest).ok_or(Error::Invalid)?;
+        counts.1 = counts
+            .1
+            .checked_add(rest.checked_mul(outputs_per_item).ok_or(Error::Invalid)?)
+            .ok_or(Error::Invalid)?;
+        Ok(())
+    }
+
     /// 変えた値のキーを付けて、項目を 1 件数える。
     pub fn record_with_reasons(
         &mut self,

@@ -166,7 +166,7 @@ impl Session {
 
     fn drawing_doc(&self, doc: &str, cx: &mut Cx<'_>) -> Result<(&Resident, Hash), Failed> {
         match self.document(doc, cx)? {
-            Document::Drawing { file, hash } => Ok((file, *hash)),
+            Document::Drawing { file, hash } => Ok((file, file.current_hash(*hash, cx)?)),
             _ => Err(fail(cx, unsupported(doc, self.op))),
         }
     }

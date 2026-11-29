@@ -166,6 +166,80 @@ fn lifts_the_hoaryfox_sample() {
 }
 
 #[test]
+fn keeps_node_identity_order_and_axis_membership() {
+    use zumen_building::{Acquired, Coordinates, CurveKind, Grid};
+
+    let structural = |bytes| {
+        let mut budget = Budget::default();
+        let mut diagnostics = Diagnostics::new();
+        let cancel = CancelToken::new();
+        let mut cx = Cx::new(&mut budget, &mut diagnostics, &cancel);
+        Stb::read(bytes, &mut cx)
+            .unwrap()
+            .lift_structure(&mut cx)
+            .unwrap()
+    };
+    let building = structural(HOARYFOX);
+    let (owner, nodes) = building.components.structural_nodes.iter().next().unwrap();
+    assert_eq!(nodes.len(), 126);
+    assert!(nodes.iter().all(|node| node.storey.is_some()));
+    let mut observed = 0;
+    for (at, grid) in building.components.grid.iter() {
+        let Grid::Grid { axes } = grid else { continue };
+        let Some(Acquired::Value(geometry)) = building.geometry(at).unwrap().data().grid.as_ref()
+        else {
+            panic!("平行軸の曲線が必要")
+        };
+        let Local::Transform(transform) = building.components.placement.get(at).unwrap().local
+        else {
+            panic!("軸の組の配置が必要")
+        };
+        for ((_, axis), axis_geometry) in axes.iter().zip(&geometry.axes) {
+            let (model, order) = building.components.node_order.get(*axis).unwrap();
+            assert_eq!(*model, owner);
+            assert!(!order.is_empty());
+            let graph = &axis_geometry.curve;
+            let CurveKind::Line {
+                point: Coordinates::Two([x, y]),
+                direction: Coordinates::Two([dx, dy]),
+                ..
+            } = graph.item(graph.root).unwrap().kind
+            else {
+                panic!("直線の定義が必要")
+            };
+            let a = transform.apply([x, y, 0.0]);
+            let b = transform.apply([x + dx, y + dy, 0.0]);
+            for &index in order {
+                let [px, py, _] = nodes[index].point;
+                let cross = (px - a[0]) * (b[1] - a[1]) - (py - a[1]) * (b[0] - a[0]);
+                assert!(
+                    cross.abs() < 1e-6,
+                    "{:?}: {cross}",
+                    axis_geometry.definition.tag
+                );
+            }
+            observed += 1;
+        }
+    }
+    assert_eq!(observed, 10);
+
+    let frame = structural(FRAME);
+    let (owner, nodes) = frame.components.structural_nodes.iter().next().unwrap();
+    let slab = named(&frame, "StbSlab", "1");
+    let (slab_owner, order) = frame.components.node_order.get(slab).unwrap();
+    assert_eq!(owner, *slab_owner);
+    let tags: Vec<_> = order.iter().map(|i| nodes[*i].tag.as_str()).collect();
+    assert_eq!(tags, ["5", "6", "7", "8"]);
+    assert!(
+        frame
+            .components
+            .node_order
+            .get(named(&frame, "StbGirder", "4"))
+            .is_none()
+    );
+}
+
+#[test]
 fn lifts_the_diffchecker_pair() {
     // 節点 2 の X と梁の断面だけが違う 2.1.0 の組
     let (a, diagnostics_a) = lift(MINI_A);
@@ -454,4 +528,81 @@ fn check(session: &mut Session) {
 fn the_bim_session_opens_st_bridge() {
     let mut session = Session::new(b"").unwrap();
     check(&mut session);
+}
+
+#[test]
+fn exports_stbridge_202_and_preserves_shared_nodes() {
+    use zumen_sdk::Lower;
+    let mut budget = Budget::default();
+    let mut diagnostics = Diagnostics::new();
+    let cancel = CancelToken::new();
+    let mut cx = Cx::new(&mut budget, &mut diagnostics, &cancel);
+    let source = Stb::read(HOARYFOX, &mut cx)
+        .unwrap()
+        .lift_structure(&mut cx)
+        .unwrap();
+    let written = Stb::lower(&source, 3, &mut cx).unwrap();
+    assert_eq!(written.elements, 307);
+    let model = Stb::read(&written.bytes, &mut cx)
+        .unwrap()
+        .lift_structure(&mut cx)
+        .unwrap();
+    let nodes = |b: &Building| {
+        b.components
+            .structural_nodes
+            .iter()
+            .next()
+            .unwrap()
+            .1
+            .iter()
+            .map(|n| (n.tag.clone(), n.point, n.kind.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(nodes(&source), nodes(&model));
+    for (at, (owner, order)) in source.components.node_order.iter() {
+        let c = source.components.class.get(at).unwrap();
+        let s = source.components.properties.get(at).unwrap();
+        let m = s.sets.iter().find(|s| s.name == c.original).unwrap();
+        let values = |s: &zumen_building::PropertySet| {
+            s.properties
+                .iter()
+                .find(|p| p.name == "id")
+                .and_then(|p| p.value.clone())
+        };
+        let back = model
+            .components
+            .class
+            .iter()
+            .find(|(i, item)| {
+                item.original == c.original
+                    && model
+                        .components
+                        .properties
+                        .get(*i)
+                        .unwrap()
+                        .sets
+                        .iter()
+                        .any(|s| s.name == c.original && values(s) == values(m))
+                    && model.components.identity.get(*i).unwrap().name
+                        == source.components.identity.get(at).unwrap().name
+            })
+            .unwrap()
+            .0;
+        let (other, found) = model.components.node_order.get(back).unwrap();
+        let tags = |b: &Building, owner, refs: &[usize]| {
+            refs.iter()
+                .map(|i| {
+                    b.components.structural_nodes.get(owner).unwrap()[*i]
+                        .tag
+                        .clone()
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(tags(&source, *owner, order), tags(&model, *other, found));
+    }
+    let mini = Stb::read(MINI_A, &mut cx)
+        .unwrap()
+        .lift_structure(&mut cx)
+        .unwrap();
+    testkit::lower_atomic::<Stb, Building>(&mini, 3).unwrap();
 }
