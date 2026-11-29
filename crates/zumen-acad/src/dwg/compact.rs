@@ -236,6 +236,8 @@ fn write_unchanged(file: &DwgFile, cx: &mut Cx<'_>) -> Result<Vec<u8>, Error> {
     if let Some(container) = &file.container
         && container.replaced()
     {
+        cx.check(Kind::DecodedBytes, r2004::write_expansion(container))
+            .map_err(|stop| stopped(cx, stop))?;
         let rebuilt = r2004::write(&file.src, container)
             .ok_or_else(|| r2004::invalid(cx, "r2004 container", 0..file.src.len()))?;
         cx.check(Kind::DecodedBytes, rebuilt.len() as u64)

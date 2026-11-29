@@ -364,11 +364,22 @@ fn section_map(
         let mut full_prefix_pages = 0usize;
         let mut prefix_open = max_size_usize.is_some();
         for (idx, &(address, offset)) in section.pages.iter().enumerate() {
-            let (page, crc_ok) = data_page(src, address, compressed == 2, max_size, cx)?;
             let offset = usize::try_from(offset)
                 .ok()
                 .filter(|&offset| offset <= size)
                 .ok_or_else(|| invalid(cx, "data page", page_range(address)))?;
+            // 展開するページの大きさのうち、セクションの残りを超える分を確保の前に数える
+            let excess = usize::try_from(max_size)
+                .unwrap_or(usize::MAX)
+                .saturating_sub(size - offset);
+            if compressed == 2 && excess > 0 {
+                let at = page_range(address);
+                cx.check(Kind::DecodedBytes, excess as u64)
+                    .map_err(|stop| {
+                        stopped_at(cx, stop, Ref::at_bytes(at.start as u64, at.end as u64))
+                    })?;
+            }
+            let (page, crc_ok) = data_page(src, address, compressed == 2, max_size, cx)?;
             let len = page.len().min(size - offset);
             if let (Some(to), Some(from)) = (data.get_mut(offset..offset + len), page.get(..len)) {
                 to.copy_from_slice(from);
@@ -871,6 +882,25 @@ fn emit_pending(
     out.extend_from_slice(literals);
 }
 
+/// `write` が置き換えたセクションをページに分けるときに、データの大きさを超えて広げるバイト数
+pub(super) fn write_expansion(container: &Container) -> u64 {
+    container
+        .sections
+        .iter()
+        .filter(|section| section.replaced)
+        .map(|section| {
+            let max_size = u64::from(le32(&section.description, 12).unwrap_or_default());
+            let len = section.data.as_ref().map_or(0, |data| data.len() as u64);
+            if max_size == 0 {
+                return 0;
+            }
+            len.div_ceil(max_size)
+                .saturating_mul(max_size)
+                .saturating_sub(len)
+        })
+        .fold(0, u64::saturating_add)
+}
+
 /// コンテナーを組み直して書く。ページは元の位置の順に並べ、番号を 1 から振り直す。
 /// 置き換えていないセクションのページは `src` から写して、ヘッダーの隠しだけを新しい位置に合わせる。
 /// 置き換えたセクションは、元の初めのページの所で、新しいページに分けて圧縮する。
@@ -1162,6 +1192,12 @@ pub(super) fn write_compact(
                         .map_err(|stop| super::stopped(cx, stop))?;
                     plain.clear();
                     plain.extend_from_slice(chunk);
+                    // ページを埋める分を確保の前に数える
+                    cx.check(
+                        Kind::DecodedBytes,
+                        max_size.saturating_sub(plain.len()) as u64,
+                    )
+                    .map_err(|stop| super::stopped(cx, stop))?;
                     plain.resize(max_size, 0);
                     let data: &[u8] = if compressed == 2 {
                         fast.compress(&plain, &mut packed);
@@ -1246,6 +1282,12 @@ pub(super) fn write_compact(
                         };
                         plain.extend_from_slice(slice);
                     }
+                    // ページを埋める分を確保の前に数える
+                    cx.check(
+                        Kind::DecodedBytes,
+                        max_size.saturating_sub(plain.len()) as u64,
+                    )
+                    .map_err(|stop| super::stopped(cx, stop))?;
                     plain.resize(max_size, 0);
                     let data: &[u8] = if compressed == 2 {
                         fast.compress(&plain, &mut packed);
