@@ -11,7 +11,7 @@ mod pending;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-pub(super) use notes::{LiftNotes, NoteOwner, NotedPlaces, same_entity};
+pub(super) use notes::{LiftNotes, NoteOwner, NotedPlaces, RecordKey, same_entity};
 use pending::{BATCH_PAGES, PAGE_ROWS, Pending};
 
 use zumen_base::{Budget, Cx, Diagnostic, Diagnostics, Key, Kind, Limit, Ref, codes};
@@ -2756,10 +2756,20 @@ fn finish_live_open_with_pre_diags(
     for place in notes
         .head
         .iter()
+        .chain(&notes.before_entities)
         .chain(&notes.tail)
         .flat_map(Diagnostic::places)
     {
         elsewhere.insert(place);
+    }
+    // 表のレコードの診断のうち、そのレコード自身を指す場所も、そのレコードを変えるときに差し替えられる
+    for ((_, pos), diagnostics) in notes.records() {
+        let own = state.shell_db.objects().get(pos).map(source);
+        for place in diagnostics.iter().flat_map(Diagnostic::places) {
+            if !own.as_ref().is_some_and(|own| same_entity(own, place)) {
+                elsewhere.insert(place);
+            }
+        }
     }
     for (own, diagnostics) in notes.entities(|row| state.table.row(row).map(LiveRow::source_ref)) {
         for place in diagnostics.iter().flat_map(Diagnostic::places) {
@@ -2773,6 +2783,9 @@ fn finish_live_open_with_pre_diags(
     state.lift_notes = notes;
     Ok(state)
 }
+
+/// 開くときに表を読む順。表のレコードの診断の鍵（[`RecordKey`]）の 1 つ目は、この並びでの位置
+pub(super) const TABLE_NOTE_ORDER: [&[u8]; 4] = [b"LTYPE", b"LAYER", b"DIMSTYLE", b"STYLE"];
 
 #[allow(clippy::too_many_arguments)]
 fn lift_live_state(
@@ -2832,10 +2845,16 @@ fn lift_live_state(
     let mut layer_drafts: BTreeMap<u32, Vec<Draft>> = BTreeMap::new();
     let mut lt_drafts: BTreeMap<u32, Vec<Draft>> = BTreeMap::new();
 
-    for kind in [&b"LTYPE"[..], b"LAYER", b"DIMSTYLE", b"STYLE"] {
-        for object in shell_db.objects() {
+    // ここまでの診断（ヘッダー）を表より前の分として取り分け、表の診断はレコードごとに分けて持つ（[`LiftNotes`]）
+    notes.head = core::mem::replace(cx.diag, Diagnostics::with_max_places(usize::MAX)).into_vec();
+    let mut noting_record: Option<RecordKey> = None;
+    for (rank, kind) in (0u8..).zip(TABLE_NOTE_ORDER) {
+        for (pos, object) in shell_db.objects().iter().enumerate() {
             if object.section != Section::Tables || object.kind != kind {
                 continue;
+            }
+            if let Some(key) = noting_record.replace((rank, pos)) {
+                notes.take_record(key, cx.diag);
             }
             let src_ref = source(object);
             work(cx, 1, &src_ref)?;
@@ -2878,6 +2897,9 @@ fn lift_live_state(
                 _ => {}
             }
         }
+    }
+    if let Some(key) = noting_record.take() {
+        notes.take_record(key, cx.diag);
     }
 
     let mut catalog = SlotCatalog::from_tables(out.layers.clone(), out.line_types.clone());
@@ -3001,8 +3023,9 @@ fn lift_live_state(
     };
 
     let mut sheet_insert_followers: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
-    // ここまでの診断（ヘッダー・表）を図形より前の分として取り分ける。収集先は空にして、図形より後の分を受ける
-    notes.head = core::mem::replace(cx.diag, Diagnostics::with_max_places(usize::MAX)).into_vec();
+    // 表より後の、図形より前の分を取り分ける。収集先は空にして、図形より後の分を受ける
+    notes.before_entities =
+        core::mem::replace(cx.diag, Diagnostics::with_max_places(usize::MAX)).into_vec();
     // 診断を集めている図形の（その前にできた行の数、用紙の要素になったときのハンドルと出所）
     let mut noting: Option<(usize, Option<notes::Owner>)> = None;
     for ent_pos in 0..inputs.count {

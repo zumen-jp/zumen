@@ -22,18 +22,27 @@ const AFTER: usize = usize::MAX;
 /// 分けて持つ図形のハンドルと出所
 pub type Owner = (u64, Ref);
 
-/// 診断を差し替える図形。モデル空間の行か、ハンドルで分けて持つ用紙・ブロック定義の図形
+/// 表のレコードの分の鍵。（開いたときに読む表の順、殻 DB での位置）。表は線種・画層・寸法スタイル・
+/// 文字スタイルの順に、その中は殻 DB の順に読むので、鍵の順が届いた順になる
+pub type RecordKey = (u8, usize);
+
+/// 診断を差し替える図形。モデル空間の行か、ハンドルで分けて持つ用紙・ブロック定義の図形か、表のレコード
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum NoteOwner {
     Row(RowId),
     Element(u64),
+    Record(RecordKey),
 }
 
 /// 開いたときの変換の診断。場所は開いたファイルの位置
 #[derive(Clone, Debug, Default)]
 pub struct LiftNotes {
-    /// 図形より前の分（DWG のオブジェクトの復号・ヘッダー・表）
+    /// 表より前の分（DWG のオブジェクトの復号・ヘッダー）
     pub head: Vec<Diagnostic>,
+    /// 表のレコードの分。診断の出たレコードだけを持つ
+    records: BTreeMap<RecordKey, Vec<Diagnostic>>,
+    /// 表より後で、図形より前の分
+    pub before_entities: Vec<Diagnostic>,
     /// 図形の分。診断の出た所だけを持つ
     entities: BTreeMap<EntityKey, Vec<Diagnostic>>,
     /// 図形より後の分（レイアウトの並びなど）
@@ -111,10 +120,33 @@ impl LiftNotes {
         *gap = merged.into_vec();
     }
 
+    /// 収集先に溜まった診断を、表のレコード `key` の分として取り分ける
+    pub fn take_record(&mut self, key: RecordKey, diag: &mut Diagnostics) {
+        if diag.is_empty() {
+            return;
+        }
+        let taken = core::mem::replace(diag, Diagnostics::with_max_places(usize::MAX)).into_vec();
+        self.records.insert(key, taken);
+    }
+
+    /// 表のレコードの分を、届いた順に返す
+    pub fn records(&self) -> impl Iterator<Item = (RecordKey, &[Diagnostic])> {
+        self.records
+            .iter()
+            .map(|(key, diagnostics)| (*key, diagnostics.as_slice()))
+    }
+
+    /// 表のレコードの分
+    pub fn of_record(&self, key: RecordKey) -> Option<&[Diagnostic]> {
+        self.records.get(&key).map(Vec::as_slice)
+    }
+
     /// 届いた順のすべての診断
     pub fn iter(&self) -> impl Iterator<Item = &Diagnostic> {
         self.head
             .iter()
+            .chain(self.records.values().flatten())
+            .chain(&self.before_entities)
             .chain(self.entities.values().flatten())
             .chain(&self.tail)
     }
@@ -178,6 +210,12 @@ impl LiftNotes {
         match owner {
             NoteOwner::Row(row) => self.set_row(row, diagnostics),
             NoteOwner::Element(handle) => self.set_element(handle, diagnostics),
+            NoteOwner::Record(key) => match diagnostics {
+                Some(diagnostics) if !diagnostics.is_empty() => {
+                    self.records.insert(key, diagnostics)
+                }
+                _ => self.records.remove(&key),
+            },
         }
     }
 

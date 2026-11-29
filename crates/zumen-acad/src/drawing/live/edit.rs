@@ -4476,6 +4476,10 @@ fn try_apply_fast(
     }
     state.apply_shell_ops(&shell_ops, true);
     state.model_refs.apply_delta(&model_ref_delta, true);
+    let record_notes = table_step
+        .as_mut()
+        .map(|step| core::mem::take(&mut step.record_notes))
+        .unwrap_or_default();
     let notes: Vec<NoteChange> = staged_notes
         .into_iter()
         .map(|(row, after)| (NoteOwner::Row(row), after))
@@ -4483,6 +4487,11 @@ fn try_apply_fast(
             element_notes
                 .into_iter()
                 .map(|(handle, after)| (NoteOwner::Element(handle), after)),
+        )
+        .chain(
+            record_notes
+                .into_iter()
+                .map(|(key, after)| (NoteOwner::Record(key), after)),
         )
         .map(|(owner, after)| (owner, state.lift_notes.set(owner, after.clone()), after))
         .collect();

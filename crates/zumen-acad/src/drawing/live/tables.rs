@@ -24,7 +24,7 @@ use super::backing::{
     LiveBacking,
 };
 use super::edit::{FastAttempt, record_dwg_diff, stage_dxf_record_op};
-use super::open::LiveState;
+use super::open::{LiveState, RecordKey, TABLE_NOTE_ORDER};
 use super::paper::StagedSheetPlan;
 use super::refs::{ModelRefDelta, ShellOp, shell_pointed};
 use super::shape::{LayerSlotEntry, LineTypeSlotEntry, LiveKind, SlotCatalog};
@@ -82,6 +82,9 @@ pub(super) struct TableStep {
     pub general_style_edits: Vec<(usize, Element<ModelPoint>, Element<ModelPoint>)>,
     /// `symbols` の属性定義スタイル名書き換え `(sym_idx, attr_idx, before, after)`
     pub symbol_attr_style_edits: Vec<(usize, usize, String, String)>,
+    /// 変えた表のレコードの、変えたあとの変換の診断（除いたレコードと診断のないレコードは `None`）。
+    /// [`apply_table_step`] は当てず、呼ぶ側が履歴の診断の差し替えへ移す
+    pub record_notes: BTreeMap<RecordKey, Option<Vec<Diagnostic>>>,
 }
 
 impl TableStep {
@@ -322,6 +325,15 @@ impl TableKind {
         }
     }
 
+    /// 殻 DB の位置 `pos` にあるこの種類のレコードの、開いたときの診断の鍵
+    fn note_key(self, pos: usize) -> RecordKey {
+        let rank = TABLE_NOTE_ORDER
+            .iter()
+            .position(|kind| *kind == self.dxf_kind())
+            .unwrap_or(TABLE_NOTE_ORDER.len());
+        (rank as u8, pos)
+    }
+
     const fn kind_str(self) -> &'static str {
         match self {
             Self::Layer => "LAYER",
@@ -349,6 +361,8 @@ struct PlannedReplace {
 struct PlannedRemove {
     edit_idx: usize,
     kind: TableKind,
+    /// 殻 DB 内のレコード本体の位置
+    shell_pos: usize,
     handle: u64,
     slot_or_idx: usize,
     old_name: Vec<u8>,
@@ -1042,7 +1056,7 @@ fn plan_table_edits<'e>(
                     }
                     return Ok(Err(FastAttempt::Fallback));
                 }
-                if state.noted(&was.source) {
+                if state.noted_elsewhere.contains(&was.source) {
                     return Ok(Err(FastAttempt::Fallback));
                 }
                 let Some(&slot) = state.catalog.active_layer_slots.get(active_idx) else {
@@ -1146,7 +1160,7 @@ fn plan_table_edits<'e>(
                     }
                     return Ok(Err(FastAttempt::Fallback));
                 }
-                if state.noted(&was.source) {
+                if state.noted_elsewhere.contains(&was.source) {
                     return Ok(Err(FastAttempt::Fallback));
                 }
                 let Some(&slot) = state.catalog.active_layer_slots.get(active_idx) else {
@@ -1281,7 +1295,7 @@ fn plan_table_edits<'e>(
                     }
                     return Ok(Err(FastAttempt::Fallback));
                 }
-                if state.noted(&was.source) {
+                if state.noted_elsewhere.contains(&was.source) {
                     return Ok(Err(FastAttempt::Fallback));
                 }
                 let Some(&slot) = state.catalog.active_line_type_slots.get(active_idx) else {
@@ -1387,7 +1401,7 @@ fn plan_table_edits<'e>(
                     }
                     return Ok(Err(FastAttempt::Fallback));
                 }
-                if state.noted(&was.source) {
+                if state.noted_elsewhere.contains(&was.source) {
                     return Ok(Err(FastAttempt::Fallback));
                 }
                 let Some(&slot) = state.catalog.active_line_type_slots.get(active_idx) else {
@@ -1534,7 +1548,7 @@ fn plan_table_edits<'e>(
                     }
                     return Ok(Err(FastAttempt::Fallback));
                 }
-                if state.noted(&was.source) {
+                if state.noted_elsewhere.contains(&was.source) {
                     return Ok(Err(FastAttempt::Fallback));
                 }
                 let found = seen_targets
@@ -1646,7 +1660,7 @@ fn plan_table_edits<'e>(
                     }
                     return Ok(Err(FastAttempt::Fallback));
                 }
-                if state.noted(&was.source) {
+                if state.noted_elsewhere.contains(&was.source) {
                     return Ok(Err(FastAttempt::Fallback));
                 }
                 let unstable = !implicit_text_styles.is_empty()
@@ -1793,7 +1807,7 @@ fn plan_table_edits<'e>(
                     }
                     return Ok(Err(FastAttempt::Fallback));
                 }
-                if state.noted(&was.source) {
+                if state.noted_elsewhere.contains(&was.source) {
                     return Ok(Err(FastAttempt::Fallback));
                 }
                 let found = seen_targets
@@ -1939,7 +1953,7 @@ fn plan_table_edits<'e>(
                     }
                     return Ok(Err(FastAttempt::Fallback));
                 }
-                if state.noted(&was.source) {
+                if state.noted_elsewhere.contains(&was.source) {
                     return Ok(Err(FastAttempt::Fallback));
                 }
                 let unstable = state
@@ -2109,6 +2123,7 @@ fn plan_table_remove_record(
     Ok(Some(PlannedRemove {
         edit_idx,
         kind,
+        shell_pos: pos,
         handle,
         slot_or_idx,
         old_name: old_name.clone(),
@@ -2133,13 +2148,17 @@ fn make_table_lifter<'a>(state: &LiveState, empty_layouts: &'a BTreeMap<u64, usi
     }
 }
 
+/// 持ち上げた表のレコードと、その拡張データの下書きと、開いたときにそのレコードの分として出る診断
+type LiftedEntry<T> = (T, Vec<Draft>, Vec<Diagnostic>);
+
+/// 画層のレコードを持ち上げる。返す診断は、開いたときにそのレコードの分として出る診断と同じ
 fn lift_layer_entry(
     state: &LiveState,
     db: &AcadDb,
     catalog: &SlotCatalog,
     object: &Object,
     cx: &mut Cx<'_>,
-) -> Result<Option<(Layer, Vec<Draft>)>, Error> {
+) -> Result<Option<LiftedEntry<Layer>>, Error> {
     let empty_layouts = BTreeMap::new();
     let lifter = make_table_lifter(state, &empty_layouts);
     let mut out = Out {
@@ -2172,6 +2191,7 @@ fn lift_layer_entry(
         style.line_type = Some(LineTypeId(lt_slot));
     }
     let mut drafts = Vec::new();
+    let mut notes = Diagnostics::with_max_places(usize::MAX);
     if object.values.iter().any(|v| matches!(v.code, 102 | 360))
         || object.values.iter().any(|v| v.code >= 1000)
     {
@@ -2188,26 +2208,46 @@ fn lift_layer_entry(
             );
         }
         drafts = out.extensions;
+        record_dictionary_notes(&lifter, db, object, &mut notes, cx);
     }
-    Ok(Some((layer, drafts)))
+    Ok(Some((layer, drafts, notes.into_vec())))
 }
 
+/// 開いたときと同じ、表のレコードの拡張辞書の診断（開くときの表の読みは、XDATA でなく拡張辞書だけを読む）
+fn record_dictionary_notes(
+    lifter: &Lifter<'_>,
+    db: &AcadDb,
+    object: &Object,
+    notes: &mut Diagnostics,
+    cx: &mut Cx<'_>,
+) {
+    let mut local_cx = Cx::new(cx.budget, notes, cx.cancel);
+    lifter.dictionary(
+        db,
+        object,
+        zumen_drawing::Position::Layer(LayerId(0)),
+        &mut Out::default(),
+        &mut local_cx,
+    );
+}
+
+/// 線種のレコードを持ち上げる。返す診断は、開いたときにそのレコードの分として出る診断と同じ
 fn lift_line_type_entry(
     state: &LiveState,
     db: &AcadDb,
     object: &Object,
     cx: &mut Cx<'_>,
-) -> Result<Option<(LineType, Vec<Draft>)>, Error> {
+) -> Result<Option<LiftedEntry<LineType>>, Error> {
     let empty_layouts = BTreeMap::new();
     let lifter = make_table_lifter(state, &empty_layouts);
     let mut out = Out::default();
     let src = source(object);
-    let mut quiet = Diagnostics::new();
+    let mut notes = Diagnostics::with_max_places(usize::MAX);
     let res = {
-        let mut local_cx = Cx::new(cx.budget, &mut quiet, cx.cancel);
+        let mut local_cx = Cx::new(cx.budget, &mut notes, cx.cancel);
         lifter.line_type_record(db, object, src.clone(), &mut out, &mut local_cx)
     };
-    if res.is_err() || !quiet.is_empty() {
+    if res.is_err() {
         return Ok(None);
     }
     let Some(lt) = out.line_types.pop() else {
@@ -2230,8 +2270,9 @@ fn lift_line_type_entry(
             );
         }
         drafts = out.extensions;
+        record_dictionary_notes(&lifter, db, object, &mut notes, cx);
     }
-    Ok(Some((lt, drafts)))
+    Ok(Some((lt, drafts, notes.into_vec())))
 }
 
 fn lift_text_style_entry(state: &LiveState, object: &Object) -> Option<TextStyle> {
@@ -2833,6 +2874,7 @@ pub(super) fn stage_table_edits_dxf<'e>(
         text_spec_style_edits: Vec::new(),
         general_style_edits: Vec::new(),
         symbol_attr_style_edits: Vec::new(),
+        record_notes: BTreeMap::new(),
     };
     let mut renamed_layers_for_ltype: BTreeSet<usize> = BTreeSet::new();
     for rep in &plan.replaces {
@@ -3521,6 +3563,7 @@ pub(super) fn stage_table_edits_dwg<'e>(
         text_spec_style_edits: Vec::new(),
         general_style_edits: Vec::new(),
         symbol_attr_style_edits: Vec::new(),
+        record_notes: BTreeMap::new(),
     };
     for rep in &plan.replaces {
         if rep.old_name == rep.new_name {
@@ -3747,6 +3790,20 @@ fn apply_dwg_cached_rename(
     changed
 }
 
+/// 変えた表のレコード `key` の、変えたあとの診断を控える。開いたときの診断も変えたあとの診断もなければ控えない
+fn stage_record_notes(
+    state: &LiveState,
+    step: &mut TableStep,
+    key: RecordKey,
+    notes: Vec<Diagnostic>,
+) {
+    if notes.is_empty() && state.lift_notes.of_record(key).is_none() {
+        return;
+    }
+    step.record_notes
+        .insert(key, (!notes.is_empty()).then_some(notes));
+}
+
 /// 更新後の殻 DB から `TableStep` のモデル差分と各編集の `Applied` を組み立てる
 fn finalize_table_model_updates(
     state: &LiveState,
@@ -3782,6 +3839,21 @@ fn finalize_table_model_updates(
             .iter()
             .any(|r| r.kind == TableKind::DimensionStyle)
         || !plan.adds_dimstyle.is_empty();
+
+    // 除いたレコードの、開いたときの診断は出なくなる。文字スタイルと寸法スタイルのレコード自身には開いたときに
+    // 診断が出ないので、診断を持つものを変えるなら構造経路に任せる
+    for rem in &plan.removes {
+        stage_record_notes(state, step, rem.kind.note_key(rem.shell_pos), Vec::new());
+    }
+    if plan.replaces.iter().any(|rep| {
+        matches!(rep.kind, TableKind::TextStyle | TableKind::DimensionStyle)
+            && state
+                .lift_notes
+                .of_record(rep.kind.note_key(rep.shell_pos))
+                .is_some()
+    }) {
+        return Ok(None);
+    }
 
     let mut next_catalog = if touches_catalog || style_renamed {
         Some(state.catalog.clone())
@@ -3832,9 +3904,11 @@ fn finalize_table_model_updates(
             let Some(obj) = work_shell.objects().get(rep.shell_pos) else {
                 return Ok(None);
             };
-            let Some((lifted, drafts)) = lift_line_type_entry(state, work_shell, obj, cx)? else {
+            let Some((lifted, drafts, notes)) = lift_line_type_entry(state, work_shell, obj, cx)?
+            else {
                 return Ok(None);
             };
+            stage_record_notes(state, step, rep.kind.note_key(rep.shell_pos), notes);
             if let Some(entry) = cat.line_types.get_mut(rep.slot_or_idx) {
                 entry.name = lifted.name.clone();
                 entry.defined = Some(lifted);
@@ -3863,10 +3937,11 @@ fn finalize_table_model_updates(
                     && let Some((pos, _)) =
                         find_shell_table_record(state, &src_ref, line_type::is_line_type)
                     && let Some(obj) = work_shell.objects().get(pos)
-                    && let Some((lifted, drafts)) =
+                    && let Some((lifted, drafts, notes)) =
                         lift_line_type_entry(state, work_shell, obj, cx)?
                     && let Some(entry) = cat.line_types.get_mut(lt_slot as usize)
                 {
+                    stage_record_notes(state, step, TableKind::LineType.note_key(pos), notes);
                     entry.defined = Some(lifted);
                     entry.drafts = drafts;
                 }
@@ -3879,9 +3954,14 @@ fn finalize_table_model_updates(
             let Some(obj) = work_shell.objects().get(shell_pos) else {
                 return Ok(None);
             };
-            let Some((lifted, drafts)) = lift_line_type_entry(state, work_shell, obj, cx)? else {
+            // 足したレコードの診断は持たないので、診断が出るなら構造経路に任せる
+            let Some((lifted, drafts, notes)) = lift_line_type_entry(state, work_shell, obj, cx)?
+            else {
                 return Ok(None);
             };
+            if !notes.is_empty() {
+                return Ok(None);
+            }
             let slot = cat.line_types.len() as u32;
             let active_idx = cat.active_line_type_slots.len() as u32;
             cat.line_types.push(LineTypeSlotEntry {
@@ -3926,9 +4006,11 @@ fn finalize_table_model_updates(
             let Some(obj) = work_shell.objects().get(rep.shell_pos) else {
                 return Ok(None);
             };
-            let Some((lifted, drafts)) = lift_layer_entry(state, work_shell, cat, obj, cx)? else {
+            let Some((lifted, drafts, notes)) = lift_layer_entry(state, work_shell, cat, obj, cx)?
+            else {
                 return Ok(None);
             };
+            stage_record_notes(state, step, rep.kind.note_key(rep.shell_pos), notes);
             if let Some(entry) = cat.layers.get_mut(rep.slot_or_idx) {
                 entry.name = lifted.name.clone();
                 entry.defined = Some(lifted);
@@ -3942,9 +4024,13 @@ fn finalize_table_model_updates(
             let Some(obj) = work_shell.objects().get(shell_pos) else {
                 return Ok(None);
             };
-            let Some((lifted, drafts)) = lift_layer_entry(state, work_shell, cat, obj, cx)? else {
+            let Some((lifted, drafts, notes)) = lift_layer_entry(state, work_shell, cat, obj, cx)?
+            else {
                 return Ok(None);
             };
+            if !notes.is_empty() {
+                return Ok(None);
+            }
             let slot = cat.layers.len() as u32;
             let active_idx = cat.active_layer_slots.len() as u32;
             cat.layers.push(LayerSlotEntry {
