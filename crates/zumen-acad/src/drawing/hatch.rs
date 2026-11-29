@@ -177,12 +177,25 @@ impl Lifter<'_> {
                 if radius <= 0.0 {
                     return Err(invalid(kind, 40));
                 }
+                let raw_start = values.real(50)?;
+                let raw_end = values.real(51)?;
+                let counterclockwise = values.int(73)? != 0;
+                // DXF・DWG の HATCH 円弧辺は、時計回り（73 = 0）の角度（50・51）を
+                // 時計回り測り（360° − 反時計回り角）で持つ（AutoCAD 2027 で確かめた）
+                let (start, end) = if counterclockwise {
+                    (raw_start, raw_end)
+                } else {
+                    (
+                        finite(kind, 50, 360.0 - raw_start)?,
+                        finite(kind, 51, 360.0 - raw_end)?,
+                    )
+                };
                 Edge::Arc {
                     center,
                     radius: length(radius),
-                    start: values.real(50)?,
-                    end: values.real(51)?,
-                    counterclockwise: values.int(73)? != 0,
+                    start,
+                    end,
+                    counterclockwise,
                 }
             }
             3 => {
@@ -192,13 +205,33 @@ impl Lifter<'_> {
                 if !(ratio > 0.0 && ratio <= 1.0) {
                     return Err(invalid(kind, 40));
                 }
+                let raw_start = values.real(50)?;
+                let raw_end = values.real(51)?;
+                let counterclockwise = values.int(73)? != 0;
+                // DXF（および共有オブジェクト表）の HATCH 楕円弧辺は長軸からの極角（度）を持ち、
+                // 時計回り（73 = 0）では時計回り測り（360° − 反時計回り極角）になる（AutoCAD 2027 で確かめた）。
+                // 図面モデルの Edge::Elliptic は反時計回り基準の離心角（パラメーター角、度）で持つ
+                let (polar_start, polar_end) = if counterclockwise {
+                    (raw_start, raw_end)
+                } else {
+                    (
+                        finite(kind, 50, 360.0 - raw_start)?,
+                        finite(kind, 51, 360.0 - raw_end)?,
+                    )
+                };
+                let start = finite(kind, 50, elliptic_polar_to_param_deg(polar_start, ratio))?;
+                let end = if (polar_end - polar_start).abs() == 360.0 {
+                    finite(kind, 51, start + (polar_end - polar_start))?
+                } else {
+                    finite(kind, 51, elliptic_polar_to_param_deg(polar_end, ratio))?
+                };
                 Edge::Elliptic {
                     center: point(x, y),
                     major: point(finite(kind, 11, x + dx)?, finite(kind, 21, y + dy)?),
                     ratio,
-                    start: values.real(50)?,
-                    end: values.real(51)?,
-                    counterclockwise: values.int(73)? != 0,
+                    start,
+                    end,
+                    counterclockwise,
                 }
             }
             // 次数（94）・有理（73）・周期的（74）・ノット（95・40）・制御点（96・10・20）と、有理なら重み（42）。
@@ -285,4 +318,37 @@ impl Lifter<'_> {
             tint,
         })
     }
+}
+
+/// 楕円の長軸からの極角（幾何角、度）を、離心角（パラメーター角、度）に直す。
+/// 短軸比 `ratio`（0 より大きい有限値）に対し、象限と周回数を保つ連続な写像として `libm` で計算する。
+/// 90 度の倍数および真円（`ratio == 1.0`）では補正が 0 のため入力の度をそのまま返す。
+pub(super) fn elliptic_polar_to_param_deg(polar_deg: f64, ratio: f64) -> f64 {
+    if !polar_deg.is_finite() || !ratio.is_finite() || ratio <= 0.0 || ratio == 1.0 {
+        return polar_deg;
+    }
+    let rem = polar_deg.rem_euclid(180.0);
+    if rem == 0.0 || rem == 90.0 {
+        return polar_deg;
+    }
+    let rad = rem.to_radians();
+    let s = libm::sin(rad);
+    let c = libm::cos(rad);
+    polar_deg + libm::atan2((1.0 - ratio) * s * c, ratio * c * c + s * s).to_degrees()
+}
+
+/// 楕円の離心角（パラメーター角、度）を、長軸からの極角（幾何角、度）に直す。
+/// [`elliptic_polar_to_param_deg`] の逆写像。
+pub(super) fn elliptic_param_to_polar_deg(param_deg: f64, ratio: f64) -> f64 {
+    if !param_deg.is_finite() || !ratio.is_finite() || ratio <= 0.0 || ratio == 1.0 {
+        return param_deg;
+    }
+    let rem = param_deg.rem_euclid(180.0);
+    if rem == 0.0 || rem == 90.0 {
+        return param_deg;
+    }
+    let rad = rem.to_radians();
+    let s = libm::sin(rad);
+    let c = libm::cos(rad);
+    param_deg + libm::atan2((ratio - 1.0) * s * c, c * c + ratio * s * s).to_degrees()
 }

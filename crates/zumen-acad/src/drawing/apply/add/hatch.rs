@@ -246,13 +246,19 @@ impl Born {
                                     return None;
                                 }
                                 let [x, y] = frame.point(center)?;
+                                // DXF・DWG の HATCH 円弧辺は、時計回り（73 = 0）で 360° − 反時計回り角を書く
+                                let (dxf_start, dxf_end) = if *counterclockwise {
+                                    (*start, *end)
+                                } else {
+                                    (360.0 - *start, 360.0 - *end)
+                                };
                                 values.extend([
                                     int(72, 2),
                                     real(10, x)?,
                                     real(20, y)?,
                                     real(40, positive(frame, radius)?)?,
-                                    real(50, *start)?,
-                                    real(51, *end)?,
+                                    real(50, dxf_start)?,
+                                    real(51, dxf_end)?,
                                     int(73, i64::from(*counterclockwise)),
                                 ]);
                             }
@@ -276,6 +282,21 @@ impl Born {
                                 if !dx.is_finite() || !dy.is_finite() || (dx == 0.0 && dy == 0.0) {
                                     return None;
                                 }
+                                // 図面モデルの離心角（度）を DXF の極角（度）に直し、時計回り（73 = 0）は 360° − 極角にする
+                                let polar_start =
+                                    crate::drawing::hatch::elliptic_param_to_polar_deg(
+                                        *start, *ratio,
+                                    );
+                                let polar_end = if (*end - *start).abs() == 360.0 {
+                                    polar_start + (*end - *start)
+                                } else {
+                                    crate::drawing::hatch::elliptic_param_to_polar_deg(*end, *ratio)
+                                };
+                                let (dxf_start, dxf_end) = if *counterclockwise {
+                                    (polar_start, polar_end)
+                                } else {
+                                    (360.0 - polar_start, 360.0 - polar_end)
+                                };
                                 values.extend([
                                     int(72, 3),
                                     real(10, x)?,
@@ -283,8 +304,8 @@ impl Born {
                                     real(11, dx)?,
                                     real(21, dy)?,
                                     real(40, *ratio)?,
-                                    real(50, *start)?,
-                                    real(51, *end)?,
+                                    real(50, dxf_start)?,
+                                    real(51, dxf_end)?,
                                     int(73, i64::from(*counterclockwise)),
                                 ]);
                             }
