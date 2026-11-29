@@ -44,7 +44,9 @@ python -I observe.py before.dxf after-color.dxf color
 
 比較には STYLE の拡張データのうち、アプリケーション名が `ACAD` の 1000（書体名）と 1071 を使います。標準書体の値を基準に、上のビット以外も同じかを調べます。Autodesk の STYLE のリファレンスは 1071 に複数の属性が入るとしています。太字・斜体の指定は個別に記録でき、ビット番号はこの実験で確かめます。[STYLE の DXF グループコード](https://help.autodesk.com/cloudhelp/2017/ENU/AutoCAD-DXF/files/GUID-EF68AF7C-13EF-45A1-8175-ED6CE66C8FC9.htm)・[SetFont の Bold と Italic](https://help.autodesk.com/cloudhelp/2024/ENU/AutoCAD-ActiveX-Reference/files/GUID-DB668114-2395-43C6-858C-2F2514C4BF46.htm)
 
-Windows のデスクトップ版 AutoCAD 2027（26.0.118.0.0）の `-STYLE` で、上の 4 スタイルに順に `arial.ttf`・`arialbd.ttf`・`ariali.ttf`・`arialbi.ttf` を指定して DWG に保存しました。別の AutoCAD プロセスで開き直して R2018 ASCII DXF に保存し、`observe.py` の `styles` で比較しました。書体名はいずれも Arial で、1071 は編集前の 34 から、標準 34・太字 33554466・斜体 16777250・太字斜体 50331682 になりました。太字でビット 25、斜体でビット 24 が立ち、ほかのビットは同じでした。保存後の DWG をデスクトップ版と Core Console でそれぞれ再読し、`-STYLE` の一覧でも順に Arial・Arial Bold・Arial Italic・Arial Bold Italic と表示されました。監査は検出・修正とも 0 件です。文字スタイル管理で同じ書体が表示されるかは実機での確認が残ります。
+Windows のデスクトップ版 AutoCAD 2027（26.0.118.0.0）の `-STYLE` で、上の 4 スタイルに順に `arial.ttf`・`arialbd.ttf`・`ariali.ttf`・`arialbi.ttf` を指定して DWG に保存しました。別の AutoCAD プロセスで開き直して R2018 ASCII DXF に保存し、`observe.py` の `styles` で比較しました。書体名はいずれも Arial で、1071 は編集前の 34 から、標準 34・太字 33554466・斜体 16777250・太字斜体 50331682 になりました。太字でビット 25、斜体でビット 24 が立ち、ほかのビットは同じでした。保存後の DWG をデスクトップ版と Core Console でそれぞれ再読し、`-STYLE` の一覧でも順に Arial・Arial Bold・Arial Italic・Arial Bold Italic と表示されました。監査は検出・修正とも 0 件です。2026-11-29 にこの保存済み DWG のコピーをデスクトップ版で開き、「文字スタイル管理」で 4 スタイルを個別に選択しました。フォント名はいずれも Arial で、`Z316_REGULAR` は「標準」、`Z316_BOLD` は「太字」、`Z316_ITALIC` は「斜体」、`Z316_BOTH` は `太字 斜体` と表示されました。各スタイルのプレビューとモデル空間の文字でも 4 書体の違いを確認しました。
+
+同日の通常起動では、合成図面を開いた後、ライセンスコンポーネントへの接続エラーで製品が終了しました。MTEXT の文字列の色・段落と MULTILEADER の左枝は、画面で変更した図面を保存できるセッションで照合する項目として残っています。
 
 ### MULTILEADER の左右の枝
 
