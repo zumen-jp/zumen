@@ -24,7 +24,7 @@
 | [dxf](#format-dxf) | DXF | acad | drawing | `public` | `core` | `application` | `application` |
 | [e57](#format-e57) | E57（ASTM E2807） | e57 | pointcloud | `public` | `core` | `external` |  |
 | [express](#format-express) | EXPRESS のスキーマ（ISO 10303-11。IFC のスキーマなど） | express | building | `public` | `core` | `external` |  |
-| [extdm](#format-extdm) | 拡張 DM（公共測量標準図式数値地形図データファイル） | extdm | geo | `public` | `core` | `synthetic` |  |
+| [extdm](#format-extdm) | 拡張 DM（公共測量標準図式数値地形図データファイル） | extdm | geo | `public` | `core` | `external` |  |
 | [fgd](#format-fgd) | 基盤地図情報（GML） | fgd | geo | `public` | `core` | `synthetic` |  |
 | [geojson](#format-geojson) | GeoJSON | geojson | geo | `public` | `core` | `application` | `application` |
 | [gltf](#format-gltf) | glTF 2.0（GLB） | gltf | building・civil・geo・pointcloud | `public` | `core` |  | `external` |
@@ -796,8 +796,9 @@
 - 権利の根拠にした文書: [国土地理院の技術資料の利用規約](https://www.gsi.go.jp/REPORT/TECHNICAL/riyoukiyaku_gijutsushiryou.html)（確認日: 2026-11-01）
 - 照合に使う候補: 基盤地図情報ビューアー（拡張 DM で書き出せる。手元でだけ使う）
 - サンプルの出どころ: 再配布を認める公開サンプルは見つかっていない（自治体 DM は測量法 43・44 条手続きが要るため非同梱）。テストの中で作る
-- 読みの確かめた度合い: `synthetic`（確認日: 2026-11-28）
-- 読みの確かめた範囲: 実装規約とテスト内レコード（crates/zumen-extdm/tests）に加え、xtask/verify/extdm/check.py で I・M・H・E1〜E8・G・T を独立 84 バイトパーサー＋pyproj 3.8.0（3.5e-13 度以内）および Apache-2.0 の dm-converter 1.0.0（分類コード・注記・幾何種別一致）と照合するキットを整備した（#955）。自治体 DM は測量法 43・44 条の手続きが要るため非同梱で、基盤地図情報ビューアー出力や利用者ローカル .dm 実データでの照合は未実施のため synthetic を維持する（#504）
+- 読みの確かめた度合い: `external`（確認日: 2026-11-29）
+- 読みの確かめた範囲: 実装規約とテスト内レコード（crates/zumen-extdm/tests）に加え、xtask/verify/extdm/check.py で I・M・H・E1〜E8・G・T を独立 84 バイトパーサー＋pyproj 3.8.0（3.5e-13 度以内）および Apache-2.0 の dm-converter 1.0.0（分類コード・注記・幾何種別一致）と照合するキットを整備した（#955）。牧之原市の CC BY 公開地形図（1:2,500、非測量用途は手続不要）から索引と 4 図郭をリポジトリ外で読み、1,123 要素（E1・E2・E5・E6・E7）の分類コード、座標、注記を独立パーサー・pyproj および dm-converter 1.0.0 と照合した。独立計算との差は最大 4.27e-14 度、外部実装との各座標成分の差は最大 5.0e-8 度。外部実装が閉じた E2 を面にした 1 件は輪にそろえ、E6 を始点と角度にした 1 件は始点を照合。基盤地図情報ビューアーが出力した DM は未確認（#955）
+- 読みで照らした外部の実装: dm-converter 1.0.0・pyproj 3.8.0
 - issue: [zumen-jp/zumen#378](https://github.com/zumen-jp/zumen/issues/378)
 - issue: [zumen-jp/zumen#955](https://github.com/zumen-jp/zumen/issues/955)
 - 形式の文書: [docs/formats/extdm.md](../../docs/formats/extdm.md)
@@ -1134,7 +1135,7 @@
 - サンプルの出どころ: 再配布条件と個人情報の不在を確認した第三者の実測公開サンプルは見つかっていない（#504・#955）。テストの中で合成の SIMA（カンマ区切り \`.sim\` と JPGIS 版 XML）を作り、MIT 実装（shikichi-sima・sima2geojson.js）と公式スキーマで照合する
 - 読みの確かめた度合い: `external`（確認日: 2026-11-29）
 - 読みの確かめた範囲: テストの中で組み立てたカンマ区切り \`.sim\`（Shift\_JIS・UTF-8・UTF-8 BOM、G00・G99・Z00・座標 A00/A01/A99・画地 D00/B01/D99・路線 F00/B01/C00/C01/C02/C99/F99）と JPGIS 版 XML（jsima102.xsd 全地物種別）を crates/zumen-sima/tests/sima.rs で検証し、さらに xtask/verify/sima/check.py で MIT 実装 shikichi-sima 生成 Shift\_JIS \`.sim\`（G99 終端・日本語画地名あり、6 測点・2 画地）を sima2geojson.js 0.2.3・独立パーサーと照合、路線（190 m・6 点）を SciPy 1.18.1 と 4.92e-8 m 以内で照合、JPGIS XML を公式 jsima102.xsd+jpsRoot.xsd（lxml 6.2.0）検証のうえ pyproj 3.8.0 と 3.13e-13 度で照合した（#955）。QGIS 4.4.0 の区切りテキストで適合テストの A01 3 点を開き、GeoJSON 出力の点名・番号・経緯度・標高を照合した。法務省の登記所備付地図データを GEONEX が加工した公開 SIMA 2 件をリポジトリ外で開き、QGIS 4.4.0 で点の番号・名・東北座標・標高を照合した。図郭上の点の補正前 308 点・12 画地 257 頂点、補正後 286 点・12 画地 226 頂点で、B01 の独立参照解決と図面の頂点順・閉合、地理モデルの画地番号・名が一致した。C03・Z01 は未対応診断、座標系は提供元表記の EPSG:6677。現場の測量機器による原本・実測 JPGIS XML・測量 CAD の入出力は未確認（#955）
-- 読みで照らした外部の実装: QGIS（区切りテキスト） 4.4.0
+- 読みで照らした外部の実装: QGIS の区切りテキスト 4.4.0
 - 書きの確かめた度合い: `external`（確認日: 2026-11-28）
 - 書きの確かめた範囲: L1 モデルの無変更往復と、図面（Drawing2D）・土木（CivilModel）・地理（GeoModel）からカンマ区切り \`.sim\`（G00・A00/A01/A99・D00/B01/D99・F00/C00/C01/C02/C99/F99、北 X・東 Y 変換）への書き出しを crates/zumen-sima/tests/sima.rs で検証し、さらに zumen 出力 \`.sim\`（4 測点・1 画地）を MIT の独立実装 sima2geojson.js 0.2.3 で黒箱読解して全点・ポリゴン頂点が zumen GeoJSON と最大 9.95e-14 度・pyproj 3.8.0 と最大 3.41e-13 度で一致することを確認した（xtask/verify/sima/check.py、#955）。商用測量 CAD・QGIS 実機で開く照合は未実施（#504）
 - 書きで照らした外部の実装: sima2geojson.js 0.2.3
@@ -1245,12 +1246,12 @@
 - 照合に使う候補: tifffile・Pillow・QGIS
 - サンプルの出どころ: MIT の公開 GeoTIFF サンプル 5 件（samples/tiff/、developmentseed/geotiff-test-data、出所とライセンスは samples/ledger.toml）
 - 読みの確かめた度合い: `application`（確認日: 2026-11-29）
-- 読みの確かめた範囲: 第三者の MIT 公開 GeoTIFF サンプル 5 件・計 10 IFD（samples/tiff/、RGB DEFLATE COG・PixelIsPoint+GDAL\_NODATA=0・uint16 LZW+Predictor=2 LE/BE・Gray+Alpha 3-IFD COG）を rasterio 1.5.2（GDAL 3.12.2）・tifffile 2026.11.12・Pillow 13.0.0 と照合し、全画素最大差 0・GeoJSON 外枠最大差 0.0 度で一致した（xtask/verify/tiff/check\_samples.py、#955）。さらに単体・外部合成テスト（crates/zumen-tiff/tests/{tiff,external}.rs）で全対応圧縮方式（CCITT Group 4 含む）・Float32 DEM・展開爆弾の DecodedBytes 予算停止・決定性を確かめた。QGIS 4.4.0 で公開 5 件の第 1 ページを開き、全 214,756 画素の RGBA と EPSG:4326 の外枠を照合し、元画像と TIFF＋TFW 出力の地図表示も全画素一致した（xtask/verify/tiff/check\_qgis\_samples.py、#955）。実測 UAV オルソ・実測 Float32 DEM は未確認（#504）
+- 読みの確かめた範囲: 第三者の MIT 公開 GeoTIFF サンプル 5 件・計 10 IFD（samples/tiff/、RGB DEFLATE COG・PixelIsPoint+GDAL\_NODATA=0・uint16 LZW+Predictor=2 LE/BE・Gray+Alpha 3-IFD COG）を rasterio 1.5.2（GDAL 3.12.2）・tifffile 2026.11.12・Pillow 13.0.0 と照合し、全画素最大差 0・GeoJSON 外枠最大差 0.0 度で一致した（xtask/verify/tiff/check\_samples.py、#955）。さらに単体・外部合成テスト（crates/zumen-tiff/tests/{tiff,external}.rs）で全対応圧縮方式（CCITT Group 4 含む）・Float32 DEM・展開爆弾の DecodedBytes 予算停止・決定性を確かめた。QGIS 4.4.0 で公開 5 件の第 1 ページを開き、全 214,756 画素の RGBA と EPSG:4326 の外枠を照合し、元画像と TIFF＋TFW 出力の地図表示も全画素一致した（xtask/verify/tiff/check\_qgis\_samples.py、#955）。熱海市伊豆山の実測 UAV オルソ（EPSG:2450）の外枠と 2 窓 8,192 画素、Copernicus GLO-90（衛星観測の DSM、Float32、Predictor=3、EPSG:4326）の第 1 ページ全 144 万セルを GDAL 3.13.3・QGIS 4.4.0 と照合した（#955）
 - 読みで使った公開サンプル: [samples/tiff/](../../samples/tiff/)
 - 読みで照らした外部の実装: rasterio (GDAL) 1.5.2 (GDAL 3.12.2)・tifffile 2026.11.12・Pillow 13.0.0
 - 読みで開いたソフト: QGIS 4.4.0
 - 書きの確かめた度合い: `application`（確認日: 2026-11-29）
-- 書きの確かめた範囲: raster の無圧縮 TIFF と TFW は公開 GeoTIFF 5 件を切り出し、全画素と座標変換を GDAL で照合。回転・せん断を持つ合成格子 2 種（PixelIsArea・PixelIsPoint）から TIFF と Float32 GeoTIFF を 4 組書き、全画素・欠損マスク・座標を GDAL で照合。GeoTIFF の水平 EPSG・セル基準も一致した。QGIS 4.4.0 の地図レンダラーで合成 4 出力の画素中心と欠損の透過を照合（#974）。公開 5 件の各第 1 ページの TIFF＋TFW 出力も元画像と地図表示が全画素一致（#955）
+- 書きの確かめた範囲: raster の無圧縮 TIFF と TFW は公開 GeoTIFF 5 件を切り出し、全画素と座標変換を GDAL で照合。回転・せん断を持つ合成格子 2 種（PixelIsArea・PixelIsPoint）から TIFF と Float32 GeoTIFF を 4 組書き、全画素・欠損マスク・座標を GDAL で照合。GeoTIFF の水平 EPSG・セル基準も一致した。QGIS 4.4.0 の地図レンダラーで合成 4 出力の画素中心と欠損の透過を照合（#974）。公開 5 件の各第 1 ページの TIFF＋TFW 出力も元画像と地図表示が全画素一致。実測 UAV オルソの 2 窓で全 8,192 画素と TFW の位置、Copernicus GLO-90 の DSM を書いた GeoTIFF で全 144 万セルの Float32 ビット列・格子の位置と有効マスクが一致（#955）
 - 書きで照らした外部の実装: rasterio (GDAL) 1.5.2 (GDAL 3.12.2)
 - 書きで開いたソフト: QGIS 4.4.0
 - 既知の crate: tiff・geotiff

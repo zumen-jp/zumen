@@ -34,7 +34,7 @@ python xtask/verify/sima/check.py --cli target/debug/zumen.exe `
 
 ## 登記所備付地図に由来する公開 SIMA
 
-法務省の「登記所備付地図データ」（G空間情報センター提供）を GEONEX が加工した 2026-09-08 版を使用しました。公開元は補正前後の SIMA を登録不要で提供し、手元の CAD で座標と並びを照合する手順を案内しています。原本の複製・再配布は利用規約の対象です。取得したファイルはリポジトリ外の `ZUMEN_SAMPLES` に置きます。[公開元・出典・添付件数](https://geonex-maps.com/sample)・[利用規約](https://geonex-maps.com/terms)
+法務省の「登記所備付地図データ」を GEONEX が加工した 2026-09-08 版を使用しました。公開元は補正前後の SIMA を登録不要で提供し、手元の CAD で座標と並びを照合する手順を案内しています。原本の複製・再配布は利用規約の対象です。取得したファイルはリポジトリ外の `ZUMEN_SAMPLES` に置きます。[公開元・出典・添付件数](https://geonex-maps.com/sample)・[利用規約](https://geonex-maps.com/terms)
 
 QGIS の Python 環境で次を実行します。EPSG:6677 は提供元が示す系です。原本に EPSG 識別子がなくても、原本の東・北のメートル座標を直接照合できます。
 

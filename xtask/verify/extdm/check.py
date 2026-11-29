@@ -453,7 +453,7 @@ def verify_case(
             raise AssertionError(f"{name}: convert geojson failed: {conv}")
         gj = json.loads(z.take(0).decode("utf-8"))
     finally:
-        z.call({"op": "close", "doc": doc})
+        z.call({"op": "close", "docs": [doc], "inputs": [name]})
 
     # E1〜E8・G・T の地物リスト（I・M・H を除く）を順序対応で独立パーサーと照合
     z_elems = [f for f in gj["features"] if f["properties"]["kind"] not in ("extdm:I", "extdm:M", "extdm:H")]
@@ -476,7 +476,7 @@ def verify_case(
             max_pyproj_err = max(max_pyproj_err, err)
         elif rf["kind"] in ("extdm:E2", "extdm:E6"):
             coords = zf["geometry"]["coordinates"]
-            for zpt, (rn, re) in zip(coords, rf["points_ne"]):
+            for zpt, (rn, re) in zip(coords, rf["points_ne"], strict=True):
                 elon, elat = tr.transform(re, rn)
                 err = max(abs(zpt[0] - elon), abs(zpt[1] - elat))
                 if err > 1e-9:
@@ -508,24 +508,58 @@ def verify_case(
     ext_summary: dict[str, Any] = {"checked": False}
     if dm_converter_dir is not None and ref["encoding"] == "cp932":
         ext_feats = run_dm_converter(dm_converter_dir, dm_bytes, epsg)
-        # dm-converter は E1/E2/E5/E6/E7 を変換（proj4 の +lon_0 が小数 5 桁丸めのため経度に約 3.3e-6 度の定数差あり）
+        # 図郭内では同じ分類コードの要素が繰り返される。外部の Elno に含まれる要素識別番号で対応づける。
+        by_id = {}
+        geometry_kinds = {f"extdm:E{i}" for i in range(1, 8)}
+        for item in z_elems:
+            props = item["properties"]
+            if props["kind"] not in geometry_kinds:
+                continue
+            key = (props.get("code"), props.get("extdm:要素識別番号", 0))
+            if key in by_id:
+                raise AssertionError("分類コードと要素識別番号が重複。1 図郭ずつ照合してください")
+            by_id[key] = item
         matched = 0
+        seen = set()
+        closed_lines_as_polygons = 0
+        direction_points = 0
         max_lat_err = 0.0
         max_lon_err = 0.0
         for ef in ext_feats:
             ep = ef["properties"]
             rec_type = ep["RecordType"]
             want_kind = f"extdm:{rec_type}"
-            cand = [f for f in z_elems if f["properties"]["kind"] == want_kind and f["properties"].get("code") == ep["Code"]]
-            if not cand:
-                raise AssertionError(f"{name}: dm-converter feature {ep} not found in zumen")
-            zf = cand[0]
+            key = (ep["Code"], int(ep["Elno"].rsplit("-", 1)[1]))
+            zf = by_id[key]
+            if rec_type != "E6" and key in seen:
+                raise AssertionError("dm-converter が同じ要素を二度出力しました")
+            seen.add(key)
+            source_kind = zf["properties"]["kind"]
+            if source_kind == "extdm:E2" and rec_type == "E1":
+                coords = zf["geometry"]["coordinates"]
+                assert coords[0] == coords[-1] and ef["geometry"]["type"] == "Polygon"
+                closed_lines_as_polygons += 1
+            else:
+                assert source_kind == want_kind, (source_kind, want_kind)
             if rec_type == "E7" and zf["properties"].get("name") != ep.get("Text"):
                 raise AssertionError(f"{name}: E7 text diff zumen={zf['properties'].get('name')!r} vs dm-converter={ep.get('Text')!r}")
             eg = shapely.from_geojson(json.dumps(ef["geometry"]))
             zg = shapely.force_2d(shapely.from_geojson(json.dumps(zf["geometry"])))
             ec = shapely.get_coordinates(eg)
             zc = shapely.get_coordinates(zg)
+            if rec_type == "E6" and eg.geom_type == "Point":
+                # 外部実装は方向ベクトルを始点と角度にする。始点を傍の別の頂点と取り違えない。
+                index = int(ep.get("Seq") or 1) - 1
+                zc = zc[2 * index:2 * index + 1]
+                assert len(zc) == 1
+                direction_points += 1
+            elif source_kind in ("extdm:E1", "extdm:E2", "extdm:E5", "extdm:E7"):
+                # 閉じた線を面として出す実装では輪に揃え、頂点数と双方向の形状距離を照らす。
+                if source_kind == "extdm:E2" and rec_type == "E1":
+                    zg = shapely.Polygon(zc)
+                assert eg.geom_type == zg.geom_type
+                assert len(zc) == len(ec)
+                assert shapely.hausdorff_distance(zg, eg) <= math.hypot(1e-5, 5e-6)
             # ポリゴンは始点順・向きが RFC 7946 で正規化されるため全頂点の最近接対応で照合する
             # （緯度は丸め精度 1e-6 度以内、経度は dm-converter の +lon_0 丸め定数差を許容）
             for elon, elat in ec:
@@ -539,9 +573,12 @@ def verify_case(
                 max_lon_err = max(max_lon_err, d_lon)
                 max_lat_err = max(max_lat_err, d_lat)
             matched += 1
+        assert seen == set(by_id), "dm-converter と zumen の要素識別番号が一致しません"
         ext_summary = {
             "checked": True,
             "dm_converter_features_matched": matched,
+            "closed_lines_as_polygons": closed_lines_as_polygons,
+            "direction_origins_checked": direction_points,
             "max_lat_err_deg": max_lat_err,
             "max_lon_err_deg": max_lon_err,
         }
@@ -560,8 +597,12 @@ def main() -> int:
     ap.add_argument("--cli", type=Path, required=True, help="zumen CLI の実行ファイル")
     ap.add_argument("--dm-converter", type=Path, default=None, help="Apache-2.0 shiwaku/dm-converter のローカル展開先")
     ap.add_argument("--epsg", type=int, default=6677, help="位置引数で渡す追加 .dm の平面直角座標系 EPSG 番号")
+    ap.add_argument("--index", type=Path, help="同じ配布物で別ファイルになっているインデックス（.dmi）")
     ap.add_argument("external", nargs="*", type=Path, help="追加で照合する利用者ローカルの .dm ファイル")
     args = ap.parse_args()
+    index_bytes = args.index.read_bytes() if args.index else b""
+    if index_bytes and not index_bytes.endswith((b"\r", b"\n")):
+        index_bytes += b"\n"
 
     conformance_case = json.loads((ROOT / "bindings" / "conformance" / "cases" / "extdm.json").read_text(encoding="utf-8"))
     conformance_utf8 = conformance_case["steps"][0]["push"]["text"].encode("utf-8")
@@ -577,7 +618,7 @@ def main() -> int:
             ],
             "external_files": [
                 {
-                    **verify_case(z, p.name, p.read_bytes(), args.dm_converter, args.epsg),
+                    **verify_case(z, p.name, index_bytes + p.read_bytes(), args.dm_converter, args.epsg),
                     "sha256": hashlib.sha256(p.read_bytes()).hexdigest(),
                 }
                 for p in args.external

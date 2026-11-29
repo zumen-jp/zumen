@@ -1064,7 +1064,7 @@ issues = ["zumen-jp/zumen#374", "zumen-jp/zumen#504", "zumen-jp/zumen#955"]
 level = "external"
 scope = "テストの中で組み立てたカンマ区切り `.sim`（Shift_JIS・UTF-8・UTF-8 BOM、G00・G99・Z00・座標 A00/A01/A99・画地 D00/B01/D99・路線 F00/B01/C00/C01/C02/C99/F99）と JPGIS 版 XML（jsima102.xsd 全地物種別）を crates/zumen-sima/tests/sima.rs で検証し、さらに xtask/verify/sima/check.py で MIT 実装 shikichi-sima 生成 Shift_JIS `.sim`（G99 終端・日本語画地名あり、6 測点・2 画地）を sima2geojson.js 0.2.3・独立パーサーと照合、路線（190 m・6 点）を SciPy 1.18.1 と 4.92e-8 m 以内で照合、JPGIS XML を公式 jsima102.xsd+jpsRoot.xsd（lxml 6.2.0）検証のうえ pyproj 3.8.0 と 3.13e-13 度で照合した（#955）。QGIS 4.4.0 の区切りテキストで適合テストの A01 3 点を開き、GeoJSON 出力の点名・番号・経緯度・標高を照合した。法務省の登記所備付地図データを GEONEX が加工した公開 SIMA 2 件をリポジトリ外で開き、QGIS 4.4.0 で点の番号・名・東北座標・標高を照合した。図郭上の点の補正前 308 点・12 画地 257 頂点、補正後 286 点・12 画地 226 頂点で、B01 の独立参照解決と図面の頂点順・閉合、地理モデルの画地番号・名が一致した。C03・Z01 は未対応診断、座標系は提供元表記の EPSG:6677。現場の測量機器による原本・実測 JPGIS XML・測量 CAD の入出力は未確認（#955）"
 checked = "2026-11-29"
-implementations = [{ name = "QGIS（区切りテキスト）", version = "4.4.0" }]
+implementations = [{ name = "QGIS の区切りテキスト", version = "4.4.0" }]
 
 [formats.sima.write]
 level = "external"
@@ -1097,9 +1097,10 @@ docs = ["docs/formats/extdm.md"]
 issues = ["zumen-jp/zumen#378", "zumen-jp/zumen#955"]
 
 [formats.extdm.read]
-level = "synthetic"
-scope = "実装規約とテスト内レコード（crates/zumen-extdm/tests）に加え、xtask/verify/extdm/check.py で I・M・H・E1〜E8・G・T を独立 84 バイトパーサー＋pyproj 3.8.0（3.5e-13 度以内）および Apache-2.0 の dm-converter 1.0.0（分類コード・注記・幾何種別一致）と照合するキットを整備した（#955）。自治体 DM は測量法 43・44 条の手続きが要るため非同梱で、基盤地図情報ビューアー出力や利用者ローカル .dm 実データでの照合は未実施のため synthetic を維持する（#504）"
-checked = "2026-11-28"
+level = "external"
+scope = "実装規約とテスト内レコード（crates/zumen-extdm/tests）に加え、xtask/verify/extdm/check.py で I・M・H・E1〜E8・G・T を独立 84 バイトパーサー＋pyproj 3.8.0（3.5e-13 度以内）および Apache-2.0 の dm-converter 1.0.0（分類コード・注記・幾何種別一致）と照合するキットを整備した（#955）。牧之原市の CC BY 公開地形図（1:2,500、非測量用途は手続不要）から索引と 4 図郭をリポジトリ外で読み、1,123 要素（E1・E2・E5・E6・E7）の分類コード、座標、注記を独立パーサー・pyproj および dm-converter 1.0.0 と照合した。独立計算との差は最大 4.27e-14 度、外部実装との各座標成分の差は最大 5.0e-8 度。外部実装が閉じた E2 を面にした 1 件は輪にそろえ、E6 を始点と角度にした 1 件は始点を照合。基盤地図情報ビューアーが出力した DM は未確認（#955）"
+checked = "2026-11-29"
+implementations = [{ name = "dm-converter", version = "1.0.0" }, { name = "pyproj", version = "3.8.0" }]
 
 [[formats.extdm.evidence]]
 title = "国土地理院の技術資料の利用規約"
@@ -1475,7 +1476,7 @@ issues = ["zumen-jp/zumen#504", "zumen-jp/zumen#877", "zumen-jp/zumen#955"]
 
 [formats.tiff.read]
 level = "application"
-scope = "第三者の MIT 公開 GeoTIFF サンプル 5 件・計 10 IFD（samples/tiff/、RGB DEFLATE COG・PixelIsPoint+GDAL_NODATA=0・uint16 LZW+Predictor=2 LE/BE・Gray+Alpha 3-IFD COG）を rasterio 1.5.2（GDAL 3.12.2）・tifffile 2026.11.12・Pillow 13.0.0 と照合し、全画素最大差 0・GeoJSON 外枠最大差 0.0 度で一致した（xtask/verify/tiff/check_samples.py、#955）。さらに単体・外部合成テスト（crates/zumen-tiff/tests/{tiff,external}.rs）で全対応圧縮方式（CCITT Group 4 含む）・Float32 DEM・展開爆弾の DecodedBytes 予算停止・決定性を確かめた。QGIS 4.4.0 で公開 5 件の第 1 ページを開き、全 214,756 画素の RGBA と EPSG:4326 の外枠を照合し、元画像と TIFF＋TFW 出力の地図表示も全画素一致した（xtask/verify/tiff/check_qgis_samples.py、#955）。実測 UAV オルソ・実測 Float32 DEM は未確認（#504）"
+scope = "第三者の MIT 公開 GeoTIFF サンプル 5 件・計 10 IFD（samples/tiff/、RGB DEFLATE COG・PixelIsPoint+GDAL_NODATA=0・uint16 LZW+Predictor=2 LE/BE・Gray+Alpha 3-IFD COG）を rasterio 1.5.2（GDAL 3.12.2）・tifffile 2026.11.12・Pillow 13.0.0 と照合し、全画素最大差 0・GeoJSON 外枠最大差 0.0 度で一致した（xtask/verify/tiff/check_samples.py、#955）。さらに単体・外部合成テスト（crates/zumen-tiff/tests/{tiff,external}.rs）で全対応圧縮方式（CCITT Group 4 含む）・Float32 DEM・展開爆弾の DecodedBytes 予算停止・決定性を確かめた。QGIS 4.4.0 で公開 5 件の第 1 ページを開き、全 214,756 画素の RGBA と EPSG:4326 の外枠を照合し、元画像と TIFF＋TFW 出力の地図表示も全画素一致した（xtask/verify/tiff/check_qgis_samples.py、#955）。熱海市伊豆山の実測 UAV オルソ（EPSG:2450）の外枠と 2 窓 8,192 画素、Copernicus GLO-90（衛星観測の DSM、Float32、Predictor=3、EPSG:4326）の第 1 ページ全 144 万セルを GDAL 3.13.3・QGIS 4.4.0 と照合した（#955）"
 checked = "2026-11-29"
 public-samples = ["samples/tiff/"]
 implementations = [{ name = "rasterio (GDAL)", version = "1.5.2 (GDAL 3.12.2)" }, { name = "tifffile", version = "2026.11.12" }, { name = "Pillow", version = "13.0.0" }]
@@ -1483,7 +1484,7 @@ software = [{ name = "QGIS", version = "4.4.0" }]
 
 [formats.tiff.write]
 level = "application"
-scope = "raster の無圧縮 TIFF と TFW は公開 GeoTIFF 5 件を切り出し、全画素と座標変換を GDAL で照合。回転・せん断を持つ合成格子 2 種（PixelIsArea・PixelIsPoint）から TIFF と Float32 GeoTIFF を 4 組書き、全画素・欠損マスク・座標を GDAL で照合。GeoTIFF の水平 EPSG・セル基準も一致した。QGIS 4.4.0 の地図レンダラーで合成 4 出力の画素中心と欠損の透過を照合（#974）。公開 5 件の各第 1 ページの TIFF＋TFW 出力も元画像と地図表示が全画素一致（#955）"
+scope = "raster の無圧縮 TIFF と TFW は公開 GeoTIFF 5 件を切り出し、全画素と座標変換を GDAL で照合。回転・せん断を持つ合成格子 2 種（PixelIsArea・PixelIsPoint）から TIFF と Float32 GeoTIFF を 4 組書き、全画素・欠損マスク・座標を GDAL で照合。GeoTIFF の水平 EPSG・セル基準も一致した。QGIS 4.4.0 の地図レンダラーで合成 4 出力の画素中心と欠損の透過を照合（#974）。公開 5 件の各第 1 ページの TIFF＋TFW 出力も元画像と地図表示が全画素一致。実測 UAV オルソの 2 窓で全 8,192 画素と TFW の位置、Copernicus GLO-90 の DSM を書いた GeoTIFF で全 144 万セルの Float32 ビット列・格子の位置と有効マスクが一致（#955）"
 checked = "2026-11-29"
 implementations = [{ name = "rasterio (GDAL)", version = "1.5.2 (GDAL 3.12.2)" }]
 software = [{ name = "QGIS", version = "4.4.0" }]

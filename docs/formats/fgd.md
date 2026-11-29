@@ -97,7 +97,7 @@ DEM 区画の被覆（`coverage`、2.2.2 節の `CV_DiscreteGridPointCoverage` �
 | --- | --- | --- |
 | `fgd` | 読み | `synthetic` |
 
-段の意味は[形式台帳の書き方](../../formats/README.md#確かめた度合い)に、根拠は[形式と権利の一覧](README.md#format-fgd)にあります。この文書の規則は、仕様と、テストの中で作ったファイルだけで確かめたものです。公開サンプル・受け取った図面・外部の実装・基準になるソフトとは、まだ照らしていません。実際のファイルでは、ここに書いた扱いと違うことがあります。
+段の意味は[形式台帳の書き方](../../formats/README.md#確かめた度合い)に、根拠は[形式と権利の一覧](README.md#format-fgd)にあります。仕様から作成した GML・ZIP を GDAL・QGIS などと照合した範囲は、下の外部照合の記録にあります。実データと基盤地図情報ビューアーでの照合は残っています。
 
 - テストは、テストの中で作った小さな GML とアーカイブ（`crates/zumen-fgd/tests/lift.rs`・`archive.rs`）と、適合テストの組（`bindings/conformance/cases/fgd.json`・`fgd_zip.json`）。国土地理院のデータは、Git・パッケージ・テストに入れない。
 - 基盤地図情報ビューアーでの照合と、国土地理院の実データの照合が残っています（#504）。
