@@ -308,6 +308,11 @@ impl SxfFile {
                 "sxf_record_count_mismatch".to_string(),
             ));
         }
+        // 区切りの文（ISO-10303-21・HEADER・DATA・ENDSEC・END-ISO-10303-21）の並びは変えない。置き換え・挿入の
+        // 中身が区切りだと、レコードの数が合っても実体が DATA の外に出る
+        if structure(self, cx)? != structure(&reread, cx)? {
+            return Err(L1EditError::Invalid("sxf_structure_changed".to_string()));
+        }
         // P21 で新規に重複インスタンス番号が生じないことを検証する
         if self.mode() == Mode::P21 && (!replacements.is_empty() || insert_count > 0) {
             let base_dups = count_duplicate_ids(self);
@@ -318,6 +323,17 @@ impl SxfFile {
         }
         Ok((reread, out, shifted))
     }
+}
+
+/// 区切りの文の種類を、ファイルの順に並べる
+fn structure(file: &SxfFile, cx: &mut Cx<'_>) -> Result<Vec<Vec<u8>>, L1EditError> {
+    cx.check(Kind::Work, file.records().len() as u64)?;
+    Ok(file
+        .records()
+        .iter()
+        .filter(|record| is_structural_step(file, record))
+        .map(|record| file.kind(record).to_ascii_uppercase())
+        .collect())
 }
 
 fn count_sxf_invalid(src: &[u8], cx: &mut Cx<'_>) -> Result<u64, L1EditError> {

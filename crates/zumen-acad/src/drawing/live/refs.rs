@@ -464,7 +464,14 @@ impl ModelRefIndex {
         for &(h, rec, d) in &delta.non_plain_handles {
             add_handle_record_count(&mut self.non_plain_handle_records, h, rec, d * sign);
         }
-        for (name, rec, is_add) in &delta.anon_names {
+        // 名前の集合への出し入れは、件数と違って順に依る。置き換えは「外す」「入れる」の順に積むので、戻すときは
+        // 後ろから回す（前から回すと「入れる」「外す」になり、残るはずのレコードが集合から消える）
+        let anon: Box<dyn Iterator<Item = &(String, u32, bool)>> = if forward {
+            Box::new(delta.anon_names.iter())
+        } else {
+            Box::new(delta.anon_names.iter().rev())
+        };
+        for (name, rec, is_add) in anon {
             let insert = if forward { *is_add } else { !*is_add };
             if insert {
                 self.entity_anon_block_names

@@ -150,6 +150,29 @@ pub(crate) fn collect_polyline<P: PlanarPoint>(
 #[derive(Clone, Copy)]
 struct SegOwner {
     raw_idx: usize,
+    /// 軸に沿った元の線分の範囲（斜めの線分は 0）。つないだ区間の壁に、その壁と重なる線分だけを持たせる
+    start: i64,
+    end: i64,
+}
+
+impl SegOwner {
+    /// 壁の区間 `lo..hi` に、元の線分が許容差を超えて重なるか
+    fn covers(&self, lo: i64, hi: i64) -> bool {
+        self.start < hi.saturating_sub(TOL_STEPS) && self.end > lo.saturating_add(TOL_STEPS)
+    }
+}
+
+/// つないだ区間の持ち主のうち、壁の区間 `lo..hi` に重なるもの。許容差より短い壁で 1 つも重ならなければ、
+/// 端が触れるものまで含める
+fn wall_owners(owners: &[SegOwner], lo: i64, hi: i64) -> impl Iterator<Item = SegOwner> + '_ {
+    let strict = owners.iter().any(|o| o.covers(lo, hi));
+    owners.iter().copied().filter(move |o| {
+        if strict {
+            o.covers(lo, hi)
+        } else {
+            o.start <= hi && o.end >= lo
+        }
+    })
 }
 
 #[derive(Clone)]
@@ -264,26 +287,35 @@ pub(crate) fn detect_ruled_grids(
             // 許容差以内の退化線分
             continue;
         }
-        let owner = SegOwner { raw_idx };
         if dy <= tol_u {
             let y_lo = y0.min(y1);
             let y_hi = y0.max(y1);
             let y_mid = y_lo + (y_hi - y_lo) / 2;
+            let (start, end) = (x0.min(x1), x0.max(x1));
             raw_h.push(RawAxisSeg {
                 coord: y_mid,
-                start: x0.min(x1),
-                end: x0.max(x1),
-                owner,
+                start,
+                end,
+                owner: SegOwner {
+                    raw_idx,
+                    start,
+                    end,
+                },
             });
         } else if dx <= tol_u {
             let x_lo = x0.min(x1);
             let x_hi = x0.max(x1);
             let x_mid = x_lo + (x_hi - x_lo) / 2;
+            let (start, end) = (y0.min(y1), y0.max(y1));
             raw_v.push(RawAxisSeg {
                 coord: x_mid,
-                start: y0.min(y1),
-                end: y0.max(y1),
-                owner,
+                start,
+                end,
+                owner: SegOwner {
+                    raw_idx,
+                    start,
+                    end,
+                },
             });
         } else if let Some(bbox) = Bbox::from_segment(seg.start, seg.end) {
             diagonals.push(DiagonalSeg {
@@ -291,7 +323,11 @@ pub(crate) fn detect_ruled_grids(
                     start: s0.point,
                     end: s1.point,
                 },
-                owner,
+                owner: SegOwner {
+                    raw_idx,
+                    start: 0,
+                    end: 0,
+                },
                 bbox,
             });
         }
@@ -860,7 +896,8 @@ fn analyze_component(
                 } else {
                     wall.partial = true;
                 }
-                wall.owners.extend(h.owners.iter().copied());
+                cx.check(Kind::Work, (h.owners.len() as u64).saturating_mul(2))?;
+                wall.owners.extend(wall_owners(&h.owners, xc0, xc1));
             }
         }
     }
@@ -891,7 +928,8 @@ fn analyze_component(
                 } else {
                     wall.partial = true;
                 }
-                wall.owners.extend(v.owners.iter().copied());
+                cx.check(Kind::Work, (v.owners.len() as u64).saturating_mul(2))?;
+                wall.owners.extend(wall_owners(&v.owners, y_bot, y_top));
             }
         }
     }
@@ -1574,6 +1612,7 @@ fn build_detected_grid_from_faces(
         let mut border_sources = Vec::new();
         for raw_idx in owner_indices {
             if let Some(raw) = raw_segments.get(raw_idx) {
+                cx.check(Kind::DecodedBytes, raw.element_id.len() as u64)?;
                 border_ids.push(raw.element_id.clone());
                 border_sources.push(raw.source.clone());
             }

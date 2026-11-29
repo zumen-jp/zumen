@@ -237,6 +237,14 @@ pub(super) fn remap_non_model_layers(state: &mut LiveState, map: &BTreeMap<Layer
         }
     }
     for sheet in &mut state.sheets {
+        // ビューポートで凍結した画層（341）も、画層の番号で持つ
+        for view in &mut sheet.views {
+            for layer in &mut view.hidden_layers {
+                if let Some(&mapped) = map.get(layer) {
+                    *layer = mapped;
+                }
+            }
+        }
         for el in &mut sheet.elements {
             if let Some(&mapped) = map.get(&el.layer) {
                 el.layer = mapped;

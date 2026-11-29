@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use zumen_acad::Dxf;
-use zumen_base::{Budget, CancelToken, Cx, Diagnostics, Kind, Limit, Limits, Ref, Stop};
+use zumen_base::{Budget, CancelToken, Cx, Diagnostics, Kind, Limit, Limits, Ref, Stop, codes};
 use zumen_drawing::{
     Arrowhead, Axes, Boundary, Color, ColorCode, ColorSystem, Dimension, DimensionKind,
     DimensionStyle, DimensionText, Drawing2D, Element, Fill, Flow, Font, FontKind, Format,
@@ -854,6 +854,62 @@ fn public_dxf_samples_match_scene_extent_and_source_ids() {
             assert!(live.id_of_row(row).is_some_and(|id| !id.is_empty()));
         }
     }
+}
+
+/// 三角形に分けられない塗り（点が分ける上限を超える）は、黙って落とさず scene.fill.dropped で示す。
+/// 分けられる塗りには付けない
+#[test]
+fn untriangulable_fill_is_reported_as_dropped() {
+    let mut drawing = base_drawing();
+    push_element(
+        &mut drawing,
+        make_solid_hatch_with_hole(0.0, 0.0, Islands::Nested),
+        Inherit::Layer,
+    );
+    // 下の辺に点を並べ、70,002 点の輪にする
+    let mut vertices: Vec<Vertex<ModelPoint>> = (0..70_000)
+        .map(|i| Vertex {
+            point: pt(100.0 + f64::from(i) * 0.001, 0.0),
+            bulge: 0.0,
+        })
+        .collect();
+    vertices.push(Vertex {
+        point: pt(170.0, 10.0),
+        bulge: 0.0,
+    });
+    vertices.push(Vertex {
+        point: pt(100.0, 10.0),
+        bulge: 0.0,
+    });
+    let mut ring = rect_loop(0.0, 0.0, 1.0, 1.0, true);
+    ring.boundary = Boundary::Polyline {
+        vertices,
+        closed: true,
+    };
+    push_element(
+        &mut drawing,
+        Shape::Hatch(Hatch {
+            loops: vec![ring],
+            fill: Fill::Solid,
+            islands: Islands::Nested,
+            associative: false,
+            seeds: Vec::new(),
+        }),
+        Inherit::Layer,
+    );
+
+    let mut budget = Budget::default();
+    let mut diag = Diagnostics::new();
+    let cancel = CancelToken::new();
+    let mut cx = Cx::new(&mut budget, &mut diag, &cancel);
+    let live = LiveDisplay::build(&drawing, &base_options(), &FontSet::default(), &mut cx).unwrap();
+    assert!(live.display().slot_counts_all(0)[4] >= 4);
+    assert_eq!(live.display().slot_counts_all(1)[4], 0);
+    let dropped = diag
+        .iter()
+        .filter(|d| d.code() == codes::SCENE_FILL_DROPPED)
+        .count();
+    assert_eq!(dropped, 1);
 }
 
 #[test]

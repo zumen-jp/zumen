@@ -467,6 +467,7 @@
     "scene.curve.approximated": "Approximated curves with polylines within a tolerance of {tolerance} ({count}).",
     "scene.dimension.approximated": "Drew dimensions without display parts as lines and value text from their definition points, without arrowheads ({count}).",
     "scene.dimension.dropped": "Did not draw dimensions in the scene ({count}).",
+    "scene.fill.dropped": "Did not draw fills that could not be triangulated in the display ({count}).",
     "scene.fit-tolerance.approximated": "Drew splines fitted within a tolerance as curves through their fit points ({count}).",
     "scene.font.assumed": "No font matched \"{name}\", so a substitute font placed the glyphs ({count}).",
     "scene.font.missing": "No font matched \"{name}\", so the text was returned as strings without glyphs ({count}).",

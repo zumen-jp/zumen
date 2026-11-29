@@ -2154,6 +2154,72 @@ where
     assert_eq!(pair.live.journal.last_is_fast(), Some(true));
 }
 
+/// ビューポートで凍結した画層より前の画層を除くと、凍結した画層の番号が 1 つ前にずれる。文書エンジンも、
+/// 今までの経路と保存したものの読み直しと同じ番号を持つ
+#[test]
+fn removing_layer_renumbers_viewport_frozen_layers() {
+    // 公開サンプルは ANSI_1252 で、改行は取り出し方で LF か CRLF になる。1 バイトを 1 文字として書き換えて戻す
+    let raw = include_bytes!("../../../../../samples/dwg/zumen-layout-r2000_ascii.dxf");
+    let crlf = raw.windows(2).any(|w| w == b"\r\n");
+    let input: String = raw
+        .iter()
+        .filter(|&&b| b != b'\r')
+        .map(|&b| char::from(b))
+        .collect();
+    let layer = |handle: &str, name: &str| {
+        format!(
+            "  0\nLAYER\n  5\n{handle}\n330\n2\n100\nAcDbSymbolTableRecord\n100\nAcDbLayerTableRecord\n\
+             \x20 2\n{name}\n 70\n     0\n 62\n     7\n  6\nContinuous\n"
+        )
+    };
+    let input = input
+        .replacen("$HANDSEED\n  5\n3F7\n", "$HANDSEED\n  5\n3FA\n", 1)
+        .replacen(
+            " 70\n     1\n  0\nLAYER\n",
+            &format!(
+                " 70\n     3\n{}{}  0\nLAYER\n",
+                layer("3F7", "ZZ_B"),
+                layer("3F8", "ZZ_C")
+            ),
+            1,
+        )
+        .replace("100\nAcDbViewport\n", "100\nAcDbViewport\n341\n3F8\n");
+    let input = if crlf {
+        input.replace('\n', "\r\n")
+    } else {
+        input
+    };
+    let input: Vec<u8> = input.chars().map(|c| c as u8).collect();
+    for threads in [1, 4] {
+        let mut pair = DxfPair::open(&input, threads);
+        let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
+        let frozen = pair.layer_id("ZZ_C");
+        assert!(
+            model
+                .sheets
+                .iter()
+                .flat_map(|sheet| &sheet.views)
+                .any(|view| view.hidden_layers == [frozen])
+        );
+        let removed = model.layers.iter().find(|l| l.name == "ZZ_B").unwrap();
+        pair.apply(Edit::RemoveLayer {
+            target: Seen {
+                id: id::layer(removed),
+                hash: Hash::layer(removed),
+            },
+        });
+        let frozen = pair.layer_id("ZZ_C");
+        let model = fresh_cx(|cx| pair.live.drawing(cx)).0.unwrap();
+        assert!(
+            model
+                .sheets
+                .iter()
+                .flat_map(|sheet| &sheet.views)
+                .any(|view| view.hidden_layers == [frozen])
+        );
+    }
+}
+
 #[test]
 fn layer_table_changes_match_sequential_apply() {
     for threads in [1, 4] {
@@ -4901,6 +4967,72 @@ fn make_table_paper(
         layer,
         style: default_style(),
         source: zumen_base::Ref::default(),
+    }
+}
+
+/// 同じ匿名ブロックを指す寸法が 2 つある DXF で、片方の変更を取り消したあとも、もう片方の作り直しを今までの経路と
+/// 同じく断る。取り消しが参照の索引から匿名ブロックの名前を落とすと、共有されたブロックを作り直してしまう
+#[test]
+fn undo_keeps_shared_anonymous_block_references() {
+    let mut pair = DxfPair::open(&paper_and_parts_dxf(), 1);
+    let layer0 = pair.layer_id("0");
+    let added = pair
+        .apply(Edit::Add {
+            place: "space/0".to_owned(),
+            element: Box::new(Placed::Model(make_linear_dim_model(layer0, 0.0, 0.0))),
+        })
+        .pop()
+        .unwrap();
+    let saved = String::from_utf8(fresh_cx(|cx| pair.live.save(cx)).0.unwrap()).unwrap();
+    let first = added.id.unwrap();
+    let handle = first.rsplit_once("/h").unwrap().1;
+    // 足した DIMENSION のレコードを、ハンドルだけ変えて複製する
+    let lines: Vec<&str> = saved.split('\n').collect();
+    let start = lines
+        .chunks(2)
+        .position(|pair| pair[0].trim() == "0" && pair[1] == "DIMENSION")
+        .unwrap()
+        * 2;
+    let end = start
+        + 2
+        + lines[start + 2..]
+            .chunks(2)
+            .position(|pair| pair[0].trim() == "0")
+            .unwrap()
+            * 2;
+    let mut copy = lines[start..end].to_vec();
+    let at = copy
+        .chunks(2)
+        .position(|pair| pair[0].trim() == "5" && pair[1] == handle)
+        .unwrap()
+        * 2;
+    copy[at + 1] = "EEE";
+    let mut shared = lines[..end].to_vec();
+    shared.extend(copy);
+    shared.extend(&lines[end..]);
+    let shared = shared.join("\n").into_bytes();
+
+    for threads in [1, 4] {
+        let mut pair = DxfPair::open(&shared, threads);
+        let other = Edit::Transform {
+            target: pair.seen(0xEEE),
+            transform: Affine::translation(1.0, 2.0),
+        };
+        pair.reject(other.clone());
+        let restyle = Changes {
+            document: None,
+            edits: vec![Edit::Restyle {
+                target: pair.seen(u64::from_str_radix(handle, 16).unwrap()),
+                style: Restyle {
+                    line_type_scale: Some(1.5),
+                    ..Restyle::default()
+                },
+            }],
+        };
+        fresh_cx(|cx| pair.live.apply(&restyle, cx)).0.unwrap();
+        assert!(fresh_cx(|cx| pair.live.undo(cx)).0.unwrap());
+        assert_eq!(fresh_cx(|cx| pair.live.save(cx)).0.unwrap(), shared);
+        pair.reject(other);
     }
 }
 

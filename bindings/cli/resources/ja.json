@@ -467,6 +467,7 @@
     "scene.curve.approximated": "曲線を、許容差 {tolerance} の折れ線にしました（{count} 件）。",
     "scene.dimension.approximated": "表示の部品がない寸法を、定義点から線と寸法値の文字で描きました。端部記号は描いていません（{count} 件）。",
     "scene.dimension.dropped": "寸法を、シーンに描きませんでした（{count} 件）。",
+    "scene.fill.dropped": "三角形に分けられない塗りを、表示に描きませんでした（{count} 件）。",
     "scene.fit-tolerance.approximated": "許容差で近づけるスプラインを、フィット点を通る曲線で描きました（{count} 件）。",
     "scene.font.assumed": "フォント「{name}」に合うフォントがないので、代わりのフォントで字形を置きました（{count} 件）。",
     "scene.font.missing": "フォント「{name}」に合うフォントがないので、字形を置かずに文字列だけを返しました（{count} 件）。",

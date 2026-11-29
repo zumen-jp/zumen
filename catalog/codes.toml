@@ -1030,6 +1030,13 @@ fidelity = "approximated"
 since = "0.0.0"
 status = "active"
 
+[codes."scene.fill.dropped"]
+description = "塗り（ハッチングの塗り・幅のある線・字形）を三角形に分けられず、表示に描かなかった。点が多すぎるか、輪が分けられない形だった"
+severity = "warning"
+fidelity = "dropped"
+since = "0.4.0"
+status = "active"
+
 [codes."scene.line-type-shape.dropped"]
 description = "線種に添える形（形のファイルの字形）を、シーンに描かなかった。線と間と文字は描いた（決定 0184）"
 severity = "warning"

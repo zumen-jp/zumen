@@ -306,10 +306,61 @@ impl IfcFile {
                 "ifc_record_count_mismatch".to_string(),
             ));
         }
+        // 区切りの文（ISO-10303-21・HEADER・DATA・ENDSEC・END-ISO-10303-21）の並びは変えない。置き換え・挿入の
+        // 中身が区切りだと、レコードの数が合っても実体が DATA の外に出る
+        if structure(self, cx)? != structure(&reread, cx)? {
+            return Err(L1EditError::Invalid("ifc_structure_changed".to_string()));
+        }
+        // 編集で新しく宙に浮いた参照は、開くときと同じ ifc.reference.missing で示す（止めはしない）
+        let before = missing_references(self, cx)?;
+        let after = missing_references(&reread, cx)?;
+        for (id, records) in &after {
+            if before.get(id).map_or(0, Vec::len) >= records.len() {
+                continue;
+            }
+            for &at in records {
+                if let Some(record) = reread.records().get(at) {
+                    cx.report(
+                        zumen_base::Diagnostic::new(codes::IFC_REFERENCE_MISSING)
+                            .with("id", *id)
+                            .at(crate::at_bytes(record.span())),
+                    );
+                }
+            }
+        }
         #[cfg(feature = "building")]
         reread.set_text_encoding(self.text_encoding());
         Ok((reread, out, shifted))
     }
+}
+
+/// 区切りの文の種類を、ファイルの順に並べる
+fn structure(file: &IfcFile, cx: &mut Cx<'_>) -> Result<Vec<Vec<u8>>, L1EditError> {
+    cx.check(Kind::Work, file.records().len() as u64)?;
+    Ok(file
+        .records()
+        .iter()
+        .filter(|record| is_structural_step(file, record))
+        .map(|record| file.kind(record).to_ascii_uppercase())
+        .collect())
+}
+
+/// 指す先のない参照の ID と、その参照を持つレコードの番号
+fn missing_references(
+    file: &IfcFile,
+    cx: &mut Cx<'_>,
+) -> Result<BTreeMap<u64, Vec<usize>>, L1EditError> {
+    let mut out: BTreeMap<u64, Vec<usize>> = BTreeMap::new();
+    for (at, record) in file.records().iter().enumerate() {
+        let references = file.references(record);
+        cx.check(Kind::Work, 1 + references.len() as u64)?;
+        for id in references {
+            if !file.index.contains_key(&id) {
+                out.entry(id).or_default().push(at);
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn count_ifc_issues(src: &[u8], cx: &mut Cx<'_>) -> Result<(u64, u64), L1EditError> {

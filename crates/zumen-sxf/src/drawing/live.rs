@@ -5577,6 +5577,96 @@ mod equivalence_tests {
         }
     }
 
+    /// 足した文を消して足し直し、書き換え、消すと同時に足す、を続けても、空行の位置まで今までの経路と同じに書く
+    #[test]
+    fn p21_blank_lines_follow_sequential_apply_across_readd_and_replace() {
+        let bytes = p21_lines();
+        for threads in [1, 4] {
+            let mut file = run(|cx| Sxf::read(&bytes, cx)).0.unwrap();
+            let mut live = run(|cx| SxfLive::open_with_threads(&bytes, threads, cx))
+                .0
+                .unwrap();
+            let initial = run(|cx| live.drawing(cx)).0.unwrap();
+            let place = id::sheet(&initial.sheets[0]);
+            let line = initial.sheets[0]
+                .elements
+                .iter()
+                .find(|element| matches!(element.shape, Shape::Line { .. }))
+                .unwrap()
+                .clone();
+            let add = || Edit::Add {
+                place: place.clone(),
+                element: Box::new(Placed::Paper(line.clone())),
+            };
+            // 後ろから `back` 本目の線（足した線）
+            let nth_last = |live: &SxfLive, back: usize| {
+                let model = run(|cx| live.drawing(cx)).0.unwrap();
+                let sheet = &model.sheets[0];
+                let mut namer = id::Namer::new(&place);
+                let mut lines = Vec::new();
+                for (index, element) in sheet.elements.iter().enumerate() {
+                    let id = namer.next(index, element);
+                    if matches!(element.shape, Shape::Line { .. }) {
+                        lines.push(Seen {
+                            id,
+                            hash: Hash::element(element),
+                        });
+                    }
+                }
+                lines.swap_remove(lines.len() - 1 - back)
+            };
+            let last = |live: &SxfLive| nth_last(live, 0);
+            let mut history = vec![bytes.clone()];
+            // A を足して消す、B を足して書き換える、B を消して C を足す、C を消す、D を足す、
+            // D を消して E を足す、F を足す、E を消す（空行は F の前へ移る）、F を消す
+            for step in 0..12 {
+                let edits = match step {
+                    0 | 2 | 7 | 9 => vec![add()],
+                    1 | 6 | 11 => vec![Edit::Remove {
+                        target: last(&live),
+                    }],
+                    10 => vec![Edit::Remove {
+                        target: nth_last(&live, 1),
+                    }],
+                    3 => vec![Edit::Restyle {
+                        target: last(&live),
+                        style: Restyle {
+                            line_type: Some(Inherit::Own(zumen_drawing::LineTypeId(1))),
+                            ..Restyle::default()
+                        },
+                    }],
+                    4 => vec![Edit::Transform {
+                        target: last(&live),
+                        transform: Affine::translation(5.0, 0.0),
+                    }],
+                    _ => vec![
+                        Edit::Remove {
+                            target: last(&live),
+                        },
+                        add(),
+                    ],
+                };
+                let changes = Changes {
+                    document: None,
+                    edits,
+                };
+                let actual = run(|cx| live.apply(&changes, cx));
+                assert_eq!(actual, run(|cx| file.apply(&changes, cx)), "step {step}");
+                actual.0.unwrap();
+                assert_source_parity(&live, &file);
+                history.push(run(|cx| live.save(cx)).0.unwrap());
+            }
+            for expected in history.iter().rev().skip(1) {
+                assert!(run(|cx| live.undo(cx)).0.unwrap());
+                assert_eq!(&run(|cx| live.save(cx)).0.unwrap(), expected);
+            }
+            for expected in history.iter().skip(1) {
+                assert!(run(|cx| live.redo(cx)).0.unwrap());
+                assert_eq!(&run(|cx| live.save(cx)).0.unwrap(), expected);
+            }
+        }
+    }
+
     #[test]
     fn public_sfc_all_shapes_and_nested_composites_match_sequential_apply() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

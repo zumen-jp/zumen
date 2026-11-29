@@ -971,6 +971,57 @@ fn extreme_outlier_coordinates_do_not_poison_normal_table() {
     );
 }
 
+/// セルの辺ごとに 1 本ずつ引いた罫線でも、各セルの罫線は自分の 4 辺の線分だけを持つ
+/// （つないだ区間のすべての線分を各セルに配らない）。
+#[test]
+fn per_edge_lines_give_each_cell_only_its_own_borders() {
+    const N: u64 = 3;
+    let step = 10.0;
+    let mut elements = Vec::new();
+    let mut rec = 0_u64;
+    let mut next = || {
+        rec += 1;
+        rec
+    };
+    for i in 0..=N {
+        for j in 0..N {
+            let (a, b, c) = (i as f64 * step, j as f64 * step, (j + 1) as f64 * step);
+            let r = next();
+            elements.push(line_m(r, 0x100 + r, b, a, c, a));
+            let r = next();
+            elements.push(line_m(r, 0x100 + r, a, b, a, c));
+        }
+    }
+    for row in 0..N {
+        for col in 0..N {
+            let r = next();
+            let x = (col as f64 + 0.5) * step;
+            let y = (row as f64 + 0.5) * step;
+            elements.push(text_m(r, 0x100 + r, x, y, 3.0, "x"));
+        }
+    }
+    let out = run_extract(
+        &model_drawing(elements),
+        TargetPlace::Space(SpaceId(0)),
+        &ExtractOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(out.tables.len(), 1);
+    let table = &out.tables[0];
+    assert_eq!((table.rows, table.columns), (N as u32, N as u32));
+    assert_eq!(table.cells.len(), (N * N) as usize);
+    for cell in &table.cells {
+        assert_eq!(
+            cell.border_element_ids.len(),
+            4,
+            "cell ({}, {}): {:?}",
+            cell.row,
+            cell.column,
+            cell.border_element_ids
+        );
+    }
+}
+
 /// 64 バイト変異テスト: `binary` シリアライズ済み図面を 1 バイトずつ反転してもパニックせず決定的に動く。
 #[cfg(feature = "binary")]
 #[test]

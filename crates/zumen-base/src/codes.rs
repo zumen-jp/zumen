@@ -5482,6 +5482,17 @@ pub const SCENE_DIMENSION_DROPPED: Code = Code::new(
     &[],
 );
 
+/// 塗り（ハッチングの塗り・幅のある線・字形）を三角形に分けられず、表示に描かなかった。点が多すぎるか、輪が分けられない形だった
+///
+/// `scene.fill.dropped`（0.4.0 から）
+pub const SCENE_FILL_DROPPED: Code = Code::new(
+    "scene.fill.dropped",
+    Severity::Warning,
+    Some(Fidelity::Dropped),
+    &[],
+    &[],
+);
+
 /// フィット点を許容差で近づけるスプラインを、点を通る曲線で描いた（決定 0184）
 ///
 /// `scene.fit-tolerance.approximated`（0.0.0 から）
@@ -7138,6 +7149,7 @@ pub const ALL: &[Code] = &[
     SCENE_CURVE_APPROXIMATED,
     SCENE_DIMENSION_APPROXIMATED,
     SCENE_DIMENSION_DROPPED,
+    SCENE_FILL_DROPPED,
     SCENE_FIT_TOLERANCE_APPROXIMATED,
     SCENE_FONT_ASSUMED,
     SCENE_FONT_MISSING,

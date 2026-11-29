@@ -553,6 +553,9 @@ pub(super) struct P21State {
     args: BTreeMap<Slot, String>,
     small_lists: BTreeMap<Slot, Vec<u64>>,
     removed: BTreeSet<usize>,
+    /// 消した足した文ごとの、消した手の後の足した文の数。消した文の前の空行を、そのとき後ろに
+    /// 残っていた文へ移すのに使う（消した後に足した文は最後の実体の直後に入り、空行はその後ろに残る）
+    removed_born_at: BTreeMap<usize, usize>,
 }
 
 impl P21State {
@@ -578,6 +581,7 @@ impl P21State {
             args: BTreeMap::new(),
             small_lists: BTreeMap::new(),
             removed: BTreeSet::new(),
+            removed_born_at: BTreeMap::new(),
         }
     }
 
@@ -727,6 +731,7 @@ impl P21State {
             args: BTreeMap::new(),
             small_lists: BTreeMap::new(),
             removed: BTreeSet::new(),
+            removed_born_at: BTreeMap::new(),
         })
     }
 
@@ -742,6 +747,7 @@ impl P21State {
             + self.born_stmts.capacity() * core::mem::size_of::<BornStmt>()
             + self.args.len() * 64
             + self.small_lists.len() * 64
+            + self.removed_born_at.len() * 64
     }
 
     pub(super) fn is_clean(&self) -> bool {
@@ -2162,6 +2168,7 @@ impl P21State {
         // 2. 削除された文（ガベージ回収分を含む）
         for stmt in tx.removed {
             if self.removed.insert(stmt) {
+                self.note_removed_born_at(stmt);
                 self.note_stmt_removed_delta(stmt, true);
                 patch.removed_stmts.push(stmt);
             }
@@ -2207,6 +2214,13 @@ impl P21State {
         patch.added_layers = tx.added_layers;
 
         Ok(patch)
+    }
+
+    /// 足した文を消したときの、足した文の数（同じ手で足した文を含む）を覚える
+    fn note_removed_born_at(&mut self, stmt: usize) {
+        if stmt >= self.base_spans.len() {
+            self.removed_born_at.insert(stmt, self.born_stmts.len());
+        }
     }
 
     pub(super) fn revert_patch(&mut self, patch: &P21Patch) {
@@ -2260,6 +2274,7 @@ impl P21State {
         }
         for &stmt in patch.removed_stmts.iter().rev() {
             if self.removed.remove(&stmt) {
+                self.removed_born_at.remove(&stmt);
                 self.note_stmt_removed_delta(stmt, false);
             }
         }
@@ -2287,6 +2302,7 @@ impl P21State {
         }
         for &stmt in &patch.removed_stmts {
             if self.removed.insert(stmt) {
+                self.note_removed_born_at(stmt);
                 self.note_stmt_removed_delta(stmt, true);
             }
         }
@@ -2596,19 +2612,45 @@ impl P21State {
             patches.push((span, rendered));
         }
 
-        // 消した文の前の空行はバッチと同じく残し、次に残る文の前か、ブロックの終わりに置く
+        // 消した文の前の空行は今までの経路と同じく残す。消したときに後ろに残っていた文があれば、その文の前に
+        // 移す。なければブロックの終わりに残り、その後に足した文は最後の実体の直後（空行の前）に入る。
+        // 空行は「消した手の後の足した文の数」ごとにまとめて運ぶ
         let mut surviving_born: Vec<(usize, &BornStmt, usize)> = Vec::new();
+        let mut carried: BTreeMap<usize, usize> = BTreeMap::new();
         let mut blank_lines = 0_usize;
         for (index, born) in self.born_stmts.iter().enumerate() {
+            work(cx, 1 + carried.len() as u64 / 64, &Ref::default())?;
             let stmt = base_len + index;
-            let blanks = blank_lines + usize::from(born.extra_leading_nl);
+            // この文より前に消えた空行は、この文がまだないときに消えたので、ブロックの終わりに残る
+            let later = carried.split_off(&index.saturating_add(1));
+            blank_lines = carried
+                .values()
+                .fold(blank_lines, |sum, n| sum.saturating_add(*n));
+            carried = later;
+            let own = usize::from(born.extra_leading_nl);
             if self.removed.contains(&stmt) {
-                blank_lines = blanks;
+                let at = self
+                    .removed_born_at
+                    .get(&stmt)
+                    .copied()
+                    .unwrap_or(self.born_stmts.len());
+                // この文が消えるまでに消えた空行は、この文の前にあって、この文と一緒に次へ運ぶ
+                let later = carried.split_off(&at.saturating_add(1));
+                let blanks = carried.values().fold(own, |sum, n| sum.saturating_add(*n));
+                carried = later;
+                if blanks > 0 {
+                    let slot = carried.entry(at).or_default();
+                    *slot = slot.saturating_add(blanks);
+                }
             } else {
+                let blanks = carried.values().fold(own, |sum, n| sum.saturating_add(*n));
+                carried.clear();
                 surviving_born.push((stmt, born, blanks));
-                blank_lines = 0;
             }
         }
+        blank_lines = carried
+            .values()
+            .fold(blank_lines, |sum, n| sum.saturating_add(*n));
 
         if !surviving_born.is_empty() {
             let Some((last_idx, last_span, last_le)) = self.last_base_instance.clone() else {
@@ -2653,6 +2695,18 @@ impl P21State {
                 block.extend_from_slice(nl);
             }
             block.extend_from_slice(&last_nl);
+            patches.push((last_le..last_le, block));
+        } else if blank_lines > 0 {
+            // 足した文がすべて消えても、消した文の前の空行はバッチと同じく最後の実体の行の後に残す
+            let Some((_, _, last_le)) = self.last_base_instance.clone() else {
+                return Err(Error::Rejected);
+            };
+            work(cx, blank_lines as u64, &Ref::default())?;
+            let nl = self.newline.as_bytes();
+            let mut block = Vec::with_capacity(nl.len().saturating_mul(blank_lines));
+            for _ in 0..blank_lines {
+                block.extend_from_slice(nl);
+            }
             patches.push((last_le..last_le, block));
         }
 

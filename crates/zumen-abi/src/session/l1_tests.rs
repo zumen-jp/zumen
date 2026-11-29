@@ -1513,3 +1513,109 @@ fn l1_apply_rolls_back_across_dwg_jww_sxf_and_ifc() {
         assert_eq!(uint(&after, "/result/total"), orig_total, "{name}");
     }
 }
+
+/// 置き換え・挿入の中身に STEP の区切り（`ENDSEC;`・`DATA;`）を渡すと、レコードの数が合っても断る。断ったあとの
+/// 文書は 1 バイトも変わらない。IFC で、ほかから指されたレコードを除くと、開くときと同じ `ifc.reference.missing` を
+/// 返す（編集そのものは通す）
+#[cfg(all(feature = "drawing", feature = "bim"))]
+#[test]
+fn l1_apply_keeps_step_sections_and_reports_dangling_ifc_references() {
+    let sfc = b"ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('ASSOCIATIVE_DRAUGHTING'));\nENDSEC;\nDATA;\n\
+                /*SXF3\n#10 = layer_feature('L1','1')\nSXF3*/\n\
+                /*SXF3\n#50 = line_feature('1','1','1','1','0','0','10','0')\nSXF3*/\n\
+                /*SXF3\n#60 = drawing_sheet_feature('S','3','1','0','0')\nSXF3*/\n\
+                ENDSEC;\nEND-ISO-10303-21;\n"
+        .to_vec();
+    let ifc = b"ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\n\
+                FILE_NAME('','',(''),(''),'','','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n\
+                #1=IFCPROJECT('0000000000000000000001',$,'Project',$,$,$,$,$,#10);\n\
+                #10=IFCUNITASSIGNMENT((#11));\n\
+                #11=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);\n\
+                #50=IFCCUSTOMUNKNOWN('x');\n\
+                #80=IFCDOOR('0000000000000000000080',$,'Door',$,$,$,$,'D-1',2100.,$,.DOOR.,$,$);\n\
+                ENDSEC;\nEND-ISO-10303-21;\n"
+        .to_vec();
+    for (name, bytes, target_kind) in [
+        ("s.sfc", sfc.as_slice(), "line_feature"),
+        ("s.ifc", ifc.as_slice(), "IFCCUSTOMUNKNOWN"),
+    ] {
+        let mut session = Session::new(b"").unwrap();
+        session.push(name.as_bytes(), bytes).unwrap();
+        let (st, _) = call(
+            &mut session,
+            &format!(r#"{{"v":1,"op":"open","input":"{name}"}}"#),
+        );
+        assert_eq!(st, Status::Ok);
+        let records = format!(r#"{{"v":1,"op":"l1_records","doc":"{name}","limit":10000}}"#);
+        let (_, list) = call(&mut session, &records);
+        let hash = text(&list, "/result/hash");
+        let (rec, rec_hash) = find_record(&list, target_kind);
+        for edits in [
+            format!(
+                r#"{{"kind":"replace","record":{rec},"hash":"{rec_hash}","raw_bytes_hex":"{}"}}"#,
+                hex_encode(b"ENDSEC;")
+            ),
+            format!(
+                r#"{{"kind":"replace","record":{rec},"hash":"{rec_hash}","raw_bytes_hex":"{}"}}"#,
+                hex_encode(b"DATA;")
+            ),
+            format!(
+                r#"{{"kind":"insert","raw_bytes_hex":"{}"}},{{"kind":"insert","raw_bytes_hex":"{}"}}"#,
+                hex_encode(b"ENDSEC;"),
+                hex_encode(b"DATA;")
+            ),
+        ] {
+            let (st, res) = call(
+                &mut session,
+                &format!(
+                    r#"{{"v":1,"op":"l1_apply","doc":"{name}","hash":"{hash}","edits":[{edits}]}}"#
+                ),
+            );
+            assert_eq!(st, Status::Failed, "{name}: {edits}: {res:?}");
+            assert_eq!(text(&res, "/diagnostics/0/code"), "l1.edit.invalid");
+            let (_, after) = call(&mut session, &records);
+            assert_eq!(text(&after, "/result/hash"), hash, "{name}");
+        }
+    }
+
+    // #10 は #1 が指す。除くと宙に浮く参照を示し、指されていない #50 を除いても示さない
+    let mut session = Session::new(b"").unwrap();
+    session.push(b"d.ifc", &ifc).unwrap();
+    assert_eq!(
+        call(&mut session, r#"{"v":1,"op":"open","input":"d.ifc"}"#).0,
+        Status::Ok
+    );
+    let records = r#"{"v":1,"op":"l1_records","doc":"d.ifc","limit":10000}"#;
+    let (_, list) = call(&mut session, records);
+    let hash = text(&list, "/result/hash");
+    let (rec, rec_hash) = find_record(&list, "IFCCUSTOMUNKNOWN");
+    let (st, res) = call(
+        &mut session,
+        &format!(
+            r#"{{"v":1,"op":"l1_apply","doc":"d.ifc","hash":"{hash}","edits":[{{"kind":"remove","record":{rec},"hash":"{rec_hash}"}}]}}"#
+        ),
+    );
+    assert_eq!(st, Status::Ok, "{res:?}");
+    assert!(
+        array(&res, "/diagnostics")
+            .iter()
+            .all(|d| d.pointer("/code").and_then(as_str) != Some("ifc.reference.missing")),
+        "{res:?}"
+    );
+    let (_, list) = call(&mut session, records);
+    let hash = text(&list, "/result/hash");
+    let (rec, rec_hash) = find_record(&list, "IFCUNITASSIGNMENT");
+    let (st, res) = call(
+        &mut session,
+        &format!(
+            r#"{{"v":1,"op":"l1_apply","doc":"d.ifc","hash":"{hash}","edits":[{{"kind":"remove","record":{rec},"hash":"{rec_hash}"}}]}}"#
+        ),
+    );
+    assert_eq!(st, Status::Ok, "{res:?}");
+    let missing: Vec<_> = array(&res, "/diagnostics")
+        .iter()
+        .filter(|d| d.pointer("/code").and_then(as_str) == Some("ifc.reference.missing"))
+        .collect();
+    assert_eq!(missing.len(), 1, "{res:?}");
+    assert_eq!(uint(missing[0], "/params/id"), 10, "{res:?}");
+}

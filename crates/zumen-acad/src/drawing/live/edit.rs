@@ -177,6 +177,9 @@ fn non_model_remap_work(state: &LiveState) -> u64 {
     }
     for sheet in &state.sheets {
         work = work.saturating_add(sheet.elements.len() as u64);
+        for view in &sheet.views {
+            work = work.saturating_add(view.hidden_layers.len() as u64);
+        }
     }
     work
 }

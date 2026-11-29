@@ -169,20 +169,27 @@ fn abs_area2(ring: &[Xy]) -> f64 {
 /// 複数の閉じた輪（外周・穴・島）を偶奇の包含規則でグループ化し、`earcutr` で三角形列に分割する。
 /// 予算（`work`・`decoded_bytes`・`segments`）を確保前に検査し、不正な輪ではパニックせず空または有効三角形だけを返す。
 pub fn triangulate_rings(rings: &[Vec<Xy>], cx: &mut Cx<'_>) -> Result<Vec<[Xy; 3]>, Stop> {
+    triangulate_counted(rings, cx).map(|(tris, _)| tris)
+}
+
+/// [`triangulate_rings`] と同じ三角形列と、分けられずに落とした外周のまとまりがあったか。
+/// 点が [`MAX_TRIANGULATE_POINTS`] を超えるときと `earcutr` が失敗したときに落とす。
+/// 面積のない輪は描くものがないので、落としたと数えない
+fn triangulate_counted(rings: &[Vec<Xy>], cx: &mut Cx<'_>) -> Result<(Vec<[Xy; 3]>, bool), Stop> {
     let valid: Vec<&[Xy]> = rings
         .iter()
         .map(Vec::as_slice)
         .filter(|r| r.len() >= 3 && r.iter().all(|p| p[0].is_finite() && p[1].is_finite()))
         .collect();
     if valid.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), false));
     }
     let total_points = valid
         .iter()
         .try_fold(0usize, |acc, r| acc.checked_add(r.len()))
         .unwrap_or(usize::MAX);
     if total_points > MAX_TRIANGULATE_POINTS {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), true));
     }
     let ring_count = valid.len();
     let contain_work = (ring_count as u64)
@@ -203,9 +210,9 @@ pub fn triangulate_rings(rings: &[Vec<Xy>], cx: &mut Cx<'_>) -> Result<Vec<[Xy; 
     // 単一輪なら包含判定を省いて直接分割する（最も多いケースを高速化）
     if ring_count == 1 {
         let Some(&outer) = valid.first() else {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), false));
         };
-        return Ok(triangulate_group(outer, &[]));
+        return Ok(triangulate_group(outer, &[]).map_or((Vec::new(), true), |tris| (tris, false)));
     }
 
     let areas: Vec<f64> = valid.iter().map(|r| abs_area2(r)).collect();
@@ -250,6 +257,7 @@ pub fn triangulate_rings(rings: &[Vec<Xy>], cx: &mut Cx<'_>) -> Result<Vec<[Xy; 
     }
 
     let mut out = Vec::new();
+    let mut dropped = false;
     for (outer_idx, hole_indices) in groups {
         cx.check(Kind::Work, 1)?;
         let Some(&outer) = valid.get(outer_idx) else {
@@ -259,15 +267,22 @@ pub fn triangulate_rings(rings: &[Vec<Xy>], cx: &mut Cx<'_>) -> Result<Vec<[Xy; 
             .into_iter()
             .filter_map(|idx| valid.get(idx).copied())
             .collect();
-        out.extend(triangulate_group(outer, &holes));
+        match triangulate_group(outer, &holes) {
+            Some(tris) => out.extend(tris),
+            None => dropped = true,
+        }
     }
-    Ok(out)
+    Ok((out, dropped))
 }
 
-fn triangulate_group(outer: &[Xy], holes: &[&[Xy]]) -> Vec<[Xy; 3]> {
+/// 外周と穴のまとまりを三角形に分ける。分けられなければ `None`（点が多すぎる、`earcutr` が失敗した）
+fn triangulate_group(outer: &[Xy], holes: &[&[Xy]]) -> Option<Vec<[Xy; 3]>> {
     let total_pts: usize = outer.len() + holes.iter().map(|h| h.len()).sum::<usize>();
-    if !(3..=MAX_TRIANGULATE_POINTS).contains(&total_pts) {
-        return Vec::new();
+    if total_pts < 3 {
+        return Some(Vec::new());
+    }
+    if total_pts > MAX_TRIANGULATE_POINTS {
+        return None;
     }
     let mut flat = Vec::with_capacity(total_pts * 2);
     let mut pts = Vec::with_capacity(total_pts);
@@ -286,7 +301,7 @@ fn triangulate_group(outer: &[Xy], holes: &[&[Xy]]) -> Vec<[Xy; 3]> {
         }
     }
     let Ok(indices) = earcutr::earcut(&flat, &hole_starts, 2) else {
-        return Vec::new();
+        return None;
     };
     let mut tris = Vec::with_capacity(indices.len() / 3);
     for tri in indices.as_chunks::<3>().0 {
@@ -299,7 +314,7 @@ fn triangulate_group(outer: &[Xy], holes: &[&[Xy]]) -> Vec<[Xy; 3]> {
             tris.push([a, b, c]);
         }
     }
-    tris
+    Some(tris)
 }
 
 /// 展開コンテキスト（1 要素の展開を全量構築と差分更新で共有する）
@@ -453,7 +468,11 @@ impl<'d, 'f, 'g, 'c, 'x> Expander<'d, 'f, 'g, 'c, 'x> {
             };
             let pt_count: usize = rings.iter().map(Vec::len).sum();
             this.segments(pt_count, source)?;
-            let tris = triangulate_rings(&rings, this.cx).map_err(|s| (s, source.clone()))?;
+            let (tris, dropped) =
+                triangulate_counted(&rings, this.cx).map_err(|s| (s, source.clone()))?;
+            if dropped {
+                this.report(codes::SCENE_FILL_DROPPED, source);
+            }
             let contours: Vec<Vec<[f32; 2]>> = rings
                 .into_iter()
                 .map(|ring| {
@@ -770,11 +789,7 @@ impl<'d, 'f, 'g, 'c, 'x> Expander<'d, 'f, 'g, 'c, 'x> {
                 self.segments(pts.len().saturating_mul(2), source)?;
                 let [w0, w1] = ws.get(i).copied().unwrap_or([0.0, 0.0]);
                 let ring: Vec<Xy> = band(&pts, w0, w1).into_iter().map(|p| map(t, p)).collect();
-                for [a, b, c] in
-                    triangulate_rings(&[ring], self.cx).map_err(|s| (s, source.clone()))?
-                {
-                    scratch.push_triangle(a, b, c, style);
-                }
+                self.fill(&[ring], style, source, scratch)?;
             }
             return Ok(());
         }
@@ -813,6 +828,25 @@ impl<'d, 'f, 'g, 'c, 'x> Expander<'d, 'f, 'g, 'c, 'x> {
                 .map(|p| map(t, p))
                 .collect();
             scratch.push_polyline_points(&pts, style);
+        }
+        Ok(())
+    }
+
+    /// 輪を三角形に分けて塗る。分けられずに落とした塗りは scene.fill.dropped で示す
+    fn fill(
+        &mut self,
+        rings: &[Vec<Xy>],
+        style: [u32; 2],
+        source: &Ref,
+        scratch: &mut RowScratch,
+    ) -> Result<(), (Stop, Ref)> {
+        let (tris, dropped) =
+            triangulate_counted(rings, self.cx).map_err(|s| (s, source.clone()))?;
+        if dropped {
+            self.report(codes::SCENE_FILL_DROPPED, source);
+        }
+        for [a, b, c] in tris {
+            scratch.push_triangle(a, b, c, style);
         }
         Ok(())
     }
@@ -874,12 +908,7 @@ impl<'d, 'f, 'g, 'c, 'x> Expander<'d, 'f, 'g, 'c, 'x> {
                 .collect()
         };
         let Fill::Pattern(pattern) = &hatch.fill else {
-            let world_rings = map_rings(&rings);
-            for [a, b, c] in
-                triangulate_rings(&world_rings, self.cx).map_err(|s| (s, source.clone()))?
-            {
-                scratch.push_triangle(a, b, c, style);
-            }
+            self.fill(&map_rings(&rings), style, source, scratch)?;
             return Ok(());
         };
         let grow = Self::grow(t);
@@ -895,12 +924,7 @@ impl<'d, 'f, 'g, 'c, 'x> Expander<'d, 'f, 'g, 'c, 'x> {
             if spacing * grow <= self.tolerance {
                 if !filled {
                     self.report(codes::SCENE_HATCH_PATTERN_APPROXIMATED, source);
-                    let world_rings = map_rings(&rings);
-                    for [a, b, c] in
-                        triangulate_rings(&world_rings, self.cx).map_err(|s| (s, source.clone()))?
-                    {
-                        scratch.push_triangle(a, b, c, style);
-                    }
+                    self.fill(&map_rings(&rings), style, source, scratch)?;
                     filled = true;
                 }
                 continue;
