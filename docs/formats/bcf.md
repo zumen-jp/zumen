@@ -28,7 +28,7 @@ BCF（BIM Collaboration Format）の bcfzip を [レビューの文書](review.m
 - 2026-11-16 に buildingSMART/BCF-XML の `release_3_0` を調べた。根の LICENSE は CC BY-ND 4.0 で、個々の例の別の許諾は未確認のため、buildingSMART の公開 BCF の例は収録していない。代わりに Apache-2.0 の `bimspot/bcf-toolkit` 試験アーカイブ 2 点を `samples/bcf/` に収録した（本文は `licenses/bcf-toolkit-Apache-2.0.txt`）。
 - Autodesk Build の取り込み・書き出しには、[オフラインの検証キット](../../xtask/verify/acc/README.md)を使う（#686・#787）。公開 IFC の要素に合う BCF 2.1 を作り、題・状態・コメントを書き戻して、選択要素・カメラ・画像の保持を zumen で読み直す。Autodesk Build は合成した 4 件すべてを取り込んだ。題・説明は一致し、コメントには作者の表記が加わった。状態は Open・Resolved が未完了、Closed が完了になった。4 件とも元の画像が添付とサムネイルになった。検証 01 と 04 は壁のピンを確認した。[4 件の取り込み結果](https://github.com/zumen-jp/zumen/issues/686#issuecomment-6943687042)。
 
-### Autodesk Build の書き出し
+## Autodesk Build の書き出し
 
 2026-11-29 に検証 01〜04 を Autodesk Build の指摘一覧で選び、通知から BCF 2.1 を取得しました。`bcf_read` は 4 件を読み、診断は 0 件でした。検証キットによる元の値との比較は 32 項目のうち 11 項目が一致し、21 項目に差がありました。
 
