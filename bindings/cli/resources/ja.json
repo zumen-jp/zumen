@@ -1,7 +1,7 @@
 {
   "v": 1,
   "lang": "ja",
-  "package": "0.4.0",
+  "package": "0.5.0",
   "number": { "group_separator": ",", "decimal_separator": "." },
   "codes": {
     "bcf.aspect-ratio.dropped": "指摘「{topic}」の場所「{location}」のカメラの縦横比を保てないため、落としました（{reason}）。",

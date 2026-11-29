@@ -2,7 +2,7 @@ name: zumen
 description: 図面の読み書きと変換に使う zumen の Dart ラッパーです。dart:ffi でネイティブのライブラリを呼び、図面の要素や描画用の座標を取り出せます。
 repository: https://github.com/zumen-jp/zumen/tree/main/bindings/dart
 issue_tracker: https://github.com/zumen-jp/zumen/issues
-version: 0.4.0
+version: 0.5.0
 # dart_package.py は梱包時にソースからの公開を防ぐ設定を外す。
 publish_to: none
 

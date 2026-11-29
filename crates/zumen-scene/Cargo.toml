@@ -14,13 +14,13 @@ publish = true
 libm = { version = "0.2.16", default-features = false }
 # ハッチングと字形輪郭の 2D 三角形分割（ISC、zumen-geom3d と同一版を共有）
 earcutr = "=0.5.0"
-zumen-base = { version = "0.4.0", path = "../zumen-base" }
-zumen-drawing = { version = "0.4.0", path = "../zumen-drawing" }
-zumen-geom2d = { version = "0.4.0", path = "../zumen-geom2d" }
-zumen-live = { version = "0.4.0", path = "../zumen-live" }
+zumen-base = { version = "0.5.0", path = "../zumen-base" }
+zumen-drawing = { version = "0.5.0", path = "../zumen-drawing" }
+zumen-geom2d = { version = "0.5.0", path = "../zumen-geom2d" }
+zumen-live = { version = "0.5.0", path = "../zumen-live" }
 # レビューの領域モデルから、図面とは別のシーンを作る（決定 0295）。内部の MIT OR Apache-2.0 の crate。
-zumen-review = { version = "0.4.0", path = "../zumen-review" }
-zumen-text = { version = "0.4.0", path = "../zumen-text" }
+zumen-review = { version = "0.5.0", path = "../zumen-review" }
+zumen-text = { version = "0.5.0", path = "../zumen-text" }
 
 [dev-dependencies]
 zumen-acad = { path = "../zumen-acad" }
