@@ -31,12 +31,23 @@ use edit::{DEFAULT_HISTORY_MAX_BYTES, LiveJournal, apply_changes};
 use open::{LiveState, open_auto, open_dwg, open_dxf, open_from_dwg_file, open_from_dxf_file};
 pub use shape::{LiveKind, LiveRow};
 
+/// 出所（[`zumen_base::Ref`] のバイト範囲）と診断の場所を、どちらの保存のバイト位置に合わせるか
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SourceLayout {
+    /// 全体を書く保存（[`AcadLive::save`]）
+    #[default]
+    Full,
+    /// 後ろに足す保存（[`AcadLive::save_compact`]）。DXF は両方の保存が同じバイト列なので [`Self::Full`] と同じ
+    Compact,
+}
+
 /// DXF・DWG を常駐させ、差分の対話編集・履歴・差分表示同期・保存を行う文書エンジン
 #[derive(Clone)]
 pub struct AcadLive {
     state: LiveState,
     journal: LiveJournal,
     threads: usize,
+    sources: SourceLayout,
 }
 
 impl AcadLive {
@@ -53,6 +64,7 @@ impl AcadLive {
             state,
             journal: LiveJournal::new(DEFAULT_HISTORY_MAX_BYTES),
             threads,
+            sources: SourceLayout::Full,
         })
     }
 
@@ -73,6 +85,7 @@ impl AcadLive {
             state,
             journal: LiveJournal::new(DEFAULT_HISTORY_MAX_BYTES),
             threads,
+            sources: SourceLayout::Full,
         })
     }
 
@@ -93,6 +106,7 @@ impl AcadLive {
             state,
             journal: LiveJournal::new(DEFAULT_HISTORY_MAX_BYTES),
             threads,
+            sources: SourceLayout::Full,
         })
     }
 
@@ -103,6 +117,7 @@ impl AcadLive {
             state,
             journal: LiveJournal::new(DEFAULT_HISTORY_MAX_BYTES),
             threads: 1,
+            sources: SourceLayout::Full,
         })
     }
 
@@ -113,6 +128,7 @@ impl AcadLive {
             state,
             journal: LiveJournal::new(DEFAULT_HISTORY_MAX_BYTES),
             threads: 1,
+            sources: SourceLayout::Full,
         })
     }
 
@@ -120,6 +136,27 @@ impl AcadLive {
     pub fn with_history_limit(mut self, max_bytes: usize) -> Self {
         self.journal = LiveJournal::new(max_bytes);
         self
+    }
+
+    /// 出所と診断の場所を合わせる保存を決める。[`Self::drawing`]・[`Self::element_with_source`]・
+    /// [`Self::dwg_object_diagnostics`] と、保存したバイト列を読み直して当てる経路の診断が、その保存のバイト位置を使う。
+    /// 取り消し・やり直しをまたいでも変わらない
+    pub fn set_source_layout(&mut self, layout: SourceLayout) {
+        self.sources = layout;
+        self.sync_sources();
+    }
+
+    /// 出所と診断の場所を合わせている保存
+    #[inline]
+    pub const fn source_layout(&self) -> SourceLayout {
+        self.sources
+    }
+
+    /// 状態を置き換える操作（読み直して当てる経路・取り消し・やり直し）のあとで、出所の合わせ方を戻す
+    fn sync_sources(&mut self) {
+        self.state
+            .backing
+            .set_compact_sources(self.sources == SourceLayout::Compact);
     }
 
     /// 開いている元の形式種別
@@ -310,7 +347,7 @@ impl AcadLive {
         place: &str,
         cx: &mut Cx<'_>,
     ) -> Result<Vec<Applied>, Error> {
-        apply_changes(
+        let result = apply_changes(
             &mut self.state,
             &mut self.journal,
             changes,
@@ -318,7 +355,9 @@ impl AcadLive {
             self.threads,
             &mut false,
             cx,
-        )
+        );
+        self.sync_sources();
+        result
     }
 
     /// [`Self::apply`] と同じく当て、保存したバイト列を読み直して書き戻しの参照（[`zumen_sdk::Apply`]）で当てる
@@ -339,17 +378,22 @@ impl AcadLive {
             &mut rereads,
             cx,
         );
+        self.sync_sources();
         (result, rereads)
     }
 
     /// 直前の変更を取り消す。取り消したら `Ok(true)`、履歴が空なら `Ok(false)` を返す
     pub fn undo(&mut self, cx: &mut Cx<'_>) -> Result<bool, Error> {
-        self.journal.undo(&mut self.state, cx)
+        let result = self.journal.undo(&mut self.state, cx);
+        self.sync_sources();
+        result
     }
 
     /// 直前に取り消した変更をやり直す。やり直したら `Ok(true)`、履歴が空なら `Ok(false)` を返す
     pub fn redo(&mut self, cx: &mut Cx<'_>) -> Result<bool, Error> {
-        self.journal.redo(&mut self.state, cx)
+        let result = self.journal.redo(&mut self.state, cx);
+        self.sync_sources();
+        result
     }
 
     /// 取り消せる履歴があるか

@@ -9738,6 +9738,8 @@ pub struct ApplyRequest {
     pub hash: Option<String>,
     /// 変更。並べた順に当てる
     pub edits: Vec<Edit>,
+    /// 書き戻すときの保存の仕方。省略時は full。マイナーバージョン 127 から
+    pub save: Option<ApplySave>,
 }
 
 impl ApplyRequest {
@@ -9747,11 +9749,13 @@ impl ApplyRequest {
         let doc = object.required("doc", json::string)?;
         let hash = object.optional("hash", json::string)?;
         let edits = object.required("edits", |value| json::array(value, Edit::from_json))?;
+        let save = object.optional("save", ApplySave::from_json)?;
         Ok(Self {
             request_common,
             doc,
             hash,
             edits,
+            save,
         })
     }
 
@@ -9767,6 +9771,10 @@ impl ApplyRequest {
         }
         out.key("edits");
         out.array(&self.edits, |out, item| item.to_json(out));
+        if let Some(value) = &self.save {
+            out.key("save");
+            value.to_json(out);
+        }
     }
 }
 
@@ -9784,6 +9792,49 @@ impl ToJson for ApplyRequest {
         out.begin_object();
         self.write_fields(out);
         out.end_object();
+    }
+}
+
+/// apply の書き戻しの保存の仕方。full は全体を書く保存で、今までと同じバイト列を返す。compact は、DWG（R2007 を除く）を文書エンジンで当てるときだけ、後ろに足す保存で書く。変更・追加したオブジェクトを後ろに足し、変えないページは圧縮し直さないので、大きな図面で短い。blob と文書のハッシュは full と違うことがあり、読み直した図面モデル・ID・要素のハッシュ・診断は、出所と診断の場所のバイト範囲を除いて full と同じ。そのバイト範囲は、続く読み取りも含めて、返した blob のもの。ほかの形式と、文書エンジンで当てない DWG は full と同じ
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ApplySave {
+    /// `full`
+    Full,
+    /// `compact`
+    Compact,
+}
+
+impl ApplySave {
+    /// すべての値（スキーマの順）
+    pub const ALL: &[Self] = &[Self::Full, Self::Compact];
+
+    /// JSON での名前
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Full => "full",
+            Self::Compact => "compact",
+        }
+    }
+
+    /// JSON での名前から引く
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "full" => Some(Self::Full),
+            "compact" => Some(Self::Compact),
+            _ => None,
+        }
+    }
+}
+
+impl FromJson for ApplySave {
+    fn from_json(value: &Value) -> Result<Self, Invalid> {
+        Self::from_name(json::str(value)?).ok_or_else(|| Invalid::new(Problem::Value))
+    }
+}
+
+impl ToJson for ApplySave {
+    fn to_json(&self, out: &mut Writer) {
+        out.string(self.name());
     }
 }
 

@@ -2151,6 +2151,59 @@ impl DwgSingle {
         )
     }
 
+    /// [`Self::save_compact_with_headers`] と同じ差分を、バイト列を作らずに `layout` へ当てる。
+    /// 後ろに足す保存が書くオブジェクトの位置を、保存したバイト列を読み直したときと同じにする
+    #[cfg(feature = "drawing")]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn compact_layout_with_headers(
+        &self,
+        layout: &mut DwgSourceLayout<'_>,
+        staged: &BTreeMap<usize, Vec<u8>>,
+        removed_records: &BTreeSet<usize>,
+        removed_by_block: &BTreeMap<u64, BTreeSet<u64>>,
+        added: &[(u64, Vec<u8>, Option<u64>)],
+        control_ops: &[DwgControlOp],
+        new_seed: Option<u64>,
+        point_mode: Option<i16>,
+        point_size: Option<f64>,
+        cx: &mut Cx<'_>,
+    ) -> Result<(), Error> {
+        let plan = super::compact::plan(
+            layout.base,
+            |h| self.record_of_handle(h),
+            self.has_duplicate_handle,
+            staged,
+            removed_records,
+            removed_by_block,
+            added,
+            control_ops,
+            new_seed,
+            point_mode,
+            point_size,
+            cx,
+        )?;
+        let super::compact::CompactPlan::Write {
+            changes,
+            removed,
+            added,
+            seed,
+            values,
+        } = plan
+        else {
+            return Ok(());
+        };
+        layout.commit_step(
+            DwgMutation {
+                changes,
+                removed,
+                added,
+                seed,
+                values,
+            },
+            cx,
+        )
+    }
+
     /// ヘッダー変数・複数ブロック・表コントロールの変更も含め、差分を 1 つの `DwgTxn` で反映して書き出す
     #[allow(clippy::too_many_arguments)]
     pub fn save_file_with_headers(

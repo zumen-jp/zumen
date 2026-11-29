@@ -1034,3 +1034,124 @@ fn apply_on_the_engine_keeps_the_attribute_file() {
     );
     assert!(String::from_utf8_lossy(&response).contains("sxf.saf-figure"));
 }
+
+/// 変更の要求に保存の仕方を足す
+fn saved_as(request: &str, save: &str) -> String {
+    let head = r#"{"v":1,"op":"apply","#;
+    let Some(rest) = request.strip_prefix(head) else {
+        panic!("{request}");
+    };
+    format!(r#"{head}"save":"{save}",{rest}"#)
+}
+
+/// 応答の葉を、JSON Pointer と値の組の一覧にする。書き戻したバイト列に依る値（文書のハッシュ・バイナリの大きさ・診断のバイトの位置）は除く
+fn leaves_but_bytes(value: &Value, path: &str, out: &mut Vec<(String, String)>) {
+    match value {
+        Value::Object(object) => {
+            for (key, inner) in object.iter() {
+                let skipped = matches!((path, key), ("/result", "hash") | (_, "bytes"))
+                    || (path.starts_with("/blobs/") && key == "size");
+                if !skipped {
+                    leaves_but_bytes(inner, &format!("{path}/{key}"), out);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for (index, inner) in items.iter().enumerate() {
+                leaves_but_bytes(inner, &format!("{path}/{index}"), out);
+            }
+        }
+        other => out.push((path.to_string(), format!("{other:?}"))),
+    }
+}
+
+/// 書き戻したバイト列に依る値を除いた応答
+fn without_hash(response: &[u8]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    leaves_but_bytes(&zumen_json::parse(response).unwrap(), "", &mut out);
+    out
+}
+
+#[test]
+fn compact_save_reads_back_like_the_engine_and_keeps_ids_and_hashes() {
+    let mut differed = Vec::new();
+    for (name, bytes) in engine_samples() {
+        let dwg = name.ends_with(".dwg");
+        // 末尾に書き足す保存を選ぶセッションと、選ばないセッション
+        let mut compact = opened(name, &bytes);
+        let mut full = opened(name, &bytes);
+        let empty = format!(r#"{{"v":1,"op":"apply","doc":"{name}","edits":[]}}"#);
+        let mut compact_hash = result_hash(&answer(&mut compact, &saved_as(&empty, "compact")).1);
+        let mut full_hash = result_hash(&answer(&mut full, &empty).1);
+        assert_eq!(compact_hash, full_hash, "{name}");
+        // 末尾に書き足すセッションが最後に返したファイル
+        let mut current = bytes.clone();
+        let mut applied = 0;
+        for round in 0..3 {
+            for step in 0..5 {
+                // ID と要素のハッシュは、保存の仕方によらない
+                let found = elements(&mut compact, name);
+                assert_eq!(found, elements(&mut full, name), "{name}");
+                let (id, hash) = match found.get(round) {
+                    Some(element) => element.clone(),
+                    None if step == 1 => Default::default(),
+                    None => continue,
+                };
+                // 3 回に 1 回は、全体を書き直す保存を選ぶ
+                let save = if (round + step) % 3 == 2 {
+                    "full"
+                } else {
+                    "compact"
+                };
+                let pick = |document: &Option<String>| {
+                    edits(name, &id, &hash, document.as_deref().unwrap_or_default())
+                        .swap_remove(step)
+                };
+                let request = saved_as(&pick(&compact_hash), save);
+                let actual = answer(&mut compact, &request);
+                let expected = answer(&mut full, &pick(&full_hash));
+                assert_eq!(actual.0, expected.0, "{name} {round} {step}");
+                if actual != expected {
+                    // 応答が違うのは、末尾に書き足して保存した DWG だけ
+                    assert!(dwg, "{name} {round} {step}");
+                    if actual.0 == Status::Ok {
+                        assert_eq!(
+                            without_hash(&actual.1),
+                            without_hash(&expected.1),
+                            "{name} {round} {step}"
+                        );
+                    } else {
+                        // 断った変更の診断のバイトの位置は、前に返したファイルを指す
+                        let mut reread = opened(name, &current);
+                        assert_eq!(
+                            answer(&mut reread, &request),
+                            actual,
+                            "{name} {round} {step}"
+                        );
+                    }
+                    differed.push(name);
+                }
+                if actual.0 != Status::Ok {
+                    continue;
+                }
+                applied += 1;
+                compact_hash = result_hash(&actual.1);
+                full_hash = result_hash(&expected.1);
+                // 書き戻したファイルを新しく開くと、続く読み取りはバイトの位置まで当てたセッションと同じに答える
+                let blob = actual.2.first().unwrap();
+                current.clone_from(blob);
+                let mut reread = opened(name, blob);
+                for read in reads(name, "") {
+                    let fresh = answer(&mut reread, &read);
+                    assert_eq!(answer(&mut compact, &read), fresh, "{name} {read}");
+                }
+                let reopened = answer(&mut reread, &empty);
+                assert_eq!(result_hash(&reopened.1), compact_hash, "{name}");
+            }
+        }
+        assert!(applied > 0, "{name}");
+        assert!(engine_kept(&compact, name), "{name}");
+    }
+    differed.dedup();
+    assert!(differed.contains(&"a.dwg"), "{differed:?}");
+}

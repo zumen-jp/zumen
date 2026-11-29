@@ -6493,3 +6493,344 @@ fn pure_diff_new_paths_share_budget_and_cancellation() {
         );
     }
 }
+
+/// DWG の寸法・表を除く変更は、開いた図面の図形も足した図形も、書き戻しの参照と同じく差分の経路で当たる。
+/// 表示部品の匿名ブロック（`*D<n>`・`*T<n>`）は残す。弧長寸法の公開サンプルは関連づけのリアクターを持つので、
+/// 今までどおり断る（`dwg_dimension_edits_match_sequential_apply`）
+#[test]
+fn dwg_dimension_and_table_removal_takes_the_diff_path() {
+    for name in [
+        "dim-dstyle-r2010.dwg",
+        "dim-dstyle-r2013.dwg",
+        "dim-dstyle-r2018.dwg",
+        "table-r2000.dwg",
+        "table-r2004.dwg",
+        "table-r2018.dwg",
+        "table-add-r2004.dwg",
+        "table-styled-r2018.dwg",
+    ] {
+        for threads in [1, 4] {
+            let mut pair = DwgPair::open(&dwg_fixture(name), threads);
+            let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
+            let handles: Vec<u64> = model.spaces[0]
+                .elements
+                .iter()
+                .filter(|element| matches!(element.shape, Shape::Dimension(_) | Shape::Table(_)))
+                .filter_map(|element| match element.source.key() {
+                    Some(Key::Handle(handle)) => Some(handle),
+                    _ => None,
+                })
+                .collect();
+            assert!(!handles.is_empty(), "{name}");
+            let removed = handles.len();
+            for handle in handles {
+                pair.apply_with_budgets(Edit::Remove {
+                    target: pair.seen(handle),
+                });
+                assert_eq!(
+                    pair.live.journal.last_is_fast(),
+                    Some(true),
+                    "{name} {handle:X}"
+                );
+            }
+            let saved = fresh_cx(|cx| pair.live.save(cx)).0.unwrap();
+            assert_eq!(
+                display_styles_by_id(&pair.live),
+                display_styles_by_id(&DwgPair::open(&saved, 1).live)
+            );
+            let after = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
+            assert!(
+                !after.spaces[0]
+                    .elements
+                    .iter()
+                    .any(|element| matches!(element.shape, Shape::Dimension(_) | Shape::Table(_))),
+                "{name}"
+            );
+            assert_eq!(
+                after.spaces[0].elements.len() + removed,
+                model.spaces[0].elements.len()
+            );
+
+            // 足した寸法・表も、同じ経路で除ける（足せるのは、足す試験で確かめたバージョン）
+            if !matches!(
+                name,
+                "dim-dstyle-r2018.dwg" | "table-add-r2004.dwg" | "table-r2018.dwg"
+            ) {
+                continue;
+            }
+            let layer = after.layers[0].id;
+            let added = if name.starts_with("dim-") {
+                make_linear_dim_model(layer, 20.0, 10.0)
+            } else {
+                make_table_model(layer, 40.0, 10.0, "N1", "N2")
+            };
+            let applied = pair
+                .apply(Edit::Add {
+                    place: "space/0".to_owned(),
+                    element: Box::new(Placed::Model(added)),
+                })
+                .pop()
+                .unwrap();
+            assert_eq!(pair.live.journal.last_is_fast(), Some(true), "{name} add");
+            pair.apply_with_budgets(Edit::Remove {
+                target: Seen {
+                    id: applied.id.unwrap(),
+                    hash: applied.hash.unwrap(),
+                },
+            });
+            assert_eq!(
+                pair.live.journal.last_is_fast(),
+                Some(true),
+                "{name} add->remove"
+            );
+            let saved = fresh_cx(|cx| pair.live.save(cx)).0.unwrap();
+            assert_eq!(
+                display_styles_by_id(&pair.live),
+                display_styles_by_id(&DwgPair::open(&saved, 1).live)
+            );
+        }
+    }
+}
+
+/// 開いたときに変換の診断が出る表のレコードを持つ ASCII の DXF。線種 `MARKED` は形と文字を兼ねる要素を
+/// 持つので、要素を落とした診断が出る。画層 `NOTED` は図面モデルへ移さない名前の拡張辞書を持つので、
+/// `dxf.extension-dictionary.unsupported` が出る
+fn noted_tables_dxf() -> Vec<u8> {
+    let input = String::from_utf8(synthetic_rich_dxf()).unwrap();
+    let line_type = "  0\nLTYPE\n  5\n13\n100\nAcDbSymbolTableRecord\n100\nAcDbLinetypeTableRecord\n\
+         \x20 2\nMARKED\n 70\n0\n  3\nMarked\n 72\n65\n 73\n2\n 40\n15.0\n 49\n10.0\n 74\n6\n 75\n1\n\
+         340\n31\n 46\n1.0\n 50\n0.0\n 44\n0.0\n 45\n0.0\n  9\nA\n 49\n-5.0\n 74\n0\n";
+    let layer = "  0\nLAYER\n  5\n25\n102\n{ACAD_XDICTIONARY\n360\n1F0\n102\n}\n\
+         100\nAcDbSymbolTableRecord\n100\nAcDbLayerTableRecord\n  2\nNOTED\n 70\n0\n 62\n3\n\
+         \x20 6\nContinuous\n";
+    let objects = "  0\nSECTION\n  2\nOBJECTS\n  0\nDICTIONARY\n  5\n1F0\n330\n25\n\
+         100\nAcDbDictionary\n281\n1\n  3\nACAD_XREC_ROUNDTRIP\n360\n1F1\n  0\nXRECORD\n  5\n1F1\n\
+         330\n1F0\n100\nAcDbXrecord\n280\n1\n  1\nnote\n  0\nENDSEC\n";
+    let mut parts = input.splitn(3, "  0\nENDTAB\n");
+    let (line_types, layers, rest) = (
+        parts.next().unwrap(),
+        parts.next().unwrap(),
+        parts.next().unwrap(),
+    );
+    let rest = rest.strip_suffix("  0\nEOF\n").unwrap();
+    format!(
+        "{line_types}{line_type}  0\nENDTAB\n{layers}{layer}  0\nENDTAB\n{rest}{objects}  0\nEOF\n"
+    )
+    .into_bytes()
+}
+
+/// 名前で選んだ線種と画層の `Seen` と値
+fn named_table_targets(
+    pair: &DxfPair,
+    line_type: &str,
+    layer: &str,
+) -> (
+    (Seen, zumen_drawing::LineType),
+    (Seen, zumen_drawing::Layer),
+) {
+    let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
+    let found_line_type = model
+        .line_types
+        .iter()
+        .find(|lt| lt.name == line_type)
+        .unwrap()
+        .clone();
+    let found_layer = model
+        .layers
+        .iter()
+        .find(|l| l.name == layer)
+        .unwrap()
+        .clone();
+    (
+        (
+            Seen {
+                id: id::line_type(&found_line_type),
+                hash: Hash::line_type(&found_line_type),
+            },
+            found_line_type,
+        ),
+        (
+            Seen {
+                id: id::layer(&found_layer),
+                hash: Hash::layer(&found_layer),
+            },
+            found_layer,
+        ),
+    )
+}
+
+/// 表のレコードの変更 `edit` が読み直さずに当たり、結果・診断・保存・取り消しが書き戻しの参照と一致する
+/// ことを確かめる。当てたあとに診断を持つ表のレコードの数を返す
+fn apply_noted_table_edit(input: &[u8], edit: &Edit) -> usize {
+    let opened = DxfPair::open(input, 1);
+    let mut probe = opened.live.clone();
+    let changes = Changes {
+        document: None,
+        edits: vec![edit.clone()],
+    };
+    let ((result, rereads), _) = fresh_cx(|cx| probe.apply_rereading(&changes, cx));
+    result.unwrap();
+    assert!(!rereads, "{edit:?}");
+    let mut kept = None;
+    for threads in [1, 4] {
+        let mut pair = DxfPair::open(input, threads);
+        pair.apply(edit.clone());
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true), "{edit:?}");
+        let count = pair.live.state.lift_notes.records().count();
+        assert_eq!(*kept.get_or_insert(count), count);
+    }
+    kept.unwrap_or_default()
+}
+
+/// 開いたときに変換の診断が出た表のレコード（線種と画層）を、同じ値・改名・値の変更で置き換え、除く。
+/// どれも読み直さずに当たり、変えたレコードの診断を変えたあとの値から出し直す
+#[test]
+fn noted_table_records_take_changes_without_rereading() {
+    let input = noted_tables_dxf();
+    let opened = DxfPair::open(&input, 1);
+    assert_eq!(opened.live.state.lift_notes.records().count(), 2);
+    let ((lt_seen, marked), (layer_seen, noted)) = named_table_targets(&opened, "MARKED", "NOTED");
+    let mut renamed_lt = marked.clone();
+    renamed_lt.name = "MARKED_RENAMED".to_owned();
+    let mut described_lt = marked.clone();
+    if let Some(definition) = described_lt.definition.as_mut() {
+        definition.description = "Changed".to_owned();
+    }
+    let mut renamed_layer = noted.clone();
+    renamed_layer.name = "NOTED_RENAMED".to_owned();
+    let mut colored_layer = noted.clone();
+    if let Some(style) = colored_layer.style.as_mut() {
+        style.color = Some(zumen_drawing::Color {
+            code: Some(zumen_drawing::ColorCode {
+                system: zumen_drawing::ColorSystem::Aci,
+                value: 5,
+            }),
+            rgb: None,
+        });
+    }
+    let cases = [
+        Edit::ReplaceLineType {
+            target: lt_seen.clone(),
+            line_type: Box::new(marked),
+        },
+        Edit::ReplaceLineType {
+            target: lt_seen.clone(),
+            line_type: Box::new(renamed_lt),
+        },
+        Edit::ReplaceLineType {
+            target: lt_seen.clone(),
+            line_type: Box::new(described_lt),
+        },
+        Edit::RemoveLineType { target: lt_seen },
+        Edit::ReplaceLayer {
+            target: layer_seen.clone(),
+            layer: Box::new(noted),
+        },
+        Edit::ReplaceLayer {
+            target: layer_seen.clone(),
+            layer: Box::new(renamed_layer),
+        },
+        Edit::ReplaceLayer {
+            target: layer_seen.clone(),
+            layer: Box::new(colored_layer),
+        },
+        Edit::RemoveLayer { target: layer_seen },
+    ];
+    let counts: Vec<usize> = cases
+        .iter()
+        .map(|edit| apply_noted_table_edit(&input, edit))
+        .collect();
+    // 置き換えても、線種の形と文字を兼ねる要素と、画層の拡張辞書は残るので、診断は出続ける
+    assert_eq!(counts, [2, 2, 2, 1, 2, 2, 2, 1]);
+}
+
+/// 診断の出た表のレコードへの変更を重ね、取り消しとやり直しを通しても、変換の診断は保存を読み直したときと同じになる
+#[test]
+fn noted_table_diagnostics_follow_a_series_of_changes_and_undo() {
+    let input = noted_tables_dxf();
+    for threads in [1, 4] {
+        let mut pair = DxfPair::open(&input, threads);
+        let (opened, opened_diag) = fresh_cx(|cx| pair.live.drawing(cx));
+        let opened = opened.unwrap();
+        let steps: [fn(&DxfPair) -> Vec<Edit>; 4] = [
+            |pair| {
+                let ((target, mut line_type), _) = named_table_targets(pair, "MARKED", "NOTED");
+                line_type.name = "MARKED_2".to_owned();
+                vec![Edit::ReplaceLineType {
+                    target,
+                    line_type: Box::new(line_type),
+                }]
+            },
+            // 診断の出た線種と画層を 1 回の変更で変える（線種と画層の改名を 1 回でするのは、診断がなくても読み直す）
+            |pair| {
+                let ((lt_target, mut line_type), (layer_target, mut layer)) =
+                    named_table_targets(pair, "MARKED_2", "NOTED");
+                line_type.name = "MARKED_3".to_owned();
+                if let Some(style) = layer.style.as_mut() {
+                    style.color = Some(zumen_drawing::Color {
+                        code: Some(zumen_drawing::ColorCode {
+                            system: zumen_drawing::ColorSystem::Aci,
+                            value: 2,
+                        }),
+                        rgb: None,
+                    });
+                }
+                vec![
+                    Edit::ReplaceLineType {
+                        target: lt_target,
+                        line_type: Box::new(line_type),
+                    },
+                    Edit::ReplaceLayer {
+                        target: layer_target,
+                        layer: Box::new(layer),
+                    },
+                ]
+            },
+            |pair| {
+                let ((target, _), _) = named_table_targets(pair, "MARKED_3", "NOTED");
+                vec![Edit::RemoveLineType { target }]
+            },
+            |pair| {
+                let (_, (target, _)) = named_table_targets(pair, "DASHED", "NOTED");
+                vec![Edit::RemoveLayer { target }]
+            },
+        ];
+        for (index, step) in steps.iter().enumerate() {
+            let edits = step(&pair);
+            pair.apply_edits(edits);
+            assert_eq!(pair.live.journal.last_is_fast(), Some(true), "{index}");
+        }
+        assert_eq!(pair.live.state.lift_notes.records().count(), 0);
+        let after = fresh_cx(|cx| pair.live.drawing(cx));
+        for _ in 0..steps.len() {
+            assert!(fresh_cx(|cx| pair.live.undo(cx)).0.unwrap());
+        }
+        let (undone, undone_diag) = fresh_cx(|cx| pair.live.drawing(cx));
+        assert_eq!(undone.unwrap(), opened);
+        assert_eq!(undone_diag, opened_diag);
+        assert_eq!(pair.live.state.lift_notes.records().count(), 2);
+        for _ in 0..steps.len() {
+            assert!(fresh_cx(|cx| pair.live.redo(cx)).0.unwrap());
+        }
+        assert_eq!(fresh_cx(|cx| pair.live.drawing(cx)), after);
+        pair.assert_model();
+    }
+}
+
+/// 診断の出た表のレコードへの変更は、どの予算で止まっても文書を変えない
+#[test]
+fn noted_table_changes_share_budget_and_cancellation() {
+    let mut pair = DxfPair::open(&noted_tables_dxf(), 1);
+    let ((lt_target, mut line_type), (layer_target, _)) =
+        named_table_targets(&pair, "MARKED", "NOTED");
+    line_type.name = "MARKED_2".to_owned();
+    pair.apply_with_budgets(Edit::ReplaceLineType {
+        target: lt_target,
+        line_type: Box::new(line_type),
+    });
+    assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+    pair.apply_with_budgets(Edit::RemoveLayer {
+        target: layer_target,
+    });
+    assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+}
