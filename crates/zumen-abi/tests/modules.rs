@@ -163,10 +163,10 @@ fn lists_only_the_formats_of_the_modules_it_has() {
             assert_eq!(has_format(format), expected, "{format}");
         }
     }
-    // 図面・土木地理・点群の形式（決定 0253）。J-LandXML と TIFF は 3 つのモジュールが持つ
+    // 図面・建物・土木地理・点群の形式（決定 0253）。J-LandXML と TIFF は 3 つのモジュールが持つ
     for format in [
-        "dxf", "sima", "tiff", "landxml", "citygml", "fgd", "extdm", "geojson", "las", "ply",
-        "xyz", "e57",
+        "dxf", "dwg", "sxf", "jww", "sima", "tiff", "landxml", "citygml", "fgd", "extdm",
+        "geojson", "las", "ply", "xyz", "e57", "stbridge", "ifc",
     ] {
         assert_eq!(
             capabilities.contains(&format!(r#""id":"{format}""#)),
@@ -174,6 +174,20 @@ fn lists_only_the_formats_of_the_modules_it_has() {
             "{format}"
         );
     }
+    assert_eq!(
+        capabilities.contains(
+            r#"{"id":"ifc","family":"ifc","read":true,"write":true,"create":true,"id_rules":1}"#
+        ),
+        enabled("bim")
+    );
+    assert_eq!(
+        capabilities.contains(
+            r#"{"id":"dxf","family":"acad","read":true,"write":true,"create":true,"id_rules":2}"#
+        ),
+        enabled("drawing")
+    );
+    assert_eq!(has_format("ifc"), enabled("bim"));
+    assert_eq!(has_format("stbridge"), enabled("bim"));
     assert_eq!(
         has_format("landxml"),
         enabled("drawing") || enabled("civil") || enabled("pointcloud")

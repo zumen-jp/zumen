@@ -41,12 +41,12 @@ pub(crate) const DRAWING: &[Registration] = &[
     Registration::of::<Dxf>(Rights::Public, "acad", true, 2),
     Registration::of::<Dwg>(Rights::Public, "acad", true, 2),
     Registration::of::<Sxf>(Rights::Public, "sxf", true, 2),
-    Registration::of::<Jww>(Rights::Public, "jww", true, 1),
+    Registration::of::<Jww>(Rights::Public, "jwcad", true, 1),
     Registration::of::<Sima>(Rights::Public, "sima", true, 1),
     Registration::of::<Tiff>(Rights::Public, "tiff", false, 1),
 ];
 
-/// 図面でない形式（土木・地理・点群）
+/// 図面でない形式（土木・地理・点群・建物）
 pub(crate) const READ_ONLY: &[Registration] = &[
     Registration::of::<zumen_landxml::LandXml>(Rights::Public, "landxml", false, 1),
     Registration::of::<zumen_citygml::CityGml>(Rights::Public, "citygml", false, 1),
@@ -58,6 +58,7 @@ pub(crate) const READ_ONLY: &[Registration] = &[
     Registration::of::<zumen_xyz::Xyz>(Rights::Public, "xyz", false, 1),
     Registration::of::<zumen_e57::E57>(Rights::Public, "e57", false, 1),
     Registration::of::<zumen_stbridge::Stb>(Rights::Public, "stbridge", false, 1),
+    Registration::of::<zumen_ifc::Ifc>(Rights::Public, "ifc", true, 1),
 ];
 
 /// 開いたプラグインの図面文書（決定 0243・#946）
@@ -121,7 +122,7 @@ impl DrawingFile {
             #[cfg(feature = "drawing")]
             DrawingFile::Sxf(..) => "sxf",
             #[cfg(feature = "drawing")]
-            DrawingFile::Jww(_) => "jww",
+            DrawingFile::Jww(_) => "jwcad",
             #[cfg(feature = "drawing")]
             DrawingFile::Sima(_) => "sima",
             #[cfg(feature = "drawing")]
@@ -478,7 +479,7 @@ fn read_drawing(bytes: &[u8], cx: &mut Cx<'_>) -> Result<Option<DrawingFile>, Fa
     let doc = if format == Some(Dxf::FORMAT) {
         DrawingFile::Dxf(Dxf::read(bytes, cx).map_err(|_| Failed)?)
     } else if format == Some(Dwg::FORMAT) {
-        // 読めるのは R2000（AC1015）だけ。ほかのバージョンは、コーデックが診断を足して失敗する
+        // 読めるのは R2000〜R2018（AC1015〜AC1032）。ほかのバージョンは、コーデックが診断を足して失敗する
         DrawingFile::Dwg(Dwg::read(bytes, cx).map_err(|_| Failed)?)
     } else if format == Some(Sxf::FORMAT) {
         // 同じ始まりの IFC などは、コーデックがスキーマを確かめて、診断を足して失敗する
@@ -588,6 +589,11 @@ mod tests {
             assert_eq!(
                 field(format, "rights"),
                 Some(registration.rights.key()),
+                "{format}"
+            );
+            assert_eq!(
+                field(format, "family"),
+                Some(registration.family),
                 "{format}"
             );
             assert_eq!(field(format, "place"), Some("core"), "{format}");

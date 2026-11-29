@@ -879,7 +879,8 @@ fn capabilities() -> CapabilitiesResult {
                 family: registration.family.to_string(),
                 read: true,
                 write: registration.write,
-                create: cfg!(feature = "drawing") && registration.format == "dxf",
+                create: (cfg!(feature = "drawing") && registration.format == "dxf")
+                    || (cfg!(feature = "bim") && registration.format == "ifc"),
                 id_rules: registration.id_rules,
             })
             .collect(),

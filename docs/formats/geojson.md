@@ -18,7 +18,7 @@ IETF RFC 7946（`rfc_7946`）の GeoJSON を読み書きし、地理の領域モ
 
 - `FeatureCollection`: `features` 配列の要素を順に地物（`Feature`）にする。`Feature` でない型が混ざっていれば、`geojson.type.unsupported` を報告して飛ばす。
 - `Feature`:
-  - `id`（文字列または数値）があればその文字列を ID にする。ないときや前の地物と重なるときは、`Feature/<1 からの連番>` で一意の ID を作る。
+  - ID の規則のバージョン（`capabilities` の `id_rules`）は 1 とする。`id`（文字列または数値）があればその文字列を ID にし、ないときや前の地物と重なるときは、`Feature/<1 からの連番>` で一意の ID を作る（[ID と編集の前提条件](../../schema/README.md#id-と編集の前提条件)）。
   - `kind` は `"Feature"` にする。根が単体の Geometry（`Point` など）のときは、1 つの地物にし、`kind` をその Geometry の型名、ID を `<型名>/1` にする。
   - `properties` がオブジェクトなら、メンバーを入力順に属性にする。文字列は `Value::Text`（`"name"` が文字列なら `Feature::name` にも入れる）、`i64` に収まる整数表記は `Value::Integer`、それ以外の有限の数値は `Value::Real`、真偽値は `Value::Bool` にする。入れ子のオブジェクトは外から `/` で名前をつないで平坦化する。`properties` 自体が `null` のときは空の属性とし（3.2 節）、オブジェクトの中のメンバーの値が `null` または配列のときは `geojson.property.dropped` を報告して移さない。
 

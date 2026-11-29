@@ -23,7 +23,7 @@ CityGML 2.0（台帳の `citygml_2_0`）の 3D 都市モデル（PLATEAU の製�
 ## 地物
 
 - `core:cityObjectMember`（と `gml:featureMember`）の子を地物にする。型は、名前空間の接頭辞をつけた元の名前（`bldg:Building`・`tran:Road` など）。接頭辞は、名前空間ごとに決めた名前（`core`・`bldg`・`tran`・`luse`・`dem`・`brid`・`tun`・`frn`・`veg`・`wtr`・`grp`・`gen`・`app`・`gml`）にし、知らない名前空間（i-UR の `uro`・`urf` など）は文書の接頭辞を使う。
-- ID は `gml:id`。なければ、親の地物の ID と型と、親の中の順の番号（`bldg_1/bldg:BuildingPart/0`）から作る。親のない地物は、型と文書の中の順の番号から作る。
+- ID の規則のバージョン（`capabilities` の `id_rules`）は 1 とする。ID は `gml:id` を使い、なければ親の地物の ID と型と親の中の順の番号（`bldg_1/bldg:BuildingPart/0`）から作る。親のない地物は、型と文書の中の順の番号から作る（[ID と編集の前提条件](../../schema/README.md#id-と編集の前提条件)）。
 - 地物の中の性質の子の要素で、`gml:id` を持つか LOD の形の性質を持つもの（建築物の部分・境界の面・付属物・交通の領域など）は、子の地物にし、親の地物の番号を持つ。子の地物は親の後に並ぶ。
 - `gml:name` を名前にし、`gml:description` は属性にする。`gml:boundedBy` は読まない。
 - 性質 `class`（`bldg:class` など）の値を、分類コードにする。

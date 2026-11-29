@@ -125,9 +125,13 @@ fn capabilities_advertise_only_creatable_formats() {
     let capability = call(&mut session, r#"{"v":1,"op":"capabilities"}"#);
     assert!(array(&capability, "/result/ops").contains(&Value::String("create".into())));
     for item in array(&capability, "/result/formats") {
+        let id = text(item, "/id");
+        let creatable =
+            (cfg!(feature = "drawing") && id == "dxf") || (cfg!(feature = "bim") && id == "ifc");
         assert_eq!(
             item.pointer("/create"),
-            Some(&Value::Bool(text(item, "/id") == "dxf"))
+            Some(&Value::Bool(creatable)),
+            "{id}"
         );
     }
 }

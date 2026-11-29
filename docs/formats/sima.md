@@ -63,6 +63,7 @@
 - 地理（`GeoModel`）:
   - 測点・基準点・水準点・画地・開放画地・地番・路線を `Feature` に移す。円弧・クロソイドを含む路線や開放画地は許容差で折れ線に標本化し、`sima.curve.approximated` を報告する。
   - `GeoModel` の不変条件に従い、座標系が判明しているとき（JPGIS 版の `GenbaJoho` など）だけ `Form::Point`・`Form::Line`・`Form::Area` の幾何を持たせ、座標系が不明なとき（通常の `.sim` など）は `sima.crs.missing` を報告して属性のみを持つ地物にする。
+- ID の規則のバージョン（`capabilities` の `id_rules`）は 1 とする。図面モデルは出所のレコード番号から `space/0/r<番号>`（同じ出所の 2 つ目以降は `/1`・`/2`）、土木モデルの線形は `alignment/<路線名または番号>`（重複時は連番）、地理モデルの地物は種別ごとの接頭辞（`Sokuten`・`Kijyunten`・`Suijyunten`・`Kakuchi`・`KaihouKakuchi`・`Chiban`・`Rosen`）に番号または連番を付けた `<接頭辞>/<番号>` で作る（[ID と編集の前提条件](../../schema/README.md#id-と編集の前提条件)）。
 - 書き出し（`lower_*_to_sima`）:
   - `SimaFile`・`Drawing2D`・`CivilModel`・`GeoModel` から UTF-8（CRLF 改行）のカンマ区切り `.sim`（`G00`、`A00`/`A01`/`A99`、`D00`/`B01`/`D99`、`F00`/`B01`/`C00`/`C01`/`C02`/`C99`/`F99`、`G00` の座標系列と `F00`/`C00` 出力形式は推定）を決定的に書き出す。中心角が 180° を超える優弧は複数の `C01` 区間に分割して出力し、膨らみ（`bulge`）を持つ折れ線は折れ線近似して `sima.curve.approximated` を報告する。座標系が経緯度（WGS 84・JGD2011 経緯度）など平面直角座標でないときは `sima.write-crs.unsupported` を報告して失敗する。
   - 土木モデルからの書き出し（`lower_civil_to_sima`）の対応範囲と診断:

@@ -28,7 +28,7 @@
 
 - 根の `Dataset` の子で、基盤地図情報の名前空間の要素を地物にする（4.2.1 節）。子の `description`（データセットの説明）と、GML の `gml:name`・`gml:description`・`gml:identifier`・`gml:boundedBy` は地物にしない。ほかの名前空間の要素は `fgd.element.unsupported` を返す。
 - 型は `fgd:` と要素の名前（`fgd:RdEdg`・`fgd:BldA`・`fgd:DEM` など、4.2.6 節の表 4-3）。
-- ID は `gml:id`。なければ、型と文書の中の順の番号（`fgd:RdEdg/0`）から作る。基盤地図情報レコード ID（`fid`、4.2.5 節）は属性 `fgd:fid` にする。
+- ID の規則のバージョン（`capabilities` の `id_rules`）は 1 とする。ID は `gml:id` を使い、なければ型と文書の中の順の番号（`fgd:RdEdg/0`）から作る（アーカイブでは下のとおり項目名を前に付ける。[ID と編集の前提条件](../../schema/README.md#id-と編集の前提条件)）。基盤地図情報レコード ID（`fid`、4.2.5 節）は属性 `fgd:fid` にする。
 - 性質 `type`（種別）を分類コード、`name`（名称・点名称）を名前にする。
 - 関連（`repPt`・`admArea`・`surfA`・`compL`）は、`xlink:href` の文字を属性にする。関連の中に地物を書いたものは、子の地物にする。
 

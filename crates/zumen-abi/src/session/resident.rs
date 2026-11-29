@@ -405,7 +405,7 @@ impl SavedKind {
     fn family(&self) -> &'static str {
         match self {
             Self::Dxf | Self::Dwg => "acad",
-            Self::Jww => "jww",
+            Self::Jww => "jwcad",
             Self::Sxf(..) => "sxf",
         }
     }

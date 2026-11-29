@@ -6,6 +6,7 @@ XYZ（台帳の `xyz`、座標と属性を区切って並べた点群のテキ�
 
 - 見分けるマーカーがないので、判定の規則に入れない。`open` の `format` に `xyz` を書いたときだけ、XYZ として開く。`format` に書けるのは `xyz` だけで、ほかの値は `call.value.invalid` を返す。
 - `pointcloud` の op で、要約と点を返す（[LAS・LAZ](las.md) と同じ）。書き出しはしない。
+- ID の規則のバージョン（`capabilities` の `id_rules`）は 1 とする。点群の領域モデルは点ごとの永続 ID を持たず、八分木の節のキーと区画の中の行で点を扱う（[ID と編集の前提条件](../../schema/README.md#id-と編集の前提条件)）。
 
 ## 行と列
 
