@@ -18,6 +18,23 @@ use zumen_ifc::{ConvertOptions, Header, LengthUnit, OwnerHistory, Template, Vers
 #[cfg(feature = "bim")]
 const IFC: &str = "ifc";
 
+type Creator = fn(
+    &mut Session,
+    &messages::CreateRequest,
+    &mut Cx<'_>,
+) -> Result<messages::CreateResult, Failed>;
+
+/// このモジュールで空文書を作れる形式と作成処理。能力一覧と要求の実行で同じ登録を引く。
+pub(super) fn creator(format: &str) -> Option<Creator> {
+    match format {
+        #[cfg(feature = "drawing")]
+        zumen_acad::Dxf::FORMAT => Some(Session::create_dxf),
+        #[cfg(feature = "bim")]
+        zumen_ifc::Ifc::FORMAT => Some(Session::create_ifc),
+        _ => None,
+    }
+}
+
 impl Session {
     /// `create` の要求を、形式ごとの経路へ渡す
     #[cfg(any(feature = "drawing", feature = "bim"))]
@@ -26,29 +43,21 @@ impl Session {
         request: &messages::CreateRequest,
         cx: &mut Cx<'_>,
     ) -> Result<messages::CreateResult, Failed> {
-        #[cfg(feature = "bim")]
-        if request.format == IFC {
-            return self.create_ifc(request, cx);
+        if let Some(create) = creator(&request.format) {
+            return create(self, request, cx);
         }
         if request.ifc.is_some() {
             return Err(fail(cx, invalid_value("/ifc")));
         }
-        #[cfg(feature = "drawing")]
-        {
-            self.create(request, cx)
+        if !name::is_safe(&request.to) {
+            return Err(fail(cx, invalid_value("/to")));
         }
-        #[cfg(not(feature = "drawing"))]
-        {
-            if !name::is_safe(&request.to) {
-                return Err(fail(cx, invalid_value("/to")));
-            }
-            self.check_new_document(&request.to, cx)?;
-            Err(fail(
-                cx,
-                Diagnostic::new(codes::CREATE_FORMAT_UNSUPPORTED)
-                    .with("format", request.format.as_str()),
-            ))
-        }
+        self.check_new_document(&request.to, cx)?;
+        Err(fail(
+            cx,
+            Diagnostic::new(codes::CREATE_FORMAT_UNSUPPORTED)
+                .with("format", request.format.as_str()),
+        ))
     }
 
     /// `convert` の要求を、形式ごとの経路へ渡す

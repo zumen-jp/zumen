@@ -1,6 +1,6 @@
 //! 前のリリースとのスキーマ・ABI・バイナリ配置・診断 code・WIT・表示ワイヤ形式の後方互換を検査する（決定 0015・#961）。
 //!
-//! 基準タグ（直前の公開リリース `v*` または `--base <参照>`）と現在の作業ツリーで、次の 8 つの契約ファイルを比較し、
+//! 基準タグ（直前の公開リリース `v*` または `--base <参照>`）と現在の作業ツリーで、次の契約ファイルを比較し、
 //! 「足すだけ」の規則に反する破壊的変更やマイナーバージョンの引き上げ漏れがあれば失敗する。
 //!
 //! - `schema/boundary.toml`: ABI バージョン・状態コード・関数・引数・モジュール・形式判定の個別規則と優先順・`schema-minor` の引き上げ
@@ -10,6 +10,7 @@
 //! - `catalog/codes.toml`: 出来事の語・診断 code の削除・`retired` の再利用・属性や値の変更
 //! - `wit/zumen.wit`: パッケージ・interface・world の export/import・関数シグネチャ・enum/record/variant/flags/type/resource
 //! - `crates/zumen-live/src/display_wire.rs`: `ZLDP`・`ZLGS` のマジックとバージョン・ヘッダー定数・`Column` の並びと幅
+//! - `bindings/conformance/cases/capabilities.json`: 既存の形式ごとの ID 規則の版
 //!
 //! パッケージのバージョンが 0.x の期間に意図的に後方互換を壊す場合だけ、明示的な例外ファイル
 //! （既定 `schema/compat-allow.toml` または `--allowlist <ファイル>`）で基準タグ・違反キー・理由・移行手順を宣言できる。
@@ -41,6 +42,7 @@ const DRAWING_PATH: &str = "schema/drawing.toml";
 const CODES_PATH: &str = "catalog/codes.toml";
 const WIT_PATH: &str = "wit/zumen.wit";
 const DISPLAY_WIRE_PATH: &str = "crates/zumen-live/src/display_wire.rs";
+const CAPABILITIES_PATH: &str = "bindings/conformance/cases/capabilities.json";
 
 /// 後方互換に反する変更 1 件
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -157,7 +159,7 @@ fn parse_part(part: Option<&str>, full: &str) -> Result<u64, String> {
         .map_err(|_| format!("バージョン `{full}` の数値が大きすぎる"))
 }
 
-/// 比較する 8 つの契約ファイルのスナップショット
+/// 比較する契約ファイルのスナップショット
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
     pub boundary: Option<String>,
@@ -168,6 +170,7 @@ pub struct Snapshot {
     pub codes: Option<String>,
     pub wit: Option<String>,
     pub display_wire: Option<String>,
+    pub capabilities: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -345,6 +348,7 @@ fn load_git_snapshot(root: &Path, reference: &str) -> Result<Snapshot, String> {
         codes: load_git_file(root, reference, CODES_PATH)?,
         wit: load_git_file(root, reference, WIT_PATH)?,
         display_wire: load_git_file(root, reference, DISPLAY_WIRE_PATH)?,
+        capabilities: load_git_file(root, reference, CAPABILITIES_PATH)?,
     })
 }
 
@@ -367,6 +371,7 @@ fn load_fs_snapshot(root: &Path) -> Result<Snapshot, String> {
         codes: load_fs_file(root, CODES_PATH)?,
         wit: load_fs_file(root, WIT_PATH)?,
         display_wire: load_fs_file(root, DISPLAY_WIRE_PATH)?,
+        capabilities: load_fs_file(root, CAPABILITIES_PATH)?,
     })
 }
 
@@ -610,7 +615,72 @@ pub fn collect_violations(old: &Snapshot, new: &Snapshot) -> Result<Vec<Violatio
         },
     )?;
 
+    compare_file(
+        "capabilities",
+        CAPABILITIES_PATH,
+        old.capabilities.as_deref(),
+        new.capabilities.as_deref(),
+        &mut violations,
+        |o, n, out| {
+            let old_rules = format_id_rules(o)?;
+            let new_rules = format_id_rules(n)?;
+            for (id, old_version) in old_rules {
+                match new_rules.get(&id) {
+                    None => out.push(Violation::new(
+                        format!("capabilities:format.removed:{id}"),
+                        format!("{CAPABILITIES_PATH}: 形式 `{id}` が削除された"),
+                    )),
+                    Some(version) if *version != old_version => out.push(Violation::new(
+                        format!("capabilities:id_rules.changed:{id}"),
+                        format!("{CAPABILITIES_PATH}: 形式 `{id}` の id_rules が {old_version} から {version} に変わった"),
+                    )),
+                    _ => {}
+                }
+            }
+            Ok(())
+        },
+        |n| format_id_rules(n).map(|_| ()),
+    )?;
     Ok(violations)
+}
+
+/// 全モジュールの適合テストで実際の応答と照合する形式一覧を読む。
+fn format_id_rules(source: &str) -> Result<BTreeMap<String, u64>, String> {
+    let case = zumen_json::parse(source.as_bytes()).map_err(|e| {
+        format!(
+            "{CAPABILITIES_PATH}: JSON を読めない（{} バイト目）",
+            e.offset
+        )
+    })?;
+    let Some(Value::Array(steps)) = case.pointer("/steps") else {
+        return Err(format!("{CAPABILITIES_PATH}: steps が配列でない"));
+    };
+    let formats = steps.iter().filter(|step| matches!(step.pointer("/call/op"), Some(Value::String(op)) if op == "capabilities"))
+        .find_map(|step| step.pointer("/expect/~1result~1formats"));
+    let Some(Value::Array(formats)) = formats else {
+        return Err(format!(
+            "{CAPABILITIES_PATH}: capabilities の形式一覧がない"
+        ));
+    };
+    let mut rules = BTreeMap::new();
+    for format in formats {
+        let Some(Value::String(id)) = format.pointer("/id") else {
+            return Err(format!("{CAPABILITIES_PATH}: 形式の id がない"));
+        };
+        let Some(Value::Number(version)) = format.pointer("/id_rules") else {
+            return Err(format!(
+                "{CAPABILITIES_PATH}: 形式 `{id}` の id_rules がない"
+            ));
+        };
+        let version = version
+            .as_str()
+            .parse::<u64>()
+            .map_err(|_| format!("{CAPABILITIES_PATH}: 形式 `{id}` の id_rules が整数でない"))?;
+        if rules.insert(id.clone(), version).is_some() {
+            return Err(format!("{CAPABILITIES_PATH}: 形式 `{id}` が重複している"));
+        }
+    }
+    Ok(rules)
 }
 
 fn compare_file<F, V>(
@@ -4707,6 +4777,7 @@ impl Packet {
             codes: Some(BASE_CODES.to_string()),
             wit: Some(BASE_WIT.to_string()),
             display_wire: Some(BASE_DISPLAY_WIRE.to_string()),
+            capabilities: None,
         }
     }
 
@@ -4726,6 +4797,35 @@ impl Packet {
         ];
         assert_eq!(pick_latest_release_tag(tags), Some("v0.10.0".to_string()));
         assert_eq!(pick_latest_release_tag(["v1.0.0-rc.1", "foo"]), None);
+    }
+
+    #[test]
+    fn compares_format_id_rules_by_format() {
+        let snapshot = |formats: &str| Snapshot {
+            capabilities: Some(format!(
+                r#"{{"steps":[{{"call":{{"op":"capabilities"}},"expect":{{"/result/formats":[{formats}]}}}}]}}"#
+            )),
+            ..Snapshot::default()
+        };
+        let old = snapshot(r#"{"id":"dxf","id_rules":2},{"id":"ifc","id_rules":1}"#);
+        let added = snapshot(
+            r#"{"id":"sxf","id_rules":2},{"id":"ifc","id_rules":1},{"id":"dxf","id_rules":2}"#,
+        );
+        assert!(collect_violations(&old, &added).unwrap().is_empty());
+        let changed = snapshot(r#"{"id":"dxf","id_rules":3}"#);
+        assert_eq!(
+            keys(&collect_violations(&old, &changed).unwrap()),
+            [
+                "capabilities:id_rules.changed:dxf",
+                "capabilities:format.removed:ifc"
+            ]
+        );
+        for invalid in [
+            r#"{"id":"dxf"}"#,
+            r#"{"id":"dxf","id_rules":1},{"id":"dxf","id_rules":2}"#,
+        ] {
+            assert!(collect_violations(&old, &snapshot(invalid)).is_err());
+        }
     }
 
     #[test]
@@ -5080,6 +5180,7 @@ world zumen-core {
 "#
                 .to_string(),
             ),
+            capabilities: None,
             display_wire: Some(
                 r#"
 pub const MAX_PACKET_BYTES: usize = 1 << 30;

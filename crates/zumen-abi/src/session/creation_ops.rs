@@ -6,22 +6,18 @@ use zumen_acad::Dxf;
 use zumen_drawing::{Axes, ModelSpace, SpaceId};
 
 impl Session {
-    pub(super) fn create(
+    pub(super) fn create_dxf(
         &mut self,
         request: &CreateRequest,
         cx: &mut Cx<'_>,
     ) -> Result<CreateResult, Failed> {
+        if request.ifc.is_some() {
+            return Err(fail(cx, invalid_value("/ifc")));
+        }
         if !name::is_safe(&request.to) {
             return Err(fail(cx, invalid_value("/to")));
         }
         self.check_new_document(&request.to, cx)?;
-        if request.format != Dxf::FORMAT {
-            return Err(fail(
-                cx,
-                Diagnostic::new(codes::CREATE_FORMAT_UNSUPPORTED)
-                    .with("format", request.format.as_str()),
-            ));
-        }
         // 要素や記号を持たない固定のひな形とモデル、登録する名前を確保前に数える。
         // ひな形を読んでからの処理は、convert と同じ書き手の共有予算で数える。
         cx.check(Kind::Work, 1_u64.saturating_add(request.to.len() as u64))

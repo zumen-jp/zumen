@@ -151,7 +151,7 @@ VBA7 向けには、`boundary.toml` と `scene.toml` から `bindings/vba/ZumenN
 
 ## 空の図面を作る
 
-スキーマ 1.83 から、入力のファイルを渡さずに `create` で空の文書を作れます。`format` は `capabilities.formats` の `create` が `true` の形式、`to` はまだ登録していない文書名です。今は図面のモジュールで `dxf` を指定できます。`write` は既存の文書の書き戻し、`create` は入力なしの作成を示します。
+スキーマ 1.83 から、入力のファイルを渡さずに `create` で空の文書を作れます。`format` は `capabilities.formats` の `create` が `true` の形式、`to` はまだ登録していない文書名です。図面のモジュールでは `dxf`、建物のモジュールでは `ifc` を指定できます。`write` は既存の文書の書き戻し、`create` は入力なしの作成を示します。
 
 ```json
 {"v":1,"op":"create","format":"dxf","to":"new.dxf","unit":"millimeter"}
@@ -228,6 +228,7 @@ DXF のバージョン・既定の表・空間と用紙は、[新規作成の規
 | `schema/drawing.toml` | バージョンの変更や引き下げ、型・型引数・`since`・形の変更、フィールドや列挙の削除・並び替え・型変更、タプル要素の変更、追加項目の `since` の不整合 |
 | `catalog/codes.toml` | 出来事の語の削除、診断 code の削除（`status = "retired"` による廃止のみ許容）、`retired` の再利用、`severity`・`fidelity`・`since`・既存 `params` の型・`group-by` の変更 |
 | `wit/zumen.wit` | パッケージ名・メジャーバージョンの変更、マイナーバージョンの引き下げ、interface・world・resource・関数・型（`enum`・`flags`・`record`・`variant`・`type`）の削除やシグネチャー変更・並び替え、`record` へのフィールド追加、world の `export` 削除や新しい `import` 追加 |
+| `bindings/conformance/cases/capabilities.json` | 全モジュールの能力一覧からの形式の削除、既存の形式の `id_rules` の変更 |
 | `crates/zumen-live/src/display_wire.rs` | `ZLDP`・`ZLGS` マジックや受理バージョンの削除、ヘッダー定数・列数定数（`COLUMNS_V*`）の変更、`MAX_PACKET_BYTES` の縮小、`Column` の `#[repr(u32)]`・識別値・列幅・並び順の破壊的変更 |
 
 パッケージのバージョンが 0.x の期間に、マイナーバージョンを上げて意図的に後方互換を壊す場合だけ、`schema/compat-allow.toml`（または `--allowlist <ファイル>`）で例外を宣言できます。各項目には、基準タグ（`base`）・エラー出力に表示される違反キー（`key`）・理由（`reason`）・移行手順やリリースノートへの参照（`migration`）をすべて書きます。

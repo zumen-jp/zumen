@@ -40,14 +40,12 @@ v1.0.0 前に確認すべき具体的な項目は次のとおりです。
 
 ### `cargo xtask compat-check`（`xtask/src/compat.rs`）の監査結果
 
-`.github/workflows/ci.yml`（127 行目）で PR ごとに稼働しており、5 つのスキーマファイルと `catalog/codes.toml` の計 6 ファイルを最新安定タグ（`v*`）と比較します。1.0.0 以降および 0.x のパッチ版では `schema/compat-allow.toml` の例外を拒否する方針も実装済みです。
+`cargo xtask compat-check` は最新の安定タグに対し、スキーマ・診断カタログ・WIT・表示ワイヤ・各形式の ID 規則を比較します。[後方互換の自動検査](../schema/README.md#後方互換の自動検査)に比較対象と例外の条件をまとめています。
 
-一方で、v1.0.0 運用前に補強を検討すべき検出ギャップが 4 点あります。
-
-1. **`response` 本体と `blob` の扱い**: `response` は `Shape::Handwritten` のため本体フィールド（`v`・`result`・`diagnostics`・`blobs`）の変更を検査しません。また `reachable_defs` が `response` をたどらないため、`response` のみから参照される `blob` が `output_only` にならず、出力専用オブジェクトへの必須フィールド追加を誤って拒否します（`diagnostic` は `validate_result` 等からも参照されるため共有型として安全に扱われます）。
-2. **`boundary.toml` の `detection.rules`**: `check_boundary` は `(format, module)` の組の有無だけを検査し、個別ルール（`bytes`・`lines`・`xml-root`・`zip-entry` など）の削除や優先順変更を検出しません。
-3. **追加変更時のマイナーバージョン引き上げ漏れ**: `schema-minor`・`scene.minor`・`scene3d.minor` の引き下げは検出しますが、op・フィールド・列挙値・セクションを足した際にマイナーバージョンを上げ忘れた場合は検出しません。
-4. **6 ファイル外のバイナリ・境界契約**: Wasm Component Model の `bindings/wit/zumen.wit`、文書エンジンの表示ワイヤ形式（`zumen-live` の `ZLDP`・`ZLGS`）、および `capabilities.formats[*].id_rules` の変化は `compat-check` の対象外です。
+- `response` 本体の変更を検出し、応答専用の型については受け手に影響する変更を検査します。
+- 形式判定の個別規則の削除と優先順の変更を検出します。
+- op・フィールド・列挙値・セクションなどの追加時には、対応するスキーマのマイナーバージョンの引き上げを検査します。
+- WIT のシグネチャー、表示ワイヤ（`ZLDP`・`ZLGS`）、全モジュールの能力一覧にある既存の形式ごとの `id_rules` を検査します。
 
 ## 3. Rust 公開 crate の API・SemVer・ドキュメント・梱包監査
 
