@@ -71,9 +71,12 @@ impl Hash {
     /// 予算と中断の合図を確かめながら文書をハッシュする。1024 バイトごとに `work` を 1 つ数える
     pub fn document_checked(bytes: &[u8], cx: &mut Cx<'_>) -> Result<Self, Stop> {
         let mut hasher = blake3::Hasher::new();
-        for chunk in bytes.chunks(1024) {
-            cx.check(Kind::Work, 1)?;
-            hasher.update(chunk);
+        // 予算は 1024 バイトごとに 1 回確かめる。BLAKE3 には大きく渡すほど速いので、64 KiB ずつ渡す
+        for group in bytes.chunks(64 * 1024) {
+            for _ in group.chunks(1024) {
+                cx.check(Kind::Work, 1)?;
+            }
+            hasher.update(group);
         }
         Ok(Self::digest(hasher.finalize()))
     }
@@ -159,7 +162,14 @@ pub struct Canon<'a> {
     check: Option<&'a mut dyn FnMut() -> Result<(), Stop>>,
     stop: Option<Stop>,
     pending: usize,
+    /// まだ `hasher` に渡していないバイト列。値ごとの数バイトを 1 つずつ渡すと遅いので、貯めてから渡す。
+    /// BLAKE3 は、渡す区切りによらず同じハッシュになる
+    buffer: [u8; BUFFER],
+    filled: usize,
 }
+
+/// 貯めてから `hasher` に渡すバイト数
+const BUFFER: usize = 1024;
 
 impl<'a> Canon<'a> {
     fn new(building: &'a Building, check: Option<&'a mut dyn FnMut() -> Result<(), Stop>>) -> Self {
@@ -169,6 +179,8 @@ impl<'a> Canon<'a> {
             check,
             stop: None,
             pending: 0,
+            buffer: [0; BUFFER],
+            filled: 0,
         };
         Hash::VERSION.encode(&mut out);
         out
@@ -189,14 +201,37 @@ impl<'a> Canon<'a> {
                 return;
             }
         }
-        self.hasher.update(bytes);
+        let end = self.filled + bytes.len();
+        if let Some(room) = self.buffer.get_mut(self.filled..end) {
+            room.copy_from_slice(bytes);
+            self.filled = end;
+            return;
+        }
+        self.flush();
+        match self.buffer.get_mut(..bytes.len()) {
+            Some(room) => {
+                room.copy_from_slice(bytes);
+                self.filled = bytes.len();
+            }
+            None => {
+                self.hasher.update(bytes);
+            }
+        }
+    }
+
+    fn flush(&mut self) {
+        if let Some(buffered) = self.buffer.get(..self.filled) {
+            self.hasher.update(buffered);
+        }
+        self.filled = 0;
     }
 
     fn tag(&mut self, tag: u8) {
         self.bytes(&[tag]);
     }
 
-    fn finish(self) -> Hash {
+    fn finish(mut self) -> Hash {
+        self.flush();
         Hash::digest(self.hasher.finalize())
     }
 }

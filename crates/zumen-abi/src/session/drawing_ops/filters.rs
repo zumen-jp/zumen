@@ -213,6 +213,11 @@ impl Filters {
         }))
     }
 
+    /// ID で絞るか。絞らなければ、[`Filters::matches`] は `id` を見ない
+    pub(super) fn uses_ids(&self) -> bool {
+        self.ids.is_some()
+    }
+
     pub(super) fn matches<P>(
         &self,
         id: &str,

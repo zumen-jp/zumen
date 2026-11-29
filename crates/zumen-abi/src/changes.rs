@@ -964,7 +964,7 @@ impl<'a> ElementLookup<'a> {
             Ok(())
         })?;
         let mut found = BTreeMap::new();
-        id::each_element(after, |position, _, element| {
+        id::each_named(after, |position, _, _, element| {
             cx.check(Kind::Work, 256)
                 .and_then(|()| cx.check(Kind::DecodedBytes, 512))
                 .map_err(|stop| stopped(cx, stop))?;

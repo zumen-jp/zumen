@@ -81,29 +81,25 @@ impl Hash {
         body: impl FnOnce(&mut Canon<'_>),
     ) -> Result<Self, Stop> {
         let mut check = || cx.check(Kind::Work, 1);
-        let mut out = Canon {
-            hasher: blake3::Hasher::new(),
-            check: Some(&mut check),
-            stop: None,
-        };
+        let mut out = Canon::new(Some(&mut check));
         Self::VERSION.encode(&mut out);
         domain.encode(&mut out);
         body(&mut out);
-        if let Some(stop) = out.stop {
+        if let Some(stop) = out.stop.take() {
             return Err(stop);
         }
-        let digest = out.hasher.finalize();
-        let mut bytes = [0; 16];
-        bytes.copy_from_slice(&digest.as_bytes()[..16]);
-        Ok(Self(bytes))
+        Ok(out.finish())
     }
 
     /// 予算と中断の合図を確かめながら文書をハッシュする
     pub fn document_checked(bytes: &[u8], cx: &mut Cx<'_>) -> Result<Self, Stop> {
         let mut hasher = blake3::Hasher::new();
-        for chunk in bytes.chunks(1024) {
-            cx.check(Kind::Work, 1)?;
-            hasher.update(chunk);
+        // 予算は 1024 バイトごとに 1 回確かめる。BLAKE3 には大きく渡すほど速いので、64 KiB ずつ渡す
+        for group in bytes.chunks(64 * 1024) {
+            for _ in group.chunks(1024) {
+                cx.check(Kind::Work, 1)?;
+            }
+            hasher.update(group);
         }
         let digest = hasher.finalize();
         let mut result = [0; 16];
@@ -140,18 +136,11 @@ impl Hash {
     }
 
     fn of(domain: &[u8], body: impl FnOnce(&mut Canon<'_>)) -> Self {
-        let mut out = Canon {
-            hasher: blake3::Hasher::new(),
-            check: None,
-            stop: None,
-        };
+        let mut out = Canon::new(None);
         Self::VERSION.encode(&mut out);
         domain.encode(&mut out);
         body(&mut out);
-        let digest = out.hasher.finalize();
-        let mut bytes = [0; 16];
-        bytes.copy_from_slice(&digest.as_bytes()[..16]);
-        Self(bytes)
+        out.finish()
     }
 }
 
@@ -187,11 +176,29 @@ impl fmt::Display for Hash {
 /// 決まった並びのバイト列を受ける所
 pub struct Canon<'a> {
     hasher: blake3::Hasher,
+    /// まだ `hasher` に渡していないバイト列。値ごとの数バイトを 1 つずつ渡すと遅いので、貯めてから渡す。
+    /// BLAKE3 は、渡す区切りによらず同じハッシュになる
+    pending: [u8; PENDING],
+    filled: usize,
     check: Option<&'a mut dyn FnMut() -> Result<(), Stop>>,
     stop: Option<Stop>,
 }
 
-impl Canon<'_> {
+/// 貯めてから `hasher` に渡すバイト数
+const PENDING: usize = 1024;
+
+impl<'a> Canon<'a> {
+    fn new(check: Option<&'a mut dyn FnMut() -> Result<(), Stop>>) -> Self {
+        Self {
+            hasher: blake3::Hasher::new(),
+            pending: [0; PENDING],
+            filled: 0,
+            check,
+            stop: None,
+        }
+    }
+
+    /// 予算は、渡されたバイト列の 1,024 バイトごとに 1 回確かめる。貯めるかどうかによらない
     fn bytes(&mut self, bytes: &[u8]) {
         for chunk in bytes.chunks(1024) {
             if self.stop.is_some() {
@@ -203,8 +210,43 @@ impl Canon<'_> {
                 self.stop = Some(stop);
                 break;
             }
-            self.hasher.update(chunk);
+            self.pend(chunk);
         }
+    }
+
+    fn pend(&mut self, chunk: &[u8]) {
+        let end = self.filled + chunk.len();
+        if let Some(room) = self.pending.get_mut(self.filled..end) {
+            room.copy_from_slice(chunk);
+            self.filled = end;
+            return;
+        }
+        self.flush();
+        match self.pending.get_mut(..chunk.len()) {
+            Some(room) => {
+                room.copy_from_slice(chunk);
+                self.filled = chunk.len();
+            }
+            None => {
+                self.hasher.update(chunk);
+            }
+        }
+    }
+
+    fn flush(&mut self) {
+        if let Some(pending) = self.pending.get(..self.filled) {
+            self.hasher.update(pending);
+        }
+        self.filled = 0;
+    }
+
+    /// 貯めた分を渡し、先頭の 128 ビットを取る
+    fn finish(mut self) -> Hash {
+        self.flush();
+        let digest = self.hasher.finalize();
+        let mut bytes = [0; 16];
+        bytes.copy_from_slice(&digest.as_bytes()[..16]);
+        Hash(bytes)
     }
 
     fn tag(&mut self, tag: u8) {
@@ -1206,11 +1248,7 @@ mod tests {
         let cancel = zumen_base::CancelToken::new();
         let mut cx = Cx::new(&mut budget, &mut diagnostics, &cancel);
         let mut check = || cx.check(Kind::Work, 1);
-        let mut out = Canon {
-            hasher: blake3::Hasher::new(),
-            check: Some(&mut check),
-            stop: None,
-        };
+        let mut out = Canon::new(Some(&mut check));
         items.encode(&mut out);
         assert!(matches!(out.stop, Some(Stop::Exceeded(_))));
         assert_eq!(visits.get(), 2);

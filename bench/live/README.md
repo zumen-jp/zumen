@@ -48,6 +48,8 @@ pwsh -File bench/live/memory.ps1 -Executable target/bench-live-core/release/core
 
 建物の属性編集は `ifc-live` で別に測ります。公開 IFC 3 件と自作の 1,000・10,000 枚の壁について、[検証範囲と再現コマンド](results/ifc-2026-11-21.md)を記録しています。
 
+JSON の `Session` の `apply`・`building_apply` と続く読み取りは `session-apply` で測り、文書エンジンの仕事の内訳と並べます。`session-apply grow` で土台に要素を足した図面を作り、`session-apply measure <図面>` で測ります。[1,000〜100 万要素の前後の比較と再現の手順](results/session-apply-2026-11-29.md)
+
 同じ自作 IFC の壁を別の階へ移す `ifc-structure` では、属性・形状を持つ場合の再構築と依存伝播、保存・取り消し・やり直しを照合します。[構造編集の測定と再現コマンド](results/ifc-structure-2026-11-21.md)
 
 ## 常駐子プロセスの測定

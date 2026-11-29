@@ -2031,11 +2031,15 @@ impl P21State {
         }
         effective_codes.fonts.extend_from_slice(&tx.added_fonts);
 
-        let added_map: BTreeMap<u64, &[u8]> = tx
-            .added
-            .iter()
-            .map(|(id, body)| (*id, body.as_slice()))
-            .collect();
+        // 足した文は `alloc_instance` が番号の小さい順に積むので、二分探索で引く。呼ぶたびに索引を作ると、
+        // 1 回の apply で足す要素の数の 2 乗の仕事になる
+        let added = |id: u64| {
+            tx.added
+                .binary_search_by_key(&id, |(added, _)| *added)
+                .ok()
+                .and_then(|at| tx.added.get(at))
+                .map(|(_, body)| body.as_slice())
+        };
 
         let mut visited = BTreeSet::new();
         let mut queue = vec![occ_id];
@@ -2046,7 +2050,7 @@ impl P21State {
                 continue;
             }
             work(cx, 1, &Ref::default())?;
-            if let Some(&body) = added_map.get(&cur_id) {
+            if let Some(body) = added(cur_id) {
                 let mut line = format!("#{cur_id}=").into_bytes();
                 line.extend_from_slice(body);
                 line.push(b';');

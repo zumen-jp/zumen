@@ -120,12 +120,40 @@ fn keyed(table: &str, source: &Ref, number: u32) -> String {
 
 /// 出所の部分。`index` は、空間か用紙の中の要素の順
 pub fn origin(source: &Ref, index: usize) -> String {
-    match (source.key(), source.record(), source.bytes()) {
-        (Some(Key::Handle(handle)), _, _) => format!("h{handle:X}"),
-        (Some(Key::Instance(number)), _, _) => format!("i{number}"),
-        (None, Some(record), _) => format!("r{record}"),
-        (None, None, Some(bytes)) => format!("b{}", bytes.start),
-        (None, None, None) => format!("e{index}"),
+    Origin::of(source, index).to_string()
+}
+
+/// 出所の部分を、文字列にする前の形で持つ。種類と数が同じときに限り、同じ文字列になる
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Origin {
+    Handle(u64),
+    Instance(u64),
+    Record(u64),
+    Bytes(u64),
+    Index(usize),
+}
+
+impl Origin {
+    fn of(source: &Ref, index: usize) -> Self {
+        match (source.key(), source.record(), source.bytes()) {
+            (Some(Key::Handle(handle)), _, _) => Self::Handle(handle),
+            (Some(Key::Instance(number)), _, _) => Self::Instance(number),
+            (None, Some(record), _) => Self::Record(record),
+            (None, None, Some(bytes)) => Self::Bytes(bytes.start),
+            (None, None, None) => Self::Index(index),
+        }
+    }
+}
+
+impl std::fmt::Display for Origin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Handle(handle) => write!(f, "h{handle:X}"),
+            Self::Instance(number) => write!(f, "i{number}"),
+            Self::Record(record) => write!(f, "r{record}"),
+            Self::Bytes(start) => write!(f, "b{start}"),
+            Self::Index(index) => write!(f, "e{index}"),
+        }
     }
 }
 
@@ -133,8 +161,9 @@ pub fn origin(source: &Ref, index: usize) -> String {
 #[derive(Debug)]
 pub struct Namer<'a> {
     place: &'a str,
-    /// 出所ごとの、これまでに出てきた要素の数
-    seen: BTreeMap<String, u64>,
+    /// 出所ごとの、これまでに出てきた要素の数。要素の順（`e`）の出所は数えない。
+    /// 文字列でなく [`Origin`] で数えるので、要素ごとに文字列を作らない
+    seen: BTreeMap<Origin, u64>,
 }
 
 impl<'a> Namer<'a> {
@@ -147,23 +176,41 @@ impl<'a> Namer<'a> {
     }
 
     /// 次の要素の ID。要素は、空間か用紙の順に、飛ばさずに渡す
-    pub fn next<P>(&mut self, index: usize, element: &'a Element<P>) -> String {
-        let origin = origin(&element.source, index);
-        let repeat = if element.source.key().is_none()
-            && element.source.record().is_none()
-            && element.source.bytes().is_none()
-        {
-            0
-        } else {
-            let count = self.seen.entry(origin.clone()).or_insert(0);
-            *count += 1;
-            *count - 1
+    pub fn next<P>(&mut self, index: usize, element: &Element<P>) -> String {
+        let name = self.name(index, element);
+        self.id(name)
+    }
+
+    /// 次の要素へ進み、ID を文字列にする前の形で返す。文字列は、要るときに [`Namer::id`] で作る。
+    /// 要素は [`Namer::next`] と同じく、空間か用紙の順に、飛ばさずに渡す
+    pub fn name<P>(&mut self, index: usize, element: &Element<P>) -> Name {
+        let origin = Origin::of(&element.source, index);
+        let repeat = match origin {
+            Origin::Index(_) => 0,
+            _ => {
+                let count = self.seen.entry(origin).or_insert(0);
+                *count += 1;
+                *count - 1
+            }
         };
+        Name { origin, repeat }
+    }
+
+    /// [`Namer::name`] が返した名前の ID の文字列
+    pub fn id(&self, name: Name) -> String {
+        let Name { origin, repeat } = name;
         match repeat {
             0 => format!("{}/{origin}", self.place),
             n => format!("{}/{origin}/{n}", self.place),
         }
     }
+}
+
+/// 文字列にする前の要素の ID。[`Namer::name`] が返す
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Name {
+    origin: Origin,
+    repeat: u64,
 }
 
 /// 図面の中の要素
@@ -200,6 +247,17 @@ pub fn each_element<'a, E>(
     drawing: &'a Drawing2D,
     mut visit: impl FnMut(Position, String, Found<'a>) -> Result<(), E>,
 ) -> Result<(), E> {
+    each_named(drawing, |at, namer, name, element| {
+        visit(at, namer.id(name), element)
+    })
+}
+
+/// [`each_element`] と同じ順にたどり、ID を文字列にする前の形で渡す。ID の文字列が要る要素だけ、
+/// `namer.id(name)` で作る
+pub fn each_named<'a, E>(
+    drawing: &'a Drawing2D,
+    mut visit: impl FnMut(Position, &Namer<'_>, Name, Found<'a>) -> Result<(), E>,
+) -> Result<(), E> {
     for model in &drawing.spaces {
         let place = space(model.id);
         let mut namer = Namer::new(&place);
@@ -208,7 +266,8 @@ pub fn each_element<'a, E>(
                 space: model.id,
                 index,
             };
-            visit(at, namer.next(index, element), Found::Model(element))?;
+            let name = namer.name(index, element);
+            visit(at, &namer, name, Found::Model(element))?;
         }
     }
     let mut definitions = DefinitionNamer::default();
@@ -220,7 +279,8 @@ pub fn each_element<'a, E>(
                 space: symbol.space.id,
                 index,
             };
-            visit(at, namer.next(index, element), Found::Model(element))?;
+            let name = namer.name(index, element);
+            visit(at, &namer, name, Found::Model(element))?;
         }
     }
     let mut sheets = SheetNamer::default();
@@ -232,7 +292,8 @@ pub fn each_element<'a, E>(
                 sheet: paper.id,
                 index,
             };
-            visit(at, namer.next(index, element), Found::Paper(element))?;
+            let name = namer.name(index, element);
+            visit(at, &namer, name, Found::Paper(element))?;
         }
     }
     Ok(())

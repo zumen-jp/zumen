@@ -900,8 +900,14 @@ impl Page {
         // 引出線の注記の出所から、同じ並びの要素の ID。注記を持つ引出線の形の値を返すときに作る。同じ出所の
         // 要素が複数あれば、どれか決まらないので `None`
         let mut annotations: Option<BTreeMap<&Ref, Option<String>>> = None;
+        // ID で絞るときだけ、絞る前に ID を作る。ほかは、返す範囲に入った要素だけ作る
+        let ids_filtered = self
+            .filters
+            .as_ref()
+            .is_some_and(filters::Filters::uses_ids);
         for (index, element) in elements.iter().enumerate() {
-            let id = namer.next(index, element);
+            let name = namer.name(index, element);
+            let early_id = ids_filtered.then(|| namer.id(name));
             let mut bbox = None;
             // 止めたら、扱っていた要素の出所を場所に入れる（決定 0119）
             let stop_at = |cx: &mut Cx<'_>, stop: Stop| {
@@ -920,7 +926,7 @@ impl Page {
             }
             if let Some(filters) = &self.filters
                 && !filters
-                    .matches(&id, element, cx)
+                    .matches(early_id.as_deref().unwrap_or_default(), element, cx)
                     .map_err(|stop| stop_at(cx, stop))?
             {
                 continue;
@@ -957,6 +963,7 @@ impl Page {
             if position < self.start || position >= self.end {
                 continue;
             }
+            let id = early_id.unwrap_or_else(|| namer.id(name));
             cx.check(Kind::Work, 1).map_err(|stop| stop_at(cx, stop))?;
             let has = |field| self.fields.contains(&field);
             if self.details.is_none() && (has(EntityField::Style) || has(EntityField::Extensions)) {
@@ -1182,29 +1189,47 @@ fn extent<P: Copy>(elements: &[Element<P>], xy: impl Fn(P) -> (f64, f64)) -> Opt
     })
 }
 
-/// キーを持たず、レコードの番号で ID が決まる要素があるか（決定 0156）。見つけたあとは、数えずに抜ける
+/// キーを持たず、レコードの番号で ID が決まる要素があるか（決定 0156）。見つけたら抜ける。ID は要らないので
+/// 作らずに、[`id::each_element`] と同じ順（実寸の空間、記号の定義の空間、用紙）にたどり、要素ごとに 1 数える
 #[cfg(any(feature = "drawing", feature = "plugin"))]
 fn keyless(drawing: &Drawing2D, cx: &mut Cx<'_>) -> Result<bool, Failed> {
-    let mut found = false;
-    id::each_element(drawing, |_, _, element| {
-        if found {
-            return Ok(());
+    let models = drawing
+        .spaces
+        .iter()
+        .flat_map(|space| &space.elements)
+        .chain(
+            drawing
+                .symbols
+                .iter()
+                .flat_map(|symbol| &symbol.space.elements),
+        )
+        .map(|element| &element.source);
+    let papers = drawing
+        .sheets
+        .iter()
+        .flat_map(|sheet| &sheet.elements)
+        .map(|element| &element.source);
+    for source in models.chain(papers) {
+        cx.check(Kind::Work, 1).map_err(|stop| stopped(cx, stop))?;
+        if numbered_source(source) {
+            return Ok(true);
         }
-        cx.check(Kind::Work, 1)?;
-        found = numbered(element);
-        Ok::<(), Stop>(())
-    })
-    .map_err(|stop| stopped(cx, stop))?;
-    Ok(found)
+    }
+    Ok(false)
 }
 
 /// キーを持たず、レコードの番号で ID が決まる要素か
 #[cfg(any(feature = "drawing", feature = "plugin"))]
 fn numbered(element: id::Found<'_>) -> bool {
-    let source = match element {
-        id::Found::Model(element) => &element.source,
-        id::Found::Paper(element) => &element.source,
-    };
+    match element {
+        id::Found::Model(element) => numbered_source(&element.source),
+        id::Found::Paper(element) => numbered_source(&element.source),
+    }
+}
+
+/// 出所がキーを持たず、レコードの番号を持つか
+#[cfg(any(feature = "drawing", feature = "plugin"))]
+fn numbered_source(source: &Ref) -> bool {
     source.key().is_none() && source.record().is_some()
 }
 
@@ -1242,10 +1267,13 @@ fn numbered_ids(
     cx: &mut Cx<'_>,
 ) -> Result<Vec<String>, Failed> {
     let mut found = Vec::new();
-    id::each_element(drawing, |_, id, element| {
+    id::each_named(drawing, |_, namer, name, element| {
         cx.check(Kind::Work, 1)?;
-        if numbered(element) && !skip.contains(id.as_str()) {
-            found.push(id);
+        if numbered(element) {
+            let id = namer.id(name);
+            if !skip.contains(id.as_str()) {
+                found.push(id);
+            }
         }
         Ok::<(), Stop>(())
     })
