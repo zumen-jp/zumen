@@ -22,7 +22,7 @@ use super::edit::{
     dwg_follower_origin, dxf_seed_from_values, record_dwg_diff, resolve_layer_name_for_edit,
     stage_dxf_record_op,
 };
-use super::open::LiveState;
+use super::open::{LiveState, same_entity};
 use super::refs::{ModelRefDelta, ShellOp, shell_pointed, space_paper_owner};
 use crate::db::{AcadDb, Object, Origin, Section, Value};
 
@@ -224,6 +224,8 @@ pub(super) struct StagedSheetPlan {
     pub(super) adds: Vec<StagedSheetAdd>,
     pub(super) block_draft_edits: Vec<(Position, Vec<Draft>)>,
     pub(super) sheet_followers_added: Vec<(u32, Vec<u32>)>,
+    /// 開いたときに変換の診断が出ていた図形（ハンドル）の、変えたあとの診断。除く図形は `None`
+    pub(super) element_notes: BTreeMap<u64, Option<Vec<Diagnostic>>>,
 }
 
 impl StagedSheetPlan {
@@ -660,7 +662,8 @@ pub(super) fn shell_block_ends(state: &LiveState) -> BTreeSet<u64> {
 }
 
 /// 単独の要素（ブロック定義または用紙）を持ち上げる。一括変換と同じ `Lifter` と `state.shell_db` を使い、
-/// 拡張情報ひな形（`dxf.entity`・`dxf.xdata`・`dxf.xrecord`）も合わせて返す
+/// 拡張情報ひな形（`dxf.entity`・`dxf.xdata`・`dxf.xrecord`）も合わせて返す。`notes` があれば、変換の診断を
+/// 場所を落とさずにそこへ足す。なければ、診断の出る要素は構造経路に任せる
 #[allow(clippy::too_many_arguments)]
 pub(super) fn stage_lift_non_model_element<P: zumen_drawing::transform::Point>(
     state: &LiveState,
@@ -679,6 +682,7 @@ pub(super) fn stage_lift_non_model_element<P: zumen_drawing::transform::Point>(
     followers: &[Object],
     point: impl Fn(f64, f64) -> P,
     length: impl Fn(f64) -> Length,
+    notes: Option<&mut Vec<Diagnostic>>,
     cx: &mut Cx<'_>,
 ) -> Result<Option<LiftedElement<P>>, Error> {
     check_lift_values(&values, cx)?;
@@ -739,7 +743,12 @@ pub(super) fn stage_lift_non_model_element<P: zumen_drawing::transform::Point>(
         origin: obj_origin,
     };
     let follower_refs: Vec<&Object> = followers.iter().collect();
-    let mut diag = Diagnostics::new();
+    // 診断を返すときは、開くときと同じく場所を落とさずに集める
+    let mut diag = if notes.is_some() {
+        Diagnostics::with_max_places(usize::MAX)
+    } else {
+        Diagnostics::new()
+    };
     let (lifted_res, stopped) = {
         let mut local_cx = Cx::new(cx.budget, &mut diag, cx.cancel);
         let ext_work = extension_work(db, &obj, &mut local_cx);
@@ -773,7 +782,9 @@ pub(super) fn stage_lift_non_model_element<P: zumen_drawing::transform::Point>(
     let Some(el) = lifted_res else {
         return Ok(None);
     };
-    if !diag.is_empty() || out.layers.len() != init_layer_len || out.line_types.len() != init_lt_len
+    if (notes.is_none() && !diag.is_empty())
+        || out.layers.len() != init_layer_len
+        || out.line_types.len() != init_lt_len
     {
         return Ok(None);
     }
@@ -782,6 +793,9 @@ pub(super) fn stage_lift_non_model_element<P: zumen_drawing::transform::Point>(
         if !same_key && now_sym.key.namespace == BLOCK {
             return Ok(None);
         }
+    }
+    if let Some(notes) = notes {
+        notes.extend(diag.into_vec());
     }
     Ok(Some((el, out.extensions)))
 }
@@ -797,6 +811,7 @@ pub(super) fn stage_lift_block_element(
     kind: &[u8],
     values: Vec<Value>,
     followers: &[Object],
+    notes: Option<&mut Vec<Diagnostic>>,
     cx: &mut Cx<'_>,
 ) -> Result<Option<LiftedElement<ModelPoint>>, Error> {
     stage_lift_non_model_element(
@@ -819,6 +834,7 @@ pub(super) fn stage_lift_block_element(
         followers,
         |x, y| ModelPoint { space, x, y },
         |value| Length::Model(ModelLength { space, value }),
+        notes,
         cx,
     )
 }
@@ -836,6 +852,7 @@ pub(super) fn stage_lift_sheet_element(
     kind: &[u8],
     values: Vec<Value>,
     followers: &[Object],
+    notes: Option<&mut Vec<Diagnostic>>,
     cx: &mut Cx<'_>,
 ) -> Result<Option<LiftedElement<PaperPoint>>, Error> {
     stage_lift_sheet_element_in(
@@ -851,6 +868,7 @@ pub(super) fn stage_lift_sheet_element(
         kind,
         values,
         followers,
+        notes,
         cx,
     )
 }
@@ -869,6 +887,7 @@ pub(super) fn stage_lift_sheet_element_in(
     kind: &[u8],
     values: Vec<Value>,
     followers: &[Object],
+    notes: Option<&mut Vec<Diagnostic>>,
     cx: &mut Cx<'_>,
 ) -> Result<Option<LiftedElement<PaperPoint>>, Error> {
     let PaperFrame {
@@ -900,8 +919,45 @@ pub(super) fn stage_lift_sheet_element_in(
             y: (y - oy) * mm,
         },
         |value| Length::Paper(PaperLength(value * mm)),
+        notes,
         cx,
     )
+}
+
+/// 図形の出所のハンドル（なければ 0）と、開いたときにその図形の診断が出ていれば、持ち上げ直した診断を受ける
+/// 空の列
+pub(super) fn element_notes_of(state: &LiveState, source: &Ref) -> (u64, Option<Vec<Diagnostic>>) {
+    let handle = match source.key() {
+        Some(Key::Handle(handle)) => handle,
+        _ => 0,
+    };
+    let relifted = state
+        .lift_notes
+        .of_element(handle, source)
+        .map(|_| Vec::new());
+    (handle, relifted)
+}
+
+/// 診断の出ていた図形を持ち上げ直した診断を、その図形の新しい診断として積む。`relifted` が `None` の図形
+/// （診断の出ていなかった図形）は何もしない。場所がその図形の出所でない診断があれば偽を返し、構造経路に任せる
+pub(super) fn stage_element_notes(
+    staged: &mut BTreeMap<u64, Option<Vec<Diagnostic>>>,
+    handle: u64,
+    own: &Ref,
+    relifted: Option<Vec<Diagnostic>>,
+) -> bool {
+    let Some(after) = relifted else {
+        return true;
+    };
+    if after
+        .iter()
+        .flat_map(Diagnostic::places)
+        .any(|place| !same_entity(own, place))
+    {
+        return false;
+    }
+    staged.insert(handle, (!after.is_empty()).then_some(after));
+    true
 }
 
 /// 用紙・ブロック要素の共通スタイル変更の新しい値
@@ -984,7 +1040,8 @@ pub(super) fn check_block_element_seen(
         }
         return Ok(Err(FastAttempt::Fallback));
     }
-    if state.shared_sources.contains(&was.source) || state.noted(&was.source) {
+    // 開いたときの診断がこの図形自身だけを指すなら、持ち上げ直した診断と差し替える（[`stage_element_notes`]）
+    if state.shared_sources.contains(&was.source) || state.noted_elsewhere.contains(&was.source) {
         return Ok(Err(FastAttempt::Fallback));
     }
     if matches!(edit, Edit::Transform { .. } | Edit::Replace { .. })
@@ -1063,7 +1120,13 @@ fn check_sheet_element_seen_inner(
         }
         return Ok(Err(FastAttempt::Fallback));
     }
-    if state.shared_sources.contains(&was.source) || state.noted(&was.source) {
+    // 寸法・表の部品を作り直す経路（`edit` が `None`）は、診断を差し替えないので、診断の出た図形を任せる
+    let noted = if edit.is_some() {
+        state.noted_elsewhere.contains(&was.source)
+    } else {
+        state.noted(&was.source)
+    };
+    if state.shared_sources.contains(&was.source) || noted {
         return Ok(Err(FastAttempt::Fallback));
     }
     if let Some(edit) = edit
@@ -1326,6 +1389,7 @@ pub(super) fn stage_block_element_dxf(
     let origin = Origin::Dxf {
         record: rec_u32 as usize,
     };
+    let (handle, mut relifted) = element_notes_of(state, &was.source);
     let Some((after_el, new_drafts)) = stage_lift_block_element(
         state,
         space,
@@ -1336,11 +1400,15 @@ pub(super) fn stage_block_element_dxf(
         &kind_vec,
         new_vals,
         &follower_objs,
+        relifted.as_mut(),
         cx,
     )?
     else {
         return Ok(Err(FastAttempt::Fallback));
     };
+    if !stage_element_notes(&mut sheet_plan.element_notes, handle, &was.source, relifted) {
+        return Ok(Err(FastAttempt::Fallback));
+    }
     let hash = Hash::element_checked(&after_el, cx).map_err(|stop| {
         cx.report(stop.to_diagnostic().at(after_el.source.clone()));
         Error::Stopped(stop)
@@ -1477,6 +1545,7 @@ pub(super) fn stage_block_element_dwg(
         },
         None => Origin::New,
     };
+    let (_, mut relifted) = element_notes_of(state, &was.source);
     let Some((after_el, new_drafts)) = stage_lift_block_element(
         state,
         space,
@@ -1487,11 +1556,15 @@ pub(super) fn stage_block_element_dwg(
         &kind_vec,
         settled_vals.clone(),
         &follower_objs,
+        relifted.as_mut(),
         cx,
     )?
     else {
         return Ok(Err(FastAttempt::Fallback));
     };
+    if !stage_element_notes(&mut sheet_plan.element_notes, handle, &was.source, relifted) {
+        return Ok(Err(FastAttempt::Fallback));
+    }
     let hash = Hash::element_checked(&after_el, cx).map_err(|stop| {
         cx.report(stop.to_diagnostic().at(after_el.source.clone()));
         Error::Stopped(stop)
@@ -1637,6 +1710,7 @@ pub(super) fn stage_sheet_element_dxf(
     let origin = Origin::Dxf {
         record: rec_u32 as usize,
     };
+    let (handle, mut relifted) = element_notes_of(state, &was.source);
     let Some((after_el, new_drafts)) = stage_lift_sheet_element(
         state,
         section,
@@ -1649,11 +1723,15 @@ pub(super) fn stage_sheet_element_dxf(
         &kind_vec,
         new_vals.clone(),
         &follower_objs,
+        relifted.as_mut(),
         cx,
     )?
     else {
         return Ok(Err(FastAttempt::Fallback));
     };
+    if !stage_element_notes(&mut sheet_plan.element_notes, handle, &was.source, relifted) {
+        return Ok(Err(FastAttempt::Fallback));
+    }
     let hash = Hash::element_checked(&after_el, cx).map_err(|stop| {
         cx.report(stop.to_diagnostic().at(after_el.source.clone()));
         Error::Stopped(stop)
@@ -1836,6 +1914,7 @@ pub(super) fn stage_sheet_element_dwg(
         },
         None => Origin::New,
     };
+    let (_, mut relifted) = element_notes_of(state, &was.source);
     let Some((after_el, new_drafts)) = stage_lift_sheet_element(
         state,
         sec.clone(),
@@ -1848,11 +1927,15 @@ pub(super) fn stage_sheet_element_dwg(
         &kind_vec,
         settled_vals.clone(),
         &follower_objs,
+        relifted.as_mut(),
         cx,
     )?
     else {
         return Ok(Err(FastAttempt::Fallback));
     };
+    if !stage_element_notes(&mut sheet_plan.element_notes, handle, &was.source, relifted) {
+        return Ok(Err(FastAttempt::Fallback));
+    }
     let hash = Hash::element_checked(&after_el, cx).map_err(|stop| {
         cx.report(stop.to_diagnostic().at(after_el.source.clone()));
         Error::Stopped(stop)
@@ -2053,6 +2136,10 @@ pub(super) fn stage_paper_remove_dxf(
             object: obj,
         });
     }
+    // 診断の出ていた図形を除くと、その図形の診断も除く
+    if state.lift_notes.of_element(handle, &was.source).is_some() {
+        sheet_plan.element_notes.insert(handle, None);
+    }
     sheet_plan
         .removes
         .push((sheet_idx, elem_idx, target.id.clone(), was));
@@ -2214,6 +2301,10 @@ pub(super) fn stage_paper_remove_dwg(
             object: obj,
         });
     }
+    // 診断の出ていた図形を除くと、その図形の診断も除く
+    if state.lift_notes.of_element(handle, &was.source).is_some() {
+        sheet_plan.element_notes.insert(handle, None);
+    }
     sheet_plan
         .removes
         .push((sheet_idx, elem_idx, target.id.clone(), was));
@@ -2352,6 +2443,7 @@ pub(super) fn stage_paper_add_dxf(
         main_kind,
         main_vals,
         &follower_objs,
+        None,
         cx,
     )?
     else {
@@ -2554,6 +2646,7 @@ pub(super) fn stage_paper_add_dwg(
         main_kind,
         main_vals,
         &follower_objs,
+        None,
         cx,
     )?
     else {

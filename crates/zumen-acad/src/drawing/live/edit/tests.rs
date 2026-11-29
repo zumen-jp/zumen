@@ -122,6 +122,7 @@ fn model_and_block_lifts_share_budget_and_cancellation() {
                 &kind,
                 values.clone(),
                 &[],
+                None,
                 cx,
             )
             .map(|result| result.unwrap().0)

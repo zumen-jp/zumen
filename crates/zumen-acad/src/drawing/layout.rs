@@ -71,6 +71,7 @@ impl Lifter<'_> {
         let (attached, owned) = attached(members);
         for (index, object) in members.iter().enumerate() {
             let source = source(object);
+            out.split_notes(None, cx);
             work(cx, amount(object), &source)?;
             if owned.contains(&index) {
                 continue;
@@ -87,6 +88,7 @@ impl Lifter<'_> {
             {
                 cx.report((*diagnostic).at(source.clone()));
             }
+            out.split_notes(Some((object.handle(), &source)), cx);
             if !is_current_paper_block {
                 out.charge_since(mark, &source, cx)?;
             }

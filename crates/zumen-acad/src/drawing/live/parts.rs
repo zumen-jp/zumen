@@ -350,7 +350,10 @@ impl PartsWork {
         let rec_id = self.shell_rec_ids.get(pos).copied().flatten()?;
         let obj = self.shell.as_ref()?.objects().get(pos)?.clone();
         // 開いたときに変換の診断が出た部品を除くと、保持した診断が古くなる。構造経路に任せる
-        if state.noted_elsewhere.contains(&source(&obj)) {
+        let obj_source = source(&obj);
+        if state.noted_elsewhere.contains(&obj_source)
+            || matches!(obj_source.key(), Some(Key::Handle(h)) if state.lift_notes.has_element(h))
+        {
             return None;
         }
         self.shell.as_mut()?.tombstone_at(pos);
@@ -1191,6 +1194,7 @@ pub(super) fn stage_parts_add_dxf(
             &main_kind,
             main_vals,
             &[],
+            None,
             cx,
         )?
         else {
@@ -1730,6 +1734,7 @@ pub(super) fn stage_parts_add_dwg(
             &main_kind,
             main_vals,
             &[],
+            None,
             cx,
         )?
         else {
@@ -2152,6 +2157,7 @@ pub(super) fn try_stage_dwg_moved_table(
                 &kind_vec,
                 settled_vals.clone(),
                 &[],
+                None,
                 cx,
             )?
             else {
@@ -2722,6 +2728,7 @@ pub(super) fn stage_deferred_rebuilds_dxf(
                     &kind_vec,
                     new_vals,
                     &[],
+                    None,
                     cx,
                 )?
                 else {
@@ -3203,7 +3210,7 @@ pub(super) fn stage_deferred_rebuilds_dwg(
                 .insert(m_h);
             for (pos, rec_u32, h, owner) in group_info {
                 // 開いたときに変換の診断が出た部品を除くと、保持した診断が古くなる。構造経路に任せる
-                if state.noted_elsewhere.contains_handle(h) {
+                if state.noted_elsewhere.contains_handle(h) || state.lift_notes.has_element(h) {
                     return Ok(Err(FastAttempt::Fallback));
                 }
                 let _ =
@@ -3434,6 +3441,7 @@ pub(super) fn stage_deferred_rebuilds_dwg(
                     &kind_vec,
                     settled_main_vals,
                     &[],
+                    None,
                     cx,
                 )?
                 else {

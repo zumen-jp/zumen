@@ -177,6 +177,7 @@ impl Lifter<'_> {
         let mut attributes = Vec::new();
         for (index, object) in members.iter().enumerate() {
             let source = source(object);
+            out.split_notes(None, cx);
             work(cx, amount(object), &source)?;
             if owned.contains(&index) {
                 continue;
@@ -240,6 +241,7 @@ impl Lifter<'_> {
             if let Err(diagnostic) = lifted {
                 cx.report((*diagnostic).at(source.clone()));
             }
+            out.split_notes(Some((object.handle(), &source)), cx);
             for item in attributes.get(prev_attributes..).unwrap_or_default() {
                 model_bytes(cx, item, &source, &mut out.model_bytes)?;
             }

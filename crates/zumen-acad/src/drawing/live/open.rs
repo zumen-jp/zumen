@@ -11,7 +11,7 @@ mod pending;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-pub(super) use notes::{LiftNotes, NotedPlaces, same_entity};
+pub(super) use notes::{LiftNotes, NoteOwner, NotedPlaces, same_entity};
 use pending::{BATCH_PAGES, PAGE_ROWS, Pending};
 
 use zumen_base::{Budget, Cx, Diagnostic, Diagnostics, Key, Kind, Limit, Ref, codes};
@@ -2749,8 +2749,8 @@ fn finish_live_open_with_pre_diags(
             state.noted_byte_starts.insert(bytes.start);
         }
     }
-    // 行になった図形の診断のうち、その図形自身を指す場所は、その図形を変えるときに差し替えられる。
-    // ほかの場所はすべて、差分の経路で変えない図形として覚える
+    // 行になった図形と、ハンドルで分けて持つ用紙・ブロック定義の図形の診断のうち、その図形自身を指す場所は、
+    // その図形を変えるときに差し替えられる。ほかの場所はすべて、差分の経路で変えない図形として覚える
     let mut elsewhere = NotedPlaces::default();
     for place in notes
         .head
@@ -2760,12 +2760,7 @@ fn finish_live_open_with_pre_diags(
     {
         elsewhere.insert(place);
     }
-    for (&(index, is_row), diagnostics) in &notes.entities {
-        let own = is_row
-            .then(|| RowId::from_index(index))
-            .flatten()
-            .and_then(|row| state.table.row(row))
-            .map(LiveRow::source_ref);
+    for (own, diagnostics) in notes.entities(|row| state.table.row(row).map(LiveRow::source_ref)) {
         for place in diagnostics.iter().flat_map(Diagnostic::places) {
             if !own.as_ref().is_some_and(|own| same_entity(own, place)) {
                 elsewhere.insert(place);
@@ -3007,8 +3002,8 @@ fn lift_live_state(
     let mut sheet_insert_followers: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
     // ここまでの診断（ヘッダー・表）を図形より前の分として取り分ける。収集先は空にして、図形より後の分を受ける
     notes.head = core::mem::replace(cx.diag, Diagnostics::with_max_places(usize::MAX)).into_vec();
-    // 診断を集めている図形の（その前にできた行の数、図形の順）
-    let mut noting: Option<usize> = None;
+    // 診断を集めている図形の（その前にできた行の数、用紙の要素になったときのハンドルと出所）
+    let mut noting: Option<(usize, Option<notes::Owner>)> = None;
     for ent_pos in 0..inputs.count {
         // 前の図形の診断を、その図形の分として取り分ける（[`LiftNotes`]）。途中で止まったときは収集先に残り、
         // 図形より後の分として同じ順で報告される
@@ -3026,7 +3021,7 @@ fn lift_live_state(
             continue;
         };
         pending_new = Some((rec_u32, catalog.layers.len(), catalog.line_types.len()));
-        noting = Some(rows.len());
+        noting = Some((rows.len(), None));
         if let Err(stop) = cx.check(Kind::Work, work_amt) {
             cx.report(stop.to_diagnostic().at(entity_source(ent_pos)));
             return Err(Error::Stopped(stop));
@@ -3143,6 +3138,13 @@ fn lift_live_state(
         }
         let added_paper = out.paper.len() > before_paper;
         let added_model = out.model.len() > before_model;
+        // 用紙の要素になった図形の診断は、ハンドルで分けて持つ
+        if added_paper
+            && let Some(h) = obj.handle().filter(|&h| h != 0)
+            && let Some((_, owner)) = noting.as_mut()
+        {
+            *owner = Some((h, src_ref.clone()));
+        }
         if added_paper && obj.kind == b"INSERT" && !child_objs.is_empty() {
             sheet_insert_followers.insert(rec_u32, child_objs.iter().map(|(r, _)| *r).collect());
         }
@@ -3242,7 +3244,12 @@ fn lift_live_state(
 
     sync_catalog_to_out(&catalog, &mut out);
     let ([model_keys, paper_keys], block_keys) = lifter.sort_keys(shell_db, cx)?;
-    let symbols = lifter.definitions(shell_db, &block_keys, &mut out, cx)?;
+    // ブロック定義とほかのレイアウトの中身の図形の診断は、図形ごとに取り分けてもらう。止まったときも、
+    // 取り分けた分を届いた順に残す
+    out.note_split = Some(Vec::new());
+    let symbols = lifter.definitions(shell_db, &block_keys, &mut out, cx);
+    notes.take_after(out.note_split.take().unwrap_or_default());
+    let symbols = symbols?;
     let (layers_before, line_types_before) = (catalog.layers.len(), catalog.line_types.len());
     sync_out_to_catalog(&out, &mut catalog, true);
     // ブロック定義の図形は、持ち上げに失敗しても名前を足していることがある（線種は画層より先に読む）

@@ -563,6 +563,253 @@ fn noted_row_edits_share_budget_and_cancellation() {
     });
 }
 
+/// 開いたときに変換の診断が出た、用紙とブロック定義の図形を、除く・動かす・書式を変える・同じ形で置き換える。
+/// 通った変更は、結果・診断・保存したバイト列・取り消しとやり直しが書き戻しの参照と一致する（[`AcadPair::apply`]）。
+/// 診断を分けて持つ図形の数と、読み直さずに当たった変更の数（除く・動かす・書式・置き換え）を返す
+fn edit_noted_elements<C: Codec>(bytes: &[u8]) -> (usize, [usize; 4])
+where
+    C::File: Lift<Drawing2D> + Apply<Changes, Output = Vec<Applied>>,
+{
+    let opened = AcadPair::<C>::open(bytes, 1);
+    let drawing = fresh_cx(|cx| opened.reference.lift(cx)).0.unwrap();
+    let placed = drawing
+        .symbols
+        .iter()
+        .flat_map(|symbol| &symbol.space.elements)
+        .map(|element| (element.source.clone(), Placed::Model(element.clone())))
+        .chain(
+            drawing
+                .sheets
+                .iter()
+                .flat_map(|sheet| &sheet.elements)
+                .map(|element| (element.source.clone(), Placed::Paper(element.clone()))),
+        );
+    let mut noted = 0;
+    let mut fast = [0; 4];
+    for (source, element) in placed {
+        let Some(Key::Handle(handle)) = source.key() else {
+            continue;
+        };
+        if opened
+            .live
+            .state
+            .lift_notes
+            .of_element(handle, &source)
+            .is_none()
+        {
+            continue;
+        }
+        noted += 1;
+        let target = opened.seen(handle);
+        let edits = [
+            Edit::Remove {
+                target: target.clone(),
+            },
+            Edit::Transform {
+                target: target.clone(),
+                transform: Affine::translation(1.0, 2.0),
+            },
+            Edit::Restyle {
+                target: target.clone(),
+                style: Restyle {
+                    line_type_scale: Some(2.0),
+                    ..Restyle::default()
+                },
+            },
+            Edit::Replace {
+                target,
+                element: Box::new(element),
+            },
+        ];
+        for (kind, edit) in edits.into_iter().enumerate() {
+            let changes = Changes {
+                document: None,
+                edits: vec![edit.clone()],
+            };
+            let mut probe = opened.live.clone();
+            let ((result, rereads), _) = fresh_cx(|cx| probe.apply_rereading(&changes, cx));
+            if result.is_err() {
+                continue;
+            }
+            if !rereads && let Some(count) = fast.get_mut(kind) {
+                *count += 1;
+            }
+            for threads in [1, 4] {
+                AcadPair::<C>::open(bytes, threads).apply(edit.clone());
+            }
+        }
+    }
+    (noted, fast)
+}
+
+/// 拡張辞書を持つ線 1 つの記述と、その辞書と XRECORD の記述。辞書の項目は図面モデルへ移さない名前なので、
+/// 開くとこの線に `dxf.extension-dictionary.unsupported` が出る。`owner` は線を持つブロックの記録
+fn noted_line(handle: u64, owner: u64, paper: bool, y: &str) -> (String, String) {
+    let dictionary = handle + 1;
+    let record = handle + 2;
+    let space = if paper { " 67\n1\n" } else { "" };
+    (
+        format!(
+            "  0\nLINE\n  5\n{handle:X}\n102\n{{ACAD_XDICTIONARY\n360\n{dictionary:X}\n102\n}}\n\
+             330\n{owner:X}\n100\nAcDbEntity\n{space}  8\n0\n100\nAcDbLine\n\
+             \x20 10\n1.0\n 20\n{y}\n 30\n0.0\n 11\n9.0\n 21\n{y}\n 31\n0.0\n"
+        ),
+        format!(
+            "  0\nDICTIONARY\n  5\n{dictionary:X}\n330\n{handle:X}\n100\nAcDbDictionary\n281\n1\n\
+             \x20 3\nACAD_XREC_ROUNDTRIP\n360\n{record:X}\n\
+             \x20 0\nXRECORD\n  5\n{record:X}\n330\n{dictionary:X}\n100\nAcDbXrecord\n280\n1\n  1\nnote\n"
+        ),
+    )
+}
+
+/// `input` の `at` の前に `text` を入れる。`at` は 1 つだけ
+fn insert_before(input: &str, at: &str, text: &str) -> String {
+    assert_eq!(input.matches(at).count(), 1, "{at}");
+    input.replacen(at, &format!("{text}{at}"), 1)
+}
+
+/// 拡張辞書を持つ線を、用紙（ENTITIES の先頭）と名前つきのブロック定義 `NOTE_B` に足した ASCII の DXF。
+/// 用紙には診断の出ない線も置き、診断の出た線を除いても用紙が残るようにする
+fn noted_paper_and_block_dxf() -> Vec<u8> {
+    let input = String::from_utf8(synthetic_associative_dxf()).unwrap();
+    let (paper, paper_objects) = noted_line(0x130, 0x42, true, "5.0");
+    let paper = format!(
+        "{paper}  0\nLINE\n  5\n13A\n330\n42\n100\nAcDbEntity\n 67\n1\n  8\n0\n100\nAcDbLine\n\
+         \x20 10\n2.0\n 20\n8.0\n 30\n0.0\n 11\n7.0\n 21\n8.0\n 31\n0.0\n"
+    );
+    let (member, member_objects) = noted_line(0x120, 0x45, false, "3.0");
+    let input = insert_before(
+        &input,
+        "  0\nENDTAB\n  0\nENDSEC\n  0\nSECTION\n  2\nBLOCKS\n",
+        "  0\nBLOCK_RECORD\n  5\n45\n100\nAcDbSymbolTableRecord\n100\nAcDbBlockTableRecord\n  2\nNOTE_B\n",
+    );
+    let input = insert_before(
+        &input,
+        "  0\nENDSEC\n  0\nSECTION\n  2\nENTITIES\n",
+        &format!(
+            "  0\nBLOCK\n  5\n57\n330\n45\n100\nAcDbEntity\n  8\n0\n100\nAcDbBlockBegin\n  2\nNOTE_B\n\
+             \x20 70\n0\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  3\nNOTE_B\n  1\n\n{member}\
+             \x20 0\nENDBLK\n  5\n58\n330\n45\n100\nAcDbEntity\n  8\n0\n100\nAcDbBlockEnd\n"
+        ),
+    );
+    let input = input.replacen("  2\nENTITIES\n", &format!("  2\nENTITIES\n{paper}"), 1);
+    let (before, _) = input.rsplit_once("  0\nENDSEC\n  0\nEOF\n").unwrap();
+    format!("{before}{paper_objects}{member_objects}  0\nENDSEC\n  0\nEOF\n").into_bytes()
+}
+
+/// 公開サンプルのレイアウトの図面に、拡張辞書を持つ線を足す。今の用紙（ENTITIES）と、ほかのレイアウトの
+/// ブロックの中に 1 つずつ
+fn noted_layouts_dxf() -> Vec<u8> {
+    let input = String::from_utf8(dwg_sample("zumen-layout-r2018_ascii.dxf"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let (current, current_objects) = noted_line(0x480, 0x2E3, true, "5.0");
+    let (other, other_objects) = noted_line(0x483, 0x2DB, true, "6.0");
+    let input = insert_before(&input, "  0\nVIEWPORT\n  5\n31F\n", &current);
+    let input = insert_before(&input, "  0\nENDBLK\n  5\n2DE\n", &other);
+    let (before, _) = input.rsplit_once("  0\nENDSEC\n  0\nEOF\n").unwrap();
+    format!("{before}{current_objects}{other_objects}  0\nENDSEC\n  0\nEOF\n").into_bytes()
+}
+
+/// 開いたときに変換の診断が出た用紙とブロック定義の図形を、読み直さずに変える。数は、診断を分けて持つ
+/// 図形と、読み直さずに当たった変更（除く・動かす・書式・置き換え）
+#[test]
+fn noted_paper_and_block_elements_take_edits_without_rereading() {
+    assert_eq!(
+        edit_noted_elements::<Dxf>(&noted_paper_and_block_dxf()),
+        (2, [1, 2, 2, 2])
+    );
+    // 拡張辞書を持つ R2018 の用紙の図形を除く変更は、書き戻しの参照が断る
+    assert_eq!(
+        edit_noted_elements::<Dxf>(&noted_layouts_dxf()),
+        (2, [0, 2, 2, 2])
+    );
+}
+
+/// 診断の出た用紙とブロック定義の図形への変更を重ね、取り消しとやり直しを通しても、変換の診断は保存を
+/// 読み直したときと同じになる
+#[test]
+fn noted_element_diagnostics_follow_a_series_of_edits_and_undo() {
+    let input = noted_paper_and_block_dxf();
+    let moved = Affine::translation(3.0, -1.0);
+    for threads in [1, 4] {
+        let mut pair = DxfPair::open(&input, threads);
+        let (opened, opened_diag) = fresh_cx(|cx| pair.live.drawing(cx));
+        let opened = opened.unwrap();
+        let steps: [fn(&DxfPair, Affine) -> Vec<Edit>; 3] = [
+            |pair, moved| {
+                vec![Edit::Transform {
+                    target: pair.seen(0x130),
+                    transform: moved,
+                }]
+            },
+            // 診断の出た用紙の図形とブロック定義の図形を 1 回の変更で変える
+            |pair, moved| {
+                vec![
+                    Edit::Restyle {
+                        target: pair.seen(0x130),
+                        style: Restyle {
+                            line_type_scale: Some(2.0),
+                            ..Restyle::default()
+                        },
+                    },
+                    Edit::Transform {
+                        target: pair.seen(0x120),
+                        transform: moved,
+                    },
+                ]
+            },
+            |pair, _| {
+                vec![Edit::Remove {
+                    target: pair.seen(0x130),
+                }]
+            },
+        ];
+        for step in steps {
+            let edits = step(&pair, moved);
+            let changes = Changes {
+                document: None,
+                edits: edits.clone(),
+            };
+            let mut probe = pair.live.clone();
+            let ((result, rereads), _) = fresh_cx(|cx| probe.apply_rereading(&changes, cx));
+            result.unwrap();
+            assert!(!rereads, "{changes:?}");
+            pair.apply_edits(edits);
+        }
+        let after = fresh_cx(|cx| pair.live.drawing(cx));
+        for _ in 0..steps.len() {
+            assert!(fresh_cx(|cx| pair.live.undo(cx)).0.unwrap());
+        }
+        let (undone, undone_diag) = fresh_cx(|cx| pair.live.drawing(cx));
+        assert_eq!(undone.unwrap(), opened);
+        assert_eq!(undone_diag, opened_diag);
+        for _ in 0..steps.len() {
+            assert!(fresh_cx(|cx| pair.live.redo(cx)).0.unwrap());
+        }
+        assert_eq!(fresh_cx(|cx| pair.live.drawing(cx)), after);
+        pair.assert_model();
+    }
+}
+
+/// 診断の出た用紙とブロック定義の図形への変更は、どの予算で止まっても文書を変えない
+#[test]
+fn noted_element_edits_share_budget_and_cancellation() {
+    let mut pair = DxfPair::open(&noted_paper_and_block_dxf(), 1);
+    pair.apply_with_budgets(Edit::Transform {
+        target: pair.seen(0x120),
+        transform: Affine::translation(1.0, 2.0),
+    });
+    pair.apply_with_budgets(Edit::Remove {
+        target: pair.seen(0x130),
+    });
+    let mut pair = DxfPair::open(&noted_layouts_dxf(), 1);
+    pair.apply_with_budgets(Edit::Transform {
+        target: pair.seen(0x483),
+        transform: Affine::translation(1.0, 2.0),
+    });
+}
+
 #[test]
 fn dxf_extents_follow_only_changed_and_added_elements() {
     for (bytes, handle) in [

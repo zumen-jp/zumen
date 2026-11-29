@@ -34,7 +34,9 @@ use super::backing::{
     DwgBornRecord, DwgRecordPatch, DwgStepPatch, DxfStepPatch, LiveBacking, LiveFormat,
 };
 use super::implicit::{INACTIVE, RefDelta};
-use super::open::{LiveState, collect_row_dep_sources, open_dxf, open_from_dwg_file, same_entity};
+use super::open::{
+    LiveState, NoteOwner, collect_row_dep_sources, open_dxf, open_from_dwg_file, same_entity,
+};
 use super::paper::{
     SheetAction, StagedSheetPlan, apply_sheet_actions, resolve_entity_owned_xdict,
     stage_block_element_dwg, stage_block_element_dxf, stage_paper_add_dwg, stage_paper_add_dxf,
@@ -107,13 +109,14 @@ pub struct FastEntry {
     symbols: Option<Box<SymbolStep>>,
     shell_ops: Vec<ShellOp>,
     model_ref_delta: ModelRefDelta,
-    /// 開いたときの変換の診断を差し替えた行の `(行, 前, 後)`（[`super::open::LiftNotes`]）
-    notes: Vec<RowNoteChange>,
+    /// 開いたときの変換の診断を差し替えた行・用紙とブロック定義の図形の `(図形, 前, 後)`
+    /// （[`super::open::LiftNotes`]）
+    notes: Vec<NoteChange>,
     approx_bytes: usize,
 }
 
-/// 行の変換の診断の差し替え `(行, 前, 後)`。`None` は診断がないことを表す
-type RowNoteChange = (RowId, Option<Vec<Diagnostic>>, Option<Vec<Diagnostic>>);
+/// 変換の診断の差し替え `(図形, 前, 後)`。`None` は診断がないことを表す
+type NoteChange = (NoteOwner, Option<Vec<Diagnostic>>, Option<Vec<Diagnostic>>);
 
 /// 暗黙の画層・線種の並びを変えた高速編集の、カタログの前後と参照の増減
 #[derive(Clone)]
@@ -391,8 +394,8 @@ impl LiveJournal {
                 }
                 state.apply_shell_ops(&fast.shell_ops, false);
                 state.model_refs.apply_delta(&fast.model_ref_delta, false);
-                for (row, before, _) in fast.notes.iter().rev() {
-                    state.lift_notes.set_row(*row, before.clone());
+                for (owner, before, _) in fast.notes.iter().rev() {
+                    state.lift_notes.set(*owner, before.clone());
                 }
                 state.point_style = fast.before_point_style;
                 state
@@ -528,8 +531,8 @@ impl LiveJournal {
                 }
                 state.apply_shell_ops(&fast.shell_ops, true);
                 state.model_refs.apply_delta(&fast.model_ref_delta, true);
-                for (row, _, after) in &fast.notes {
-                    state.lift_notes.set_row(*row, after.clone());
+                for (owner, _, after) in &fast.notes {
+                    state.lift_notes.set(*owner, after.clone());
                 }
                 state.point_style = fast.after_point_style;
                 state
@@ -3971,6 +3974,25 @@ fn try_apply_fast(
         return FastAttempt::Fallback;
     }
 
+    // 開いたときに変換の診断が出ていた用紙・ブロック定義の図形の、変えたあとの診断（除く図形は `None`）
+    let element_notes = core::mem::take(&mut sheet_plan.element_notes);
+    // 診断の出ていた図形を、診断を差し替えずに変える・除く段取りも、構造経路に任せる
+    let stale = |was: &Ref| {
+        matches!(was.key(), Some(Key::Handle(h))
+            if state.lift_notes.of_element(h, was).is_some() && !element_notes.contains_key(&h))
+    };
+    if symbol_edits.iter().any(|(_, _, was, _)| stale(&was.source))
+        || sheet_plan
+            .edits
+            .iter()
+            .any(|(_, _, was, _, _)| stale(&was.source))
+        || sheet_plan
+            .removes
+            .iter()
+            .any(|(_, _, _, was)| stale(&was.source))
+    {
+        return FastAttempt::Fallback;
+    }
     let Some((sheet_actions, non_model_drafts_change, sheet_followers_added)) =
         sheet_plan.finalize(state)
     else {
@@ -4454,9 +4476,15 @@ fn try_apply_fast(
     }
     state.apply_shell_ops(&shell_ops, true);
     state.model_refs.apply_delta(&model_ref_delta, true);
-    let notes: Vec<RowNoteChange> = staged_notes
+    let notes: Vec<NoteChange> = staged_notes
         .into_iter()
-        .map(|(row, after)| (row, state.lift_notes.set_row(row, after.clone()), after))
+        .map(|(row, after)| (NoteOwner::Row(row), after))
+        .chain(
+            element_notes
+                .into_iter()
+                .map(|(handle, after)| (NoteOwner::Element(handle), after)),
+        )
+        .map(|(owner, after)| (owner, state.lift_notes.set(owner, after.clone()), after))
         .collect();
 
     let drafts_bytes = non_model_drafts_change

@@ -48,7 +48,7 @@ use crate::{DwgFile, DxfFile};
 use acad_table::report_cell_values;
 use extension::extension_work;
 use finite::{Converted, finite};
-use zumen_base::{Cx, Diagnostic, Key, Kind, Ref, codes};
+use zumen_base::{Cx, Diagnostic, Diagnostics, Key, Kind, Ref, codes};
 use zumen_crs::{GeoData, GeoValue, Georeference};
 use zumen_drawing::{
     Arrowhead, Axes, CalloutContent, CellContent, Color, ColorCode, ColorSystem, DimensionStyle,
@@ -1027,7 +1027,14 @@ struct Out {
     mtext_column_followers: BTreeSet<u64>,
     /// 途中で `Kind::ModelBytes` に計上済みの論理バイト数
     model_bytes: u64,
+    /// 文書エンジンが開くときだけ、ブロック定義とほかのレイアウトの中身の診断を図形ごとに取り分ける。
+    /// 図形の分はそのハンドルと出所、図形の間の分は `None` と組にし、届いた順に並べる。収集先が場所を
+    /// 落とさないとき、取り分けた分を順に報告し直した結果は、取り分けないときと同じになる
+    note_split: Option<Vec<NoteSplit>>,
 }
+
+/// 取り分けた診断と、その図形のハンドルと出所
+type NoteSplit = (Option<(u64, Ref)>, Vec<Diagnostic>);
 
 #[derive(Clone, Copy)]
 pub(super) struct OutMark {
@@ -1043,6 +1050,25 @@ pub(super) struct OutMark {
 }
 
 impl Out {
+    /// 取り分けるときだけ、収集先に溜まった診断を、`owner`（ハンドルと出所）の図形の分として取り分ける。
+    /// `owner` が `None` か、ハンドルがないか 0 なら、図形の間の分とする
+    fn split_notes(&mut self, owner: Option<(Option<u64>, &Ref)>, cx: &mut Cx) {
+        let Some(split) = self.note_split.as_mut() else {
+            return;
+        };
+        if cx.diag.is_empty() {
+            return;
+        }
+        let owner = owner.and_then(|(handle, source)| {
+            handle
+                .filter(|&handle| handle != 0)
+                .map(|handle| (handle, source.clone()))
+        });
+        let taken =
+            core::mem::replace(cx.diag, Diagnostics::with_max_places(usize::MAX)).into_vec();
+        split.push((owner, taken));
+    }
+
     pub(super) fn mark(&self) -> OutMark {
         OutMark {
             layers: self.layers.len(),
