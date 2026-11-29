@@ -306,10 +306,7 @@ fn literal(out: &mut Writer, building: &Building, value: &Literal) {
         Literal::Integer(v) => out.int(*v),
         Literal::Text(v) | Literal::Enumeration(v) => out.string(v),
         Literal::Boolean(v) => out.bool(*v),
-        Literal::Logical(v) => match v {
-            Some(v) => out.bool(*v),
-            None => out.null(),
-        },
+        Literal::Logical(Some(v)) => out.bool(*v),
         Literal::Element(e) => match instance(building, *e) {
             Some(n) => out.uint(n),
             None => out.null(),
