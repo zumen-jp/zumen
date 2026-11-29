@@ -57,6 +57,17 @@ uv run --no-project --no-python-downloads --python 3.14 --with rasterio==1.5.2 p
 
 QGIS で表示を確かめるときは引数 `--qgis-dir <新しいフォルダー>` を足します。QGIS で `source-Area.tif` と `geotiff-Area.tif` を読み、出力が元の第 2〜3 行・第 2〜3 列に重なり、左上の値が 5、右下が NoData になることを確かめます。`tiff-Area.tif` は同名の TFW を隣に置いたまま EPSG:6677 を指定し、同じ位置と値を確かめます。`Point` の組でも同じ操作をします。
 
+## 公開サンプルの QGIS 照合
+
+QGIS と NumPy を使える Python 環境で、次を実行します。
+
+```powershell
+$env:QT_QPA_PLATFORM = "offscreen"
+python xtask/verify/tiff/check_qgis_samples.py --cli target/debug/zumen.exe
+```
+
+QGIS 4.4.0 で公開 5 件を作業フォルダーのコピーから開き、第 1 ページの全 214,756 画素を比較しました。QGIS の各バンドから得た RGBA と `raster` の PNG、QGIS の EPSG:4326 の範囲と GeoJSON の外枠が一致しました。各原本と TIFF＋TFW の出力を同じ配色・範囲で描いた地図も全画素が一致しました。
+
 ## ツールの権利
 
 - [Pillow 13.0.0 のライセンス](https://github.com/python-pillow/Pillow/blob/13.0.0/LICENSE)（MIT-CMU、2026-11-13 確認）

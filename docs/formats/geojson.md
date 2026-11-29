@@ -49,8 +49,8 @@ IETF RFC 7946（`rfc_7946`）の GeoJSON を読み書きし、地理の領域モ
 
 | 形式 | 向き | 段 |
 | --- | --- | --- |
-| `geojson` | 読み | `external` |
-| `geojson` | 書き | `external` |
+| `geojson` | 読み | `application` |
+| `geojson` | 書き | `application` |
 
 段の意味は[形式台帳の書き方](../../formats/README.md#確かめた度合い)に、根拠は[形式と権利の一覧](README.md#format-geojson)にあります。
 
@@ -64,4 +64,4 @@ IETF RFC 7946（`rfc_7946`）の GeoJSON を読み書きし、地理の領域モ
 - 照合に使った外部実装: `Shapely` 2.2.0（GEOS 3.14.1）と `pyogrio` 0.13.0（同梱 GDAL 3.12.4）。
 - 照合結果: 5 ファイルすべて（`FeatureCollection` 7 地物＋旧版 `crs` メンバーによる `geojson.crs.dropped`、穴あき `MultiPolygon`＋`bbox`、重複頂点を含む `MultiLineString`、`MultiPoint`、3 次元単体 `Point`）について、読み取りと書き戻しの両方で Shapely・GDAL とも最大座標誤差 `0.0` 度、`is_valid`・RFC 7946 右手則・3D 標高・属性が一致しました。
 - 併せて、`ZUMEN_SHAPELY_PYTHON` 経由で `cargo test --locked -p zumen-geojson --test external` の全通過を再確認しました。
-- 未確認の残件: QGIS 実機での表示照合（手元環境に QGIS 未導入のため未実施。第三者の公開サンプル 5 件による Shapely・GDAL 両実装との外部照合が揃ったため、台帳の `geojson` 読みは統合時に `external` へ引き上げ可能です）。
+- 2026-11-29 に QGIS 4.4.0 で公開 5 件の原本と書き戻しを開き、11 地物・137 頂点の図形種別、XY と Z、原本の属性、QGIS が解釈した座標系を照合しました。地図レンダラーで同じ範囲・記号を描くと、256×256 の着色画素の位置は全件一致しました。穴あき MultiPolygon の境界で色成分に最大 1 階調の差があり、残り 4 件は全画素が一致しました。[実行手順](../../xtask/verify/geojson/README.md#qgis-の地図と地物を照合する)

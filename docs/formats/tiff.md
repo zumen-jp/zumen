@@ -82,8 +82,8 @@
 
 | 形式 | 向き | 段 |
 | --- | --- | --- |
-| `tiff` | 読み | `external` |
-| `tiff` | 書き | `external` |
+| `tiff` | 読み | `application` |
+| `tiff` | 書き | `application` |
 
 段の意味は[形式台帳の書き方](../../formats/README.md#確かめた度合い)に、根拠は[形式と権利の一覧](README.md#format-tiff)にあります。
 
@@ -99,4 +99,4 @@
 - 照合に使った外部実装: `rasterio` 1.5.2（同梱 GDAL 3.12.2）・`tifffile` 2026.11.12・`Pillow` 13.0.0（Python 3.14.8）。
 - 照合結果: 5 ファイル・計 10 ページ（IFD）すべてについて、RGB 8 bit タイル DEFLATE COG・`PixelIsPoint`＋`GDAL_NODATA=0`・uint16 LZW＋`Predictor=2`（リトルエンディアンおよびビッグエンディアン `MM\0*`）・グレースケール＋アルファ 3 ページ COG の全画素が最大差 0 で一致し、GeoJSON 外枠（`PixelIsPoint` の半画素シフトを含む）も GDAL と最大差 `0.0` 度で一致しました。
 - 併せて、`ZUMEN_TIFF_PYTHON` 経由で `cargo test --locked -p zumen-tiff --test external` を再実行し、合成の全圧縮方式（CCITT Group 4 を含む）と Float32 DEM の一致を再確認しました。
-- 読みの残件は実測 UAV オルソと実測 Float32 DEM の照合です。公開サンプル 5 件を根拠に、台帳の読みを `external` としています。
+- 2026-11-29 に QGIS 4.4.0 で公開 5 件の第 1 ページを開き、元バンド値から得た全 214,756 画素の RGBA が `raster` の PNG と一致し、EPSG:4326 の外枠も一致しました。同じ配色・範囲で元画像と TIFF＋TFW 出力を描いた地図は全画素が一致しました。実測 UAV オルソ・実測 Float32 DEM の照合が残っています。[QGIS の照合手順](../../xtask/verify/tiff/README.md#公開サンプルの-qgis-照合)
