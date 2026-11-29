@@ -919,12 +919,33 @@ fn emit_pending(
 /// 環境によらず同じ値で数える
 const COMPRESS_WORK_PER_BYTE: u64 = 32;
 
-/// `write` が置き換えたセクションをページに分けるときに、データの大きさを超えて使うバイト数。ページを埋める分と、
-/// 圧縮するページの作業領域（ページは 1 枚ずつ圧縮して捨てるので、いちばん大きいページの分）を足す
-pub(super) fn write_expansion(container: &Container) -> u64 {
-    let mut padding = 0u64;
-    let mut work = 0u64;
-    for section in container.sections.iter().filter(|section| section.replaced) {
+/// 1 ページの書き出しで、データのほかに足すバイト数の上限（ヘッダーと 0x20 への切り上げ）
+const PAGE_OVERHEAD: u64 = 0x40;
+
+/// `write` がページごとに持つ並びのバイト数の上限
+const PAGE_BOOKKEEPING: u64 = 0x80;
+
+/// `compress` の出力の大きさの上限。縮まない列では、短い一致とリテラルの長さで入力より少し大きくなる
+fn compressed_bound(len: u64) -> u64 {
+    len.saturating_add(len / 4).saturating_add(0x10)
+}
+
+/// `write` の費用。1 つ目は確保するバイト数の上限で、出力（写すページ・新しいページ・マップ）と、
+/// 1 つずつ作って捨てる作業領域（圧縮の作業領域と埋めたページ）のうちいちばん大きいものを足す。
+/// 2 つ目は書くページの数。どちらも組み直す前に、入力とコンテナーの値だけから決める
+pub(super) fn write_cost(src: &[u8], container: &Container) -> (u64, u64) {
+    let mut out = PAGES_START;
+    let mut peak = 0u64;
+    let mut pages = 0u64;
+    for section in &container.sections {
+        if !section.replaced {
+            pages = pages.saturating_add(section.pages.len() as u64);
+            for &(address, _) in &section.pages {
+                let size = copied_data_page_size(src, address).map_or(0, u64::from);
+                out = out.saturating_add(size);
+            }
+            continue;
+        }
         let [max_size, _, compressed] =
             core::array::from_fn(|i| le32(&section.description, 12 + i * 4).unwrap_or_default());
         let max_size = u64::from(max_size);
@@ -932,16 +953,33 @@ pub(super) fn write_expansion(container: &Container) -> u64 {
         if max_size == 0 || len == 0 {
             continue;
         }
-        padding = padding.saturating_add(
-            len.div_ceil(max_size)
-                .saturating_mul(max_size)
-                .saturating_sub(len),
-        );
-        if compressed == 2 {
-            work = work.max(max_size.saturating_mul(COMPRESS_WORK_PER_BYTE));
-        }
+        let count = len.div_ceil(max_size);
+        pages = pages.saturating_add(count);
+        let page = if compressed == 2 {
+            compressed_bound(max_size)
+        } else {
+            max_size
+        };
+        out = out.saturating_add(count.saturating_mul(page.saturating_add(PAGE_OVERHEAD)));
+        peak = peak.max(max_size.saturating_mul(COMPRESS_WORK_PER_BYTE));
     }
-    padding.saturating_add(work)
+    // セクションのマップ（記述と、ページごとに 16 バイト）と、ページのマップ（ページごとに 8 バイト）。
+    // どちらも圧縮して書く
+    let section_map = (SECTION_MAP_HEAD as u64)
+        .saturating_add((container.sections.len() as u64).saturating_mul(DESCRIPTION_SIZE as u64))
+        .saturating_add(pages.saturating_mul(16));
+    let page_map = pages.saturating_add(2).saturating_mul(8);
+    for map in [section_map, page_map] {
+        out = out.saturating_add(compressed_bound(map).saturating_add(PAGE_OVERHEAD));
+        peak = peak.max(map.saturating_mul(COMPRESS_WORK_PER_BYTE));
+    }
+    // ページごとの並び（順・マップ・セクションごとのページ・動いた位置）は、合わせて 1 ページ 0x80 バイトまで
+    let bytes = out
+        .saturating_add(pages.saturating_mul(PAGE_BOOKKEEPING))
+        .saturating_add(SYSTEM_PAGE_HEADER as u64)
+        .saturating_add(0x100)
+        .saturating_add(peak);
+    (bytes, pages)
 }
 
 /// コンテナーを組み直して書く。ページは元の位置の順に並べ、番号を 1 から振り直す。
@@ -984,6 +1022,10 @@ pub(super) fn write(src: &[u8], container: &Container) -> Option<Vec<u8>> {
         let [_, max_size, _, compressed, id] =
             core::array::from_fn(|i| le32(&section.description, 8 + i * 4).unwrap_or_default());
         let max_size = usize::try_from(max_size).ok().filter(|&size| size > 0)?;
+        // 圧縮は 4 バイト以上の列を求める（`write_compact` と同じく断る）
+        if compressed == 2 && max_size < 4 {
+            return None;
+        }
         for (part, chunk) in section.data.as_deref()?.chunks(max_size).enumerate() {
             let mut plain = chunk.to_vec();
             plain.resize(max_size, 0);

@@ -458,12 +458,14 @@ impl Codec for Dwg {
         // R2004 のコンテナーは、セクションを置き換えたときだけ組み直す（決定 0070）
         match &file.container {
             Some(container) if container.replaced() => {
-                cx.check(Kind::DecodedBytes, r2004::write_expansion(container))
+                // 組み直す前に、出力と作業領域の上限とページの数を数える
+                let (bytes, pages) = r2004::write_cost(&file.src, container);
+                cx.check(Kind::Work, pages)
+                    .map_err(|stop| stopped(cx, stop))?;
+                cx.check(Kind::DecodedBytes, bytes)
                     .map_err(|stop| stopped(cx, stop))?;
                 let rebuilt = r2004::write(&file.src, container)
                     .ok_or_else(|| r2004::invalid(cx, "r2004 container", 0..file.src.len()))?;
-                cx.check(Kind::DecodedBytes, rebuilt.len() as u64)
-                    .map_err(|stop| stopped(cx, stop))?;
                 out.extend_from_slice(&rebuilt);
             }
             _ => out.extend_from_slice(&file.src),
