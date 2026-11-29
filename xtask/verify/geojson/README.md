@@ -16,6 +16,21 @@ target/geojson-venv/Scripts/python.exe -I xtask/verify/geojson/check.py --cli ta
 
 末尾にローカルの `.geojson` パスを渡すと、手元の GeoJSON ファイルも同じ基準で照合できます。
 
+## QGIS の地図と地物を照合する
+
+QGIS の Python 環境で次を実行します。地図ウィンドウを開かずに描くときは Qt の `offscreen` を使います。
+
+```powershell
+$env:QT_QPA_PLATFORM = "offscreen"
+python xtask/verify/geojson/check_qgis.py --cli target/debug/zumen.exe
+```
+
+QGIS 4.4.0 で次を照合しました（2026-11-29）。
+
+- GeoJSON の公開 5 件を原本と書き戻しの両方で開き、11 地物・137 頂点の図形、XY・Z、原本の属性、座標系を照合しました。地図レンダラーで同じ記号と範囲を使い、256×256 の全画素を比べました。着色画素の位置は全件一致し、穴あき MultiPolygon の境界の RGBA 成分に最大 1 階調の差がありました。残り 4 件は同色でした。
+- 基盤地図情報の合成 GML 4 件（道路縁・建築物・等高線・標高点）を QGIS の OGR で開き、変換後の GeoJSON と ID・種別・経緯度を照合しました。等高線・標高点では原本の標高属性と出力各頂点の Z も照合しました。
+- SIMA 適合テストの合成 `.sim` を QGIS の区切りテキストとして開き、A01 の北・東・標高を割り当てました。3 測点の番号・名・標高と、QGIS で変換した経緯度（許容差 10⁻⁹ 度）が GeoJSON 出力と一致しました。画地・路線・SIMA 専用プラグインでの入出力は別の検証対象です。
+
 ## 入力と比較する値
 
 - `samples/geojson/rasterio-issue1446.geojson`（BSD-3-Clause、Mapbox）: 複数の `LineString`・整数 `fid` と文字列 `uuid` 属性・旧版 `crs` メンバー（`geojson.crs.dropped`）を持つ `FeatureCollection`

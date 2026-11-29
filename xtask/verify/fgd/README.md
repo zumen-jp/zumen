@@ -30,4 +30,4 @@ python xtask/verify/fgd/check.py --cli target/debug/zumen.exe `
 - 基本項目: `RdEdg`・`BldA`・`Cntr`・`ElevPt`・`AdmBdry`/`AdmArea`（`xlink:href` と `OrientableCurve orientation="-"` による輪の結合）を GDAL（`pyogrio`）および独立計算と照合し、地物 ID・型・2D 幾何（Hausdorff 距離 `1e-12` 度以内）・`alti` 属性の Z 展開を検査します。
 - DEM 区画: 格子サイズ・欠損値（`データなし,-9999.`）・複数構成点種別・セル中心座標・三角形数と全頂点標高を独立計算および `gsi-dem-converter` と照合します。
 - アーカイブ: 単層と入れ子 ZIP（`FG-GML-*.zip`）の統合読み取りを検査します。
-- 登録制の公式ダウンロード実データ、基盤地図情報ビューアーおよび QGIS での実機照合は、利用者手元での実データ取得後に位置引数で実施してください。
+- QGIS 4.4.0 で合成 4 種の原本と GeoJSON 出力の ID・種別・経緯度・標高を照合しました。登録制実データと基盤地図情報ビューアーでの比較が残っています。[QGIS での実行手順](../geojson/README.md#qgis-の地図と地物を照合する)

@@ -29,4 +29,5 @@ python xtask/verify/sima/check.py --cli target/debug/zumen.exe `
 - 読み取り照合: `shikichi-sima` が生成した Shift_JIS `.sim`（`Z00`・`G99,` を含む）を `zumen` が警告 0 件で読み、全測点・画地が独立パーサーおよび `sima2geojson.js` と一致することを確認します。
 - 路線検算: `F00` 内の直線・`C01` 単曲線・`C02` クロソイドの標本点を SciPy 数値積分と照合します。
 - JPGIS 版 XML: `jsima102.xsd` + `jpsRoot.xsd` に適合する XML インスタンスを `lxml.etree.XMLSchema` で検証したうえで、`Sokuten`・`Kijyunten`・`Suijyunten`・`Kakuchi`・`Chiban`・`KaihouKakuchi` の地物種別と座標を照合します。
-- 商用測量 CAD（Blu-Trend・Wingneo・ARCHITREND ZERO・QGIS SIMA プラグインなど）による実機入出力および有償 JSIMA 冊子固有の拡張レコード照合は未実施です。
+- QGIS 4.4.0 の区切りテキストで合成 A01 の 3 測点を読み、GeoJSON に移した測点と番号・点名・経緯度・標高を照合しました。[QGIS での実行手順](../geojson/README.md#qgis-の地図と地物を照合する)
+- 測量 CAD（Blu-Trend・Wingneo・ARCHITREND ZERO）、SIMA 専用プラグインでの実機入出力、第三者の実測サンプルおよび有償 JSIMA 冊子固有の拡張レコード照合が残っています。
