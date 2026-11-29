@@ -419,7 +419,8 @@ fn section_map(
 }
 
 /// ページが作る `produced` バイトのうち、`data` の `size` として数えていない分。`data` の `offset` から
-/// 埋める所のうち、`covered` より後ろの所は `size` で数えてあるので引き、`covered` を進める
+/// 埋める所のうち、`covered` より後ろの所は `size` で数えてあるので引き、`covered` を進める。
+/// ページが `offset` の順に並ばないときは多めに数えるが、少なく数えることはない
 fn page_charge(produced: usize, offset: usize, size: usize, covered: &mut usize) -> u64 {
     let end = offset.saturating_add(produced).min(size);
     let fresh = end.saturating_sub(offset.max(*covered));

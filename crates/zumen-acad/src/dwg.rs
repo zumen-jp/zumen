@@ -466,6 +466,9 @@ impl Codec for Dwg {
                     .map_err(|stop| stopped(cx, stop))?;
                 let rebuilt = r2004::write(&file.src, container)
                     .ok_or_else(|| r2004::invalid(cx, "r2004 container", 0..file.src.len()))?;
+                // 組み直した列を `out` へ写す分は、上の費用に入らないので数える
+                cx.check(Kind::DecodedBytes, rebuilt.len() as u64)
+                    .map_err(|stop| stopped(cx, stop))?;
                 out.extend_from_slice(&rebuilt);
             }
             _ => out.extend_from_slice(&file.src),
