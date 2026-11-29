@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use zumen_base::{ByteRange, Diagnostic, Kind, Ref, codes};
 use zumen_sdk::{Cx, Error};
 
-use crate::decompress::{Fail, apply_predictor_2, decompress_chunk};
+use crate::decompress::{Fail, apply_float_predictor, apply_predictor_2, decompress_chunk};
 use crate::geotiff::{GeoInfo, RawGeoTags};
 use crate::{MAX_ALLOC, Record, TiffFile, invalid, stopped};
 
@@ -952,10 +952,18 @@ fn unsupported_format_reason(
     if !matches!(orientation, 1..=8) {
         return Some("orientation");
     }
-    if !matches!(predictor, 1 | 2) {
-        return Some("predictor");
-    }
-    if predictor == 2 && (!matches!(bps, 8 | 16) || sample_format == SampleFormat::Float) {
+    let supported_predictor = match predictor {
+        1 => true,
+        2 => matches!(bps, 8 | 16) && sample_format != SampleFormat::Float,
+        3 => {
+            matches!(compression, 5 | 8 | 32946)
+                && spp == 1
+                && matches!(bps, 32 | 64)
+                && sample_format == SampleFormat::Float
+        }
+        _ => false,
+    };
+    if !supported_predictor {
         return Some("predictor");
     }
     if compression == 4 {
@@ -1319,6 +1327,10 @@ fn decode_and_predict(
     cx: &mut Cx,
 ) -> Result<Vec<u8>, Error> {
     let err_off = source.bytes().map_or(8, |r| r.start as usize);
+    let error = |cx: &mut Cx, fail| match fail {
+        Fail::Invalid => invalid(cx, err_off),
+        Fail::Stop(s) => stopped(cx, s, Some(source.clone())),
+    };
     let mut buf = decompress_chunk(
         raw_chunk,
         compression,
@@ -1329,13 +1341,12 @@ fn decode_and_predict(
         expected_bytes,
         cx,
     )
-    .map_err(|f| match f {
-        Fail::Invalid => invalid(cx, err_off),
-        Fail::Stop(s) => stopped(cx, s, Some(source.clone())),
-    })?;
+    .map_err(|fail| error(cx, fail))?;
     if predictor == 2 {
         apply_predictor_2(&mut buf, width, rows, bps, spp, endian, cx)
             .map_err(|s| stopped(cx, s, Some(source.clone())))?;
+    } else if predictor == 3 {
+        apply_float_predictor(&mut buf, width, bps, endian, cx).map_err(|fail| error(cx, fail))?;
     }
     Ok(buf)
 }

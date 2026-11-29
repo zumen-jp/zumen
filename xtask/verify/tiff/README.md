@@ -68,6 +68,40 @@ python xtask/verify/tiff/check_qgis_samples.py --cli target/debug/zumen.exe
 
 QGIS 4.4.0 で公開 5 件を作業フォルダーのコピーから開き、第 1 ページの全 214,756 画素を比較しました。QGIS の各バンドから得た RGBA と `raster` の PNG、QGIS の EPSG:4326 の範囲と GeoJSON の外枠が一致しました。各原本と TIFF＋TFW の出力を同じ配色・範囲で描いた地図も全画素が一致しました。
 
+## 熱海市伊豆山の実測 UAV オルソ
+
+2021 年 7 月 6 日に株式会社東日が計測し、静岡県交通基盤部が公開した確定値データを使います。配布元の CC BY 4.0・ODbL のうち CC BY 4.0 に従い、原本は検証者が取得します。[データの出典と利用条件](https://www.geospatial.jp/ckan/dataset/20210703-atami-dronelazer)・[オルソ画像](https://www.geospatial.jp/ckan/dataset/20210703-atami-dronelazer/resource/d50917b1-66a6-4b77-803a-9a53c432dda8)・[DSM・DEM 画像](https://www.geospatial.jp/ckan/dataset/20210703-atami-dronelazer/resource/ce10fa44-3c17-4e35-ac0f-791fef1c483b)
+
+| 配布 ZIP | メンバー | バイト数 | SHA-256 |
+| --- | --- | ---: | --- |
+| `05_Izusan_ortho2.zip` | `2cm/2cm-5-3.tif` | 3,303,719 | `d80241de0445c9d48fb9afc685cccf59ec77b46bdb3f51dbf2a6edd13866e90d` |
+| 同上 | `2cm/2cm-5-3.tfw` | 58 | `39daa5737bc4297c8b4ec7144e8272e0d86749e512ee140a671539efe0f78642` |
+| `03_AnalysisMap2.zip` | `NF2239.tif` | 36,001,656 | `55f3e15a6e527d08c5d6b3cf26834cd507e0d384ebfb78524b97ba3c55f01196` |
+| 同上 | `NF2239.tfw` | 70 | `b52daf00a4346e254d3bdbd552085490a024160c829beeae2c09df369f690b57` |
+
+4 ファイルを同じフォルダーに置き、QGIS・GDAL・NumPy が入った Python で実行します。
+
+```powershell
+$env:QT_QPA_PLATFORM = "offscreen"
+python xtask/verify/tiff/check_atami.py <原本のフォルダー> --cli target/debug/zumen.exe
+```
+
+オルソは 7,904 列 × 10,000 行、LZW 圧縮の 8 bit RGBA で、第 1 ページの左上画素中心は東距 52,854.31143085642 m、北距 −97,679.65141306864 m です。列方向は +0.02 m、行方向は −0.02 m です。埋め込みの JGD2000 平面直角 VIII 系を保持して `open.world_file` で同梱の TFW を指定します。`open` では 7 IFD を復号するため、`work` と `decoded_bytes` の上限をそれぞれ 2,000,000,000 に指定しました。
+
+GDAL 3.13.3・QGIS 4.4.0 で第 1 ページの原本外枠と `entities` で読んだ外周ポリラインの範囲を照合しました。GDAL と `geo` の水平 EPSG は 2450 で、QGIS は同じ系名を表示しました。0 始まりの（列, 行）が (80, 9816) と (90, 9880) の地点から各 64 × 64 画素を `raster` で TIFF＋TFW に書き出し、全 RGBA、TFW の 6 係数、QGIS での配置を照合しました。全 8,192 画素のうち不透明 7,225・透明 967 画素です。切り出しを開き直した PNG と GDAL の原本画素は最大差 0、出力と原本を同一範囲・同一配色で描いた QGIS 地図も 2 窓とも全画素が一致しました。座標の絶対許容差は 10⁻⁸ m です。
+
+分析画像 `NF2239.tif` は 4,000 列 × 3,000 行で、0.1 m 間隔の TFW が付きます。GDAL は 8 bit の赤・緑・青バンドを読み、全 12,000,000 画素で 3 成分が同値でした。画像自体に水平 CRS と数値標高バンドはなく、標高照合の件数には含めていません。
+
+## Copernicus GLO-90 の標高格子
+
+北緯 35 度・東経 139 度の公開タイルをリポジトリ外に取得し、QGIS の Python 環境で照合します。原本は衛星観測に基づくデジタル表層モデル（DSM）です。[原本の GeoTIFF](https://copernicus-dem-90m.s3.amazonaws.com/Copernicus_DSM_COG_30_N35_00_E139_00_DEM/Copernicus_DSM_COG_30_N35_00_E139_00_DEM.tif)・[配布元と利用条件](https://doi.org/10.5270/ESA-c5d3d65)
+
+```sh
+python check_copernicus.py --cli <zumen> <ダウンロードした原本.tif>
+```
+
+SHA-256 は `9bc9107eb2ae331b30c4acfef0d88fe65b1fa0282ddc54ad49fd4a97bc21dbcc` です。Deflate・`Predictor=3` の第 1 ページから、公開 `raster` で非圧縮の Float32 GeoTIFF を書き出しました。GDAL 3.13.3 で原本と出力の全 1,200 × 1,200 セルを比較し、QGIS 4.4.0 のデータプロバイダーで出力を開き直しました。全標高のビット列、GDAL の有効マスク、EPSG:4326、`PixelIsPoint` と格子の位置が一致しました。標高は −4.3626313 m から 1,732.9828 m でした。
+
 ## ツールの権利
 
 - [Pillow 13.0.0 のライセンス](https://github.com/python-pillow/Pillow/blob/13.0.0/LICENSE)（MIT-CMU、2026-11-13 確認）

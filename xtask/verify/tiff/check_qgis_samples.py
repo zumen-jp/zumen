@@ -22,12 +22,12 @@ def call(session, **request):
     return response["result"]
 
 
-def map_image(layer):
+def map_image(layer, extent=None, size=None):
     settings = QgsMapSettings()
     settings.setDestinationCrs(layer.crs())
-    settings.setOutputSize(QSize(layer.width(), layer.height()))
+    settings.setOutputSize(size if size is not None else QSize(layer.width(), layer.height()))
     settings.setBackgroundColor(QColor(0, 0, 0, 0))
-    settings.setExtent(layer.extent())
+    settings.setExtent(extent if extent is not None else layer.extent())
     settings.setLayers([layer])
     job = QgsMapRendererSequentialJob(settings)
     job.start()

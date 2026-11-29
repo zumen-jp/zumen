@@ -24,7 +24,7 @@
 - `8`・`32946`: Deflate（RFC 1950 の zlib ラッパーと Adler-32 検査。`32946` で生の RFC 1951 ストリームが置かれた入力も読む）
 - `32773`: PackBits（TIFF 6.0 Section 9）
 
-`Predictor`（317）は `1`（予測なし）と `2`（8 ビット・16 ビット整数の水平差分）に対応します。JPEG 圧縮（`6`・`7`）など未対応の圧縮方式は `tiff.compression.unsupported` を記録します。
+`Predictor`（317）は `1`（予測なし）、`2`（8 ビット・16 ビット整数の水平差分）、`3`（LZW・Deflate で圧縮した単バンドの Float32・Float64 の予測）に対応します。JPEG 圧縮（`6`・`7`）など未対応の圧縮方式は `tiff.compression.unsupported` を記録します。 `3` の出典は Adobe DNG 仕様の「Predictor」が引く TIFF Technical Note 3 です。バイト面の並びと行ごとの復元は GDAL が作った両バイト順の既知の標高と、下記の Copernicus 原本で照合しました。[Adobe TIFF Technical Note 3 の 3〜5 ページ](http://chriscox.org/TIFFTN3d1.pdf#page=3)・[Adobe DNG 1.7.1.0 の参考文献](https://helpx.adobe.com/content/dam/help/en/photoshop/pdf/DNG_Spec_1_7_1_0.pdf#page=10)・[GDAL の圧縮と予測方式](https://gdal.org/en/stable/drivers/raster/gtiff.html#creation-options)
 
 ## 画素表現と `raster` 操作
 
@@ -99,4 +99,6 @@
 - 照合に使った外部実装: `rasterio` 1.5.2（同梱 GDAL 3.12.2）・`tifffile` 2026.11.12・`Pillow` 13.0.0（Python 3.14.8）。
 - 照合結果: 5 ファイル・計 10 ページ（IFD）すべてについて、RGB 8 bit タイル DEFLATE COG・`PixelIsPoint`＋`GDAL_NODATA=0`・uint16 LZW＋`Predictor=2`（リトルエンディアンおよびビッグエンディアン `MM\0*`）・グレースケール＋アルファ 3 ページ COG の全画素が最大差 0 で一致し、GeoJSON 外枠（`PixelIsPoint` の半画素シフトを含む）も GDAL と最大差 `0.0` 度で一致しました。
 - 併せて、`ZUMEN_TIFF_PYTHON` 経由で `cargo test --locked -p zumen-tiff --test external` を再実行し、合成の全圧縮方式（CCITT Group 4 を含む）と Float32 DEM の一致を再確認しました。
-- 2026-11-29 に QGIS 4.4.0 で公開 5 件の第 1 ページを開き、元バンド値から得た全 214,756 画素の RGBA が `raster` の PNG と一致し、EPSG:4326 の外枠も一致しました。同じ配色・範囲で元画像と TIFF＋TFW 出力を描いた地図は全画素が一致しました。実測 UAV オルソ・実測 Float32 DEM の照合が残っています。[QGIS の照合手順](../../xtask/verify/tiff/README.md#公開サンプルの-qgis-照合)
+- 2026-11-29 に QGIS 4.4.0 で公開 5 件の第 1 ページを開き、元バンド値から得た全 214,756 画素の RGBA が `raster` の PNG と一致し、EPSG:4326 の外枠も一致しました。同じ配色・範囲で元画像と TIFF＋TFW 出力を描いた地図は全画素が一致しました。[QGIS の照合手順](../../xtask/verify/tiff/README.md#公開サンプルの-qgis-照合)
+- 同日、静岡県交通基盤部が公開した熱海市伊豆山の実測 UAV オルソ（2 cm、7,904 × 10,000 画素、JGD2000 平面直角 VIII 系）の TIFF・TFW を開き、原本の外枠と切り出した 2 窓の座標を GDAL 3.13.3・QGIS 4.4.0 と照合しました。TIFF＋TFW の出力と、開き直した PNG は不透明 7,225・透明 967 画素の全 RGBA が原本と一致し、QGIS での 2 窓の表示も一致しました。同じ計測の分析画像 `NF2239.tif` は 8 bit RGB の全 3 成分が同値で、数値標高の検証対象から除きました。[静岡県の公開データ](https://www.geospatial.jp/ckan/dataset/20210703-atami-dronelazer)・[配布メンバー・SHA-256・照合条件](../../xtask/verify/tiff/README.md#熱海市伊豆山の実測-uav-オルソ)
+- 関東地方の衛星観測に基づく Copernicus GLO-90 の DSM（3 秒間隔、`Predictor=3`）を開き、GeoTIFF に書き出しました。GDAL 3.13.3 と QGIS 4.4.0 で第 1 ページ全 144 万セルの Float32 値がビット単位で一致しました。水平 EPSG、セルの位置、GDAL の有効マスクも一致しました。[出典と照合手順](../../xtask/verify/tiff/README.md#copernicus-glo-90-の標高格子)

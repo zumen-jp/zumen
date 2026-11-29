@@ -1,4 +1,4 @@
-//! ストリップ・タイルの圧縮展開（無圧縮・PackBits・LZW・Deflate・CCITT Group 4）と `Predictor = 2`。
+//! ストリップ・タイルの圧縮展開（無圧縮・PackBits・LZW・Deflate・CCITT Group 4）と水平差分の復元。
 
 use zumen_base::{Kind, Stop};
 use zumen_sdk::Cx;
@@ -1203,6 +1203,50 @@ fn apply_predictor_2_row_8(row: &mut [u8], stride: usize) {
             *cur = cur.wrapping_add(prev);
         }
     }
+}
+
+/// TIFF Technical Note 3 pp. 3–5「Floating Point Predictor」。単バンドの行を上位バイト面から復元する。
+pub(crate) fn apply_float_predictor(
+    buf: &mut [u8],
+    width: u32,
+    bps: u16,
+    endian: Endian,
+    cx: &mut Cx,
+) -> Result<(), Fail> {
+    let sample_bytes = match bps {
+        32 => 4,
+        64 => 8,
+        _ => return Err(Fail::Invalid),
+    };
+    let width = width as usize;
+    let row_bytes = width.checked_mul(sample_bytes).ok_or(Fail::Invalid)?;
+    if row_bytes == 0 || buf.is_empty() || !buf.len().is_multiple_of(row_bytes) {
+        return Err(Fail::Invalid);
+    }
+    cx.check(Kind::DecodedBytes, row_bytes as u64)
+        .map_err(Fail::Stop)?;
+    let mut planes = Vec::new();
+    planes
+        .try_reserve_exact(row_bytes)
+        .map_err(|_| Fail::Invalid)?;
+    planes.resize(row_bytes, 0);
+    for row in buf.chunks_exact_mut(row_bytes) {
+        cx.check(Kind::Work, 2 * row_bytes as u64)
+            .map_err(Fail::Stop)?;
+        planes.copy_from_slice(row);
+        // バイト面の境界でも差分は継続し、次の走査線の先頭で初期化する。
+        apply_predictor_2_row_8(&mut planes, 1);
+        for (column, sample) in row.chunks_exact_mut(sample_bytes).enumerate() {
+            for (byte, value) in sample.iter_mut().enumerate() {
+                let plane = match endian {
+                    Endian::Big => byte,
+                    Endian::Little => sample_bytes - 1 - byte,
+                };
+                *value = *planes.get(plane * width + column).ok_or(Fail::Invalid)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn apply_predictor_2_row_16(row: &mut [u8], stride: usize, endian: Endian) {

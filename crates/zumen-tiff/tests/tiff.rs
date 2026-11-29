@@ -681,6 +681,69 @@ fn decodes_lzw_packbits_deflate_predictor2_tiles_planar_and_group4() {
 }
 
 #[test]
+fn float_predictor_preserves_heights_for_both_tiff_byte_orders() {
+    // GDAL 3.13.3 が Deflate 内に書いた 2 行。予測後の列は TIFF のバイト順によらない。
+    let pred32: &[u8] = &[
+        63, 129, 128, 128, 80, 80, 160, 0, 0, 0, 0, 0, 192, 64, 67, 13, 176, 128, 128, 0, 160, 96,
+        0, 0,
+    ];
+    let pred64: &[u8] = &[
+        63, 129, 128, 184, 10, 10, 244, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 192, 64,
+        64, 202, 246, 112, 144, 0, 20, 236, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ];
+    let heights = [1.5_f64, -2.25, 3.5, -3.25, 0.0, 257.25];
+    for be in [false, true] {
+        let b = TiffBuilder::new(be);
+        for (bits, encoded) in [(32, pred32), (64, pred64)] {
+            let tags = vec![
+                b.long(256, &[3]),
+                b.long(257, &[2]),
+                b.short(258, &[bits]),
+                b.short(262, &[1]),
+                b.long(278, &[2]),
+                b.short(317, &[3]),
+                b.short(339, &[3]),
+                b.double(33550, &[1.0, 1.0, 0.0]),
+                b.double(33922, &[0.0, 0.0, 0.0, 0.0, 2.0, 0.0]),
+                b.short(34735, &[1, 1, 0, 2, 1024, 0, 1, 1, 3072, 0, 1, 6677]),
+            ];
+            for (compression, chunk) in [
+                (1, encoded.to_vec()),
+                (32773, encode_packbits(encoded)),
+                (5, encode_tiff_lzw(encoded)),
+                (8, encode_zlib_stored(encoded)),
+                (32946, encode_zlib_stored(encoded)),
+            ] {
+                let mut tags = tags.clone();
+                tags.push(b.short(259, &[compression]));
+                let bytes = build_tiff(be, vec![(tags, vec![chunk], 273, 279)]);
+                let (file, diagnostics) = read_tiff_with_diag(&bytes);
+                if matches!(compression, 1 | 32773) {
+                    assert!(
+                        diagnostics
+                            .iter()
+                            .any(|d| d.code() == codes::TIFF_FORMAT_UNSUPPORTED)
+                    );
+                    assert!(file.is_ok());
+                    continue;
+                }
+                assert!(diagnostics.is_empty(), "{diagnostics:?}");
+                let file = file.unwrap();
+                let mut budget = Budget::default();
+                let mut diagnostics = Diagnostics::new();
+                let cancel = CancelToken::new();
+                let mut cx = Cx::new(&mut budget, &mut diagnostics, &cancel);
+                let cloud: PointCloud = file.lift(&mut cx).unwrap();
+                assert_eq!(
+                    cloud.points.height, heights,
+                    "bits={bits} be={be} compression={compression}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn lifts_geotiff_crs_footprint_and_dem_pointcloud_with_nodata_filtering() {
     let b = TiffBuilder::new(false);
     // 2x2 Float32 DEM:
