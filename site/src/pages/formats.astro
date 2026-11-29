@@ -15,12 +15,47 @@ import Page from '../layouts/Page.astro';
 
 // 読むも書くも扱わない（×）形式。権利と方針は、形式の権利の台帳（formats/ledger.toml の rights と place）に合わせる。
 const excluded = formats.filter((f) => f.read === '×' && f.write === '×');
+
+// 読めるが書かない形式。理由と、代わりに渡せる形式。見直す条件は形式ごとの文書に書く。
+const noWrite = [
+  {
+    name: '基盤地図情報',
+    reason: 'ダウンロード形式で配るのは国土地理院だけです。ほかの作り手は製品仕様書の符号化（JPGIS）で作り、相互更新は地物の fid と削除リストで行います。',
+    instead: 'GeoJSON への変換',
+    doc: 'docs/formats/fgd.md',
+  },
+  {
+    name: 'CityGML',
+    reason: 'PLATEAU の地物と属性の読みに絞っています。直して同じ形で返す要望や、CAD から作る要望が来たら見直します。',
+    instead: 'GeoJSON への変換、3D の書き出し（glTF など）',
+    doc: 'docs/formats/citygml.md',
+  },
+  {
+    name: '拡張 DM',
+    reason: '公共測量の納品の既定は JPGIS の XML で、DM は協議したときだけ使います。公共測量の修正などで書く要望が来たら見直します。',
+    instead: 'GeoJSON への変換',
+    doc: 'docs/formats/extdm.md',
+  },
+  {
+    name: 'PLY',
+    reason: '座標系を持たないため、測量や出来形の受け渡しに向きません。',
+    instead: 'LAS・XYZ（予定）',
+    doc: 'docs/formats/ply.md',
+  },
+  {
+    name: 'E57',
+    reason: '仕様（ASTM）が公開されていないため、書いた結果を仕様と照らせません。受け手には LAS・XYZ で届きます。',
+    instead: 'LAS・XYZ（予定）',
+    doc: 'docs/formats/e57.md',
+  },
+];
 ---
 
 <Page
-  description="形式ごとの、読む・書くの状況と、PDF の扱い方・対象外の形式です。"
+  description="形式ごとの、読む・書くの状況と、書かない形式の理由・PDF の扱い方・対象外の形式です。"
   toc={[
     { id: 'status', label: '形式の一覧' },
+    { id: 'no-write', label: '読めるが書かない形式' },
     { id: 'pdf', label: 'PDF の扱い方' },
     { id: 'rights', label: '権利と扱わない形式' },
   ]}
@@ -38,7 +73,36 @@ const excluded = formats.filter((f) => f.read === '×' && f.write === '×');
     </div>
   </section>
 
-  <section class="section section-alt" id="pdf" aria-labelledby="pdf-title">
+  <section class="section section-alt" id="no-write" aria-labelledby="no-write-title">
+    <div class="wrap">
+      <SectionHead id="no-write-title" title="読めるが書かない形式" en="Read only" />
+      <p class="prose">
+        読める形式は書けるようにするのが基本です。次の形式は、理由があって書き出しを作りません。書く表の「―」の形式は、書き出しを作る予定で、行の案内から担当の issue を見られます。
+      </p>
+      <div class="table-wrap">
+        <div class="table-scroll">
+          <table class="table">
+            <thead>
+              <tr><th scope="col">形式</th><th scope="col">書かない理由</th><th scope="col">代わりの出口</th></tr>
+            </thead>
+            <tbody>
+              {
+                noWrite.map((f) => (
+                  <tr>
+                    <th scope="row"><a href={`${repo}/blob/main/${f.doc}`}>{f.name}</a></th>
+                    <td>{f.reason}</td>
+                    <td>{f.instead}</td>
+                  </tr>
+                ))
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="pdf" aria-labelledby="pdf-title">
     <div class="wrap">
       <SectionHead id="pdf-title" title="PDF の扱い方" en="PDF" />
       <p class="prose">
@@ -78,7 +142,7 @@ const excluded = formats.filter((f) => f.read === '×' && f.write === '×');
     </div>
   </section>
 
-  <section class="section" id="rights" aria-labelledby="rights-title">
+  <section class="section section-alt" id="rights" aria-labelledby="rights-title">
     <div class="wrap">
       <SectionHead id="rights-title" title="権利と扱わない形式" en="Rights" />
       <p class="prose">

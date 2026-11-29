@@ -45,7 +45,7 @@ export const pages: Record<(typeof nav)[number]['href'], PageInfo> = {
   },
   '/plugins/': { en: 'AI Plugins', lead: 'Codex や Claude Code に zumen を追加し、手元の図面を開いて編集する手順です。' },
   '/features/': { en: 'Features', lead: 'zumen が何をするライブラリ群か、どのように作っているかを説明します。' },
-  '/formats/': { en: 'Formats', lead: '形式ごとの、読む・書くの状況と、PDF の扱い方・対象外の形式です。' },
+  '/formats/': { en: 'Formats', lead: '形式ごとの、読む・書くの状況と、書かない形式の理由・PDF の扱い方・対象外の形式です。' },
   '/platforms/': { en: 'Platforms', lead: '言語ごとの約束、OS とブラウザーの下限、公開済みのパッケージです。' },
   '/news/': { en: 'News', lead: 'リリースと、開発の大きな節目を知らせます。' },
   '/faq/': { en: 'FAQ', lead: 'zumen について、よくいただく質問と答えです。' },
@@ -84,7 +84,7 @@ export const news: News[] = [
   },
 ];
 
-// ○ 使える・△ 開発中（未公開）・― 予定・※ コア外・別手段で対応・× 扱わない
+// ○ 使える・△ 開発中（未公開）・― 予定（link で担当 issue を示す）・※ コア外・別手段で対応・× 扱わない（読める形式の書きなら link で理由を示す）
 export type Mark = '○' | '△' | '―' | '※' | '×';
 
 export interface Format {
@@ -99,6 +99,9 @@ export interface Format {
   // トップの早見表に出す
   top?: boolean;
 }
+
+// 読めるが書かない形式の理由（/formats/ の節）
+const noWrite = { href: '/formats/#no-write', label: '書かない理由' };
 
 export const formats: Format[] = [
   { ids: ['sxf'], name: 'SXF', about: '電子納品の CAD データ（SFC・P21・SFZ・P2Z）', read: '○', write: '○', top: true },
@@ -115,15 +118,18 @@ export const formats: Format[] = [
     link: { href: '/formats/#pdf', label: 'PDF の扱い方' },
   },
   { ids: ['ifc'], name: 'IFC', about: 'BIM・土木のモデル（IFC-SPF・ifcZIP）', read: '○', write: '○', top: true },
-  { ids: ['landxml'], name: 'LandXML', about: '線形・地表面などの土木のデータ', read: '○', write: '―' },
-  { ids: ['citygml'], name: 'CityGML', about: '都市の 3D モデル', read: '○', write: '―' },
-  { ids: ['fgd'], name: '基盤地図情報', about: '国土地理院の地理のデータ（GML）', read: '○', write: '―' },
+  { ids: ['landxml'], name: 'LandXML', about: '線形・地表面などの土木のデータ', read: '○', write: '―', link: { href: `${repo}/issues/976`, label: '書き出しの予定' } },
+  { ids: ['citygml'], name: 'CityGML', about: '都市の 3D モデル', read: '○', write: '×', link: noWrite },
+  { ids: ['fgd'], name: '基盤地図情報', about: '国土地理院の地理のデータ（GML）', read: '○', write: '×', link: noWrite },
   { ids: ['geojson'], name: 'GeoJSON', about: '地理のデータ（RFC 7946）', read: '○', write: '○' },
   { ids: ['sima'], name: 'SIMA', about: '測量データ共通フォーマット', read: '○', write: '○' },
-  { ids: ['tiff'], name: 'TIFF・GeoTIFF', about: '画像と地理参照付きの画像', read: '○', write: '―' },
-  { ids: ['extdm'], name: '拡張 DM', about: '測量成果の地理のデータ', read: '○', write: '―' },
-  { ids: ['las', 'ply', 'xyz', 'e57'], name: 'LAS・LAZ・PLY・XYZ・E57', about: '点群のデータ', read: '○', write: '―' },
-  { ids: ['stbridge'], name: 'ST-Bridge', about: '構造のモデル', read: '○', write: '―' },
+  { ids: ['tiff'], name: 'TIFF・GeoTIFF', about: '画像と地理参照付きの画像', read: '○', write: '―', link: { href: `${repo}/issues/974`, label: '書き出しの予定' } },
+  { ids: ['extdm'], name: '拡張 DM', about: '測量成果の地理のデータ', read: '○', write: '×', link: noWrite },
+  { ids: ['las'], name: 'LAS・LAZ', about: '点群のデータ（書くのは非圧縮の LAS 1.4）', read: '○', write: '―', link: { href: `${repo}/issues/973`, label: '書き出しの予定' } },
+  { ids: ['xyz'], name: 'XYZ', about: '点群のテキスト', read: '○', write: '―', link: { href: `${repo}/issues/973`, label: '書き出しの予定' } },
+  { ids: ['ply'], name: 'PLY', about: '点群・面のデータ', read: '○', write: '×', link: noWrite },
+  { ids: ['e57'], name: 'E57', about: '3D スキャナーの点群', read: '○', write: '×', link: noWrite },
+  { ids: ['stbridge'], name: 'ST-Bridge', about: '構造のモデル', read: '○', write: '―', link: { href: `${repo}/issues/975`, label: '書き出しの予定' } },
   {
     ids: ['bebridge', 'cedxm', 'stem'], name: 'BE-Bridge・CEDXM・Stem',
     about: '設備の CAD データ・機器のデータ',

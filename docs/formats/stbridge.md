@@ -6,7 +6,7 @@ ST-Bridge（構造の設計データを交換する XML、`.stb`、台帳の `st
 
 - `open` は、根の要素が `ST_BRIDGE` の XML を、名前空間を問わず見分ける。判定は `bim` のモジュールで、CityGML・基盤地図情報の後、ifcZIP の前に試す。
 - `building`・`building_elements`・`scene3d` で、IFC と同じ建物モデルとして返す。
-- 書き戻さない。`building_apply` は `call.document.unsupported` で断る。
+- 書き戻さない。`building_apply` は `call.document.unsupported` で断る。建物モデルから 2.0.2 を新しく書き出すことは [#975](https://github.com/zumen-jp/zumen/issues/975) で足す。
 
 ## 読む版
 
@@ -104,7 +104,7 @@ ST-Bridge（構造の設計データを交換する XML、`.stb`、台帳の `st
 - 開口の形。開口の要素は形を持たないので、評価では壁・スラブに穴をあけられず、`building.boolean.failed`（`opening_missing`）で知らせて部材を欠けたものとする。
 - 部材の端のずれ（`offset_start_X` など）、ハンチ・テーパー、端と中央で違う断面、杭・基礎・パラペットの形、配筋。
 - 鋼材の丸みと、L 形・溝形などの規格の形。
-- 書き出しと、IFC への変換。
+- 書き出し（[#975](https://github.com/zumen-jp/zumen/issues/975)）。
 - 2.1 系の公開サンプルを外部の実装と照らすことと、XML Schema でのサンプルの検査の CI。
 
 ## 確かめた度合い

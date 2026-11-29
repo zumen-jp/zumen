@@ -6,7 +6,7 @@ J-LandXML（LandXML 1.2 に準じた 3 次元設計データ交換標準、台�
 
 - J-LandXML Ver.1.8（令和 8 年 7 月）。LandXML 1.2 の名前空間の文書で、交換標準のバージョンは `Project` の `Feature` の `applicationCriterion`（`MlitLandXmlVer.1.8` など）に書く。バージョンの違いでは読み方を変えない。
 - 文字コードは UTF-8・Shift_JIS・UTF-16LE・UTF-16BE を読む。BOM と宣言の組、原本の範囲と予算は [XML の規則](xml.md)に従う。
-- 書き戻しはしない。書き出すと、読んだバイト列をそのまま書く。
+- 書き戻しはまだしない。書き出すと、読んだバイト列をそのまま書く。納品の検査・書き戻し・新しく作る書き出しは [#976](https://github.com/zumen-jp/zumen/issues/976) で足す。
 
 ## 判定
 

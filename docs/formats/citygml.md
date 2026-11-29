@@ -7,7 +7,7 @@ CityGML 2.0（台帳の `citygml_2_0`）の 3D 都市モデル（PLATEAU の製�
 - CityGML 2.0 の名前空間（`http://www.opengis.net/citygml/2.0`）の文書。PLATEAU の 3D 都市モデルは、このバージョンで書く。CityGML 3.0 は、まだ読まない。
 - 文字コードは UTF-8 と Shift_JIS を読む（`zumen-xml`）。
 - 配布のアーカイブ（ZIP）は、まだ開かない。中の `.gml` を 1 つずつ開く。
-- 書き戻しはしない。書き出すと、読んだバイト列をそのまま書く。
+- 書き戻しと書き出しは作らない（[書かない形式](https://zumen.dev/formats/#no-write)）。書き出すと、読んだバイト列をそのまま書く。PLATEAU の書きは既存のツールで足りている。PLATEAU の `.gml` を直して同じ形で返す要望か、CAD から CityGML を作る要望が来たら見直す。そのときは 2.0 より 3.0 の読みを先に考える。
 
 ## 判定
 

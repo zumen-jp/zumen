@@ -1,6 +1,6 @@
 # TIFF・GeoTIFF の読み取り
 
-スキャンした完成図、SXF や CAD のラスター参照画像、UAV 写真測量のオルソ画像、数値標高モデル（DEM）の GeoTIFF を `zumen-tiff` で読みます（#877）。書き出しは行いません。
+スキャンした完成図、SXF や CAD のラスター参照画像、UAV 写真測量のオルソ画像、数値標高モデル（DEM）の GeoTIFF を `zumen-tiff` で読みます（#877）。書き出しはまだ行いません。地理参照した画像の TIFF とワールドファイル、標高格子の GeoTIFF の書き出しは [#974](https://github.com/zumen-jp/zumen/issues/974) で足します。
 
 ## 典拠と範囲
 

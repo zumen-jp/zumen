@@ -8,6 +8,12 @@ import { drawingOutputs, formats, releaseVersion } from "../src/data/site.ts";
 const metadata = JSON.parse(readFileSync(new URL("../node_modules/@zumen-jp/zumen/package.json", import.meta.url)));
 assert.equal(metadata.version, releaseVersion, "サイトの対象版と公開パッケージの版");
 
+// 予定（―）は担当 issue を、読める形式の書かない（×）は理由の節を案内する。
+for (const row of formats) {
+  if (row.read === "―" || row.write === "―") assert.match(row.link?.href ?? "", /\/issues\/\d+$/, `${row.name} の予定に担当 issue がない`);
+  if (row.read === "○" && row.write === "×") assert.equal(row.link?.href, "/formats/#no-write", `${row.name} の書かない理由がない`);
+}
+
 // 公開版を更新するときはタグを取得したチェックアウトで --tag を付ける。
 if (process.argv.includes("--tag")) {
   const ledger = parse(execFileSync("git", ["show", `v${releaseVersion}:formats/ledger.toml`], { encoding: "utf8" })).formats;

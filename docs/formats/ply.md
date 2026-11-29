@@ -5,7 +5,7 @@ PLY（台帳の `ply`）の点群を読み、点群の領域モデルに移す�
 ## API
 
 - `open` は、入力の最初の行が `ply` なら PLY として開く。`pointcloud` の op で、要約と点を返す（[LAS・LAZ](las.md) と同じ）。
-- 書き出しはしない。
+- 書き出しは作らない（[書かない形式](https://zumen.dev/formats/#no-write)）。座標系を持たないので、点群は LAS・XYZ で書く（[#973](https://github.com/zumen-jp/zumen/issues/973)）。
 - ID の規則のバージョン（`capabilities` の `id_rules`）は 1 とする。点群の領域モデルは点ごとの永続 ID を持たず、八分木の節のキーと区画の中の行で点を扱う（[ID と編集の前提条件](../../schema/README.md#id-と編集の前提条件)）。
 
 ## ヘッダーと本体

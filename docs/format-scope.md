@@ -31,6 +31,8 @@
 
 PDF・XLSX・CSV・JWC・JWS・電子小黒板の信憑性確認・CEDXM・BE-Bridge・Stem は調査時点でコアの対象外です。PDF のように提出需要のある形式にも、呼び出し側で扱う選択があります。[PDF と表をコアから外した変更](https://github.com/zumen-jp/zumen/commit/903a9ea0429e6b07be9c2c41525bd42282cc0412)
 
+**読める形式は書けるようにするのが基本です。** 書かない形式は、理由と見直す条件を形式の文書に書きます。基盤地図情報・CityGML・拡張 DM・PLY・E57 は書き出しを作りません（[書かない形式](https://zumen.dev/formats/#no-write)）。点群の XYZ と LAS 1.4（[#973](https://github.com/zumen-jp/zumen/issues/973)）、TIFF とワールドファイル・GeoTIFF（[#974](https://github.com/zumen-jp/zumen/issues/974)）、ST-Bridge 2.0.2（[#975](https://github.com/zumen-jp/zumen/issues/975)）、J-LandXML（[#976](https://github.com/zumen-jp/zumen/issues/976)）は書き出しを足します。
+
 ## 削除すると何が減るか
 
 **製品の依存と専用の照合を減らすなら E57 が第一候補です。** 国内のスキャナー原本を直接読める価値と引き換えになります。国内 BIM/CIM 製品が LAS への事前変換を省くために E57 の直接入力を追加した例があります。点の座標・色・強度だけで終わる仕事には元のソフトなどで LAS/LAZ に変換する道があります。zumen は球座標とスキャンの姿勢も扱い、画像・格子は診断して落とします。PDAL の E57 リーダーは直交座標に限られるので、球座標を含む入力まで移行できるとは見積もれません。原本を受け取った人に事前変換を求めてよいかが、E57 を外すかどうかの分かれ目です。[国内製品が対応した理由](https://prtimes.jp/main/html/rd/p/000000043.000081365.html)・[PDAL の E57 リーダー](https://pdal.org/en/stable/stages/readers.e57.html)・[zumen の E57](formats/e57.md)
