@@ -29,6 +29,7 @@ const packages = [
   { language: 'Android', name: 'AAR', url: releaseAsset(`zumen-android-${releaseVersion}.aar`), guide: releasedSource('bindings/java/README.md') },
   { language: 'Swift', name: 'zumen-swift', url: `https://github.com/zumen-jp/zumen-swift/tree/v${releaseVersion}`, guide: releasedSource('bindings/swift/README.md') },
   { language: 'Go', name: 'zumen.dev/go', url: `https://pkg.go.dev/zumen.dev/go@v${releaseVersion}`, guide: releasedSource('bindings/go/README.md') },
+  { language: 'Linux コンテナー', name: 'GHCR の zumen（amd64・arm64）', url: 'https://github.com/zumen-jp/zumen/pkgs/container/zumen', guide: releasedSource('xtask/release/README.md') },
   { language: 'Homebrew', name: 'zumen-jp/homebrew-tap', url: `https://github.com/zumen-jp/homebrew-tap/tree/v${releaseVersion}`, guide: releasedSource('bindings/cli/README.md') },
   { language: 'Dart', name: 'pub.dev の zumen', url: `https://pub.dev/packages/zumen/versions/${releaseVersion}`, guide: releasedSource('bindings/dart/README.md') },
   { language: 'VBA（64 bit）', name: 'Excel 用 ZIP', url: releaseAsset(`zumen-vba-${releaseVersion}-win-x64.zip`), guide: releasedSource('bindings/vba/README.md') },

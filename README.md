@@ -128,7 +128,7 @@ try {
 
 Dart は `dart pub add zumen` で導入できます。Java と Dart のラッパーには、対象環境に合う同じ版の C ABI ライブラリが必要です。SwiftPM は XCFramework を取得し、Go モジュールは wasm、VBA 用 ZIP は DLL を同梱します。
 
-[v0.5.0 の GitHub Release](https://github.com/zumen-jp/zumen/releases/tag/v0.5.0) では、CMake・`pkg-config` 用アーカイブ、Android AAR、Pyodide 用 wheel、Homebrew・winget 用マニフェストも配布しています。GHCR と各パッケージマネージャーへの反映状況は [#977](https://github.com/zumen-jp/zumen/issues/977) に記録しています。
+[v0.5.0 の GitHub Release](https://github.com/zumen-jp/zumen/releases/tag/v0.5.0) では、CMake・`pkg-config` 用アーカイブ、Android AAR、Pyodide 用 wheel、Homebrew・winget 用マニフェストも配布しています。Linux の amd64・arm64 用 CLI は `docker pull ghcr.io/zumen-jp/zumen:0.5.0` で取得できます。[GHCR のパッケージ](https://github.com/zumen-jp/zumen/pkgs/container/zumen)・[公開先の照合結果](https://github.com/zumen-jp/zumen/issues/977)。
 
 v0.5.0 のデスクトップ向け配布物は Windows 11・Windows Server 2022 以降（x64・ARM64）、macOS 14 以降（Apple Silicon）、GNU Linux（x64・arm64、カーネル 5.14・glibc 2.34 以降）に対応します。Python の GNU Linux wheel は `manylinux_2_34` です。[対応する環境](docs/support.md)・[v0.4.0 からの移行](docs/releases/0.5.0.md)
 
