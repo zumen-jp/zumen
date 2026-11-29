@@ -1,5 +1,7 @@
 """#494 の自作 SFC・P21・SAF。仕様本文や製品の付属資源を転載しない。"""
 
+import re
+
 
 def sfc(saf_name):
     features = [
@@ -25,11 +27,11 @@ DATA;
     return (header + records + "ENDSEC;\nEND-ISO-10303-21;\n").encode("ascii")
 
 
-def p21(saf_name):
+def p21(saf_name, *, split_components=True):
     # OCF「SXF仕様について」の P21 の用紙例。図面版と用紙版を結び、用紙寸法は同じ枠を指す。
     # https://ocf.or.jp/pdf/2001kickoff2.pdf
     # SXF Ver.3.1 AP202 サブセット編 2-1-20・2-1-21。#15 は方向を省いた定義原点、#11 は配置の基準軸。
-    return f"""ISO-10303-21;
+    source = f"""ISO-10303-21;
 HEADER;
 FILE_DESCRIPTION(('SCADEC level2 AP202_mode'),'2;1');
 FILE_NAME('DRAWING.P21','2026-11-16T00:00:00',(''),(''),'zumen$$3.1','zumen','');
@@ -76,6 +78,8 @@ DATA;
 ENDSEC;
 END-ISO-10303-21;
 """.encode("ascii")
+    # DynaCAD ビューアー 9.00.00 では、複合エンティティの構成要素を改行すると開ける（#902）。
+    return re.sub(rb"\) (?=[A-Z_]+\()", b")\n", source) if split_components else source
 
 
 def saf(drawing_name):

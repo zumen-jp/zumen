@@ -15,7 +15,8 @@ from make import Zumen, read  # noqa: E402
 
 
 def original(part, layer, condition=""):
-    source = fixtures.p21("").decode("ascii")
+    # 配置だけを変えた旧サンプルのバイト列を再生成する。
+    source = fixtures.p21("", split_components=False).decode("ascii")
     records = []
     sheet_item = "#48"
     if part:

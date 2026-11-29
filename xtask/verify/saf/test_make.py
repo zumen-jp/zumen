@@ -14,6 +14,13 @@ spec.loader.exec_module(make)
 
 
 class KitTests(unittest.TestCase):
+    def test_p21_separates_complex_components_for_dynacad(self):
+        data = make.fixtures.p21("DRAWING.SAF")
+        self.assertIn(b"ANNOTATION_CURVE_OCCURRENCE()\nANNOTATION_OCCURRENCE()", data)
+        self.assertIn(b"GEOMETRIC_REPRESENTATION_ITEM()\nREPRESENTATION_ITEM(", data)
+        compact = make.fixtures.p21("DRAWING.SAF", split_components=False)
+        self.assertEqual(data.split(), compact.split())
+
     def test_xml_rejects_value_name_reference_unit_and_missing_attribute(self):
         data = make.fixtures.saf("DRAWING.SFC")
         self.assertEqual(len(make.xml_fields(data, "DRAWING.SFC")), 2)
