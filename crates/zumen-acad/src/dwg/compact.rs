@@ -283,10 +283,14 @@ fn write_unchanged(file: &DwgFile, cx: &mut Cx<'_>) -> Result<Vec<u8>, Error> {
     if let Some(container) = &file.container
         && container.replaced()
     {
+        // 組み直す前に、出力と作業領域の上限とページの数を数える
+        let (bytes, pages) = r2004::write_cost(&file.src, container);
+        cx.check(Kind::Work, pages)
+            .map_err(|stop| stopped(cx, stop))?;
+        cx.check(Kind::DecodedBytes, bytes)
+            .map_err(|stop| stopped(cx, stop))?;
         let rebuilt = r2004::write(&file.src, container)
             .ok_or_else(|| r2004::invalid(cx, "r2004 container", 0..file.src.len()))?;
-        cx.check(Kind::DecodedBytes, rebuilt.len() as u64)
-            .map_err(|stop| stopped(cx, stop))?;
         return Ok(rebuilt);
     }
     cx.check(Kind::DecodedBytes, file.src.len() as u64)
