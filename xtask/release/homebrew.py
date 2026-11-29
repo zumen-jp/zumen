@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 
 from c_package import parse_version
-from package import VERSION, read_archive, require
+from package import VERSION, read_archive, require, write_archive
 
 REPO = "zumen-jp/zumen"
 TAP_REPO = "zumen-jp/homebrew-tap"
@@ -196,16 +196,33 @@ def generate(version, checksums, output_dir, *, repo=REPO):
     return destination
 
 
+def package(version, checksums, output_dir, *, repo=REPO):
+    """zumen-homebrew-<バージョン>.tar.gz（Formula/zumen.rb）を決定的に作成・検証する。"""
+    text = render_formula(version, checksums, repo=repo)
+    verify_formula(text, expected_version=version, expected_checksums=checksums, repo=repo)
+    files = {"Formula/zumen.rb": text.encode("utf-8")}
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    archive = output_dir / f"zumen-homebrew-{version}.tar.gz"
+    write_archive(archive, files, None)
+    packed = read_archive(archive)
+    require(packed == files, "Homebrew 用アーカイブの中身が予定と違う")
+    verify_formula(packed["Formula/zumen.rb"].decode("utf-8"), expected_version=version, expected_checksums=checksums,
+                   repo=repo)
+    return archive
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
 
-    gen = commands.add_parser("generate")
-    gen.add_argument("--tag", default=f"v{VERSION}")
-    source = gen.add_mutually_exclusive_group(required=True)
-    source.add_argument("--assets", type=Path)
-    source.add_argument("--checksums", type=Path)
-    gen.add_argument("--out", type=Path, required=True)
+    for cmd_name in ("generate", "package"):
+        cmd = commands.add_parser(cmd_name)
+        cmd.add_argument("--tag", default=f"v{VERSION}")
+        source = cmd.add_mutually_exclusive_group(required=True)
+        source.add_argument("--assets", type=Path)
+        source.add_argument("--checksums", type=Path)
+        cmd.add_argument("--out", type=Path, required=True)
 
     ver = commands.add_parser("verify")
     ver.add_argument("formula", type=Path)
@@ -213,14 +230,18 @@ def main():
     ver.add_argument("--checksums", type=Path)
 
     args = parser.parse_args()
-    if args.command == "generate":
+    if args.command in ("generate", "package"):
         version = version_from_tag(args.tag)
         if args.assets is not None:
             checksums = checksums_from_assets(args.assets.resolve(), version)
         else:
             checksums = json.loads(args.checksums.read_text(encoding="utf-8"))
-        destination = generate(version, checksums, args.out.resolve())
-        print(f"Formula を生成・検証した: {destination}")
+        if args.command == "generate":
+            destination = generate(version, checksums, args.out.resolve())
+            print(f"Formula を生成・検証した: {destination}")
+        else:
+            archive = package(version, checksums, args.out.resolve())
+            print(f"Homebrew 用アーカイブを生成・検証した: {archive}")
     else:
         expected_version = version_from_tag(args.tag) if args.tag else None
         expected_checksums = json.loads(args.checksums.read_text(encoding="utf-8")) if args.checksums else None

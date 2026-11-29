@@ -47,6 +47,11 @@ class HomebrewTests(unittest.TestCase):
             self.assertEqual(out, root / "tap" / "Formula" / "zumen.rb")
             homebrew.verify_formula(out.read_text(encoding="utf-8"), expected_version="0.4.0",
                                     expected_checksums=expected)
+            archive = homebrew.package("0.4.0", digests, root / "dist")
+            self.assertEqual(archive.name, "zumen-homebrew-0.4.0.tar.gz")
+            packed = package.read_archive(archive)
+            self.assertEqual(set(packed), {"Formula/zumen.rb"})
+            self.assertEqual(packed["Formula/zumen.rb"], out.read_bytes())
 
     def test_rejects_bad_digests_duplicates_and_broken_syntax(self):
         with self.assertRaisesRegex(ValueError, "重複"):

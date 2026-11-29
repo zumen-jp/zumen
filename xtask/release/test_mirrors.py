@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import homebrew
 import mirrors
 from package import write_archive
 
@@ -96,6 +97,35 @@ class MirrorTests(unittest.TestCase):
             write_archive(archive, {prefix + filename: b"file", prefix + "../oops": b"oops"}, None)
             with self.assertRaisesRegex(ValueError, "パス"):
                 mirrors.source_files(kind, "v0.4.0", archive)
+
+    def test_homebrew_mirror_validates_formula_and_preserves_tap_readme(self):
+        digests_040 = {"osx-arm64": "1" * 64, "linux-x64": "2" * 64, "linux-arm64": "3" * 64}
+        digests_050 = {"osx-arm64": "4" * 64, "linux-x64": "5" * 64, "linux-arm64": "6" * 64}
+        arc_040 = homebrew.package("0.4.0", digests_040, self.root / "hb040")
+        arc_050 = homebrew.package("0.5.0", digests_050, self.root / "hb050")
+        files_040 = mirrors.source_files("homebrew", "v0.4.0", arc_040)
+        files_050 = mirrors.source_files("homebrew", "v0.5.0", arc_050)
+        self.assertEqual(set(files_040), {"Formula/zumen.rb"})
+        self.assertEqual(mirrors.MIRROR_REPOS["homebrew"], "zumen-jp/homebrew-tap")
+
+        self.edit("README.md", b"# homebrew-tap\n")
+        repo1 = self.root / "hb-stage1"
+        plan1 = mirrors.prepare(repo1, self.remote, "homebrew", "v0.4.0", files_040, lambda *_: {})
+        mirrors.push(repo1, self.remote, "v0.4.0", plan1)
+
+        repo2 = self.root / "hb-stage2"
+        plan2 = mirrors.prepare(repo2, self.remote, "homebrew", "v0.5.0", files_050,
+                                lambda kind, version: files_040 if version == "v0.4.0" else {})
+        mirrors.push(repo2, self.remote, "v0.5.0", plan2)
+
+        self.assertEqual(set(mirrors.entries(self.remote, "v0.5.0")), {"README.md", "Formula/zumen.rb"})
+        self.assertEqual(mirrors.git(self.remote, "show", "v0.5.0:README.md"), b"# homebrew-tap\n")
+        self.assertEqual(mirrors.git(self.remote, "show", "v0.5.0:Formula/zumen.rb"), files_050["Formula/zumen.rb"])
+
+        bad_archive = self.root / "zumen-homebrew-0.5.0.tar.gz"
+        write_archive(bad_archive, {"Formula/zumen.rb": files_050["Formula/zumen.rb"], "extra.txt": b"x"}, None)
+        with self.assertRaisesRegex(ValueError, "Formula/zumen.rb"):
+            mirrors.source_files("homebrew", "v0.5.0", bad_archive)
 
 
 if __name__ == "__main__":

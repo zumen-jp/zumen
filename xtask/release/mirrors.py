@@ -1,4 +1,4 @@
-"""検査した配布物を Swift・Go の公開鏡の履歴につなぐ。plan は読み取りだけ。"""
+"""検査した配布物を Swift・Go・Homebrew tap の公開鏡の履歴につなぐ。plan は読み取りだけ。"""
 
 import argparse
 import json
@@ -8,10 +8,16 @@ import subprocess
 import tempfile
 from pathlib import Path, PurePosixPath
 
+import homebrew
 from package import VERSION, read_archive, require
 
 REPO = "zumen-jp/zumen"
-MIRRORS = {"swift": "https://github.com/zumen-jp/zumen-swift.git", "go": "https://github.com/zumen-jp/zumen-go.git"}
+MIRROR_REPOS = {
+    "swift": "zumen-jp/zumen-swift",
+    "go": "zumen-jp/zumen-go",
+    "homebrew": "zumen-jp/homebrew-tap",
+}
+MIRRORS = {kind: f"https://github.com/{repo}.git" for kind, repo in MIRROR_REPOS.items()}
 VERSION_TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
                          r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\Z")
 
@@ -28,7 +34,9 @@ def version_order(tag):
 
 
 def asset_name(kind, tag):
-    return f"zumen-{kind}-{tag[1:]}" + ("-source.tar.gz" if kind == "swift" else ".tar.gz")
+    if kind == "swift":
+        return f"zumen-swift-{tag[1:]}-source.tar.gz"
+    return f"zumen-{kind}-{tag[1:]}.tar.gz"
 
 
 def source_files(kind, tag, archive):
@@ -42,21 +50,45 @@ def source_files(kind, tag, archive):
                 and not any(part.lower() in (".git", "..") for part in parts)
                 and not any(char in path for char in "\0\r\n\t\\:"), "鏡用アーカイブのパスが不正")
         files[path] = data
-    require(("Package.swift" if kind == "swift" else "go.mod") in files, "言語のパッケージ定義がない")
+    if kind == "homebrew":
+        require(set(files) == {"Formula/zumen.rb"}, "Homebrew の鏡用アーカイブは Formula/zumen.rb だけにする")
+        homebrew.verify_formula(files["Formula/zumen.rb"].decode("utf-8"), expected_version=tag[1:], check_ruby=False)
+    else:
+        require(("Package.swift" if kind == "swift" else "go.mod") in files, "言語のパッケージ定義がない")
     return files
+
+
+def verify_release_asset(tag, sha, archive):
+    subprocess.run(["gh", "attestation", "verify", archive, "--repo", REPO,
+                    "--signer-workflow", REPO + "/.github/workflows/release.yml",
+                    "--source-ref", "refs/tags/" + tag, "--source-digest", sha], check=True)
 
 
 def previous_files(kind, tag):
     # 前版で配ったファイルだけを更新対象にする。鏡に後から追加された運用ファイルは残す。
     with tempfile.TemporaryDirectory() as temporary:
-        archive = Path(temporary) / asset_name(kind, tag)
+        temp_dir = Path(temporary)
+        archive = temp_dir / asset_name(kind, tag)
         sha = subprocess.check_output(["gh", "api", f"repos/{REPO}/commits/{tag}", "--jq", ".sha"], text=True).strip()
-        subprocess.run(["gh", "release", "download", tag, "--repo", REPO, "--pattern", archive.name,
-                        "--dir", temporary], check=True)
-        subprocess.run(["gh", "attestation", "verify", archive, "--repo", REPO,
-                        "--signer-workflow", REPO + "/.github/workflows/release.yml",
-                        "--source-ref", "refs/tags/" + tag, "--source-digest", sha], check=True)
-        return source_files(kind, tag, archive)
+        download = subprocess.run(["gh", "release", "download", tag, "--repo", REPO, "--pattern", archive.name,
+                                   "--dir", temporary], check=False)
+        if download.returncode == 0 and archive.is_file():
+            verify_release_asset(tag, sha, archive)
+            return source_files(kind, tag, archive)
+        if kind != "homebrew":
+            download.check_returncode()
+            raise ValueError(f"前版のアーカイブが見つからない: {archive.name}")
+        # v0.4.0 など zumen-homebrew-<版>.tar.gz 導入前の版は、証明済みの CLI アーカイブ 3 本から Formula を復元する。
+        version = tag[1:]
+        for rid in homebrew.HOMEBREW_RIDS:
+            cli_name = f"zumen-{version}-{rid}.tar.gz"
+            subprocess.run(["gh", "release", "download", tag, "--repo", REPO, "--pattern", cli_name,
+                            "--dir", temporary], check=True)
+            verify_release_asset(tag, sha, temp_dir / cli_name)
+        checksums = homebrew.checksums_from_assets(temp_dir, version)
+        formula = homebrew.render_formula(version, checksums)
+        homebrew.verify_formula(formula, expected_version=version, expected_checksums=checksums, check_ruby=False)
+        return {"Formula/zumen.rb": formula.encode("utf-8")}
 
 
 def git(repo, *args, data=None, env=None):
@@ -169,7 +201,7 @@ def main():
     remote = MIRRORS[args.kind]
     if args.operation == "plan":
         require(args.artifacts is not None, "同じ実行の配布物のフォルダーを指定する")
-        owner_repo = f"zumen-jp/zumen-{args.kind}"
+        owner_repo = MIRROR_REPOS[args.kind]
         metadata = json.loads(subprocess.check_output(["gh", "api", "repos/" + owner_repo]))
         require(metadata["full_name"] == owner_repo and metadata["visibility"] == "public"
                 and not metadata["archived"] and not metadata["disabled"], "準備した公開の鏡を確認できない")

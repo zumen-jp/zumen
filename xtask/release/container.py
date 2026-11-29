@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 
 import sbom
 from build import read_receipt
+from c_package import parse_version
 from licenses import ROOT, read_info
 from linux_abi import verify_linux
 from package import OWN_LICENSES, VERSION, read_archive, require, target_for, write_archive
@@ -169,6 +170,17 @@ def stage_context(artifacts, output, *, arches=("amd64", "arm64"), version=VERSI
             "sbom_sha256": hashlib.sha256(bom).hexdigest(),
         }
     return summary
+
+
+def image_tags(tag, *, image=DEFAULT_IMAGE):
+    """リリースタグ（vX.Y.Z）から GHCR へ付与する OCI タグ一覧を決定的に返す。"""
+    require(tag.startswith("v"), f"コンテナーのタグは v で始める: {tag}")
+    version = tag[1:]
+    major, minor, _ = parse_version(version)
+    tags = [f"{image}:{version}", f"{image}:v{version}"]
+    if "-" not in version and "+" not in version:
+        tags.extend([f"{image}:{major}.{minor}", f"{image}:latest"])
+    return tags
 
 
 def build_args(version=VERSION, revision="unknown", epoch=0):
@@ -362,6 +374,10 @@ def main():
                          help="起動中のコンテナーに対し bindings/conformance/cli.mjs http も流す")
     img_cmd.add_argument("--node")
 
+    tags_cmd = commands.add_parser("tags")
+    tags_cmd.add_argument("--tag", required=True)
+    tags_cmd.add_argument("--image", default=DEFAULT_IMAGE)
+
     args = parser.parse_args()
     if args.command == "lint":
         info = lint_containerfile(args.containerfile)
@@ -378,6 +394,9 @@ def main():
     elif args.command == "check-http":
         check_http_endpoint(args.url)
         print(f"{args.url}: HTTP JSON-RPC の疎通と Origin 拒否を確認した")
+    elif args.command == "tags":
+        for item in image_tags(args.tag, image=args.image):
+            print(item)
     else:
         verify_image(args.image, runtime=args.runtime, port=args.port,
                      conformance=args.conformance, node=args.node)

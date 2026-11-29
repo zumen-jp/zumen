@@ -7,11 +7,11 @@ import re
 from pathlib import Path
 
 from c_package import parse_version
-from package import VERSION, read_archive, require
+from package import VERSION, read_archive, require, write_archive
 
 REPO = "zumen-jp/zumen"
 PACKAGE_ID = "zumen-jp.zumen"
-MANIFEST_VERSION = "1.9.0"
+MANIFEST_VERSION = "1.28.0"
 MINIMUM_OS_VERSION = "10.0.20348.0"
 WINGET_TARGETS = (("x64", "win-x64"), ("arm64", "win-arm64"))
 SHA256_UPPER = re.compile(r"^[0-9A-F]{64}\Z")
@@ -309,16 +309,38 @@ def generate(version, checksums, output_dir, *, repo=REPO):
     return dest_dir
 
 
+def package(version, checksums, output_dir, *, repo=REPO):
+    """zumen-winget-<バージョン>.tar.gz（manifests/z/zumen-jp/zumen/<バージョン>/*.yaml）を作成・検証する。"""
+    files = render_manifests(version, checksums, repo=repo)
+    verify_manifests(files, expected_version=version, expected_checksums=checksums, repo=repo)
+    rel = manifest_rel_dir(version).as_posix()
+    expected = {f"{rel}/{name}": content.encode("utf-8") for name, content in sorted(files.items())}
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    archive = output_dir / f"zumen-winget-{version}.tar.gz"
+    write_archive(archive, expected, None)
+    packed = read_archive(archive)
+    require(packed == expected, "winget 用アーカイブの中身が予定と違う")
+    verify_manifests(
+        {name.removeprefix(f"{rel}/"): data.decode("utf-8") for name, data in packed.items()},
+        expected_version=version,
+        expected_checksums=checksums,
+        repo=repo,
+    )
+    return archive
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
 
-    gen = commands.add_parser("generate")
-    gen.add_argument("--tag", default=f"v{VERSION}")
-    source = gen.add_mutually_exclusive_group(required=True)
-    source.add_argument("--assets", type=Path)
-    source.add_argument("--checksums", type=Path)
-    gen.add_argument("--out", type=Path, required=True)
+    for cmd_name in ("generate", "package"):
+        cmd = commands.add_parser(cmd_name)
+        cmd.add_argument("--tag", default=f"v{VERSION}")
+        source = cmd.add_mutually_exclusive_group(required=True)
+        source.add_argument("--assets", type=Path)
+        source.add_argument("--checksums", type=Path)
+        cmd.add_argument("--out", type=Path, required=True)
 
     ver = commands.add_parser("verify")
     ver.add_argument("directory", type=Path)
@@ -326,14 +348,18 @@ def main():
     ver.add_argument("--checksums", type=Path)
 
     args = parser.parse_args()
-    if args.command == "generate":
+    if args.command in ("generate", "package"):
         version = version_from_tag(args.tag)
         if args.assets is not None:
             checksums = checksums_from_assets(args.assets.resolve(), version)
         else:
             checksums = json.loads(args.checksums.read_text(encoding="utf-8"))
-        dest_dir = generate(version, checksums, args.out.resolve())
-        print(f"winget マニフェストを生成・検証した: {dest_dir}")
+        if args.command == "generate":
+            dest_dir = generate(version, checksums, args.out.resolve())
+            print(f"winget マニフェストを生成・検証した: {dest_dir}")
+        else:
+            archive = package(version, checksums, args.out.resolve())
+            print(f"winget 用アーカイブを生成・検証した: {archive}")
     else:
         expected_version = version_from_tag(args.tag) if args.tag else None
         expected_checksums = json.loads(args.checksums.read_text(encoding="utf-8")) if args.checksums else None

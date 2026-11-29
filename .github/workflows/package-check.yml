@@ -22,6 +22,7 @@ on:
       - 'bindings/go/**'
       - 'bindings/dart/**'
       - 'bindings/java/**'
+      - 'bindings/cli/Containerfile'
       - 'bindings/js/package.json'
       - 'bindings/js/src/**'
       - 'bindings/js/README.md'
@@ -38,6 +39,9 @@ on:
 
 permissions:
   contents: read
+
+env:
+  PYTHONUTF8: '1'
 
 concurrency:
   group: package-check-${{ github.ref }}
@@ -250,3 +254,12 @@ jobs:
           cd "$stage"
           dart pub get
           dart pub publish --dry-run
+      - name: Containerfile・C/C++ CMake 設定・Homebrew・winget・Pyodide wheel を検査する
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          python xtask/release/container.py lint
+          python xtask/release/c_package.py verify-cmake "artifacts/zumen-c-$version-linux-x64.tar.gz"
+          python xtask/release/homebrew.py package --tag "v$version" --assets artifacts --out out
+          python xtask/release/winget.py package --tag "v$version" --assets artifacts --out out
+          python xtask/release/pyodide.py build-wheel --version "$version" --out out/pyodide
+          python xtask/release/pyodide.py verify-wasm artifacts/zumen_abi1.wasm --version "$version"

@@ -46,6 +46,13 @@ class WingetTests(unittest.TestCase):
             self.assertEqual(dest, root / "winget-pkgs" / "manifests" / "z" / "zumen-jp" / "zumen" / "0.4.0")
             loaded = {p.name: p.read_text(encoding="utf-8") for p in dest.glob("*.yaml")}
             winget.verify_manifests(loaded, expected_version="0.4.0", expected_checksums=expected)
+            archive = winget.package("0.4.0", digests, root / "dist")
+            self.assertEqual(archive.name, "zumen-winget-0.4.0.tar.gz")
+            packed = package.read_archive(archive)
+            prefix = "manifests/z/zumen-jp/zumen/0.4.0/"
+            self.assertEqual(set(packed), {prefix + name for name in loaded})
+            for name, content in loaded.items():
+                self.assertEqual(packed[prefix + name].decode("utf-8"), content)
 
     def test_rejects_mismatched_version_lowercase_sha_duplicate_sha_and_missing_file(self):
         with self.assertRaisesRegex(ValueError, "重複"):

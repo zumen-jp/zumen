@@ -81,6 +81,26 @@ class ContainerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "GLIBC_2.38"):
                 container.stage_context(root / "artifacts", root / "ctx", arches=("amd64",))
 
+    def test_image_tags_distinguish_stable_and_prerelease_tags(self):
+        self.assertEqual(
+            container.image_tags("v0.4.0"),
+            [
+                "ghcr.io/zumen-jp/zumen:0.4.0",
+                "ghcr.io/zumen-jp/zumen:v0.4.0",
+                "ghcr.io/zumen-jp/zumen:0.4",
+                "ghcr.io/zumen-jp/zumen:latest",
+            ],
+        )
+        self.assertEqual(
+            container.image_tags("v1.0.0-rc.1"),
+            [
+                "ghcr.io/zumen-jp/zumen:1.0.0-rc.1",
+                "ghcr.io/zumen-jp/zumen:v1.0.0-rc.1",
+            ],
+        )
+        with self.assertRaisesRegex(ValueError, "v で始める"):
+            container.image_tags("1.0.0")
+
     def test_build_args_format_source_date_epoch_deterministically(self):
         args = container.build_args("0.4.0", "abc123", 1700000000)
         self.assertEqual(

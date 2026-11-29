@@ -1,7 +1,7 @@
 name: Release
 
 # v で始まるタグ（例: v0.2.0）を push すると、対象ごとに作り、GitHub の Release に置き、
-# crates.io・npm・PyPI・NuGet に出す（決定 0205）。入力なしの手動実行は、作るところまでを確かめる。
+# crates.io・npm・PyPI・NuGet・GHCR・各公開鏡に出す（決定 0205）。入力なしの手動実行は、作るところまでを確かめる。
 # npm_retry_tag を指定した手動実行は、許可した既存の npm 配布物だけを再公開する（決定 0294）。
 # 出すところは、それぞれのレジストリの trusted publishing（OIDC）で認証する。NuGet だけは、
 # アカウントの名前を変数 NUGET_USER に置く。
@@ -22,6 +22,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  PYTHONUTF8: '1'
   # crates.io に出す crate（決定 0205）。cargo publish は、渡した順によらず依存される側から出す（Cargo 1.90 から）。
   # 足し忘れは cargo xtask codegen --check が確かめる
   CRATES: >-
@@ -141,9 +142,6 @@ jobs:
       - run: python xtask/release/package.py wasm --built built --licenses licenses --out out
       - name: crates.io に出す crate を、依存の順に包めることを確かめる
         run: cargo publish --dry-run --locked $CRATES
-      - name: v0.4.0 の初回手動公開と前後の crate を照合する
-        if: needs.version.outputs.version == '0.4.0'
-        run: python xtask/release/crates_040.py check
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wasm
@@ -170,8 +168,8 @@ jobs:
         run: |
           cargo install --locked cargo-about@0.9.2 --features cli
           cargo install --locked cargo-cyclonedx@0.5.9
-          python xtask/release/licenses.py --output out
-          python xtask/release/sbom.py --output out
+          python xtask/release/licenses.py --output out --android
+          python xtask/release/sbom.py --output out --android
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: licenses
@@ -208,10 +206,118 @@ jobs:
           path: out
           if-no-files-found: error
 
+  android:
+    name: Android の AAR を作って検査する
+    needs: [version, licenses]
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          rustup toolchain install
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install --locked cargo-auditable@0.7.7 rust-audit-info@0.5.4
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.x'
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: zulu
+          java-version: '21'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: licenses
+          path: licenses
+      - name: ネイティブのライブラリを、NDK で API 31（arm64-v8a・x86_64）に向けて作る
+        run: |
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android31-clang"
+          export CC_aarch64_linux_android="$bin/aarch64-linux-android31-clang"
+          export AR_aarch64_linux_android="$bin/llvm-ar"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$bin/x86_64-linux-android31-clang"
+          export CC_x86_64_linux_android="$bin/x86_64-linux-android31-clang"
+          export AR_x86_64_linux_android="$bin/llvm-ar"
+          cargo auditable build --manifest-path crates/zumen-abi/Cargo.toml --locked --release --target aarch64-linux-android
+          cargo auditable build --manifest-path crates/zumen-abi/Cargo.toml --locked --release --target x86_64-linux-android
+      - name: JNA を取り、classes.jar と Android AAR を組み立てて検証する
+        run: |
+          sh bindings/java/fetch-jna.sh target/jna
+          mkdir -p target/android-classes target/android-jni/arm64-v8a target/android-jni/x86_64
+          javac --release 17 -encoding UTF-8 -cp target/jna/jna.jar -d target/android-classes bindings/java/src/main/java/dev/zumen/*.java
+          (cd target/android-classes && jar cf ../zumen-classes.jar dev)
+          cp target/aarch64-linux-android/release/libzumen_abi1.so target/android-jni/arm64-v8a/libzumen_abi1.so
+          cp target/x86_64-linux-android/release/libzumen_abi1.so target/android-jni/x86_64/libzumen_abi1.so
+          python xtask/release/android_aar.py package \
+            --classes-jar target/zumen-classes.jar \
+            --jni target/android-jni \
+            --licenses licenses \
+            --out out
+          python xtask/release/android_aar.py verify "out/zumen-android-$RELEASE_VERSION.aar"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android
+          path: out
+          if-no-files-found: error
+
+  container:
+    name: CLI コンテナー（linux/amd64・linux/arm64）を組み立てて検証する
+    needs: [version, native]
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.x'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: cargo install --locked rust-audit-info@0.5.4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-linux-*
+          path: artifacts
+          merge-multiple: true
+      - name: Containerfile と Linux 2 アーキテクチャの CLI・SBOM を検証して配置する
+        run: |
+          python xtask/release/container.py lint
+          python xtask/release/container.py stage --artifacts artifacts --out "$RUNNER_TEMP/container-context" --version "$RELEASE_VERSION"
+      - name: linux/amd64 の実実行・適合テストと 2 アーキテクチャの OCI 組み立てを確かめる
+        env:
+          DOCKER_BUILDKIT: '1'
+        run: |
+          epoch=$(git show -s --format=%ct HEAD)
+          created=$(date -u -d "@$epoch" +%Y-%m-%dT%H:%M:%SZ)
+          docker build --platform linux/amd64 \
+            --build-arg "TARGETARCH=amd64" \
+            --build-arg "ZUMEN_VERSION=$RELEASE_VERSION" \
+            --build-arg "ZUMEN_REVISION=$GITHUB_SHA" \
+            --build-arg "ZUMEN_CREATED=$created" \
+            --build-arg "SOURCE_DATE_EPOCH=$epoch" \
+            -f "$RUNNER_TEMP/container-context/Containerfile" \
+            -t zumen-release:verify \
+            "$RUNNER_TEMP/container-context"
+          python xtask/release/container.py verify-image zumen-release:verify --conformance
+          docker buildx create --name zumen-verify --driver docker-container --use
+          trap 'docker buildx rm zumen-verify || true' EXIT
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            --provenance=false --sbom=false \
+            --build-arg "ZUMEN_VERSION=$RELEASE_VERSION" \
+            --build-arg "ZUMEN_REVISION=$GITHUB_SHA" \
+            --build-arg "ZUMEN_CREATED=$created" \
+            --build-arg "SOURCE_DATE_EPOCH=$epoch" \
+            -f "$RUNNER_TEMP/container-context/Containerfile" \
+            --output "type=oci,dest=$RUNNER_TEMP/zumen-oci.tar" \
+            "$RUNNER_TEMP/container-context"
+
   packages:
-    name: npm と NuGet のパッケージを作る
+    name: npm・NuGet と配布用マニフェストを作る
     needs: [version, native, wasm, licenses]
     runs-on: ubuntu-latest
+    env:
+      RELEASE_VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -259,6 +365,13 @@ jobs:
           cd "$stage"
           dart pub get
           dart pub publish --dry-run
+      - name: C/C++ の CMake 設定・Homebrew Formula・winget マニフェスト・Pyodide wheel を作って検査する
+        run: |
+          python xtask/release/c_package.py verify-cmake "artifacts/zumen-c-$RELEASE_VERSION-linux-x64.tar.gz"
+          python xtask/release/homebrew.py package --tag "v$RELEASE_VERSION" --assets artifacts --out out
+          python xtask/release/winget.py package --tag "v$RELEASE_VERSION" --assets artifacts --out out
+          python xtask/release/pyodide.py build-wheel --version "$RELEASE_VERSION" --out out/pyodide
+          python xtask/release/pyodide.py verify-wasm artifacts/zumen_abi1.wasm --version "$RELEASE_VERSION"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages
@@ -268,7 +381,7 @@ jobs:
   release:
     name: GitHub の Release に置く
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [version, native, wasm, packages, swift]
+    needs: [version, native, wasm, packages, swift, android, container]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -283,7 +396,7 @@ jobs:
         run: |
           mkdir -p files
           cp artifacts/maven/central-bundle.zip "files/zumen-maven-${GITHUB_REF_NAME#v}.zip"
-          cp artifacts/*.tar.gz artifacts/*.zip artifacts/zumen_abi1.wasm artifacts/zumen_abi1_drawing.wasm artifacts/zumen_abi1_bim.wasm artifacts/zumen_abi1_civil.wasm artifacts/zumen_abi1_pointcloud.wasm artifacts/THIRD_PARTY_LICENSES artifacts/wheels/*.whl artifacts/*.tgz artifacts/*.nupkg files/
+          cp artifacts/*.tar.gz artifacts/*.zip artifacts/*.aar artifacts/*.pom artifacts/zumen_abi1.wasm artifacts/zumen_abi1_drawing.wasm artifacts/zumen_abi1_bim.wasm artifacts/zumen_abi1_civil.wasm artifacts/zumen_abi1_pointcloud.wasm artifacts/THIRD_PARTY_LICENSES artifacts/wheels/*.whl artifacts/pyodide/*.whl artifacts/*.tgz artifacts/*.nupkg files/
           for rid in $(ls artifacts/native); do
             for f in artifacts/native/$rid/*; do cp "$f" "files/$rid-$(basename "$f")"; done
           done
@@ -296,13 +409,11 @@ jobs:
         run: gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
 
   crates-io:
-    name: crates.io に出す（v0.4.0 は ST-Bridge の依存まで）
+    name: crates.io に出す
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: release
     runs-on: ubuntu-latest
     environment: release
-    outputs:
-      first-sha256: ${{ steps.first.outputs.sha256 }}
     permissions:
       contents: read
       id-token: write
@@ -312,57 +423,7 @@ jobs:
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: auth
       - run: cargo publish --locked $CRATES
-        if: github.ref != 'refs/tags/v0.4.0'
         env:
-          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
-      - name: ST-Bridge の直接・推移依存を公開する
-        if: github.ref == 'refs/tags/v0.4.0'
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
-        run: |
-          packages=$(python3 xtask/release/crates_040.py before)
-          if [[ -n "$packages" ]]; then cargo publish --locked $packages; fi
-      - name: 利用者が初回公開する ST-Bridge をタグから包み、照合値を示す
-        if: github.ref == 'refs/tags/v0.4.0'
-        id: first
-        run: |
-          cargo package --locked --no-verify -p zumen-stbridge
-          digest=$(sha256sum target/package/zumen-stbridge-0.4.0.crate | cut -d' ' -f1)
-          echo "sha256=$digest" >> "$GITHUB_OUTPUT"
-          echo "zumen-stbridge 0.4.0 の SHA-256: \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
-          cat >> "$GITHUB_STEP_SUMMARY" <<'END'
-          1. 別の作業フォルダーでタグ `v0.4.0` をチェックアウトし、`git rev-parse HEAD` がこの実行のコミットと一致し、`git status --porcelain` が空であることを確かめます。
-          2. リポジトリの Rust で `cargo package --locked -p zumen-stbridge` を実行します。PowerShell で `(Get-FileHash target/package/zumen-stbridge-0.4.0.crate -Algorithm SHA256).Hash` を上の値と照合します。
-          3. 一致したら crates.io の本人のアカウントで `cargo publish --locked -p zumen-stbridge` を実行します。crate の Settings → Trusted Publishing で GitHub の所有者 `zumen-jp`、リポジトリ `zumen`、ワークフロー `release.yml`、環境 `release` を登録します。
-          4. この実行で「ST-Bridge の手動公開後に残りの crate を出す」の `release` 環境を承認します。公開を先に承認して照合が失敗した場合は、公開と登録を確かめて同じ実行の失敗したジョブを再実行します。
-          END
-
-  crates-io-after-stbridge:
-    name: ST-Bridge の手動公開後に残りの crate を出す
-    if: github.event_name == 'push' && github.ref == 'refs/tags/v0.4.0'
-    needs: crates-io
-    runs-on: ubuntu-latest
-    environment: release
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: rustup toolchain install
-      - id: remaining
-        name: 初回公開の SHA-256 を照合し、残りを選ぶ
-        env:
-          FIRST_SHA256: ${{ needs.crates-io.outputs.first-sha256 }}
-        run: |
-          packages=$(python3 xtask/release/crates_040.py after --first-sha256 "$FIRST_SHA256")
-          echo "packages=$packages" >> "$GITHUB_OUTPUT"
-      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
-        if: steps.remaining.outputs.packages != ''
-        id: auth
-      - run: cargo publish --locked $PACKAGES
-        if: steps.remaining.outputs.packages != ''
-        env:
-          PACKAGES: ${{ steps.remaining.outputs.packages }}
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 
   npm:
@@ -436,11 +497,75 @@ jobs:
           user: ${{ vars.NUGET_USER }}
       - run: dotnet nuget push packages/*.nupkg --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json
 
+  ghcr:
+    name: CLI コンテナーを GHCR に出す
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [version, native, container, release]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      RELEASE_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.x'
+      - run: cargo install --locked rust-audit-info@0.5.4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-linux-*
+          path: artifacts
+          merge-multiple: true
+      - name: Containerfile と Linux 2 アーキテクチャの CLI・SBOM を検証して配置する
+        run: |
+          python xtask/release/container.py lint
+          python xtask/release/container.py stage --artifacts artifacts --out "$RUNNER_TEMP/container-context" --version "$RELEASE_VERSION"
+      - name: GHCR へログインし、linux/amd64・linux/arm64 のマルチアーキテクチャイメージを公開する
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s\n' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --name zumen-ghcr --driver docker-container --use
+          trap 'docker buildx rm zumen-ghcr || true; docker logout ghcr.io || true' EXIT
+          epoch=$(git show -s --format=%ct HEAD)
+          created=$(date -u -d "@$epoch" +%Y-%m-%dT%H:%M:%SZ)
+          tag_args=()
+          while IFS= read -r tag; do
+            tag_args+=(-t "$tag")
+          done < <(python xtask/release/container.py tags --tag "$GITHUB_REF_NAME")
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            --provenance=false --sbom=false \
+            --build-arg "ZUMEN_VERSION=$RELEASE_VERSION" \
+            --build-arg "ZUMEN_REVISION=$GITHUB_SHA" \
+            --build-arg "ZUMEN_CREATED=$created" \
+            --build-arg "SOURCE_DATE_EPOCH=$epoch" \
+            -f "$RUNNER_TEMP/container-context/Containerfile" \
+            "${tag_args[@]}" \
+            --metadata-file "$RUNNER_TEMP/image-metadata.json" \
+            --push \
+            "$RUNNER_TEMP/container-context"
+          digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image-metadata.json")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/zumen-jp/zumen
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
   mirrors:
     name: ${{ matrix.kind }} の配布用の鏡に出す
     if: >-
       github.event_name == 'push' && github.ref_type == 'tag' &&
-      contains(fromJSON('["go","swift","both"]'), vars.PUBLISH_MIRRORS)
+      contains(fromJSON('["go","swift","homebrew","both","all","go,swift","go,homebrew","swift,homebrew","go,swift,homebrew"]'), vars.PUBLISH_MIRRORS)
     needs: release
     runs-on: ubuntu-latest
     environment: release
@@ -450,7 +575,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: ${{ fromJSON(vars.PUBLISH_MIRRORS == 'both' && '["go","swift"]' || vars.PUBLISH_MIRRORS == 'go' && '["go"]' || '["swift"]') }}
+        kind: >-
+          ${{ fromJSON(
+            (vars.PUBLISH_MIRRORS == 'all' || vars.PUBLISH_MIRRORS == 'go,swift,homebrew') && '["go","swift","homebrew"]' ||
+            (vars.PUBLISH_MIRRORS == 'both' || vars.PUBLISH_MIRRORS == 'go,swift') && '["go","swift"]' ||
+            vars.PUBLISH_MIRRORS == 'go,homebrew' && '["go","homebrew"]' ||
+            vars.PUBLISH_MIRRORS == 'swift,homebrew' && '["swift","homebrew"]' ||
+            vars.PUBLISH_MIRRORS == 'go' && '["go"]' ||
+            vars.PUBLISH_MIRRORS == 'swift' && '["swift"]' ||
+            '["homebrew"]'
+          ) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -622,8 +756,8 @@ jobs:
           exit 1
 
   pub-dev:
-    name: 初版のあとの Dart パッケージを pub.dev に出す
-    if: github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name != 'v0.4.0'
+    name: Dart パッケージを pub.dev に出す
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [version, release]
     runs-on: ubuntu-latest
     environment: release
