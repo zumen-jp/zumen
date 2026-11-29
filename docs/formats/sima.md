@@ -75,7 +75,7 @@
 
 | 形式 | 向き | 段 |
 | --- | --- | --- |
-| `sima` | 読み | `synthetic` |
+| `sima` | 読み | `external` |
 | `sima` | 書き | `external` |
 
 段の意味は[形式台帳の書き方](../../formats/README.md#確かめた度合い)に、根拠は[形式と権利の一覧](README.md#format-sima)にあります。
@@ -93,4 +93,5 @@
   - 読み取り照合: `shikichi-sima` が生成した Shift_JIS `.sim`（888 バイト、`G99,`・日本語画地名あり）を `zumen` が診断 0 件で読み、6 測点・2 画地が独立パーサーおよび `sima2geojson.js` と一致しました。
   - 路線検算: `F00` 内の直線・`C02` クロソイド・`C01` 単曲線（全長 190 m・6 標本点）が SciPy 数値積分と最大 `4.92e-8` m で一致しました。
   - JPGIS 版 XML: `jsima102.xsd`＋`jpsRoot.xsd` の厳格な検証を通過した XML を `zumen` が診断 0 件で読み、全 6 地物種別（`Sokuten`・`Kijyunten`・`Suijyunten`・`Kakuchi`・`Chiban`・`KaihouKakuchi`）と座標（`pyproj` と最大 `3.13e-13` 度）が一致しました。
-- 2026-11-29 に QGIS 4.4.0 の区切りテキストで合成 `.sim` の A01 を読み、3 測点の番号・点名・標高と、EPSG:6677 から変換した経緯度を GeoJSON 出力と照合しました。測量 CAD・SIMA 専用プラグインでの入出力、および再配布可能な第三者の実測例の照合が残っています（#504）。[実行手順](../../xtask/verify/geojson/README.md#qgis-の地図と地物を照合する)
+- 2026-11-29 に QGIS 4.4.0 の区切りテキストで合成 `.sim` の A01 を読み、3 測点の番号・点名・標高と、EPSG:6677 から変換した経緯度を GeoJSON 出力と照合しました。[実行手順](../../xtask/verify/geojson/README.md#qgis-の地図と地物を照合する)
+- 法務省の登記所備付地図データを GEONEX が加工した公開 SIMA 2 件を、QGIS 4.4.0 と独立パーサーで照合しました。補正前後の全 308 点・286 点の番号・名・XY・標高、各 12 画地の番号・名・頂点順・閉合が一致しました。Z01・C03 は未対応診断に残ります。現場機器が書いた原本、実測 JPGIS 版 XML、測量 CAD・SIMA 専用プラグインでの照合は未実施です。[入力・実行手順・照合範囲](../../xtask/verify/sima/README.md#登記所備付地図に由来する公開-sima)

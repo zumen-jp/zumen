@@ -44,7 +44,7 @@
 | [ply](#format-ply) | PLY（点群） | ply | pointcloud | `public` | `core` | `application` |  |
 | [png](#format-png) | PNG | png | drawing | `public` | `core` |  | `external` |
 | [saf](#format-saf) | SXF の属性ファイル（SAF） | sxf | drawing・delivery | `public` | `core` | `application` |  |
-| [sima](#format-sima) | SIMA 共通フォーマット | sima | drawing・civil・geo | `public` | `core` | `synthetic` | `external` |
+| [sima](#format-sima) | SIMA 共通フォーマット | sima | drawing・civil・geo | `public` | `core` | `external` | `external` |
 | [stbridge](#format-stbridge) | ST-Bridge | stbridge | building | `public` | `core` | `external` | `external` |
 | [stem](#format-stem) | Stem（設備機器ライブラリデータ交換仕様） | stem | building | `unknown` | `none` |  |  |
 | [stl](#format-stl) | STL（バイナリ） | stl | building・civil・geo・pointcloud | `public` | `core` |  | `external` |
@@ -1132,8 +1132,9 @@
 - 参照した実装: [sima2geojson.rb](https://github.com/KMR-zoar/sima2geojson.rb)（MIT）
 - 照合に使う候補: QGIS
 - サンプルの出どころ: 再配布条件と個人情報の不在を確認した第三者の実測公開サンプルは見つかっていない（#504・#955）。テストの中で合成の SIMA（カンマ区切り \`.sim\` と JPGIS 版 XML）を作り、MIT 実装（shikichi-sima・sima2geojson.js）と公式スキーマで照合する
-- 読みの確かめた度合い: `synthetic`（確認日: 2026-11-29）
-- 読みの確かめた範囲: テストの中で組み立てたカンマ区切り \`.sim\`（Shift\_JIS・UTF-8・UTF-8 BOM、G00・G99・Z00・座標 A00/A01/A99・画地 D00/B01/D99・路線 F00/B01/C00/C01/C02/C99/F99）と JPGIS 版 XML（jsima102.xsd 全地物種別）を crates/zumen-sima/tests/sima.rs で検証し、さらに xtask/verify/sima/check.py で MIT 実装 shikichi-sima 生成 Shift\_JIS \`.sim\`（G99 終端・日本語画地名あり、6 測点・2 画地）を sima2geojson.js 0.2.3・独立パーサーと照合、路線（190 m・6 点）を SciPy 1.18.1 と 4.92e-8 m 以内で照合、JPGIS XML を公式 jsima102.xsd+jpsRoot.xsd（lxml 6.2.0）検証のうえ pyproj 3.8.0 と 3.13e-13 度で照合した（#955）。QGIS 4.4.0 の区切りテキストで適合テストの A01 3 点を開き、GeoJSON 出力の点名・番号・経緯度・標高を照合した。SIMA 専用の読込、第三者の実測例・測量 CAD の照合は未実施（#504）
+- 読みの確かめた度合い: `external`（確認日: 2026-11-29）
+- 読みの確かめた範囲: テストの中で組み立てたカンマ区切り \`.sim\`（Shift\_JIS・UTF-8・UTF-8 BOM、G00・G99・Z00・座標 A00/A01/A99・画地 D00/B01/D99・路線 F00/B01/C00/C01/C02/C99/F99）と JPGIS 版 XML（jsima102.xsd 全地物種別）を crates/zumen-sima/tests/sima.rs で検証し、さらに xtask/verify/sima/check.py で MIT 実装 shikichi-sima 生成 Shift\_JIS \`.sim\`（G99 終端・日本語画地名あり、6 測点・2 画地）を sima2geojson.js 0.2.3・独立パーサーと照合、路線（190 m・6 点）を SciPy 1.18.1 と 4.92e-8 m 以内で照合、JPGIS XML を公式 jsima102.xsd+jpsRoot.xsd（lxml 6.2.0）検証のうえ pyproj 3.8.0 と 3.13e-13 度で照合した（#955）。QGIS 4.4.0 の区切りテキストで適合テストの A01 3 点を開き、GeoJSON 出力の点名・番号・経緯度・標高を照合した。法務省の登記所備付地図データを GEONEX が加工した公開 SIMA 2 件をリポジトリ外で開き、QGIS 4.4.0 で点の番号・名・東北座標・標高を照合した。図郭上の点の補正前 308 点・12 画地 257 頂点、補正後 286 点・12 画地 226 頂点で、B01 の独立参照解決と図面の頂点順・閉合、地理モデルの画地番号・名が一致した。C03・Z01 は未対応診断、座標系は提供元表記の EPSG:6677。現場の測量機器による原本・実測 JPGIS XML・測量 CAD の入出力は未確認（#955）
+- 読みで照らした外部の実装: QGIS（区切りテキスト） 4.4.0
 - 書きの確かめた度合い: `external`（確認日: 2026-11-28）
 - 書きの確かめた範囲: L1 モデルの無変更往復と、図面（Drawing2D）・土木（CivilModel）・地理（GeoModel）からカンマ区切り \`.sim\`（G00・A00/A01/A99・D00/B01/D99・F00/C00/C01/C02/C99/F99、北 X・東 Y 変換）への書き出しを crates/zumen-sima/tests/sima.rs で検証し、さらに zumen 出力 \`.sim\`（4 測点・1 画地）を MIT の独立実装 sima2geojson.js 0.2.3 で黒箱読解して全点・ポリゴン頂点が zumen GeoJSON と最大 9.95e-14 度・pyproj 3.8.0 と最大 3.41e-13 度で一致することを確認した（xtask/verify/sima/check.py、#955）。商用測量 CAD・QGIS 実機で開く照合は未実施（#504）
 - 書きで照らした外部の実装: sima2geojson.js 0.2.3

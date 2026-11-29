@@ -25,9 +25,6 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
-import pyproj
-from scipy import integrate
-
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import make  # noqa: E402
@@ -242,6 +239,8 @@ def run_sima2geojson(sima2geojson_dir: Path, sim_path: Path, epsg: int) -> dict[
 
 def verify_write_with_sima2geojson(z: make.Zumen, sima2geojson_dir: Path | None) -> dict[str, Any]:
     """zumen が書き出した .sim を sima2geojson.js と pyproj で照合する。"""
+    import pyproj
+
     sim_in = (
         "G00,01,VerifySite,EPSG:6677,\r\n"
         "A00,\r\n"
@@ -460,6 +459,8 @@ def verify_shikichi_sima_read(
 
 def verify_route_clothoid_and_arc(z: make.Zumen) -> dict[str, Any]:
     """SIMA 路線（直線 + C01 円弧 + C02 クロソイド）の座標を SciPy 数値積分と独立照合する。"""
+    from scipy import integrate
+
     # 直線 100 m (北向き): (0, 0) -> (100, 0)
     # クロソイド A=100, L=50, R: INF -> +200 (右回り):
     a_param = 100.0
@@ -581,6 +582,8 @@ def load_jsima_schema(xsd_cache: Path):
 
 def verify_jpgis_xml(z: make.Zumen, xsd_cache: Path | None) -> dict[str, Any]:
     """公式 jsima102.xsd 検証 + zumen の JPGIS 版 SIMA XML 読み取り独立照合。"""
+    import pyproj
+
     xml_bytes = VALID_JSIMA_XML.encode("utf-8")
     xsd_valid = None
     if xsd_cache is not None:

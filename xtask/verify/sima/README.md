@@ -30,4 +30,25 @@ python xtask/verify/sima/check.py --cli target/debug/zumen.exe `
 - 路線検算: `F00` 内の直線・`C01` 単曲線・`C02` クロソイドの標本点を SciPy 数値積分と照合します。
 - JPGIS 版 XML: `jsima102.xsd` + `jpsRoot.xsd` に適合する XML インスタンスを `lxml.etree.XMLSchema` で検証したうえで、`Sokuten`・`Kijyunten`・`Suijyunten`・`Kakuchi`・`Chiban`・`KaihouKakuchi` の地物種別と座標を照合します。
 - QGIS 4.4.0 の区切りテキストで合成 A01 の 3 測点を読み、GeoJSON に移した測点と番号・点名・経緯度・標高を照合しました。[QGIS での実行手順](../geojson/README.md#qgis-の地図と地物を照合する)
-- 測量 CAD（Blu-Trend・Wingneo・ARCHITREND ZERO）、SIMA 専用プラグインでの実機入出力、第三者の実測サンプルおよび有償 JSIMA 冊子固有の拡張レコード照合が残っています。
+- 測量 CAD（Blu-Trend・Wingneo・ARCHITREND ZERO）、SIMA 専用プラグイン、現場機器の原本・実測 JPGIS 版 XML・有償 JSIMA 冊子固有の拡張レコードの照合が残っています。
+
+## 登記所備付地図に由来する公開 SIMA
+
+法務省の「登記所備付地図データ」（G空間情報センター提供）を GEONEX が加工した 2026-09-08 版を使用しました。公開元は補正前後の SIMA を登録不要で提供し、手元の CAD で座標と並びを照合する手順を案内しています。原本の複製・再配布は利用規約の対象です。取得したファイルはリポジトリ外の `ZUMEN_SAMPLES` に置きます。[公開元・出典・添付件数](https://geonex-maps.com/sample)・[利用規約](https://geonex-maps.com/terms)
+
+QGIS の Python 環境で次を実行します。EPSG:6677 は提供元が示す系です。原本に EPSG 識別子がなくても、原本の東・北のメートル座標を直接照合できます。
+
+```powershell
+$env:QT_QPA_PLATFORM = "offscreen"
+python xtask/verify/sima/check_qgis.py --cli target/debug/zumen.exe --epsg 6677 `
+  "$env:ZUMEN_SAMPLES/geonex_sample_before.sim" "$env:ZUMEN_SAMPLES/geonex_sample_after.sim"
+```
+
+2026-11-29 に QGIS 4.4.0 の区切りテキストで Shift_JIS の A01 を読み、`civil` と `geo` の点番号・名・標高・東北座標を照合しました。画地ごとの B01 は独立パーサーで測点に結び、`entities` の折線の頂点順・閉合と `geo` の画地番号・名を比較しました。両入力とも比較した全件が一致しました。
+
+| 入力 | SHA-256 | 測点 | 画地 | 画地の頂点 |
+| --- | --- | ---: | ---: | ---: |
+| 点数補正なし | `00a7aecd57667b2c3c8bbce910df6512a0ce3091245ef9fc079c12891e6949fd` | 308 | 12 | 257 |
+| 点数補正あり | `e4e6e4fccdd9b16c0b5a2a36327d2902b5759b898abf18a0514401ddbbf53524` | 286 | 12 | 226 |
+
+公開元の内訳は補正前後で境界点が 192 点・170 点、基準点が各 116 点です。いずれも `sima.crs.missing` と `sima.record.unsupported`（Z01 各 1 件、C03 は 257 件・226 件）が出ます。C03 の内容は今回の比較範囲外です。
