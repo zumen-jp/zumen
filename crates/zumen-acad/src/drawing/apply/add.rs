@@ -88,7 +88,8 @@ struct Annotation {
 }
 
 /// 名前で指す定義の表
-const TABLES: [&[u8]; 5] = [b"LAYER", b"LTYPE", b"STYLE", b"BLOCK_RECORD", b"DIMSTYLE"];
+pub(in crate::drawing) const NAMED_TABLES: [&[u8]; 5] =
+    [b"LAYER", b"LTYPE", b"STYLE", b"BLOCK_RECORD", b"DIMSTYLE"];
 
 impl Born {
     pub(super) fn new(db: &AcadDb, drawing: &Drawing2D, charset: Charset, target: Target) -> Self {
@@ -99,7 +100,7 @@ impl Born {
         let mut names: BTreeMap<&'static [u8], BTreeMap<String, String>> = BTreeMap::new();
         let mut owner = None;
         for object in db.objects() {
-            let Some(table) = TABLES.iter().find(|table| object.kind == **table) else {
+            let Some(table) = NAMED_TABLES.iter().find(|table| object.kind == **table) else {
                 continue;
             };
             let Some(name) = name(object) else {

@@ -47,7 +47,7 @@ use super::parts::{
     DeferredPartsRebuild, PartsWork, SymbolStep, apply_symbol_step, changes_add_table,
     check_model_parts_edit, check_paper_parts_edit, is_parts_placed, prepare_dxf_table_resources,
     stage_deferred_rebuilds_dwg, stage_deferred_rebuilds_dxf, stage_dxf_table_class_counts,
-    stage_parts_add_dwg, stage_parts_add_dxf, try_stage_dwg_moved_table,
+    stage_named_symbol_dxf, stage_parts_add_dwg, stage_parts_add_dxf, try_stage_dwg_moved_table,
 };
 use super::refs::{ModelRefDelta, ShellOp, space_paper_owner};
 use super::shape::{
@@ -696,11 +696,14 @@ fn check_replay_work(
         }) {
             work = work.saturating_add(non_model_remap_work(state));
         }
+        if let Some(step) = fast.symbols.as_ref()
+            && step.replay_bytes > 0
+        {
+            check_edit_budget(cx, Kind::DecodedBytes, step.replay_bytes)?;
+            work = work.saturating_add(step.replay_bytes / 32 + 1);
+        }
         if work > 0 {
-            cx.check(Kind::Work, work).map_err(|stop| {
-                cx.report(stop.to_diagnostic());
-                Error::Stopped(stop)
-            })?;
+            check_edit_budget(cx, Kind::Work, work)?;
         }
     }
     Ok(())
@@ -904,29 +907,28 @@ fn has_ext_or_paper(values: &[Value]) -> bool {
 /// 1 つのモデル空間図形（と従属レコード）を `StagedLifted` に持ち上げる（`state` は変更しない）
 pub(super) type FollowerRecordData = (u32, Origin, Option<u64>, Vec<u8>, Vec<Value>);
 
-pub(super) fn check_lift_values(values: &[Value], cx: &mut Cx<'_>) -> Result<(), Error> {
-    let checked = |cx: &mut Cx<'_>, kind, amount| {
-        cx.check(kind, amount).map_err(|stop| {
-            cx.report(stop.to_diagnostic());
-            Error::Stopped(stop)
-        })
-    };
-    checked(cx, Kind::Work, (values.len() as u64).saturating_add(1))?;
+pub(super) fn check_edit_budget(cx: &mut Cx<'_>, kind: Kind, amount: u64) -> Result<(), Error> {
+    cx.check(kind, amount).map_err(|stop| {
+        cx.report(stop.to_diagnostic());
+        Error::Stopped(stop)
+    })
+}
+
+pub(super) fn check_lift_values(values: &[Value], cx: &mut Cx<'_>) -> Result<u64, Error> {
+    check_edit_budget(cx, Kind::Work, (values.len() as u64).saturating_add(1))?;
     let payload = values.iter().fold(0_u64, |bytes, value| {
         bytes.saturating_add(match &value.data {
             Data::Text(value) | Data::Binary(value) => value.len() as u64,
             _ => 0,
         })
     });
-    checked(cx, Kind::Work, payload)?;
+    check_edit_budget(cx, Kind::Work, payload)?;
     // 値の一時コピーと復号した文字列を、ポインター幅によらない量で数える。
-    checked(
-        cx,
-        Kind::DecodedBytes,
-        (values.len() as u64)
-            .saturating_mul(96)
-            .saturating_add(payload.saturating_mul(4)),
-    )
+    let bytes = (values.len() as u64)
+        .saturating_mul(96)
+        .saturating_add(payload.saturating_mul(4));
+    check_edit_budget(cx, Kind::DecodedBytes, bytes)?;
+    Ok(bytes)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1453,6 +1455,9 @@ fn try_apply_fast(
                     || (matches!(element.as_ref(), Placed::Paper(_))
                         && state.sheet_places.iter().any(|p| p == place))
             }
+            Edit::AddSymbol { .. } => {
+                changes.edits.len() == 1 && matches!(state.backing, LiveBacking::Dxf(_))
+            }
             Edit::SetPointStyle { .. } => true,
             edit if is_table_edit(edit) => true,
             _ => false,
@@ -1480,7 +1485,10 @@ fn try_apply_fast(
     let mut parts_work = PartsWork::new();
     let mut deferred_rebuilds: Vec<DeferredPartsRebuild> = Vec::new();
     let space_model_owner = state.single_tables.model_owner;
-    let space_paper_owner_h = space_paper_owner(state);
+    let space_paper_owner_h = match changes.edits.as_slice() {
+        [Edit::AddSymbol { .. }] => None,
+        _ => space_paper_owner(state),
+    };
     let mut applied_out: Vec<Applied> = Vec::with_capacity(changes.edits.len());
     let mut new_point_style = state.point_style;
 
@@ -1530,6 +1538,28 @@ fn try_apply_fast(
             }
 
             for (edit_idx, edit) in changes.edits.iter().enumerate() {
+                if let Edit::AddSymbol { symbol } = edit {
+                    match stage_named_symbol_dxf(
+                        state,
+                        dxf,
+                        &mut parts_work,
+                        symbol,
+                        &mut cur_max_h,
+                        &mut next_born_rec,
+                        &mut next_shell_pos,
+                        &mut born_added,
+                        &mut block_endblk_added,
+                        &mut staged_shell_ops,
+                        cx,
+                    ) {
+                        Ok(Ok(applied)) => {
+                            applied_out.push(applied);
+                            continue;
+                        }
+                        Ok(Err(fb)) => return fb,
+                        Err(error) => return FastAttempt::Err(error),
+                    }
+                }
                 if is_table_edit(edit) {
                     table_edits.push((edit_idx, edit));
                     applied_out.push(Applied {
@@ -2625,6 +2655,7 @@ fn try_apply_fast(
                 after_header,
                 before_max_handle: before_max_h,
                 after_max_handle: cur_max_h,
+                before_max_handle_reference: dxf.max_handle_reference,
             })
         }
         LiveBacking::Dwg(dwg) => {

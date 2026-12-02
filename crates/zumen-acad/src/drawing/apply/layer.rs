@@ -422,7 +422,7 @@ pub(crate) fn removable(record: &Object) -> bool {
 }
 
 /// DXF の表 `table`（LAYER・STYLE）の終わり（ENDTAB）の位置。足すレコードは、その前に置く
-pub(super) fn table_end(db: &AcadDb, table: &[u8]) -> Option<usize> {
+pub(in crate::drawing) fn table_end(db: &AcadDb, table: &[u8]) -> Option<usize> {
     let objects = db.objects();
     let start = objects.iter().position(|object| {
         object.section == Section::Tables

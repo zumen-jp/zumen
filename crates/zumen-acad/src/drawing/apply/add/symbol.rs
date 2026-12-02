@@ -13,7 +13,7 @@ use crate::drawing::{BLOCK, Home};
 use zumen_drawing::{ModelPoint, SymbolDefinition};
 
 /// 足せない定義の理由。診断の `field` と `value`
-pub(in crate::drawing::apply) type Refusal = (String, &'static str);
+pub(in crate::drawing) type Refusal = (String, &'static str);
 
 /// DXF の BLOCKS の所の終わり（最後の BLOCKS のオブジェクトの次）。BLOCKS の所がなければ `None`
 pub(in crate::drawing::apply) fn blocks_end(db: &AcadDb) -> Option<usize> {
@@ -34,7 +34,7 @@ pub(in crate::drawing::apply) fn model_record(db: &AcadDb) -> Option<&Object> {
 impl Born {
     /// 記号の定義 `symbol` を足すレコード。最初がブロックのレコード、次が BLOCK、中の図形、最後が ENDBLK。
     /// `index` は、この変更の一覧で先に足したレコードの数。足せなければ、その理由
-    pub(in crate::drawing::apply) fn definition(
+    pub(in crate::drawing) fn definition(
         &self,
         db: &AcadDb,
         symbol: &SymbolDefinition,

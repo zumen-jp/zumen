@@ -16,6 +16,7 @@ use super::{
     BLOCK, Charset, Home, MODEL, PaperFrame, attached_with_seqend, framed, mtext, source, text,
     work,
 };
+pub(super) use add::NAMED_TABLES;
 use add::kind_of;
 pub(crate) use add::{Born, Record as BornRecord, Target, next_handle_from};
 pub(crate) use callout::anchor;

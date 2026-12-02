@@ -130,6 +130,10 @@ pub struct LiveState {
     pub entity_classes: (bool, bool),
     /// ファイル全体で 0 以外のハンドル重複があるか
     pub duplicate_handles_global: bool,
+    /// 用紙またはブロック内に、保存時のレコード位置に依存しうる要素 ID があるか
+    non_model_missing_or_zero_handle: bool,
+    /// 変換時に未解決だったブロック名。定義を足すと既存図形の解決先・診断が変わる。
+    missing_block_names: BTreeSet<String>,
     /// 複数要素が共有する出所 `Ref`
     pub shared_sources: BTreeSet<Ref>,
     /// モデル以外の要素（記号定義・用紙要素）の ID 集合
@@ -169,6 +173,28 @@ pub struct LiveState {
 }
 
 impl LiveState {
+    /// 定義を末尾に足しても既存要素の ID、依存先、診断が変わらないか
+    pub(super) fn can_add_named_symbol(&self, name: &str, first_handle: u64) -> bool {
+        matches!(&self.backing, LiveBacking::Dxf(dxf) if !dxf.multiple_blocks_sections && !dxf.misplaced_symbol_records
+            && dxf.max_handle_reference < first_handle)
+            // R13 以降は図形の有無によらずサブクラスマーカーを付ける。
+            && matches!(self.single_tables.version.as_slice(),
+                b"AC1012" | b"AC1014" | b"AC1015" | b"AC1018" |
+                b"AC1021" | b"AC1024" | b"AC1027" | b"AC1032")
+            && self
+                .model_refs
+                .non_plain_handle_records
+                .last_key_value()
+                .is_none_or(|(&handle, _)| handle < first_handle)
+            && !self.catalog.has_implicit
+            && !self.duplicate_handles_global
+            && !self.non_model_missing_or_zero_handle
+            && self.non_unique_model_ids.is_empty()
+            && super::shape::with_unicode_lower(name, |lower| {
+                !self.missing_block_names.contains(lower)
+            })
+    }
+
     /// 削除によって保存時の番号が変わった場合だけ、キーなしモデル要素の番号を補正する。
     pub(super) fn shifted_keyless_records(&self) -> Option<&RankBitset> {
         let LiveBacking::Dxf(dxf) = &self.backing else {
@@ -1248,6 +1274,8 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
     let mut section: Option<Section> = None;
     let mut entities_end_record: Option<u32> = None;
     let mut blocks_end_record: Option<u32> = None;
+    let mut blocks_sections = 0usize;
+    let mut max_handle_reference = 0;
     let mut classes_end_record: Option<u32> = None;
     let mut objects_end_record: Option<u32> = None;
     let mut table_end_records: BTreeMap<Vec<u8>, u32> = BTreeMap::new();
@@ -1259,6 +1287,7 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
     let mut header_known_starts: BTreeMap<Vec<u8>, usize> = BTreeMap::new();
     let mut entity_indices: Vec<u32> = Vec::new();
     let mut any_entity_code_100 = false;
+    let mut misplaced_symbol_records = false;
     let mut dup_checker = HandleDupChecker::default();
     let mut stopped_at = records.len();
     let mut ref_entity_handles: BTreeSet<u64> = BTreeSet::new();
@@ -1276,6 +1305,9 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
                     rec.start as usize..rec.end as usize,
                     binary_wide,
                 );
+                if sec == Section::Blocks {
+                    blocks_sections += 1;
+                }
                 if sec == Section::Other(b"HEADER".to_vec()) {
                     parse_dxf_header_record_mode(
                         src,
@@ -1320,6 +1352,10 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
                 }
                 if *sec == Section::Entities {
                     any_entity_code_100 |= rec.has_code_100();
+                    // Born は図形の区画にある表レコードも名前解決に使うが、常駐の表には載せない。
+                    misplaced_symbol_records = misplaced_symbol_records
+                        || super::super::apply::NAMED_TABLES.contains(&rec.kind)
+                        || matches!(rec.kind, b"TABLE" | b"ENDTAB" | b"BLOCK" | b"ENDBLK");
                     if matches!(rec.kind, b"HATCH" | b"LEADER")
                         && let Some((kind, values)) = decode_dxf_slice_mode(
                             src,
@@ -1356,6 +1392,8 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
                             .and_modify(|slot| *slot = None)
                             .or_insert(Some(rec_u32));
                     }
+                    max_handle_reference =
+                        max_handle_reference.max(super::backing::max_handle_reference(&values));
                     collect_entity_ref_handles(&kind, &values, &mut ref_entity_handles);
                     let pos = shell_db.push_returning_pos(Object {
                         kind,
@@ -1640,11 +1678,17 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
         trailer_start,
         entities_end_record,
         blocks_end_record,
+        multiple_blocks_sections: blocks_sections > 1,
+        misplaced_symbol_records,
+        max_handle_reference,
         classes_end_record,
         objects_end_record,
         table_end_records,
         block_endblk_records,
         header_record,
+        header_tag_count: header_record
+            .and_then(|rec| records.get(rec as usize))
+            .map_or(0, |rec| rec.tag_count),
         header_spans,
         header_known_starts,
         base_header: base_header.clone(),
@@ -2748,6 +2792,21 @@ fn finish_live_open_with_pre_diags(
         head.report(diagnostic.clone());
     }
     notes.head = head.into_vec();
+    for diagnostic in &notes.tail {
+        if diagnostic.code() == codes::DXF_BLOCK_MISSING
+            && let Some(zumen_base::Value::Text(name)) = diagnostic.param("name")
+        {
+            cx.check(
+                Kind::DecodedBytes,
+                (name.len() as u64).saturating_mul(3).saturating_add(64),
+            )
+            .map_err(|stop| {
+                cx.report(stop.to_diagnostic());
+                Error::Stopped(stop)
+            })?;
+            state.missing_block_names.insert(name.to_lowercase());
+        }
+    }
     for place in notes.iter().flat_map(Diagnostic::places) {
         if let Some(record) = place.record() {
             state.noted_records.insert(record);
@@ -3857,15 +3916,10 @@ fn lift_live_state(
         if obj.section == Section::Entities {
             continue;
         }
-        let Some(&tkey) = [
-            b"LAYER".as_slice(),
-            b"LTYPE",
-            b"STYLE",
-            b"BLOCK_RECORD",
-            b"DIMSTYLE",
-        ]
-        .iter()
-        .find(|&&k| obj.kind == k) else {
+        let Some(&tkey) = super::super::apply::NAMED_TABLES
+            .iter()
+            .find(|&&k| obj.kind == k)
+        else {
             continue;
         };
         let Some(Data::Text(raw_name)) = obj.first(2) else {
@@ -3932,6 +3986,8 @@ fn lift_live_state(
         model_refs,
         entity_classes,
         duplicate_handles_global: inputs.duplicate_handles_global,
+        non_model_missing_or_zero_handle,
+        missing_block_names: BTreeSet::new(),
         shared_sources,
         non_model_element_ids,
         block_element_targets,

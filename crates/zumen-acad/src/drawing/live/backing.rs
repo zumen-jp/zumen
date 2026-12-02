@@ -69,6 +69,18 @@ pub struct DxfHeaderValues {
 /// ASCII DXF の 1 レコードに対する変更記録 `(record, applied_ops, before_edited_values, after_edited_values, created_overlay)`
 pub type DxfRecordOp = (u32, Vec<AppliedTagOp>, Option<Vec<Value>>, Vec<Value>, bool);
 
+/// 新しいレコードの採番で解決先が変わりうる参照の最大値。5・105 はレコード自身のハンドル。
+pub(super) fn max_handle_reference(values: &[Value]) -> u64 {
+    values
+        .iter()
+        .filter_map(|value| match value.data {
+            Data::Handle(h) if !matches!(value.code, 5 | 105) => Some(h),
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0)
+}
+
 /// ASCII DXF の 1 回の高速 `apply` が残す取り消し・やり直し用パッチ
 #[derive(Clone, Debug)]
 pub struct DxfStepPatch {
@@ -88,6 +100,8 @@ pub struct DxfStepPatch {
     pub before_max_handle: Option<u64>,
     /// 変更後の最大ハンドル
     pub after_max_handle: Option<u64>,
+    /// 変更前の参照ハンドルの上限
+    pub before_max_handle_reference: u64,
 }
 
 const TAG_LOGICAL_BYTES: usize = {
@@ -164,6 +178,12 @@ pub struct DxfLiveBacking {
     pub entities_end_record: Option<u32>,
     /// `BLOCKS` セクションの最初の `ENDSEC` レコード番号
     pub blocks_end_record: Option<u32>,
+    /// 複数の `BLOCKS` があり、最初の `ENDSEC` が定義追加の位置とは限らないか
+    pub multiple_blocks_sections: bool,
+    /// ENTITIES に名前で引く表レコード・表やブロックの始端/終端がある
+    pub misplaced_symbol_records: bool,
+    /// 元の殻と編集したレコードが参照するハンドルの上限
+    pub max_handle_reference: u64,
     /// `CLASSES` セクションの最初の `ENDSEC` レコード番号
     pub classes_end_record: Option<u32>,
     /// `OBJECTS` セクションの最初の `ENDSEC` レコード番号
@@ -174,6 +194,8 @@ pub struct DxfLiveBacking {
     pub block_endblk_records: BTreeMap<u64, u32>,
     /// `HEADER` セクションの `SECTION` レコード番号
     pub header_record: Option<u32>,
+    /// 最初の HEADER レコードにある全タグ数。バイナリの差分を組み立てる予算に使う
+    pub header_tag_count: u32,
     /// `HEADER` レコードの元のスパン列（ASCII のみ。バイナリは空）
     pub header_spans: Box<[Span]>,
     /// `HEADER` に元からあった全変数の開始タグ添字（名前のタグの次）
@@ -791,6 +813,9 @@ impl DxfLiveBacking {
     /// 1 段階分のパッチを確定させる
     pub fn commit_patch(&mut self, patch: &DxfStepPatch) {
         for (rec, ops, _, after_vals, _) in &patch.record_ops {
+            self.max_handle_reference = self
+                .max_handle_reference
+                .max(max_handle_reference(after_vals));
             if !self.overlay.contains_key(rec)
                 && *rec < self.source_records()
                 && let Some(ov) = self.overlay_from_source(*rec)
@@ -803,6 +828,7 @@ impl DxfLiveBacking {
             self.edited_values.insert(*rec, after_vals.clone());
         }
         for (rec, ov, vals) in &patch.born_added {
+            self.max_handle_reference = self.max_handle_reference.max(max_handle_reference(vals));
             let kind = ov
                 .tags
                 .first()
@@ -905,6 +931,7 @@ impl DxfLiveBacking {
         }
         self.header = patch.before_header.clone();
         self.current_max_handle = patch.before_max_handle;
+        self.max_handle_reference = patch.before_max_handle_reference;
     }
 
     /// 現在の状態を DXF（ASCII またはバイナリ）バイト列として書き出す（[`DxfFile::apply`] と 1 バイト単位で一致）
@@ -1959,6 +1986,7 @@ mod tests {
             after_header: DxfHeaderValues::default(),
             before_max_handle: None,
             after_max_handle: None,
+            before_max_handle_reference: 0,
         }
     }
 

@@ -1,4 +1,4 @@
-//! 寸法（`DIMENSION`・`ARC_DIMENSION`）と表（`ACAD_TABLE`）の追加・変換・置き換え・削除の純差分ステージング（#950）。
+//! 寸法・表の追加・変換・置き換え・削除と、DXF の名前付きブロック定義の追加を純差分で組み立てる。
 //!
 //! 幾何・部品生成と DXF の表資源準備は `drawing::apply::{parts, table_resources}` を直接再利用し、
 //! 常駐の殻 DB（`shell_db`）と参照索引（`ModelRefIndex`）だけを使って 100 万要素規模でも
@@ -10,8 +10,8 @@ use std::sync::Arc;
 use zumen_base::{Cx, Diagnostic, Diagnostics, Key, Kind, Ref};
 use zumen_drawing::transform as geom_transform;
 use zumen_drawing::{
-    Affine, Applied, Changes, Edit, Element, Hash, LayerId, LineTypeId, ModelPoint, PaperPoint,
-    Placed, Position, Seen, Shape, SheetId, SpaceId, SymbolDefinition, id,
+    Affine, Applied, Changes, Edit, Element, Hash, LayerId, LineTypeId, ModelPoint, ModelSize,
+    PaperPoint, Placed, Position, Seen, Shape, SheetId, SpaceId, SymbolDefinition, id,
 };
 use zumen_live::RowId;
 use zumen_sdk::Error;
@@ -28,8 +28,9 @@ use super::super::{
 };
 use super::backing::{DwgBornRecord, DwgLiveBacking, DwgRecordPatch, DxfLiveBacking, DxfRecordOp};
 use super::edit::{
-    FastAttempt, StagedRowAction, check_target_own_notes, dxf_seed_from_values, record_dwg_diff,
-    row_origin, stage_dxf_record_op, stage_lift_model_entity_in, stage_row_notes,
+    FastAttempt, StagedRowAction, check_edit_budget, check_lift_values, check_target_own_notes,
+    dxf_seed_from_values, record_dwg_diff, row_origin, stage_dxf_record_op,
+    stage_lift_model_entity_in, stage_row_notes,
 };
 use super::open::LiveState;
 use super::paper::{
@@ -58,7 +59,7 @@ pub(super) enum SymbolAction {
         removed_ids: Vec<String>,
         added_ids: Vec<String>,
     },
-    /// 新しい匿名ブロック定義を末尾に足す
+    /// 新しいブロック定義を末尾に足す
     Add {
         sym: Box<SymbolDefinition>,
         lower: String,
@@ -87,12 +88,14 @@ impl SymbolAction {
     }
 }
 
-/// 1 段階分の匿名ブロック定義の更新（`FastEntry` に保持し `undo`/`redo` で巻き戻す）
+/// 1 段階分のブロック定義の更新（`FastEntry` に保持し `undo`/`redo` で巻き戻す）
 #[derive(Clone, Default)]
 pub(super) struct SymbolStep {
     pub(super) actions: Vec<SymbolAction>,
     pub(super) single_table_names: Option<(TableNameMap, TableNameMap)>,
     pub(super) single_blocks: Option<(BlockNameMap, BlockNameMap)>,
+    /// 名前付き定義の再生で複製するヘッダー、新しいレコードとモデルの論理バイト数
+    pub(super) replay_bytes: u64,
 }
 
 impl SymbolStep {
@@ -164,8 +167,16 @@ pub(super) fn apply_symbol_step(state: &mut LiveState, step: &SymbolStep, forwar
                         .block_defs_by_lower
                         .entry(lower.clone())
                         .or_insert(idx);
-                    for id in added_ids {
+                    for (element_idx, id) in added_ids.iter().enumerate() {
                         state.non_model_element_ids.insert(id.clone());
+                        if !sym.anonymous
+                            && sym.external.is_none()
+                            && let Ok(element_idx) = u32::try_from(element_idx)
+                        {
+                            state
+                                .block_element_targets
+                                .insert(id.clone(), (idx, element_idx));
+                        }
                     }
                 }
             }
@@ -203,7 +214,9 @@ pub(super) fn apply_symbol_step(state: &mut LiveState, step: &SymbolStep, forwar
                     }
                 }
                 SymbolAction::Add {
-                    lower, added_ids, ..
+                    sym,
+                    lower,
+                    added_ids,
                 } => {
                     let popped_idx = state.symbols.len().saturating_sub(1) as u32;
                     state.symbols.pop();
@@ -212,6 +225,9 @@ pub(super) fn apply_symbol_step(state: &mut LiveState, step: &SymbolStep, forwar
                     }
                     for id in added_ids {
                         state.non_model_element_ids.remove(id);
+                        if !sym.anonymous && sym.external.is_none() {
+                            state.block_element_targets.remove(id);
+                        }
                     }
                 }
             }
@@ -407,6 +423,29 @@ fn build_born_for_live(
     target: Target,
     next_h: Option<u64>,
 ) -> Born {
+    let ends = work_shell
+        .objects()
+        .iter()
+        .filter(|o| o.section == Section::Blocks && o.kind == b"ENDBLK")
+        .filter_map(Object::owner)
+        .collect();
+    born_with_tables(
+        state,
+        Arc::new(single_names.clone()),
+        Arc::new(single_blocks.clone()),
+        target,
+        next_h,
+    )
+    .with_ends(ends)
+}
+
+fn born_with_tables(
+    state: &LiveState,
+    names: TableNameMap,
+    blocks: BlockNameMap,
+    target: Target,
+    next_h: Option<u64>,
+) -> Born {
     let mut layers: BTreeMap<LayerId, String> = BTreeMap::new();
     for (idx, &slot) in state.catalog.active_layer_slots.iter().enumerate() {
         if let Some(entry) = state.catalog.layers.get(slot as usize) {
@@ -428,25 +467,18 @@ fn build_born_for_live(
             line_types.insert(LineTypeId(idx as u32), entry.name.clone());
         }
     }
-    let ends: BTreeSet<u64> = work_shell
-        .objects()
-        .iter()
-        .filter(|o| o.section == Section::Blocks && o.kind == b"ENDBLK")
-        .filter_map(Object::owner)
-        .collect();
     Born::single(
         state.single_tables.model_owner,
         state.single_tables.markers,
         state.single_tables.version.clone(),
         state.charset,
         target,
-        Arc::new(single_names.clone()),
+        names,
         layers,
         line_types,
-        Arc::new(single_blocks.clone()),
+        blocks,
         next_h,
     )
-    .with_ends(ends)
 }
 
 fn entity_classes_for(state: &LiveState, is_dxf: bool) -> EntityClasses {
@@ -516,7 +548,7 @@ fn materialize_born_records(
     Some((out, next))
 }
 
-/// 1 つの匿名ブロック定義を `work_shell` から持ち上げる
+/// 1 つのブロック定義を `work_shell` から持ち上げる
 fn lift_single_symbol(
     state: &LiveState,
     work_shell: &AcadDb,
@@ -891,6 +923,301 @@ pub(super) fn stage_dxf_table_class_counts(
     Ok(())
 }
 
+/// 新規 DXF レコードを保存時の挿入位置に対応させ、差分と仮のレコード番号を作る。
+fn stage_dxf_born_record(
+    dxf: &DxfLiveBacking,
+    obj: &mut Object,
+    insert_before: u32,
+    next_born_rec: &mut u32,
+    cur_max_h: &mut Option<u64>,
+    born_added: &mut Vec<(u32, OverlayRecord, Vec<Value>)>,
+) -> Option<u32> {
+    let overlay = dxf
+        .build_born_overlay_checked(&obj.kind, &obj.values, Some(insert_before))
+        .ok()?;
+    let rec_id = *next_born_rec;
+    *next_born_rec = rec_id.checked_add(1)?;
+    obj.origin = Origin::Dxf {
+        record: rec_id as usize,
+    };
+    if let Some(h) = obj.handle().filter(|&h| h != 0) {
+        *cur_max_h = Some(cur_max_h.map_or(h, |m| m.max(h)));
+    }
+    born_added.push((rec_id, overlay, obj.values.clone()));
+    Some(rec_id)
+}
+
+/// 記号追加で調べる殻と名前の表、および新しいレコードの組み立てと履歴の複製を数える。
+fn check_named_symbol_work(
+    state: &LiveState,
+    symbol: &SymbolDefinition,
+    cx: &mut Cx<'_>,
+) -> Result<(), Error> {
+    let table_names = &state.single_tables.names;
+    let map_entries =
+        table_names.values().map(|map| map.len()).sum::<usize>() + state.single_tables.blocks.len();
+    check_edit_budget(
+        cx,
+        Kind::Work,
+        (state.shell_db.objects().len() as u64)
+            // 表の終端照合、生成時のモデルと両終端の検索、元の値の計上、空間 ID の採番。
+            .saturating_mul(6)
+            .saturating_add(symbol.space.elements.len() as u64)
+            .saturating_add(map_entries as u64)
+            .saturating_add(state.catalog.layers.len() as u64)
+            .saturating_add(state.catalog.line_types.len() as u64),
+    )?;
+    let mut bytes = (state.single_tables.version.len() as u64).saturating_mul(2);
+    for (lower, name) in table_names
+        .values()
+        .flatten()
+        .chain(state.single_tables.blocks.iter())
+    {
+        bytes = bytes
+            .saturating_add(128)
+            .saturating_add(lower.len() as u64)
+            .saturating_add(name.len() as u64);
+    }
+    for entry in &state.catalog.layers {
+        bytes = bytes
+            .saturating_add(entry.name.len() as u64 * 4 + 128)
+            .saturating_add(entry.defined.as_ref().map_or(0, ModelSize::model_bytes));
+    }
+    for entry in &state.catalog.line_types {
+        if let Some(def) = entry.defined.as_ref().and_then(|lt| lt.definition.as_ref()) {
+            check_edit_budget(cx, Kind::Work, def.marks.len() as u64)?;
+        }
+        bytes = bytes
+            .saturating_add(entry.name.len() as u64 * 4 + 128)
+            .saturating_add(entry.defined.as_ref().map_or(0, ModelSize::model_bytes));
+    }
+    // Born は新しい LINE ごとに画層・線種の綴りを符号化する。
+    for el in &symbol.space.elements {
+        let layer = state
+            .catalog
+            .slot_of_layer_id(el.layer)
+            .map_or("0", |slot| state.catalog.layer_name(slot));
+        let line_type = match el.style.line_type {
+            zumen_drawing::Inherit::Own(id) => state
+                .catalog
+                .slot_of_line_type_id(id)
+                .and_then(|slot| state.catalog.line_type_name(slot)),
+            _ => None,
+        };
+        bytes = bytes.saturating_add(2048).saturating_add(
+            (layer.len() as u64 + line_type.map_or(0, |s| s.len() as u64)).saturating_mul(8),
+        );
+    }
+    check_edit_budget(cx, Kind::DecodedBytes, bytes)?;
+    check_edit_budget(cx, Kind::Work, bytes / 32 + 1)?;
+    for obj in state.shell_db.objects() {
+        if matches!(obj.kind.as_slice(), b"TABLE" | b"BLOCK_RECORD") {
+            check_lift_values(&obj.values, cx)?;
+        }
+        if obj.kind == b"BLOCK_RECORD" {
+            // Born はモデルのテンプレートにあるコード 2 をすべて新しい名前に置き換える。
+            let mut names = obj.values.iter().filter(|v| v.code == 2);
+            if matches!(names.next().map(|v| &v.data), Some(Data::Text(n)) if n.eq_ignore_ascii_case(b"*Model_Space"))
+            {
+                let repeated = (names.count() as u64).saturating_mul(symbol.key.name.len() as u64);
+                check_edit_budget(cx, Kind::Work, repeated)?;
+                check_edit_budget(cx, Kind::DecodedBytes, repeated.saturating_mul(16))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// モデル行を走査せず、名前付きの線の定義を表と BLOCKS のそれぞれの末尾に足す。
+#[allow(clippy::too_many_arguments)]
+pub(super) fn stage_named_symbol_dxf(
+    state: &LiveState,
+    dxf: &DxfLiveBacking,
+    parts: &mut PartsWork,
+    symbol: &SymbolDefinition,
+    cur_max_h: &mut Option<u64>,
+    next_born_rec: &mut u32,
+    next_shell_pos: &mut usize,
+    born_added: &mut Vec<(u32, OverlayRecord, Vec<Value>)>,
+    block_endblk_added: &mut Vec<(u64, u32)>,
+    staged_shell_ops: &mut Vec<ShellOp>,
+    cx: &mut Cx<'_>,
+) -> Result<Result<Applied, FastAttempt>, Error> {
+    let (Some(&table_end), Some(blocks_end)) = (
+        dxf.table_end_records.get(b"BLOCK_RECORD".as_slice()),
+        dxf.blocks_end_record,
+    ) else {
+        return Ok(Err(FastAttempt::Fallback));
+    };
+    let count = symbol.space.elements.len() as u64;
+    check_edit_budget(
+        cx,
+        Kind::Work,
+        count.saturating_add(symbol.key.name.len() as u64),
+    )?;
+    if count == 0
+        || !symbol
+            .space
+            .elements
+            .iter()
+            .all(|el| matches!(el.shape, Shape::Line { .. }))
+    {
+        return Ok(Err(FastAttempt::Fallback));
+    }
+    check_edit_budget(
+        cx,
+        Kind::DecodedBytes,
+        (symbol.key.name.len() as u64).saturating_mul(16),
+    )?;
+    let header = &dxf.header;
+    check_edit_budget(cx, Kind::Work, header.extra.len() as u64)?;
+    let name_bytes = header
+        .extra
+        .keys()
+        .fold(0_u64, |sum, name| sum.saturating_add(name.len() as u64));
+    check_edit_budget(cx, Kind::Work, name_bytes)?;
+    let mut replay_bytes = name_bytes.saturating_mul(4);
+    check_edit_budget(cx, Kind::DecodedBytes, replay_bytes)?;
+    for values in [
+        &header.handseed,
+        &header.extmin,
+        &header.extmax,
+        &header.pdmode,
+        &header.pdsize,
+    ]
+    .into_iter()
+    .flatten()
+    .chain(header.extra.values())
+    {
+        replay_bytes = replay_bytes.saturating_add(check_lift_values(values, cx)?);
+    }
+    let seed = dxf_seed_from_values(dxf.header.handseed.as_deref());
+    let Some(first_h) = next_handle_from(*cur_max_h, seed) else {
+        return Ok(Err(FastAttempt::Fallback));
+    };
+    if !state.can_add_named_symbol(&symbol.key.name, first_h) {
+        return Ok(Err(FastAttempt::Fallback));
+    }
+    check_named_symbol_work(state, symbol, cx)?;
+    // 閉じる前に次の TABLE が始まると、書き戻しの参照と常駐の索引が別の ENDTAB を選ぶことがある。
+    let reference_end = super::super::apply::layer::table_end(&state.shell_db, b"BLOCK_RECORD")
+        .and_then(|pos| state.shell_db.objects().get(pos));
+    if !matches!(reference_end.map(|obj| &obj.origin), Some(Origin::Dxf { record }) if *record == table_end as usize)
+    {
+        return Ok(Err(FastAttempt::Fallback));
+    }
+    let born = born_with_tables(
+        state,
+        Arc::clone(&state.single_tables.names),
+        Arc::clone(&state.single_tables.blocks),
+        Target::Dxf,
+        Some(first_h),
+    );
+    let Ok(records) = born.definition(&state.shell_db, symbol, 0) else {
+        return Ok(Err(FastAttempt::Fallback));
+    };
+    let Some((objects, _)) = materialize_born_records(records, first_h) else {
+        return Ok(Err(FastAttempt::Fallback));
+    };
+    let mut added = AcadDb::default();
+    let mut members = Vec::with_capacity(symbol.space.elements.len());
+    let mut block = None;
+    for mut obj in objects {
+        replay_bytes = replay_bytes.saturating_add(check_lift_values(&obj.values, cx)?);
+        let before = if obj.section == Section::Tables {
+            table_end
+        } else {
+            blocks_end
+        };
+        let Some(rec_id) =
+            stage_dxf_born_record(dxf, &mut obj, before, next_born_rec, cur_max_h, born_added)
+        else {
+            return Ok(Err(FastAttempt::Fallback));
+        };
+        let pos = added.push_returning_pos(obj.clone());
+        match obj.kind.as_slice() {
+            b"BLOCK" => block = Some(pos),
+            b"LINE" => members.push(pos),
+            b"ENDBLK" => block_endblk_added.push((first_h, rec_id)),
+            b"BLOCK_RECORD" => {}
+            _ => return Ok(Err(FastAttempt::Fallback)),
+        }
+        staged_shell_ops.push(ShellOp::Push {
+            pos: *next_shell_pos,
+            record: Some(rec_id),
+            object: obj,
+        });
+        *next_shell_pos += 1;
+    }
+    let Some(block) = block else {
+        return Ok(Err(FastAttempt::Fallback));
+    };
+    let space = next_block_space_id(&state.shell_db);
+    let Some(sym) = lift_single_symbol(state, &added, block, &members, space, cx)? else {
+        return Ok(Err(FastAttempt::Fallback));
+    };
+    if sym.key != symbol.key {
+        return Ok(Err(FastAttempt::Fallback));
+    }
+    // HANDSEED の書き換えを検査するとき、バイナリは元の HEADER 全体をページから読み、
+    // 全タグの ASCII 表現を保持する。実数の十進表現とタグの領域も数える。
+    if seed.is_some()
+        && dxf.binary_wide.is_some()
+        && let Some(rec) = dxf.header_record
+    {
+        let len = dxf.record_range(rec).len() as u64;
+        let tags = u64::from(dxf.header_tag_count);
+        let pages = len.saturating_add((2 * zumen_live::SourceBytes::PAGE_SIZE) as u64);
+        check_edit_budget(
+            cx,
+            Kind::Work,
+            pages.saturating_add(tags.saturating_mul(512)),
+        )?;
+        check_edit_budget(
+            cx,
+            Kind::DecodedBytes,
+            pages
+                .saturating_add(len.saturating_mul(3))
+                .saturating_add(tags.saturating_mul(512)),
+        )?;
+    }
+    let place = id::definition(&sym);
+    let mut namer = id::Namer::new(&place);
+    let added_ids: Vec<_> = sym
+        .space
+        .elements
+        .iter()
+        .enumerate()
+        .map(|(i, el)| namer.next(i, el))
+        .collect();
+    parts.symbol_step.replay_bytes = added_ids.iter().fold(
+        replay_bytes.saturating_add(sym.model_bytes()),
+        |bytes, id| bytes.saturating_add((id.len() as u64 + 32).saturating_mul(2)),
+    );
+    let name = &sym.key.name;
+    let lower = name.to_lowercase();
+    let mut names = (*state.single_tables.names).clone();
+    names
+        .entry(b"BLOCK_RECORD")
+        .or_default()
+        .insert(lower.clone(), name.clone());
+    let mut blocks = (*state.single_tables.blocks).clone();
+    blocks.insert(lower.clone(), name.clone());
+    parts.symbol_step.single_table_names =
+        Some((Arc::clone(&state.single_tables.names), Arc::new(names)));
+    parts.symbol_step.single_blocks =
+        Some((Arc::clone(&state.single_tables.blocks), Arc::new(blocks)));
+    parts.symbol_step.actions.push(SymbolAction::Add {
+        sym: Box::new(sym),
+        lower,
+        added_ids,
+    });
+    Ok(Ok(Applied {
+        id: None,
+        hash: None,
+    }))
+}
+
 /// DXF で寸法・表（モデル空間・用紙空間共通）を新規追加する
 #[allow(clippy::too_many_arguments)]
 pub(super) fn stage_parts_add_dxf(
@@ -1062,20 +1389,17 @@ pub(super) fn stage_parts_add_dxf(
         } else {
             blocks_end_rec
         };
-        let Ok(ov) = dxf.build_born_overlay_checked(&obj.kind, &obj.values, Some(insert_before))
-        else {
+        let Some(rec_id) = stage_dxf_born_record(
+            dxf,
+            &mut obj,
+            insert_before,
+            next_born_rec,
+            cur_max_h,
+            born_added,
+        ) else {
             return Ok(Err(FastAttempt::Fallback));
         };
-        let rec_id = *next_born_rec;
-        *next_born_rec = next_born_rec.saturating_add(1);
-        obj.origin = Origin::Dxf {
-            record: rec_id as usize,
-        };
         let h = obj.handle().unwrap_or(0);
-        if h != 0 {
-            *cur_max_h = Some(cur_max_h.map_or(h, |m| m.max(h)));
-        }
-        born_added.push((rec_id, ov, obj.values.clone()));
         if idx == 0 {
             main_info = Some((rec_id, h, obj.kind.clone(), obj.values.clone()));
             if obj.section != Section::Entities {
