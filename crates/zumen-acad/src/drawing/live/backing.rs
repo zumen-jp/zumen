@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use zumen_base::{Cx, Diagnostic, Key, Kind, Ref, codes};
 use zumen_drawing::{CalloutContent, Drawing2D, Element, Shape};
-use zumen_live::SourceBytes;
+use zumen_live::{RankBitset, SourceBytes};
 use zumen_sdk::{Codec, Error};
 
 use crate::db::{Data, Section, Value};
@@ -32,6 +32,11 @@ use crate::dxf::{
     Dxf, DxfFile, advance_handseed, diff_values, entity_extents, expand_drawing_extents,
     has_newline, merge_extents, on_tag, value_bytes,
 };
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static DECODE_CURRENT_CALLS: core::cell::Cell<u32> = const { core::cell::Cell::new(0) };
+}
 
 /// 常駐文書エンジンが開いている元の形式
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,6 +186,8 @@ pub struct DxfLiveBacking {
     pub overlay: BTreeMap<u32, OverlayRecord>,
     /// 削除されたレコード番号
     pub gone: BTreeSet<u32>,
+    /// キーなしモデル要素の ID に使う元レコード列の生存ビット。列の途中への挿入は構造経路に任せる。
+    pub keyless_records: Option<RankBitset>,
     /// 編集・追加済みレコードの現在の `Value` 列
     pub edited_values: BTreeMap<u32, Vec<Value>>,
     /// 追加された生きているレコードのハンドルから仮想レコード番号への対応
@@ -551,6 +558,8 @@ impl DxfLiveBacking {
         record: u32,
         fallback_kind: &[u8],
     ) -> Option<(Vec<u8>, Vec<Value>)> {
+        #[cfg(test)]
+        DECODE_CURRENT_CALLS.with(|calls| calls.set(calls.get() + 1));
         if self.gone.contains(&record) {
             return None;
         }
@@ -826,6 +835,9 @@ impl DxfLiveBacking {
                 }
             }
             self.gone.insert(rec);
+            if let Some(records) = &mut self.keyless_records {
+                records.set(rec as usize, false);
+            }
         }
         for &(block_h, endblk_rec) in &patch.block_endblk_added {
             self.block_endblk_records.insert(block_h, endblk_rec);
@@ -841,6 +853,9 @@ impl DxfLiveBacking {
         }
         for &rec in patch.removed_records.iter().rev() {
             self.gone.remove(&rec);
+            if let Some(records) = &mut self.keyless_records {
+                records.set(rec as usize, true);
+            }
             if rec >= self.source_records()
                 && let Some(vals) = self.edited_values.get(&rec)
             {

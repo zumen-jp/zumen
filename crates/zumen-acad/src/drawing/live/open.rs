@@ -22,7 +22,7 @@ use zumen_drawing::{
     SymbolKey, TextStyle, Unit, id,
 };
 use zumen_live::display::Display;
-use zumen_live::{DepGraph, RowId, SourceBytes, SpatialGrid, VersionedTable};
+use zumen_live::{DepGraph, RankBitset, RowId, SourceBytes, SpatialGrid, VersionedTable};
 use zumen_sdk::{Codec, Error};
 
 use super::super::single::{
@@ -169,6 +169,33 @@ pub struct LiveState {
 }
 
 impl LiveState {
+    /// 削除によって保存時の番号が変わった場合だけ、キーなしモデル要素の番号を補正する。
+    pub(super) fn shifted_keyless_records(&self) -> Option<&RankBitset> {
+        let LiveBacking::Dxf(dxf) = &self.backing else {
+            return None;
+        };
+        dxf.keyless_records
+            .as_ref()
+            .filter(|bits| bits.count_ones() as usize != bits.len())
+    }
+
+    /// 問い合わせと編集対象検査で、保存位置の全体対応表を作らずに示せる出所。
+    pub(super) fn query_row_source(&self, row: &LiveRow, cx: &mut Cx<'_>) -> Result<Ref, Error> {
+        let Some(records) = self.shifted_keyless_records() else {
+            return Ok(row.source_ref());
+        };
+        if let Some(handle) = row.raw_handle() {
+            // 削除後のハンドル行は、追加行も含め、予算停止の場所に一意なハンドルだけを使う。
+            return Ok(Ref::default().with_key(Key::Handle(handle)));
+        }
+        // キーなし行はすべて、途中に挿入のない元の ENTITIES にある。rank は最大 64 語。
+        cx.check(Kind::Work, 64).map_err(|stop| {
+            cx.report(stop.to_diagnostic());
+            Error::Stopped(stop)
+        })?;
+        Ok(Ref::at_record(u64::from(records.rank(row.record as usize))))
+    }
+
     /// 常駐殻 DB（`shell_db`）への可逆操作列を適用または巻き戻す
     pub fn apply_shell_ops(&mut self, ops: &[ShellOp], forward: bool) {
         let iter: Box<dyn Iterator<Item = &ShellOp> + '_> = if forward {
@@ -325,8 +352,9 @@ impl LiveState {
         let Some(row) = self.table.row(row_id) else {
             return Ok(None);
         };
+        let source = self.query_row_source(row, cx)?;
         self.shapes.check_element_copy(row, cx).map_err(|stop| {
-            cx.report(stop.to_diagnostic().at(row.source_ref()));
+            cx.report(stop.to_diagnostic().at(source));
             Error::Stopped(stop)
         })?;
         let dxf_mapper = match &self.backing {
@@ -1605,7 +1633,7 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
     let record_starts: Vec<u32> = records.iter().map(|r| r.start).collect();
     let source_record_count = record_starts.len() as u32;
 
-    let mut dxf_backing = DxfLiveBacking {
+    let dxf_backing = DxfLiveBacking {
         src: source_bytes,
         binary_wide,
         record_starts,
@@ -1623,6 +1651,7 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
         header: base_header,
         overlay: BTreeMap::new(),
         gone: BTreeSet::new(),
+        keyless_records: None,
         edited_values: BTreeMap::new(),
         born_by_handle: BTreeMap::new(),
         next_born_record: source_record_count,
@@ -1730,30 +1759,7 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
                     },
                 ))
             },
-            LiveBacking::Dxf(DxfLiveBacking {
-                src: SourceBytes::default(),
-                binary_wide,
-                record_starts: Vec::new(),
-                trailer_start: 0,
-                entities_end_record: None,
-                blocks_end_record: None,
-                classes_end_record: None,
-                objects_end_record: None,
-                table_end_records: BTreeMap::new(),
-                block_endblk_records: BTreeMap::new(),
-                header_record: None,
-                header_spans: Box::new([]),
-                header_known_starts: BTreeMap::new(),
-                base_header: DxfHeaderValues::default(),
-                header: DxfHeaderValues::default(),
-                overlay: BTreeMap::new(),
-                gone: BTreeSet::new(),
-                edited_values: BTreeMap::new(),
-                born_by_handle: BTreeMap::new(),
-                next_born_record: 0,
-                non_model_max_handle: None,
-                current_max_handle: None,
-            }),
+            LiveBacking::Dxf(dxf_backing),
             cx,
         );
         drop(take_plain);
@@ -1763,9 +1769,11 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
         }
         result
     })?;
-    dxf_backing.non_model_max_handle = state.non_table_max_handle;
-    dxf_backing.current_max_handle = state.current_max_handle();
-    state.backing = LiveBacking::Dxf(dxf_backing);
+    let max_handle = state.current_max_handle();
+    if let LiveBacking::Dxf(dxf) = &mut state.backing {
+        dxf.non_model_max_handle = state.non_table_max_handle;
+        dxf.current_max_handle = max_handle;
+    }
     Ok(state)
 }
 
@@ -2799,7 +2807,7 @@ fn lift_live_state(
     entity_meta: impl Fn(usize) -> Option<(u32, u64, Option<u64>)>,
     entity_source: impl Fn(usize) -> Ref,
     decode_general: impl Fn(usize, &mut Cx<'_>) -> Option<(u32, Object)>,
-    backing: LiveBacking,
+    mut backing: LiveBacking,
     notes: &mut LiftNotes,
     cx: &mut Cx<'_>,
 ) -> Result<LiveState, Error> {
@@ -3525,6 +3533,7 @@ fn lift_live_state(
         && rows.iter().all(|r| r.raw_handle().is_some_and(|h| h != 0));
     let mut non_unique_model_ids: BTreeMap<String, RowId> = BTreeMap::new();
     let mut non_unique_ids_by_row: BTreeMap<RowId, String> = BTreeMap::new();
+    let mut last_keyless_record: Option<u32> = None;
     if !(all_rows_nonzero_handle && !non_model_missing_or_zero_handle) {
         let repeated_handles: BTreeSet<u64> = if !inputs.duplicate_handles_global
             && !rows.iter().any(|r| r.raw_handle() == Some(0))
@@ -3558,6 +3567,10 @@ fn lift_live_state(
                 continue;
             }
             let src_ref = row.source_ref();
+            if src_ref.key().is_none() {
+                last_keyless_record =
+                    Some(last_keyless_record.map_or(row.record, |r| r.max(row.record)));
+            }
             if src_ref != Ref::default() && !source_seen.insert(src_ref.clone()) {
                 shared_sources.insert(src_ref.clone());
             }
@@ -3611,6 +3624,30 @@ fn lift_live_state(
         drop(non_model_handles);
     }
     drop(source_seen);
+
+    // 末尾への追加が既存のモデル要素の番号を動かさず、各キーなし要素を元のレコードで一意に引ける場合。
+    // SORTENTSTABLE があると、最後のキーなし要素の削除で表の診断も変わる。
+    if let LiveBacking::Dxf(dxf) = &mut backing
+        && let Some(last) = last_keyless_record
+        && dxf.entities_end_record.is_some_and(|end| last < end)
+        && !inputs.duplicate_handles_global
+        && !non_model_missing_or_zero_handle
+        && shared_sources.is_empty()
+        && model_keys.is_none()
+    {
+        let len = last as usize + 1;
+        let words = (len as u64).div_ceil(64);
+        for (kind, count) in [
+            (Kind::Work, 2 * words + 1),
+            (Kind::DecodedBytes, 12 * words + 4),
+        ] {
+            cx.check(kind, count).map_err(|stop| {
+                cx.report(stop.to_diagnostic());
+                Error::Stopped(stop)
+            })?;
+        }
+        dxf.keyless_records = Some(RankBitset::all_ones(len));
+    }
 
     // 要素数予算と境界矩形の計算
     let total_elements = (rows.len() as u64)

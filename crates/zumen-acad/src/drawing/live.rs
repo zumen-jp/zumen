@@ -302,7 +302,7 @@ impl AcadLive {
     ///
     /// 行番号は現在の版だけで使う。全体を作り直す編集や履歴の復元をまたぐ呼び出しでは、
     /// 呼び出す側が [`Self::revision`] を確認する。削除済み・範囲外の行は `None`。
-    /// 出所の位置はハッシュに含まれないため、保存位置の全体対応表は作らない。
+    /// キーなし DXF の行は生きている元レコードの順で ID を求める。出所の位置はハッシュに含めない。
     pub fn seen_of_row(&self, row: RowId, cx: &mut Cx<'_>) -> Result<Option<Seen>, Error> {
         self.state.seen_of_row(row, cx)
     }

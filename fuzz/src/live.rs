@@ -1258,6 +1258,15 @@ impl Trace {
             ] {
                 if let Ok(result) = self.call(limits, cancel, |cx| {
                     let target = engine.seen_of_row(RowId(row), cx)?;
+                    if let (Engine::Acad(live), Some(seen)) = (engine, &target)
+                        && seen.id.starts_with("space/0/r")
+                    {
+                        assert_eq!(
+                            live.row_of_model_id(&seen.id),
+                            Some(RowId(row)),
+                            "レコード番号から作った要素 ID が元の行を指さない"
+                        );
+                    }
                     let tmpl = engine.display_template(RowId(row), cx)?;
                     bounded_debug(&(target, tmpl), cx)
                 }) {

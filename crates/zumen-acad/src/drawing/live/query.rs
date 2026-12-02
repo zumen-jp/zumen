@@ -52,6 +52,7 @@ impl LiveState {
         let Some(row) = self.table.row(row_id) else {
             return Ok(None);
         };
+        let source = self.query_row_source(row, cx)?;
         let result = (|| -> Result<Option<Seen>, Stop> {
             let id = if let Some(handle) = row.row_handle() {
                 // 接頭辞 9 バイトと大文字 16 進の桁数。文字列を確保する前に検査する。
@@ -65,7 +66,14 @@ impl LiveState {
                     return Ok(None);
                 };
                 cx.check(Kind::DecodedBytes, id.len() as u64)?;
-                id.clone()
+                if let Some(record) = source.record()
+                    && record != u64::from(row.record)
+                    && row.raw_handle().is_none()
+                {
+                    format!("space/0/r{record}")
+                } else {
+                    id.clone()
+                }
             };
             self.shapes.check_element_copy(row, cx)?;
             let Some(element) = self.shapes.to_element(row, &self.catalog) else {
@@ -76,7 +84,7 @@ impl LiveState {
             Ok(Some(Seen { id, hash }))
         })();
         result.map_err(|stop| {
-            cx.report(stop.to_diagnostic().at(row.source_ref()));
+            cx.report(stop.to_diagnostic().at(source));
             Error::Stopped(stop)
         })
     }

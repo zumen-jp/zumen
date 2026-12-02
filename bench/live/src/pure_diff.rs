@@ -1083,8 +1083,21 @@ fn bench_op(
     runs: usize,
     decoded: u64,
 ) -> Result<(), String> {
+    measure_edit(live, name, changes, runs, decoded, true)
+}
+
+fn measure_edit(
+    live: &mut AcadLive,
+    name: &str,
+    changes: &Changes,
+    runs: usize,
+    decoded: u64,
+    require_diff: bool,
+) -> Result<(), String> {
     let mut commits = Vec::with_capacity(runs);
     let mut undos = Vec::with_capacity(runs);
+    let mut reread_count = 0;
+    let mut rejected = 0;
     for _ in 0..runs {
         let mut rereads = false;
         let edited = probe(decoded, |cx| {
@@ -1093,8 +1106,13 @@ fn bench_op(
             res
         });
         commits.push(edited.micros);
+        reread_count += usize::from(rereads);
+        if !require_diff && matches!(edited.result, Err(zumen_sdk::Error::Rejected)) {
+            rejected += 1;
+            continue;
+        }
         let applied = required(edited, &format!("{name}.commit"))?;
-        if rereads {
+        if require_diff && rereads {
             return Err(format!("{name}: 全体再構築（rereads=true）に落ちた"));
         }
         black_box(applied);
@@ -1104,9 +1122,127 @@ fn bench_op(
             return Err(format!("{name}: 取り消し履歴がない"));
         }
     }
-    report(&format!("{name}.commit"), &mut commits);
-    report(&format!("{name}.undo"), &mut undos);
+    let operation = if require_diff { "commit" } else { "apply" };
+    report(&format!("{name}.{operation}"), &mut commits);
+    if !undos.is_empty() {
+        report(&format!("{name}.undo"), &mut undos);
+    }
+    if !require_diff {
+        println!("rereads\t{name}\t{reread_count}\truns={runs}\trejected={rejected}");
+    }
     Ok(())
+}
+
+/// 操作を単独で当てて取り消し、全体を読み直した回数と時間を数える。
+pub(super) fn measure_rereads(
+    bytes: &[u8],
+    threads: usize,
+    runs: usize,
+    decoded: u64,
+    symbol: bool,
+) -> Result<(), String> {
+    use zumen_drawing::{Axes, Hash, ModelSpace, SymbolDefinition, SymbolKey};
+    let mut live = required(
+        probe(decoded, |cx| {
+            AcadLive::open_with_threads(bytes, threads, cx)
+        }),
+        "open",
+    )?;
+    let drawing = required(probe(decoded, |cx| live.drawing(cx)), "drawing")?;
+    let space = drawing.spaces.first().ok_or("モデル空間がない")?;
+    let mut run = |op, edit, document| {
+        measure_edit(
+            &mut live,
+            op,
+            &Changes {
+                edits: vec![edit],
+                document,
+            },
+            runs,
+            decoded,
+            false,
+        )
+    };
+    if symbol {
+        let point = |x, y| ModelPoint {
+            space: space.id,
+            x,
+            y,
+        };
+        let symbol = SymbolDefinition {
+            key: SymbolKey {
+                namespace: "dxf.block".into(),
+                name: "BENCH_963".into(),
+            },
+            space: ModelSpace {
+                id: space.id,
+                unit: space.unit,
+                axes: Axes::EastNorth,
+                elements: vec![Element {
+                    source: Ref::default(),
+                    layer: drawing.layers.first().ok_or("画層がない")?.id,
+                    style: default_style(),
+                    shape: Shape::Line {
+                        start: point(0.0, 0.0),
+                        end: point(4.0, 0.0),
+                    },
+                }],
+                order: vec![0],
+            },
+            base: None,
+            attributes: vec![],
+            anonymous: false,
+            external: None,
+            source: Ref::default(),
+        };
+        return run(
+            "symbol.add",
+            Edit::AddSymbol {
+                symbol: Box::new(symbol),
+            },
+            None,
+        );
+    }
+    let place = id::space(space.id);
+    let mut namer = id::Namer::new(&place);
+    let mut lines = space.elements.iter().enumerate().filter_map(|(i, el)| {
+        let name = namer.name(i, el);
+        matches!(el.shape, Shape::Line { .. }).then_some((el, name))
+    });
+    let (first, first_name) = lines.next().ok_or("モデル空間に線がない")?;
+    let (last, last_name) = lines.last().unwrap_or((first, first_name));
+    let first_seen = Seen {
+        id: namer.id(first_name),
+        hash: Hash::element(first),
+    };
+    let last_seen = Seen {
+        id: namer.id(last_name),
+        hash: Hash::element(last),
+    };
+    let move_first = Edit::Transform {
+        target: first_seen.clone(),
+        transform: Affine::translation(1.0, 1.0),
+    };
+    run("line.transform", move_first.clone(), None)?;
+    run(
+        "line.add",
+        Edit::Add {
+            place,
+            element: Box::new(Placed::Model(first.clone())),
+        },
+        None,
+    )?;
+    run(
+        "line.remove_first",
+        Edit::Remove { target: first_seen },
+        None,
+    )?;
+    run("line.remove_last", Edit::Remove { target: last_seen }, None)?;
+    run(
+        "line.transform_with_hash",
+        move_first,
+        Some(Hash::document(bytes)),
+    )
 }
 
 fn find_layer_seen(drawing: &Drawing2D, name: &str) -> Option<(Seen, zumen_drawing::Layer)> {

@@ -96,6 +96,14 @@ impl RankBitset {
         self.words.get(word).is_some_and(|w| (w >> bit) & 1 != 0)
     }
 
+    /// 位置 `pos` のビットと、その後ろの累積個数を更新する作業量。範囲外なら 0。
+    pub fn set_work(&self, pos: usize) -> usize {
+        if pos >= self.len {
+            return 0;
+        }
+        self.block_prefix.len() - pos / (64 * WORDS_PER_BLOCK)
+    }
+
     /// 位置 `pos` のビットを `value` に更新し、変わったかどうかを返す
     pub fn set(&mut self, pos: usize, value: bool) -> bool {
         if pos >= self.len {

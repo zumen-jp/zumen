@@ -968,7 +968,7 @@ fn run() -> Result<(), String> {
         return write_compact_sample(Path::new(&args[1]), Path::new(&args[2]), 16 * 1024);
     }
     if args.len() < 2 || !args.len().is_multiple_of(2) {
-        return Err("使い方: core-live compare|measure|open <公開または合成の図面> [--threads 数] [--runs 数] [--decoded-mib 数] [--evidence-dir フォルダー] [--scenario default|pure-diff|save-compact]".to_owned());
+        return Err("使い方: core-live compare|measure|open <公開または合成の図面> [--threads 数] [--runs 数] [--decoded-mib 数] [--evidence-dir フォルダー] [--scenario default|pure-diff|save-compact|row-rereads|symbol-rereads]".to_owned());
     }
     let mut threads = 1;
     let mut runs = 7;
@@ -988,8 +988,11 @@ fn run() -> Result<(), String> {
     if threads == 0 || runs == 0 || decoded == 0 {
         return Err("設定値は正の整数にする".to_owned());
     }
-    if !matches!(scenario, "default" | "pure-diff" | "save-compact") {
-        return Err("scenario は default / pure-diff / save-compact".to_owned());
+    if !matches!(
+        scenario,
+        "default" | "pure-diff" | "save-compact" | "row-rereads" | "symbol-rereads"
+    ) {
+        return Err(format!("知らない scenario: {scenario}"));
     }
     let path = Path::new(&args[1]);
     let extension = path
@@ -1007,6 +1010,14 @@ fn run() -> Result<(), String> {
         bytes.len()
     );
     match (args[0].as_str(), scenario) {
+        ("measure", "row-rereads" | "symbol-rereads")
+            if matches!(extension.as_str(), "dxf" | "dwg") =>
+        {
+            pure_diff::measure_rereads(&bytes, threads, runs, decoded, scenario == "symbol-rereads")
+        }
+        (_, "row-rereads" | "symbol-rereads") => {
+            Err("読み直し回数は DXF・DWG の measure で測る".to_owned())
+        }
         ("compare", "pure-diff") => {
             let evidence = evidence.map(|dir| dir.join(path.file_stem().unwrap_or_default()));
             pure_diff::compare(&extension, &bytes, threads, decoded, evidence.as_deref())

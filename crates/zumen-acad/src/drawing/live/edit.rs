@@ -23,8 +23,8 @@ use zumen_drawing::{
     PointMark, PointSize, PointStyle, Seen, Shape,
 };
 use zumen_live::{
-    CommittedTxn, ExistingRowDiff, History, PatchPayload, Revision, RowId, SideIndexes, TxnError,
-    run_transaction,
+    CommittedTxn, ExistingRowDiff, History, PatchPayload, Revision, RowId, SideIndexes, TableRow,
+    TxnError, run_transaction,
 };
 use zumen_sdk::{Codec, Error};
 
@@ -303,7 +303,7 @@ impl LiveJournal {
                 Error::Stopped(stop)
             })?;
         }
-        check_layer_shift(self.undo_stack.last(), state, cx)?;
+        check_replay_work(self.undo_stack.last(), state, cx)?;
         let Some(mut entry) = self.undo_stack.pop() else {
             return Ok(false);
         };
@@ -438,7 +438,7 @@ impl LiveJournal {
                 Error::Stopped(stop)
             })?;
         }
-        check_layer_shift(self.redo_stack.last(), state, cx)?;
+        check_replay_work(self.redo_stack.last(), state, cx)?;
         let Some(mut entry) = self.redo_stack.pop() else {
             return Ok(false);
         };
@@ -656,14 +656,34 @@ fn refresh_layer_display(state: &mut LiveState, old_remap: &[LayerId]) {
     }
 }
 
-/// 画層の正規番号を動かす高速編集の取り消し・やり直しは、書き直す行の数を先に予算へ数える
-fn check_layer_shift(
+fn record_shift_work(state: &LiveState, patch: &FastBackendPatch) -> u64 {
+    if let (LiveBacking::Dxf(dxf), FastBackendPatch::Dxf(p)) = (&state.backing, patch)
+        && let Some(records) = &dxf.keyless_records
+    {
+        return p
+            .removed_records
+            .iter()
+            .map(|&r| records.set_work(r as usize) as u64)
+            .sum();
+    }
+    0
+}
+
+/// 取り消し・やり直しに先立ち、画層の正規番号と生存レコードの累積個数を動かす仕事を予算に数える。
+fn check_replay_work(
     entry: Option<&JournalEntry>,
     state: &LiveState,
     cx: &mut Cx<'_>,
 ) -> Result<(), Error> {
     if let Some(JournalEntry::Fast(fast)) = entry {
-        let mut work = 0u64;
+        let mut work = fast
+            .step
+            .last_undo()
+            .or_else(|| fast.step.last_redo())
+            .into_iter()
+            .flat_map(|step| step.patches())
+            .map(|patch| record_shift_work(state, patch))
+            .sum::<u64>();
         if fast.implicit.as_ref().is_some_and(|step| step.layer_shift)
             || fast.tables.as_ref().is_some_and(|step| step.layer_shift)
         {
@@ -769,12 +789,33 @@ fn parse_canonical_handle_id(id: &str) -> Option<u64> {
     (format!("{h:X}") == rest).then_some(h)
 }
 
+fn canonical_record_number(digits: &str) -> Option<u32> {
+    // 十進数の u32 の正規形だけを受け付ける（先頭の 0 や符号は別の ID）。
+    if digits.len() > 10
+        || digits.starts_with(['+', '-'])
+        || (digits.len() > 1 && digits.starts_with('0'))
+    {
+        return None;
+    }
+    digits.parse().ok()
+}
+
 pub(super) fn resolve_model_target(state: &LiveState, id: &str) -> Option<RowId> {
     if let Some(h) = parse_canonical_handle_id(id)
         && let Some(rid) = state.table.find_handle(h)
     {
         return Some(rid);
     }
+    let original_id;
+    let id = if let Some(digits) = id.strip_prefix("space/0/r")
+        && let Some(records) = state.shifted_keyless_records()
+    {
+        let slot = records.select(canonical_record_number(digits)?)?;
+        original_id = format!("space/0/r{slot}");
+        &original_id
+    } else {
+        id
+    };
     state
         .non_unique_model_ids
         .get(id)
@@ -1310,6 +1351,16 @@ pub(super) fn check_target_own_notes(
     if !target.id.starts_with("space/0/") || state.non_model_element_ids.contains(&target.id) {
         return Ok(Err(FastAttempt::Fallback));
     }
+    if target.id.starts_with("space/0/r") && state.shifted_keyless_records().is_some() {
+        // select は u32 のブロック番号を二分探索し、最大 64 語と 64 ビットを調べる。
+        // 元の ID への引き直しで作る文字列は接頭辞 9 バイトと十進数の 10 桁まで。
+        cx.check(Kind::Work, 160)
+            .and_then(|()| cx.check(Kind::DecodedBytes, 19))
+            .map_err(|stop| {
+                cx.report(stop.to_diagnostic());
+                Error::Stopped(stop)
+            })?;
+    }
     let Some(row_id) = resolve_model_target(state, &target.id) else {
         if single_edit {
             cx.report(
@@ -1322,15 +1373,16 @@ pub(super) fn check_target_own_notes(
     let Some(row) = state.table.row(row_id).copied() else {
         return Ok(Err(FastAttempt::Fallback));
     };
+    let source = state.query_row_source(&row, cx)?;
     state.shapes.check_element_copy(&row, cx).map_err(|stop| {
-        cx.report(stop.to_diagnostic().at(row.source_ref()));
+        cx.report(stop.to_diagnostic().at(source.clone()));
         Error::Stopped(stop)
     })?;
     let Some(was) = state.shapes.to_element(&row, &state.catalog) else {
         return Ok(Err(FastAttempt::Fallback));
     };
     let cur_hash = Hash::element_checked(&was, cx).map_err(|stop| {
-        cx.report(stop.to_diagnostic().at(was.source.clone()));
+        cx.report(stop.to_diagnostic().at(source));
         Error::Stopped(stop)
     })?;
     if cur_hash != target.hash {
@@ -1446,6 +1498,7 @@ fn try_apply_fast(
             let mut record_ops = Vec::new();
             let mut born_added = Vec::new();
             let mut removed_records = Vec::new();
+            let mut keyless_removal = None;
             let mut block_endblk_added: Vec<(u64, u32)> = Vec::new();
             let mut touched_model: Vec<(Vec<u8>, Vec<Value>)> = Vec::new();
             let mut pdmode_override: Option<Vec<Value>> = None;
@@ -1679,68 +1732,84 @@ fn try_apply_fast(
                                 Ok(Err(fb)) => return fb,
                                 Err(e) => return FastAttempt::Err(e),
                             };
-                        if (dwg_gate && state.catalog.has_implicit)
-                            || !state.non_unique_model_ids.is_empty()
-                            || (row.flags & (ROW_HAS_HANDLE | ROW_UNIQUE_HANDLE)
-                                != (ROW_HAS_HANDLE | ROW_UNIQUE_HANDLE))
-                            || state.forget_referenced_handles.contains(&row.handle)
+                        if single_edit
+                            && row.kind == LiveKind::Line
+                            && row.raw_handle().is_none()
+                            && dxf
+                                .keyless_records
+                                .as_ref()
+                                .is_some_and(|bits| bits.get(row.record as usize))
+                        {
+                            keyless_removal = Some(row.record);
+                        } else if !state.non_unique_model_ids.is_empty()
+                            || row.row_handle().is_none()
+                        {
+                            return FastAttempt::Fallback;
+                        }
+                        if row
+                            .raw_handle()
+                            .is_some_and(|h| state.forget_referenced_handles.contains(&h))
                             || !state.dep.dependents_of(row_id).is_empty()
                         {
                             return FastAttempt::Fallback;
                         }
-                        let Some((f_recs, raw_att)) = row_follower_records(state, &row) else {
-                            return FastAttempt::Fallback;
-                        };
-                        if !f_recs.is_empty() || raw_att > 0 {
-                            return FastAttempt::Fallback;
-                        }
-                        let Some((kind_vec, old_vals)) =
-                            dxf.decode_current(row.record, row_fallback_kind(state, &row))
-                        else {
-                            return FastAttempt::Fallback;
-                        };
-                        if single::is_followed(&kind_vec, &old_vals) {
-                            return FastAttempt::Fallback;
-                        }
-                        if kind_vec == b"ACAD_TABLE" {
-                            parts_work.dxf_table_count_changed = true;
-                        }
-                        let owned = match resolve_entity_owned_xdict(
-                            state,
-                            &kind_vec,
-                            &old_vals,
-                            row.record,
-                            None,
-                            true,
-                            &row.source_ref(),
-                            &staged_removed_shell,
-                            cx,
-                        ) {
-                            Ok(Some(list)) => list,
-                            Ok(None) => return FastAttempt::Fallback,
-                            Err(e) => return FastAttempt::Err(e),
-                        };
                         removed_records.push(row.record);
-                        for (pos, obj_rec, _, obj) in owned {
-                            removed_records.push(obj_rec);
-                            staged_removed_shell.insert(pos);
-                            staged_shell_ops.push(ShellOp::Tombstone {
-                                pos,
-                                record: Some(obj_rec),
-                                object: obj,
-                            });
-                        }
-                        if row.kind == LiveKind::General {
-                            model_ref_delta.push_non_plain_object(
-                                row.record,
+                        // 素の LINE は従属レコード・拡張辞書を持たない。開いた行でも編集済みの行でも、
+                        // 削除のために元のタグを復号したり、編集済みの値を複製したりする必要はない。
+                        if keyless_removal.is_none() {
+                            let Some((f_recs, raw_att)) = row_follower_records(state, &row) else {
+                                return FastAttempt::Fallback;
+                            };
+                            if !f_recs.is_empty() || raw_att > 0 {
+                                return FastAttempt::Fallback;
+                            }
+                            let Some((kind_vec, old_vals)) =
+                                dxf.decode_current(row.record, row_fallback_kind(state, &row))
+                            else {
+                                return FastAttempt::Fallback;
+                            };
+                            if single::is_followed(&kind_vec, &old_vals) {
+                                return FastAttempt::Fallback;
+                            }
+                            if kind_vec == b"ACAD_TABLE" {
+                                parts_work.dxf_table_count_changed = true;
+                            }
+                            let owned = match resolve_entity_owned_xdict(
+                                state,
                                 &kind_vec,
                                 &old_vals,
-                                state.charset,
-                                space_model_owner,
-                                space_paper_owner_h,
-                                state.duplicate_handles_global,
-                                -1,
-                            );
+                                row.record,
+                                None,
+                                true,
+                                &row.source_ref(),
+                                &staged_removed_shell,
+                                cx,
+                            ) {
+                                Ok(Some(list)) => list,
+                                Ok(None) => return FastAttempt::Fallback,
+                                Err(e) => return FastAttempt::Err(e),
+                            };
+                            for (pos, obj_rec, _, obj) in owned {
+                                removed_records.push(obj_rec);
+                                staged_removed_shell.insert(pos);
+                                staged_shell_ops.push(ShellOp::Tombstone {
+                                    pos,
+                                    record: Some(obj_rec),
+                                    object: obj,
+                                });
+                            }
+                            if row.kind == LiveKind::General {
+                                model_ref_delta.push_non_plain_object(
+                                    row.record,
+                                    &kind_vec,
+                                    &old_vals,
+                                    state.charset,
+                                    space_model_owner,
+                                    space_paper_owner_h,
+                                    state.duplicate_handles_global,
+                                    -1,
+                                );
+                            }
                         }
                         // 除いた図形は図面の範囲を変えない（範囲は狭めない）
                         if state.lift_notes.of_row(row_id).is_some() {
@@ -2538,7 +2607,8 @@ fn try_apply_fast(
                 return FastAttempt::Fallback;
             }
             if !state.non_unique_model_ids.is_empty()
-                && (!removed_records.is_empty()
+                && ((!removed_records.is_empty()
+                    && removed_records.as_slice() != keyless_removal.as_slice())
                     || born_added.iter().any(|(_, ov, _)| {
                         ov.insert_before
                             .is_some_and(|at| dxf.entities_end_record.is_none_or(|end| at < end))
@@ -4042,7 +4112,7 @@ fn try_apply_fast(
     if implicit_step.is_some() && table_step.as_ref().is_some_and(|t| t.catalog.is_some()) {
         return FastAttempt::Fallback;
     }
-    let mut shift_work = 0u64;
+    let mut shift_work = record_shift_work(state, &backend_patch);
     if implicit_step.as_ref().is_some_and(|s| s.layer_shift)
         || table_step.as_ref().is_some_and(|s| s.layer_shift)
     {

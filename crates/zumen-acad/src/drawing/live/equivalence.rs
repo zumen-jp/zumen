@@ -199,6 +199,287 @@ fn duplicate_and_keyless_ids_keep_edit_results_after_open() {
     }
 }
 
+const KEYLESS_LINES: &str = "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1009\n0\nENDSEC\n\
+    0\nSECTION\n2\nENTITIES\n\
+    0\nLINE\n8\n0\n10\n0\n20\n0\n11\n1\n21\n0\n\
+    0\nLINE\n8\n0\n10\n10\n20\n0\n11\n11\n21\n0\n\
+    0\nLINE\n8\n0\n10\n20\n20\n0\n11\n21\n21\n0\n\
+    0\nENDSEC\n0\nEOF\n";
+
+#[test]
+fn keyless_line_removal_reassigns_public_ids_and_restores_them_on_undo() {
+    let binary = ascii_to_binary_dxf(KEYLESS_LINES.as_bytes(), false);
+    for input in [KEYLESS_LINES.as_bytes(), &binary] {
+        for threads in [1, 4] {
+            for removed in 0..3 {
+                let mut pair = DxfPair::open(input, threads);
+                let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
+                let before: Vec<_> = all_element_ids_and_hashes(&model)
+                    .into_iter()
+                    .map(|(id, hash)| Seen { id, hash })
+                    .collect();
+                let rows: Vec<_> = before
+                    .iter()
+                    .map(|seen| pair.live.row_of_model_id(&seen.id).unwrap())
+                    .collect();
+                let assert_ids = |live: &AcadLive, remaining: &[usize]| {
+                    for (position, &original) in remaining.iter().enumerate() {
+                        let seen = fresh_cx(|cx| live.seen_of_row(rows[original], cx))
+                            .0
+                            .unwrap()
+                            .unwrap();
+                        assert_eq!(seen.id, before[position].id);
+                        assert_eq!(seen.hash, before[original].hash);
+                        assert_eq!(live.row_of_model_id(&seen.id), Some(rows[original]));
+                    }
+                };
+                let edit = Edit::Remove {
+                    target: before[removed].clone(),
+                };
+                if removed == 0 {
+                    pair.apply_with_budgets(edit);
+                } else {
+                    pair.apply(edit);
+                }
+                assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+                let remaining: Vec<_> = (0..3).filter(|&at| at != removed).collect();
+                assert_ids(&pair.live, &remaining);
+                assert_eq!(pair.live.row_of_model_id(&before[2].id), None);
+                assert!(fresh_cx(|cx| pair.live.undo(cx)).0.unwrap());
+                assert_ids(&pair.live, &[0, 1, 2]);
+                assert!(fresh_cx(|cx| pair.live.redo(cx)).0.unwrap());
+                assert_ids(&pair.live, &remaining);
+                if removed == 0 {
+                    // 先頭の旧 ID は次の線を指す。同じ ID でも古いハッシュで別の線を消してはいけない。
+                    pair.reject(Edit::Remove {
+                        target: before[0].clone(),
+                    });
+                    let target = fresh_cx(|cx| pair.live.seen_of_row(rows[1], cx))
+                        .0
+                        .unwrap()
+                        .unwrap();
+                    pair.apply(Edit::Transform {
+                        target,
+                        transform: Affine::translation(2.0, 3.0),
+                    });
+                    let target = fresh_cx(|cx| pair.live.seen_of_row(rows[1], cx))
+                        .0
+                        .unwrap()
+                        .unwrap();
+                    pair.apply(Edit::Remove { target });
+                    assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+                    assert_ids(&pair.live, &[2]);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn keyless_line_removal_skips_decoding_attached_tags_even_after_an_edit() {
+    let tags = format!("300\n{}\n", "note".repeat(32)).repeat(8);
+    let tagged = KEYLESS_LINES.replacen("21\n0\n", &format!("21\n0\n{tags}"), 1);
+    for binary in [false, true] {
+        for edited in [false, true] {
+            let mut costs = Vec::new();
+            for ascii in [KEYLESS_LINES, tagged.as_str()] {
+                let input = if binary {
+                    ascii_to_binary_dxf(ascii.as_bytes(), false)
+                } else {
+                    ascii.as_bytes().to_vec()
+                };
+                let mut pair = DxfPair::open(&input, 1);
+                let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
+                let (id, hash) = all_element_ids_and_hashes(&model).remove(0);
+                let row = pair.live.row_of_model_id(&id).unwrap();
+                if edited {
+                    pair.apply(Edit::Transform {
+                        target: Seen { id, hash },
+                        transform: Affine::translation(1.0, 2.0),
+                    });
+                    assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+                }
+                let edit = Edit::Remove {
+                    target: fresh_cx(|cx| pair.live.seen_of_row(row, cx))
+                        .0
+                        .unwrap()
+                        .unwrap(),
+                };
+                let mut probe = pair.live.clone();
+                let mut budget = Budget::default();
+                let mut diagnostics = Diagnostics::new();
+                let cancel = CancelToken::new();
+                super::backing::DECODE_CURRENT_CALLS.set(0);
+                let (result, rereads) = probe.apply_rereading(
+                    &Changes {
+                        document: None,
+                        edits: vec![edit.clone()],
+                    },
+                    &mut Cx::new(&mut budget, &mut diagnostics, &cancel),
+                );
+                result.unwrap();
+                assert!(!rereads);
+                assert_eq!(super::backing::DECODE_CURRENT_CALLS.get(), 0);
+                costs.push((budget.used(Kind::Work), budget.used(Kind::DecodedBytes)));
+                if ascii == tagged {
+                    pair.apply_with_budgets(edit);
+                }
+            }
+            assert_eq!(costs[0], costs[1]);
+        }
+    }
+}
+
+#[test]
+fn keyless_line_removal_reports_the_current_record_on_budget_stop() {
+    let mut pair = DxfPair::open(KEYLESS_LINES.as_bytes(), 1);
+    let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
+    let ids = all_element_ids_and_hashes(&model);
+    let survivor = pair.live.row_of_model_id(&ids[1].0).unwrap();
+    let old_record = model.spaces[0].elements[1].source.record().unwrap();
+    pair.apply(Edit::Remove {
+        target: Seen {
+            id: ids[0].0.clone(),
+            hash: ids[0].1,
+        },
+    });
+    let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
+    let current_record = model.spaces[0].elements[0].source.record().unwrap();
+    assert_eq!(current_record + 1, old_record);
+    let changes = Changes {
+        document: None,
+        edits: vec![Edit::Remove {
+            target: fresh_cx(|cx| pair.live.seen_of_row(survivor, cx))
+                .0
+                .unwrap()
+                .unwrap(),
+        }],
+    };
+    let history = (
+        pair.live.state_id(),
+        pair.live.undo_len(),
+        pair.live.redo_len(),
+    );
+    for edit in [false, true] {
+        // ID を引ける予算を与え、特定した対象の要素をコピーするところで止める。
+        let mut budget = Budget::new(Limits::default().with(Kind::DecodedBytes, Limit::Finite(32)));
+        let mut diagnostics = Diagnostics::new();
+        let cancel = CancelToken::new();
+        let mut cx = Cx::new(&mut budget, &mut diagnostics, &cancel);
+        let result = if edit {
+            pair.live.apply(&changes, &mut cx).map(|_| ())
+        } else {
+            pair.live.seen_of_row(survivor, &mut cx).map(|_| ())
+        };
+        assert_stop_reported(&result, &diagnostics);
+        let records: Vec<_> = diagnostics
+            .iter()
+            .flat_map(|item| item.places())
+            .map(|place| place.record())
+            .collect();
+        assert_eq!(records, [Some(current_record)]);
+        assert_eq!(
+            (
+                pair.live.state_id(),
+                pair.live.undo_len(),
+                pair.live.redo_len()
+            ),
+            history
+        );
+        pair.assert_model();
+    }
+}
+
+#[test]
+fn keyless_line_removal_counts_intervening_records_and_keeps_appended_handle() {
+    let input = KEYLESS_LINES.replace("8\n0\n10\n10\n", "5\nA\n8\n0\n10\n10\n");
+    let mut pair = DxfPair::open(input.as_bytes(), 1);
+    let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
+    let ids = all_element_ids_and_hashes(&model);
+    let first = Seen {
+        id: ids[0].0.clone(),
+        hash: ids[0].1,
+    };
+    let last = &model.spaces[0].elements[2];
+    let last_row = pair.live.row_of_model_id(&ids[2].0).unwrap();
+    let middle = pair.live.row_of_model_id("space/0/hA").unwrap();
+    let added = pair
+        .apply(Edit::Add {
+            place: "space/0".to_owned(),
+            element: Box::new(Placed::Model(last.clone())),
+        })
+        .pop()
+        .unwrap()
+        .id
+        .unwrap();
+    assert!(added.starts_with("space/0/h"));
+    assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+    let appended = pair.live.row_of_model_id(&added).unwrap();
+    pair.apply(Edit::Remove { target: first });
+    assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+    let shifted_id = format!("space/0/r{}", last.source.record().unwrap() - 1);
+    assert_eq!(pair.live.row_of_model_id(&shifted_id), Some(last_row));
+    assert_eq!(pair.live.row_of_model_id(&ids[2].0), None);
+    assert_eq!(pair.live.row_of_model_id("space/0/hA"), Some(middle));
+    assert_eq!(pair.live.row_of_model_id(&added), Some(appended));
+}
+
+#[test]
+fn keyless_line_removal_rechecks_the_model_sort_table_diagnostic() {
+    let input = b"0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n\
+        0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nBLOCK_RECORD\n0\nBLOCK_RECORD\n5\n1F\n2\n*Model_Space\n0\nENDTAB\n0\nENDSEC\n\
+        0\nSECTION\n2\nENTITIES\n0\nLINE\n5\n30\n8\n0\n10\n0\n20\n0\n11\n1\n21\n0\n\
+        0\nLINE\n8\n0\n10\n10\n20\n0\n11\n11\n21\n0\n0\nENDSEC\n\
+        0\nSECTION\n2\nOBJECTS\n0\nSORTENTSTABLE\n5\n50\n100\nAcDbSortentsTable\n330\n1F\n331\n30\n5\n99\n0\nENDSEC\n0\nEOF\n";
+    let mut pair = DxfPair::open(input, 1);
+    let (model, diagnostics) = fresh_cx(|cx| pair.reference.lift(cx));
+    assert!(
+        diagnostics
+            .iter()
+            .any(|item| item.code() == codes::DXF_LIFT_INVALID)
+    );
+    let (id, hash) = all_element_ids_and_hashes(&model.unwrap()).pop().unwrap();
+    pair.apply(Edit::Remove {
+        target: Seen { id, hash },
+    });
+    assert_eq!(pair.live.journal.last_is_fast(), Some(false));
+    assert!(
+        !fresh_cx(|cx| pair.live.drawing(cx))
+            .1
+            .iter()
+            .any(|item| item.code() == codes::DXF_LIFT_INVALID)
+    );
+}
+
+#[test]
+fn keyless_line_removal_with_a_keyless_paper_element_matches_the_reference() {
+    let input = String::from_utf8(paper_dxf()).unwrap();
+    let input = input
+        .replacen("0\nLINE\n5\n130\n", "0\nLINE\n", 1)
+        .replacen(
+            "  2\nENTITIES\n",
+            "  2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n1\n21\n0\n",
+            1,
+        );
+    let mut pair = DxfPair::open(input.as_bytes(), 1);
+    let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
+    assert!(
+        model
+            .sheets
+            .iter()
+            .flat_map(|sheet| &sheet.elements)
+            .any(|element| element.source.key().is_none())
+    );
+    let (id, hash) = all_element_ids_and_hashes(&model)
+        .into_iter()
+        .find(|(id, _)| id.starts_with("space/0/r"))
+        .unwrap();
+    pair.apply(Edit::Remove {
+        target: Seen { id, hash },
+    });
+    assert_eq!(pair.live.journal.last_is_fast(), Some(false));
+}
+
 /// 図面の範囲（`$EXTMIN`・`$EXTMAX`）を持つ ASCII の DXF で、文書エンジンが書き戻しの参照と同じヘッダーを書く。
 /// 参照は、値を変えた図形と足した図形だけで範囲を広げ、除いた図形と値の変わらない図形は使わない。
 /// 範囲が空（`$EXTMIN` が 1e+20）の図面と、範囲の Z がわずかに負の図面の両方で確かめる。
