@@ -17,7 +17,7 @@ fuzz_target!(|data: &[u8]| {
         }
         let status = result.as_ref().map(|_| ()).map_err(|error| match error {
             zumen_scene3d::Error::Stopped(stop) => zumen_sdk::Error::Stopped(*stop),
-            zumen_scene3d::Error::Invalid(_) => zumen_sdk::Error::Invalid,
+            _ => zumen_sdk::Error::Invalid,
         });
         *previous.borrow_mut() = Some(result);
         status

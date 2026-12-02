@@ -29,39 +29,38 @@ type Outcome = (
 );
 
 fn drawing() -> Drawing2D {
-    Drawing2D {
-        spaces: [Unit::Meter, Unit::Unknown]
-            .into_iter()
-            .enumerate()
-            .map(|(i, unit)| ModelSpace {
-                id: SpaceId(i as u32),
-                unit,
-                axes: Axes::EastNorth,
-                elements: Vec::new(),
-                order: Vec::new(),
-            })
-            .collect(),
-        sheets: vec![Sheet {
-            id: SheetId(0),
-            name: None,
-            size: None,
+    let mut drawing = Drawing2D::new();
+    drawing.spaces = [Unit::Meter, Unit::Unknown]
+        .into_iter()
+        .enumerate()
+        .map(|(i, unit)| ModelSpace {
+            id: SpaceId(i as u32),
+            unit,
+            axes: Axes::EastNorth,
             elements: Vec::new(),
-            views: vec![View {
-                space: SpaceId(0),
-                sheet: SheetId(0),
-                transform: Affine {
-                    m: [2.0, 0.0, 10.0, 0.0, 3.0, 20.0],
-                },
-                clip: Vec::new(),
-                hidden_layers: Vec::new(),
-                paper_unit: None,
-                source: Ref::default(),
-            }],
             order: Vec::new(),
+        })
+        .collect();
+    drawing.sheets = vec![Sheet {
+        id: SheetId(0),
+        name: None,
+        size: None,
+        elements: Vec::new(),
+        views: vec![View {
+            space: SpaceId(0),
+            sheet: SheetId(0),
+            transform: Affine {
+                m: [2.0, 0.0, 10.0, 0.0, 3.0, 20.0],
+            },
+            clip: Vec::new(),
+            hidden_layers: Vec::new(),
+            paper_unit: None,
             source: Ref::default(),
         }],
-        ..Drawing2D::default()
-    }
+        order: Vec::new(),
+        source: Ref::default(),
+    }];
+    drawing
 }
 
 fn options(origin: Origin) -> ReviewOptions {

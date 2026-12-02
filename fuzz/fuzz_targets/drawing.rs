@@ -11,8 +11,8 @@ fuzz_target!(|data: &[u8]| {
     let read = zumen_sdk::testkit::survives_with(data, |src, cx| {
         binary::read(src, cx).map_err(|error| match error {
             binary::Error::Stopped(stop) => Error::Stopped(stop),
-            binary::Error::Invalid => Error::Invalid,
             binary::Error::Unsupported => Error::Unsupported,
+            _ => Error::Invalid,
         })
     });
     if let Err(message) = read {

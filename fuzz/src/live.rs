@@ -279,7 +279,7 @@ impl Engine {
         };
         zumen_drawing::binary::write(&source, &drawing, cx).map_err(|error| match error {
             zumen_drawing::binary::WriteError::Stopped(stop) => Error::Stopped(stop),
-            zumen_drawing::binary::WriteError::TooLarge => Error::Invalid,
+            _ => Error::Invalid,
         })
     }
 
