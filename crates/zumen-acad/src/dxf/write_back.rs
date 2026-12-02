@@ -8,7 +8,7 @@
 //! 表から除いたオブジェクトのレコードは除く。表に足したオブジェクト（[`Origin::New`]）は、同じ所の後ろで
 //! 最初の残したオブジェクトの前に、なければその所の ENDSEC の前に、新しいレコードとして足す（決定 0025）。
 //! 表のハンドルのどれかが `$HANDSEED` 以上なら、`$HANDSEED` を最大のハンドルの次に進める。値を変えたか
-//! 足した図形が `$EXTMIN`・`$EXTMAX` の外にあれば、範囲を広げる。
+//! 足した図形が設定済みの `$EXTMIN`・`$EXTMAX` の外にあれば、範囲を広げる。
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -303,7 +303,7 @@ const EXTMAX: &[u8] = b"$EXTMAX";
 /// 値を変えたか足したモデル空間の図形が `$EXTMIN`・`$EXTMAX` の外にあれば、図形を含むように広げた
 /// 変数の値（DXF Reference「HEADER Section Group Codes」の $EXTMIN・$EXTMAX）。範囲は狭めない。
 /// 囲む箱を値から決められる図形（LINE・POINT と、押し出しの向きが既定の CIRCLE）だけを見る。
-/// 表に変数がないか、10・20・30 の実数を持たなければ、直さない
+/// 元の最小と最大が範囲を表す場合にだけ広げる。
 fn extents(db: &AcadDb, touched: &[&Object]) -> Vec<(&'static [u8], Vec<Value>)> {
     let Some(found) = touched
         .iter()
@@ -312,16 +312,12 @@ fn extents(db: &AcadDb, touched: &[&Object]) -> Vec<(&'static [u8], Vec<Value>)>
     else {
         return Vec::new();
     };
-    let mut fixed = Vec::new();
-    for (name, is_max) in [(EXTMIN, false), (EXTMAX, true)] {
-        let Some(values) = db.variable(name) else {
-            continue;
-        };
-        if let Some(updated) = widen_extents(is_max, values, found) {
-            fixed.push((name, updated));
-        }
-    }
-    fixed
+    let updated = expand_drawing_extents(db.variable(EXTMIN), db.variable(EXTMAX), found);
+    [EXTMIN, EXTMAX]
+        .into_iter()
+        .zip(updated)
+        .filter_map(|(name, values)| Some((name, values?)))
+        .collect()
 }
 
 /// モデル空間の図形を囲む箱の、最小と最大の角（WCS）
@@ -369,6 +365,25 @@ pub fn merge_extents(a: Option<[[f64; 3]; 2]>, b: Option<[[f64; 3]; 2]>) -> Opti
         (Some([a0, a1]), Some([b0, b1])) => Some([min3(a0, b0), max3(a1, b1)]),
         (Some(a), None) => Some(a),
         (None, b) => b,
+    }
+}
+
+/// 設定済みの図面範囲だけを広げる。未設定の範囲は、編集した図形だけからは決められない。
+pub(crate) fn expand_drawing_extents(
+    min: Option<&[Value]>,
+    max: Option<&[Value]>,
+    found: [[f64; 3]; 2],
+) -> [Option<Vec<Value>>; 2] {
+    if let (Some(min), Some(max)) = (min, max)
+        && let (Some(low), Some(high)) = (point(min, 10), point(max, 10))
+        && low.into_iter().zip(high).all(|(lo, hi)| lo <= hi)
+    {
+        [
+            widen_extents(false, min, found),
+            widen_extents(true, max, found),
+        ]
+    } else {
+        [None, None]
     }
 }
 

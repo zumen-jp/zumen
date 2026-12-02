@@ -1058,6 +1058,27 @@ fn written_back_entities_widen_the_extents() {
 }
 
 #[test]
+fn written_back_line_preserves_incomplete_or_inverted_extents() {
+    for max in [None, Some(xyz(100.0, -1.0, 0.0))] {
+        let mut file = read(&sample("\n"));
+        let mut db = table(&file);
+        db.set_variable(b"$EXTMIN", xyz(0.0, 0.0, 0.0));
+        if let Some(max) = max {
+            db.set_variable(b"$EXTMAX", max);
+        }
+        edit_line(&mut db, |v| v[3].data = Data::Real(-200.0));
+        let (mut budget, mut diag, cancel) =
+            (Budget::default(), Diagnostics::new(), CancelToken::new());
+        file.write_back(&db, &mut cx_for(&mut budget, &mut diag, &cancel))
+            .unwrap();
+        let saved = table(&read(&testkit::write::<Dxf>(&file).unwrap()));
+        for name in [b"$EXTMIN", b"$EXTMAX"] {
+            assert_eq!(saved.variable(name), db.variable(name));
+        }
+    }
+}
+
+#[test]
 fn removing_an_object_removes_its_dictionary_entries_and_reactors() {
     let lines = [
         "  0",

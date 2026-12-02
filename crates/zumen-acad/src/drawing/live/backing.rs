@@ -29,8 +29,8 @@ use crate::dxf::live_io::{
     save_dxf_overlay_mode_with_cx,
 };
 use crate::dxf::{
-    Dxf, DxfFile, advance_handseed, diff_values, entity_extents, has_newline, merge_extents,
-    on_tag, value_bytes, widen_extents,
+    Dxf, DxfFile, advance_handseed, diff_values, entity_extents, expand_drawing_extents,
+    has_newline, merge_extents, on_tag, value_bytes,
 };
 
 /// 常駐文書エンジンが開いている元の形式
@@ -628,15 +628,13 @@ impl DxfLiveBacking {
             extent_box = merge_extents(extent_box, entity_extents(kind, true, values));
         }
         if let Some(found) = extent_box {
-            if let Some(cur_min) = &next.extmin
-                && let Some(widened) = widen_extents(false, cur_min, found)
-            {
-                next.extmin = Some(widened);
+            let [min, max] =
+                expand_drawing_extents(next.extmin.as_deref(), next.extmax.as_deref(), found);
+            if let Some(min) = min {
+                next.extmin = Some(min);
             }
-            if let Some(cur_max) = &next.extmax
-                && let Some(widened) = widen_extents(true, cur_max, found)
-            {
-                next.extmax = Some(widened);
+            if let Some(max) = max {
+                next.extmax = Some(max);
             }
         }
         if let (Some(cur_seed), Some(max_h)) = (&next.handseed, new_max_handle)

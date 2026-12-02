@@ -1,9 +1,13 @@
 //! R2000・R2007 の拡張データ段組み MTEXT と R2018 の埋め込みオブジェクト段組み MTEXT を
-//! 公開操作（`open`・`drawing`・`entities`）で読み、要素数・関連・診断を確かめる回帰試験（#904）。
+//! 公開操作で読み、要素数・関連・診断と、線を足して保存したときの段組みと図面範囲を確かめる（#904・#979）。
 
 use zumen_abi1::{Session, Status};
-use zumen_base::CancelToken;
+use zumen_acad::{AcadDb, Data, Dxf, Section, Value as DxfValue};
+use zumen_base::{Budget, CancelToken, Cx, Diagnostics};
 use zumen_json::{Value, str as json_str, uint};
+use zumen_sdk::{Codec, testkit};
+
+const R2007: &[u8] = include_bytes!("../../../samples/dxf/ezdxf-mtext-columns-r2007.dxf");
 
 #[cfg(test)]
 fn call(session: &mut Session, request: &str) -> (Status, Value) {
@@ -68,12 +72,11 @@ fn column_diagnostics(root: &Value) -> Vec<(u64, Vec<u64>)> {
 #[test]
 fn public_column_mtext_samples_report_three_groups_across_r2000_r2007_and_r2018() {
     let r2000 = include_bytes!("../../../samples/dxf/ezdxf-mtext-columns-r2000.dxf");
-    let r2007 = include_bytes!("../../../samples/dxf/ezdxf-mtext-columns-r2007.dxf");
     let r2018 = include_bytes!("../../../samples/dxf/ezdxf-mtext-columns-r2018.dxf");
 
     for (name, bytes, expected_records) in [
         ("r2000.dxf", &r2000[..], vec![58, 61, 64]),
-        ("r2007.dxf", &r2007[..], vec![58, 61, 64]),
+        ("r2007.dxf", R2007, vec![58, 61, 64]),
         ("r2018.dxf", &r2018[..], vec![58, 59, 60]),
     ] {
         let (open_res, draw_res, ent_res) = open_and_entities(name, bytes);
@@ -100,6 +103,97 @@ fn public_column_mtext_samples_report_three_groups_across_r2000_r2007_and_r2018(
             "{name}"
         );
         let _ = open_res;
+    }
+}
+
+#[cfg(test)]
+fn apply_line(bytes: &[u8], end: [i32; 2], cx: &mut Cx<'_>) -> AcadDb {
+    let mut session = Session::new(b"").unwrap();
+    session.push(b"columns.dxf", bytes).unwrap();
+    let (status, opened) = call(&mut session, r#"{"v":1,"op":"open","input":"columns.dxf"}"#);
+    assert_eq!(status, Status::Ok, "{opened:?}");
+    let [x, y] = end;
+    let request = format!(
+        r#"{{"v":1,"op":"apply","doc":"columns.dxf","edits":[{{"kind":"add","place":"space/0","geometry":{{"shape":"line","start":[0,0],"end":[{x},{y}]}}}}]}}"#
+    );
+    let (status, applied) = call(&mut session, &request);
+    assert_eq!(status, Status::Ok, "{applied:?}");
+    let Some(Value::Array(diagnostics)) = applied.pointer("/diagnostics") else {
+        panic!("{applied:?}");
+    };
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(column_diagnostics(&applied), vec![(3, vec![58, 61, 64])]);
+    let written = session.take(0).unwrap();
+    Dxf::read(&written, cx).unwrap().objects(cx).unwrap()
+}
+
+fn xyz([x, y, z]: [f64; 3]) -> [DxfValue; 3] {
+    [(10, x), (20, y), (30, z)].map(|(code, value)| DxfValue {
+        code,
+        data: Data::Real(value),
+    })
+}
+
+#[test]
+fn applying_a_line_preserves_unset_extents_and_linked_column_records() {
+    let mut budget = Budget::default();
+    let mut diag = Diagnostics::new();
+    let cancel = CancelToken::new();
+    let mut cx = Cx::new(&mut budget, &mut diag, &cancel);
+    let original = Dxf::read(R2007, &mut cx).unwrap().objects(&mut cx).unwrap();
+    let saved = apply_line(R2007, [1, 1], &mut cx);
+
+    // 親 3 件と続く列 6 件すべてで、文字・挿入点・列への参照（1005）を含む値を比べる。
+    for handle in 0x2d..=0x35 {
+        let before = original.get(handle).unwrap();
+        let after = saved.get(handle).unwrap();
+        assert_eq!(after.kind, b"MTEXT");
+        assert_eq!(after.section, Section::Entities);
+        assert_eq!(after.values, before.values, "MTEXT {handle:X}");
+    }
+    let lines: Vec<_> = saved
+        .objects()
+        .iter()
+        .filter(|o| o.section == Section::Entities)
+        .filter_map(|o| o.line())
+        .collect();
+    assert_eq!(lines.len(), 1);
+    let line = lines[0].unwrap();
+    assert_eq!(line.start, [0.0; 3]);
+    assert_eq!(line.end, [1.0, 1.0, 0.0]);
+
+    assert_eq!(saved.variable(b"$EXTMIN"), Some(xyz([1e20; 3]).as_slice()));
+    assert_eq!(saved.variable(b"$EXTMAX"), Some(xyz([-1e20; 3]).as_slice()));
+}
+
+#[test]
+fn applying_a_line_keeps_valid_extents_and_extends_only_the_exceeded_axes() {
+    let mut budget = Budget::default();
+    let mut diag = Diagnostics::new();
+    let cancel = CancelToken::new();
+    let mut cx = Cx::new(&mut budget, &mut diag, &cancel);
+    let mut file = Dxf::read(R2007, &mut cx).unwrap();
+    let mut db = file.objects(&mut cx).unwrap();
+    let min = [-10.0, -20.0, -3.0];
+    let max = [200.0, 20.0, 4.0];
+    db.set_variable(b"$EXTMIN", xyz(min).to_vec());
+    db.set_variable(b"$EXTMAX", xyz(max).to_vec());
+    file.write_back(&db, &mut cx).unwrap();
+    let input = testkit::write::<Dxf>(&file).unwrap();
+
+    for (end, expected_min, expected_max) in [
+        ([1, 1], min, max),
+        ([240, -35], [-10.0, -35.0, -3.0], [240.0, 20.0, 4.0]),
+    ] {
+        let saved = apply_line(&input, end, &mut cx);
+        assert_eq!(
+            saved.variable(b"$EXTMIN"),
+            Some(xyz(expected_min).as_slice())
+        );
+        assert_eq!(
+            saved.variable(b"$EXTMAX"),
+            Some(xyz(expected_max).as_slice())
+        );
     }
 }
 

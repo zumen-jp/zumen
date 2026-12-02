@@ -31,6 +31,8 @@ mod write_back;
 
 pub use family::{R2004Conversion, ReencodedDxf};
 pub use objects::{RawData, parse_hex, parse_raw, parse_value, raw_data};
+#[cfg(feature = "drawing")]
+pub(crate) use write_back::expand_drawing_extents;
 pub use write_back::{
     TagEdit, advance_handseed, diff_values, entity_extents, merge_extents, widen_extents,
 };
