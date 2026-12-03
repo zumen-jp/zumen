@@ -1,0 +1,492 @@
+{
+  "date": "2026-12-03T05:55:32.943Z",
+  "environment": {
+    "platform": "linux",
+    "arch": "x64",
+    "release": "6.18.64",
+    "node": "v24.22.3",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+    "build": "release --locked",
+    "timing": "core-live apply/undo; first apply included; generation, preceding open/drawing and Session response save excluded; fallback internal save/reopen included"
+  },
+  "commands": {
+    "core": "target/bench-live-core/release/core-live",
+    "generator": "target/bench-symbol-before/release/live",
+    "before": "target/bench-symbol-before/release/core-live"
+  },
+  "runs": 3,
+  "threads": [
+    1,
+    4
+  ],
+  "inputs": [
+    {
+      "name": "public-r2000",
+      "path": "samples/dwg/zumen-layout-r2000.dwg",
+      "nominalGridElements": 0,
+      "bytes": 333633,
+      "sha256": "67c0eb33f14d968324b1c39c58bb3c7650a7ff899be1fea77efbd8fd61dd566e",
+      "liveRows": 2
+    },
+    {
+      "name": "public-r2004",
+      "path": "samples/dwg/zumen-layout-r2004.dwg",
+      "nominalGridElements": 0,
+      "bytes": 59500,
+      "sha256": "8454092d3eb0ed222ca38b31a51235e663b9dd38c06f4282ff19c0ca2da148d7",
+      "liveRows": 2
+    },
+    {
+      "name": "public-r2018",
+      "path": "samples/dwg/zumen-layout-r2018.dwg",
+      "nominalGridElements": 0,
+      "bytes": 33974,
+      "sha256": "e19c7136cc61f5c89dd6122ed0f82cdf7d532b9dfc018a108ca9a839b402edb3",
+      "liveRows": 2
+    },
+    {
+      "name": "grid-r2018-10000",
+      "path": "target/bench-add-symbol-dwg/grid-r2018-10000.dwg",
+      "nominalGridElements": 10000,
+      "gridBaseElements": 10000,
+      "tiles": 1,
+      "bytes": 197033,
+      "sha256": "f9f12a8b3e48482039cc075db3abe3ea2cbc0ffdc86a877b189afdf5f94faf97",
+      "liveRows": 10002
+    },
+    {
+      "name": "grid-r2018-100000",
+      "path": "target/bench-add-symbol-dwg/grid-r2018-100000.dwg",
+      "nominalGridElements": 100000,
+      "gridBaseElements": 100000,
+      "tiles": 1,
+      "bytes": 1704958,
+      "sha256": "c665fd875278fad8e3e8d8c4697f6463eee19aab823bec6d69c949a590c9ca86",
+      "liveRows": 100002
+    },
+    {
+      "name": "grid-r2018-1000000",
+      "path": "target/bench-add-symbol-dwg/grid-r2018-1000000.dwg",
+      "nominalGridElements": 1000000,
+      "gridBaseElements": 100000,
+      "tiles": 10,
+      "bytes": 17565321,
+      "sha256": "c23b100ea4a7853cfc44f896403ce8512ba527d624f22997c866658e2b65947e",
+      "liveRows": 1000020
+    }
+  ],
+  "measurements": [
+    {
+      "input": "public-r2000",
+      "variant": "before",
+      "threads": 1,
+      "times": {
+        "symbol.add.apply": {
+          "median_us": 17517.936,
+          "min_us": 16105.551,
+          "max_us": 17636.711,
+          "runs": 3
+        },
+        "symbol.add.undo": {
+          "median_us": 336.219,
+          "min_us": 331.622,
+          "max_us": 404.21,
+          "runs": 3
+        }
+      },
+      "rereads": 3,
+      "rejected": 0,
+      "log": "public-r2000.before.1t.log"
+    },
+    {
+      "input": "public-r2000",
+      "variant": "after",
+      "threads": 1,
+      "times": {
+        "symbol.add.apply": {
+          "median_us": 59.488,
+          "min_us": 42.113,
+          "max_us": 195.77,
+          "runs": 3
+        },
+        "symbol.add.undo": {
+          "median_us": 2.925,
+          "min_us": 2.674,
+          "max_us": 12.298,
+          "runs": 3
+        }
+      },
+      "rereads": 0,
+      "rejected": 0,
+      "log": "public-r2000.after.1t.log"
+    },
+    {
+      "input": "public-r2000",
+      "variant": "after",
+      "threads": 4,
+      "times": {
+        "symbol.add.apply": {
+          "median_us": 52.829,
+          "min_us": 41.201,
+          "max_us": 187.277,
+          "runs": 3
+        },
+        "symbol.add.undo": {
+          "median_us": 2.955,
+          "min_us": 2.744,
+          "max_us": 12.078,
+          "runs": 3
+        }
+      },
+      "rereads": 0,
+      "rejected": 0,
+      "log": "public-r2000.after.4t.log"
+    },
+    {
+      "input": "public-r2004",
+      "variant": "before",
+      "threads": 1,
+      "times": {
+        "symbol.add.apply": {
+          "median_us": 10731.092,
+          "min_us": 10140.096,
+          "max_us": 11835.249,
+          "runs": 3
+        },
+        "symbol.add.undo": {
+          "median_us": 295.398,
+          "min_us": 254.267,
+          "max_us": 385.212,
+          "runs": 3
+        }
+      },
+      "rereads": 3,
+      "rejected": 0,
+      "log": "public-r2004.before.1t.log"
+    },
+    {
+      "input": "public-r2004",
+      "variant": "after",
+      "threads": 1,
+      "times": {
+        "symbol.add.apply": {
+          "median_us": 55.732,
+          "min_us": 39.338,
+          "max_us": 175.39,
+          "runs": 3
+        },
+        "symbol.add.undo": {
+          "median_us": 3.014,
+          "min_us": 2.284,
+          "max_us": 15.473,
+          "runs": 3
+        }
+      },
+      "rereads": 0,
+      "rejected": 0,
+      "log": "public-r2004.after.1t.log"
+    },
+    {
+      "input": "public-r2004",
+      "variant": "after",
+      "threads": 4,
+      "times": {
+        "symbol.add.apply": {
+          "median_us": 78.857,
+          "min_us": 52.558,
+          "max_us": 174.048,
+          "runs": 3
+        },
+        "symbol.add.undo": {
+          "median_us": 4.096,
+          "min_us": 2.985,
+          "max_us": 16.394,
+          "runs": 3
+        }
+      },
+      "rereads": 0,
+      "rejected": 0,
+      "log": "public-r2004.after.4t.log"
+    },
+    {
+      "input": "public-r2018",
+      "variant": "before",
+      "threads": 1,
+      "times": {
+        "symbol.add.apply": {
+          "median_us": 3387.163,
+          "min_us": 3385.68,
+          "max_us": 4026.841,
+          "runs": 3
+        },
+        "symbol.add.undo": {
+          "median_us": 128.431,
+          "min_us": 115.341,
+          "max_us": 133.378,
+          "runs": 3
+        }
+      },
+      "rereads": 3,
+      "rejected": 0,
+      "log": "public-r2018.before.1t.log"
+    },
+    {
+      "input": "public-r2018",
+      "variant": "after",
+      "threads": 1,
+      "times": {
+        "symbol.add.apply": {
+          "median_us": 52.838,
+          "min_us": 39.999,
+          "max_us": 182.56,
+          "runs": 3
+        },
+        "symbol.add.undo": {
+          "median_us": 3.065,
+          "min_us": 2.674,
+          "max_us": 15.593,
+          "runs": 3
+        }
+      },
+      "rereads": 0,
+      "rejected": 0,
+      "log": "public-r2018.after.1t.log"
+    },
+    {
+      "input": "public-r2018",
+      "variant": "after",
+      "threads": 4,
+      "times": {
+        "symbol.add.apply": {
+          "median_us": 55.783,
+          "min_us": 40.21,
+          "max_us": 164.243,
+          "runs": 3
+        },
+        "symbol.add.undo": {
+          "median_us": 3.205,
+          "min_us": 2.724,
+          "max_us": 16.554,
+          "runs": 3
+        }
+      },
+      "rereads": 0,
+      "rejected": 0,
+      "log": "public-r2018.after.4t.log"
+    },
+    {
+      "input": "grid-r2018-10000",
+      "variant": "before",
+      "threads": 1,
+      "times": {
+        "symbol.add.apply": {
+          "median_us": 95382.08,
+          "min_us": 83429.808,
+          "max_us": 132329.01,
+          "runs": 3
+        },
+        "symbol.add.undo": {
+          "median_us": 663.695,
+          "min_us": 374.816,
+          "max_us": 850.791,
+          "runs": 3
+        }
+      },
+      "rereads": 3,
+      "rejected": 0,
+      "log": "grid-r2018-10000.before.1t.log"
+    },
+    {
+      "input": "grid-r2018-10000",
+      "variant": "after",
+      "threads": 1,
+      "times": {
+        "symbol.add.apply": {
+          "median_us": 68.442,
+          "min_us": 43.385,
+          "max_us": 281.037,
+          "runs": 3
+        },
+        "symbol.add.undo": {
+          "median_us": 3.365,
+          "min_us": 2.955,
+          "max_us": 18.668,
+          "runs": 3
+        }
+      },
+      "rereads": 0,
+      "rejected": 0,
+      "log": "grid-r2018-10000.after.1t.log"
+    },
+    {
+      "input": "grid-r2018-10000",
+      "variant": "after",
+      "threads": 4,
+      "times": {
+        "symbol.add.apply": {
+          "median_us": 66.389,
+          "min_us": 60.659,
+          "max_us": 208.138,
+          "runs": 3
+        },
+        "symbol.add.undo": {
+          "median_us": 3.365,
+          "min_us": 3.345,
+          "max_us": 18.047,
+          "runs": 3
+        }
+      },
+      "rereads": 0,
+      "rejected": 0,
+      "log": "grid-r2018-10000.after.4t.log"
+    },
+    {
+      "input": "grid-r2018-100000",
+      "variant": "before",
+      "threads": 1,
+      "times": {
+        "symbol.add.apply": {
+          "median_us": 1324306.623,
+          "min_us": 1115933.643,
+          "max_us": 1344226.846,
+          "runs": 3
+        },
+        "symbol.add.undo": {
+          "median_us": 5825.528,
+          "min_us": 3511.436,
+          "max_us": 6932.944,
+          "runs": 3
+        }
+      },
+      "rereads": 3,
+      "rejected": 0,
+      "log": "grid-r2018-100000.before.1t.log"
+    },
+    {
+      "input": "grid-r2018-100000",
+      "variant": "after",
+      "threads": 1,
+      "times": {
+        "symbol.add.apply": {
+          "median_us": 57.465,
+          "min_us": 41.321,
+          "max_us": 281.357,
+          "runs": 3
+        },
+        "symbol.add.undo": {
+          "median_us": 3.144,
+          "min_us": 2.664,
+          "max_us": 17.576,
+          "runs": 3
+        }
+      },
+      "rereads": 0,
+      "rejected": 0,
+      "log": "grid-r2018-100000.after.1t.log"
+    },
+    {
+      "input": "grid-r2018-100000",
+      "variant": "after",
+      "threads": 4,
+      "times": {
+        "symbol.add.apply": {
+          "median_us": 65.297,
+          "min_us": 44.726,
+          "max_us": 306.675,
+          "runs": 3
+        },
+        "symbol.add.undo": {
+          "median_us": 3.755,
+          "min_us": 3.506,
+          "max_us": 19.038,
+          "runs": 3
+        }
+      },
+      "rereads": 0,
+      "rejected": 0,
+      "log": "grid-r2018-100000.after.4t.log"
+    },
+    {
+      "input": "grid-r2018-1000000",
+      "variant": "before",
+      "threads": 1,
+      "times": {
+        "symbol.add.apply": {
+          "median_us": 13325567.548,
+          "min_us": 13207764.724,
+          "max_us": 17399959.161,
+          "runs": 3
+        },
+        "symbol.add.undo": {
+          "median_us": 36938.915,
+          "min_us": 36175.754,
+          "max_us": 37650.795,
+          "runs": 3
+        }
+      },
+      "rereads": 3,
+      "rejected": 0,
+      "log": "grid-r2018-1000000.before.1t.log"
+    },
+    {
+      "input": "grid-r2018-1000000",
+      "variant": "after",
+      "threads": 1,
+      "times": {
+        "symbol.add.apply": {
+          "median_us": 63.995,
+          "min_us": 42.493,
+          "max_us": 475.496,
+          "runs": 3
+        },
+        "symbol.add.undo": {
+          "median_us": 3.265,
+          "min_us": 2.715,
+          "max_us": 19.729,
+          "runs": 3
+        }
+      },
+      "rereads": 0,
+      "rejected": 0,
+      "log": "grid-r2018-1000000.after.1t.log"
+    },
+    {
+      "input": "grid-r2018-1000000",
+      "variant": "after",
+      "threads": 4,
+      "times": {
+        "symbol.add.apply": {
+          "median_us": 62.493,
+          "min_us": 43.335,
+          "max_us": 264.292,
+          "runs": 3
+        },
+        "symbol.add.undo": {
+          "median_us": 3.225,
+          "min_us": 3.014,
+          "max_us": 14.942,
+          "runs": 3
+        }
+      },
+      "rereads": 0,
+      "rejected": 0,
+      "log": "grid-r2018-1000000.after.4t.log"
+    }
+  ],
+  "baselineCommit": "2f43f91d5286c6ba74cda8e36ca64a2fee93df22",
+  "binarySha256": {
+    "core": "021a08125e9e56529978769060b0ffb58c859f53c304096d9f046467d0bfae4b",
+    "generator": "7bb53b839b8e119716adcfe551049ebaff23e4a6863a21e061553665ca1661cb",
+    "before": "f4564f5b4bf3ff3f65e0cc081da51f7fbca113b9d89f7f9600cb5eca040ab404"
+  },
+  "sourceSha256": {
+    "crates/zumen-acad/src/drawing/live/backing.rs": "27dddfd0efcf4dca74f56bed7a8acc4768109ab0d31a3b1aaf8245bc56d349eb",
+    "crates/zumen-acad/src/drawing/live/edit.rs": "4d92afe6e8630804b3ca642f7d35de8d9af30d007fa62567c673f0d6e0ae617c",
+    "crates/zumen-acad/src/drawing/live/equivalence.rs": "46220298d9ad5efd04076cbbb35f3f2191ffc42c81c9adb24bb0dec4bd6684b7",
+    "crates/zumen-acad/src/drawing/live/open.rs": "4932bfe04780a4d8a10c4d91a306e04c61a7230a6ce0079d442901a73d031871",
+    "crates/zumen-acad/src/drawing/live/parts.rs": "e93c783e709ba2d12b557fd4185addc0d4792cd395a758664d6f8bcebeb28505",
+    "fuzz/src/live.rs": "3f354e0a59642e2b57c4d8d29d1a93bfc62cbc873459e1c1436aae36e1821d6f",
+    "bench/live/add-symbol-dwg.mjs": "085df7f0780f95363fc9ae8ba75b1c5a4edb23aa90cb05ac696497f44787e949"
+  }
+}

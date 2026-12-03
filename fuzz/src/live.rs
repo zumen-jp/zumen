@@ -647,58 +647,7 @@ impl Engine {
             }
             13 => {
                 if seed & 0x400 == 0 {
-                    let space = SpaceId(900);
-                    let layer = drawing.layers.first().map_or(LayerId(0), |l| l.id);
-                    let sym = SymbolDefinition {
-                        key: SymbolKey {
-                            namespace: Cow::Borrowed("dxf.block"),
-                            name: format!("SYM_{:04X}", (seed >> 12) & 0xFFFF),
-                        },
-                        space: ModelSpace {
-                            id: space,
-                            unit: Unit::Unknown,
-                            axes: Axes::EastNorth,
-                            elements: vec![Element {
-                                source: Ref::default(),
-                                layer,
-                                style: Style {
-                                    color: Inherit::Layer,
-                                    line_type: Inherit::Layer,
-                                    line_type_scale: 1.0,
-                                    line_weight: Some(Inherit::Layer),
-                                    transparency: Inherit::Layer,
-                                },
-                                shape: Shape::Line {
-                                    start: ModelPoint {
-                                        space,
-                                        x: 0.0,
-                                        y: 0.0,
-                                    },
-                                    end: ModelPoint {
-                                        space,
-                                        x: 5.0,
-                                        y: 2.5,
-                                    },
-                                },
-                            }],
-                            order: vec![0],
-                        },
-                        base: Some(ModelPoint {
-                            space,
-                            x: 0.0,
-                            y: 0.0,
-                        }),
-                        attributes: Vec::new(),
-                        anonymous: false,
-                        external: None,
-                        source: Ref::default(),
-                    };
-                    return Ok(Prepared::Drawing(Changes {
-                        document: None,
-                        edits: vec![Edit::AddSymbol {
-                            symbol: Box::new(sym),
-                        }],
-                    }));
+                    return Ok(Prepared::Drawing(named_symbol_change(&drawing, seed)));
                 }
                 return Ok(Prepared::Drawing(Changes {
                     document: None,
@@ -795,6 +744,72 @@ impl Engine {
             _ => Edit::Remove {
                 target: target.seen,
             },
+        };
+        Ok(Prepared::Drawing(Changes {
+            document: None,
+            edits: vec![edit],
+        }))
+    }
+
+    /// 直前に足した名前付き定義を挿入し、その中の線を公開 ID で編集する。
+    fn prepare_symbol_followup(
+        &self,
+        key: &SymbolKey,
+        member: bool,
+        seed: u64,
+        cx: &mut Cx<'_>,
+    ) -> Result<Prepared, Error> {
+        let drawing = self.drawing(cx)?;
+        let Some((index, definition)) = drawing
+            .symbols
+            .iter()
+            .enumerate()
+            .find(|(_, definition)| definition.key == *key)
+        else {
+            return Ok(Prepared::Empty);
+        };
+        let edit = if member {
+            let count = definition.space.elements.len();
+            if count == 0 {
+                return Ok(Prepared::Empty);
+            }
+            let Some(target) =
+                self.seen_of_symbol_element(index as u32, (seed % count as u64) as u32, cx)?
+            else {
+                return Ok(Prepared::Empty);
+            };
+            Edit::Transform {
+                target,
+                transform: Affine::translation(1.25, -0.75),
+            }
+        } else {
+            let Some(space) = drawing.spaces.first() else {
+                return Ok(Prepared::Empty);
+            };
+            let Some(template) = definition.space.elements.first() else {
+                return Ok(Prepared::Empty);
+            };
+            Edit::Add {
+                place: id::space(space.id),
+                element: Box::new(Placed::Model(Element {
+                    source: Ref::default(),
+                    layer: template.layer,
+                    style: template.style,
+                    shape: Shape::Symbol(Symbol {
+                        key: key.clone(),
+                        position: ModelPoint {
+                            space: space.id,
+                            x: 5.0,
+                            y: 7.5,
+                        },
+                        scale: [1.0, 1.0],
+                        rotation: 0.0,
+                        grid: None,
+                        attributes: Vec::new(),
+                        clip: None,
+                    }),
+                })),
+            }
         };
         Ok(Prepared::Drawing(Changes {
             document: None,
@@ -919,6 +934,66 @@ fn pick_target(drawing: &Drawing2D, seed: u64) -> Option<Target> {
     } else {
         let idx = (seed as usize >> 3) % candidates.len();
         Some(candidates.swap_remove(idx))
+    }
+}
+
+/// 空間とハンドルを新しく採る定義に、1〜3 本の線と基点の変化を持たせる。
+fn named_symbol_change(drawing: &Drawing2D, seed: u64) -> Changes {
+    let space = SpaceId(900);
+    let layer = drawing.layers.first().map_or(LayerId(0), |layer| layer.id);
+    let count = 1 + ((seed >> 8) % 3) as usize;
+    let elements = (0..count)
+        .map(|at| Element {
+            source: Ref::default(),
+            layer,
+            style: Style {
+                color: Inherit::Layer,
+                line_type: Inherit::Layer,
+                line_type_scale: 1.0,
+                line_weight: Some(Inherit::Layer),
+                transparency: Inherit::Layer,
+            },
+            shape: Shape::Line {
+                start: ModelPoint {
+                    space,
+                    x: 0.0,
+                    y: at as f64,
+                },
+                end: ModelPoint {
+                    space,
+                    x: 5.0 + at as f64,
+                    y: 2.5,
+                },
+            },
+        })
+        .collect();
+    let symbol = SymbolDefinition {
+        key: SymbolKey {
+            namespace: Cow::Borrowed("dxf.block"),
+            name: format!("SYM_{:04X}", (seed >> 12) & 0xFFFF),
+        },
+        space: ModelSpace {
+            id: space,
+            unit: Unit::Unknown,
+            axes: Axes::EastNorth,
+            elements,
+            order: (0..count).rev().collect(),
+        },
+        base: (seed & 0x800 != 0).then_some(ModelPoint {
+            space,
+            x: ((seed >> 16) as i8 as f64) / 8.0,
+            y: -1.25,
+        }),
+        attributes: Vec::new(),
+        anonymous: false,
+        external: None,
+        source: Ref::default(),
+    };
+    Changes {
+        document: None,
+        edits: vec![Edit::AddSymbol {
+            symbol: Box::new(symbol),
+        }],
     }
 }
 
@@ -1727,6 +1802,9 @@ pub fn run(data: &[u8], format: Format, limits: Limits, threads: usize) -> Vec<V
     let mut mirror = DisplayMirror::default();
     trace.sync_display(&mut engine, &mut mirror, seed);
 
+    // 半数の CAD 入力では、乱数だけに任せず追加した定義の挿入と中の線の編集まで進める。
+    let named_sequence = matches!(format, Format::Dxf | Format::Dwg) && seed & 0x1000 != 0;
+    let mut added_symbol = None;
     for mode in 0..4 {
         let before_state = engine.state();
         let before = trace.snapshot(&engine);
@@ -1734,15 +1812,41 @@ pub fn run(data: &[u8], format: Format, limits: Limits, threads: usize) -> Vec<V
         trace.row_targets(&engine, seed);
         trace.spatial_queries(&engine, seed);
         trace.ipc_reads(&engine, seed);
-        let edit_limits = if mode == 2 {
+        let edit_limits = if mode == 2 && !named_sequence {
             limits.with(Kind::Work, Limit::Finite(seed % 128))
         } else {
             limits
         };
-        let prepared = trace.call(limits, false, |cx| engine.prepare(seed, cx));
+        let prepared = trace.call(limits, false, |cx| {
+            if named_sequence {
+                if mode == 0 {
+                    return engine
+                        .drawing(cx)
+                        .map(|drawing| Prepared::Drawing(named_symbol_change(&drawing, seed)));
+                }
+                if mode <= 3
+                    && let Some(key) = &added_symbol
+                {
+                    return engine.prepare_symbol_followup(key, mode >= 2, seed, cx);
+                }
+            }
+            engine.prepare(seed, cx)
+        });
+        let new_symbol = match &prepared {
+            Ok(Prepared::Drawing(Changes { edits, .. })) => match edits.as_slice() {
+                [Edit::AddSymbol { symbol }] => Some(symbol.key.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
         let edited = prepared.and_then(|prepared| {
             trace.call(edit_limits, mode == 3, |cx| engine.edit(&prepared, cx))
         });
+        if edited.is_ok()
+            && let Some(key) = new_symbol
+        {
+            added_symbol = Some(key);
+        }
         if let Ok(result) = &edited {
             trace.bytes.push(result.clone());
         }

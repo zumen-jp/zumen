@@ -1306,6 +1306,11 @@ where
 
     #[expect(clippy::print_stdout, reason = "ネイティブと WASI の比較記録")]
     fn apply_with_budgets(&mut self, edit: Edit) -> Vec<Applied> {
+        let budget_kinds = if matches!(&edit, Edit::AddSymbol { .. }) {
+            Kind::ALL
+        } else {
+            &[Kind::Work, Kind::DecodedBytes]
+        };
         let mut original = self.live.clone();
         original.display_mut().clear_dirty();
         original.clear_dirty_symbols();
@@ -1313,8 +1318,10 @@ where
         let before_bytes = fresh_cx(|cx| original.save(cx)).0.unwrap();
         let history = (
             original.state_id(),
+            original.revision(),
             original.undo_len(),
             original.redo_len(),
+            original.history_bytes(),
         );
         let changes = Changes {
             document: None,
@@ -1337,9 +1344,13 @@ where
         );
         let expected_diagnostics = diagnostics.into_vec();
         let mut boundary_record = String::new();
-        for kind in [Kind::Work, Kind::DecodedBytes] {
+        assert!(measured.used(Kind::Work) > 0);
+        assert!(measured.used(Kind::DecodedBytes) > 0);
+        for &kind in budget_kinds {
             let needed = measured.used(kind);
-            assert!(needed > 0);
+            if needed == 0 {
+                continue;
+            }
             for available in [0, needed / 2, needed - 1, needed] {
                 let mut live = original.clone();
                 let mut budget =
@@ -1361,7 +1372,16 @@ where
                 ));
                 if available < needed {
                     assert_stop_reported(&actual, &diagnostics);
-                    assert_eq!((live.state_id(), live.undo_len(), live.redo_len()), history);
+                    assert_eq!(
+                        (
+                            live.state_id(),
+                            live.revision(),
+                            live.undo_len(),
+                            live.redo_len(),
+                            live.history_bytes(),
+                        ),
+                        history
+                    );
                     assert!(!live.display().has_dirty());
                     assert!(live.dirty_symbols().is_empty());
                     assert_eq!(fresh_cx(|cx| live.drawing(cx)).0.unwrap(), before);
@@ -1384,7 +1404,16 @@ where
             &mut Cx::new(&mut budget, &mut diagnostics, &cancel),
         );
         assert_stop_reported(&actual, &diagnostics);
-        assert_eq!((live.state_id(), live.undo_len(), live.redo_len()), history);
+        assert_eq!(
+            (
+                live.state_id(),
+                live.revision(),
+                live.undo_len(),
+                live.redo_len(),
+                live.history_bytes(),
+            ),
+            history
+        );
         assert!(!live.display().has_dirty());
         assert!(live.dirty_symbols().is_empty());
         assert_eq!(fresh_cx(|cx| live.drawing(cx)).0.unwrap(), before);
@@ -5113,80 +5142,337 @@ where
     pair.assert_model();
 }
 
+fn check_add_symbol_member_id_and_edits<C: Codec>(mut pair: AcadPair<C>)
+where
+    C::File: Lift<Drawing2D> + Apply<Changes, Output = Vec<Applied>>,
+{
+    let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
+    let mut def = line_symbol(&model, "LIVE_LINE");
+    def.base = None;
+    let key = def.key.clone();
+    let add = Edit::AddSymbol {
+        symbol: Box::new(def),
+    };
+    pair.apply_with_budgets(add.clone());
+    assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+    pair.reject(add);
+
+    let drawing = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
+    let index = drawing.symbols.iter().position(|s| s.key == key).unwrap();
+    let Some(Key::Handle(handle)) = drawing.symbols[index].space.elements[0].source.key() else {
+        panic!("定義内の線にハンドルがない");
+    };
+    let member = pair.seen(handle);
+    assert_eq!(
+        fresh_cx(|cx| pair.live.seen_of_symbol_element(index as u32, 0, cx)).0,
+        Ok(Some(member.clone()))
+    );
+    let element = Element {
+        source: Default::default(),
+        layer: model.layers[0].id,
+        style: default_style(),
+        shape: Shape::Symbol(zumen_drawing::Symbol {
+            key,
+            position: zumen_drawing::ModelPoint {
+                space: model.spaces[0].id,
+                x: 500.0,
+                y: 600.0,
+            },
+            scale: [1.0, 1.0],
+            rotation: 0.0,
+            grid: None,
+            attributes: Vec::new(),
+            clip: None,
+        }),
+    };
+    let inserted = pair.apply(Edit::Add {
+        place: "space/0".to_owned(),
+        element: Box::new(Placed::Model(element)),
+    });
+    // 間に読み直しを挟まず、定義追加で作った索引を使って中の線を編集する。
+    assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+    let row = pair
+        .live
+        .row_of_model_id(inserted[0].id.as_ref().unwrap())
+        .unwrap();
+    let in_box = |live: &AcadLive, x: f64| {
+        let mut rows = Vec::new();
+        fresh_cx(|cx| live.select_rect_with_cx([x, 599.0, x + 5.0, 601.0], &mut rows, cx))
+            .0
+            .unwrap();
+        rows.contains(&row)
+    };
+    assert!(in_box(&pair.live, 500.0));
+    assert!(!in_box(&pair.live, 550.0));
+    pair.apply(Edit::Transform {
+        target: member,
+        transform: Affine::translation(50.0, 0.0),
+    });
+    assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+    assert!(!in_box(&pair.live, 500.0));
+    assert!(in_box(&pair.live, 550.0));
+}
+
 #[test]
 fn add_symbol_dxf_keeps_the_member_id_for_an_insert_and_edits() {
     let ascii = dwg_sample("zumen-layout-r2018_ascii.dxf");
     let binary = ascii_to_binary_dxf(&ascii, true);
     for bytes in [&ascii, &binary] {
         for threads in [1, 4] {
-            let mut pair = DxfPair::open(bytes, threads);
-            let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
-            let mut def = line_symbol(&model, "LIVE_LINE");
-            def.base = None;
-            let key = def.key.clone();
-            let add = Edit::AddSymbol {
-                symbol: Box::new(def),
-            };
-            pair.apply_with_budgets(add.clone());
-            assert_eq!(pair.live.journal.last_is_fast(), Some(true));
-            pair.reject(add);
-
-            let drawing = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
-            let index = drawing.symbols.iter().position(|s| s.key == key).unwrap();
-            let Some(Key::Handle(handle)) = drawing.symbols[index].space.elements[0].source.key()
-            else {
-                panic!("定義内の線にハンドルがない");
-            };
-            let member = pair.seen(handle);
-            assert_eq!(
-                fresh_cx(|cx| pair.live.seen_of_symbol_element(index as u32, 0, cx)).0,
-                Ok(Some(member.clone()))
-            );
-            let element = Element {
-                source: Default::default(),
-                layer: model.layers[0].id,
-                style: default_style(),
-                shape: Shape::Symbol(zumen_drawing::Symbol {
-                    key,
-                    position: zumen_drawing::ModelPoint {
-                        space: model.spaces[0].id,
-                        x: 500.0,
-                        y: 600.0,
-                    },
-                    scale: [1.0, 1.0],
-                    rotation: 0.0,
-                    grid: None,
-                    attributes: Vec::new(),
-                    clip: None,
-                }),
-            };
-            let inserted = pair.apply(Edit::Add {
-                place: "space/0".to_owned(),
-                element: Box::new(Placed::Model(element)),
-            });
-            // 間に読み直しを挟まず、定義追加で作った索引を使って中の線を編集する。
-            assert_eq!(pair.live.journal.last_is_fast(), Some(true));
-            let row = pair
-                .live
-                .row_of_model_id(inserted[0].id.as_ref().unwrap())
-                .unwrap();
-            let in_box = |live: &AcadLive, x: f64| {
-                let mut rows = Vec::new();
-                fresh_cx(|cx| live.select_rect_with_cx([x, 599.0, x + 5.0, 601.0], &mut rows, cx))
-                    .0
-                    .unwrap();
-                rows.contains(&row)
-            };
-            assert!(in_box(&pair.live, 500.0));
-            assert!(!in_box(&pair.live, 550.0));
-            pair.apply(Edit::Transform {
-                target: member,
-                transform: Affine::translation(50.0, 0.0),
-            });
-            assert_eq!(pair.live.journal.last_is_fast(), Some(true));
-            assert!(!in_box(&pair.live, 500.0));
-            assert!(in_box(&pair.live, 550.0));
+            check_add_symbol_member_id_and_edits(DxfPair::open(bytes, threads));
         }
+    }
+}
+
+#[test]
+fn add_symbol_dwg_keeps_the_member_id_for_an_insert_and_edits() {
+    let inputs = [
+        dwg_sample("zumen-layout-r2000.dwg"),
+        dwg_sample("zumen-layout-r2004.dwg"),
+        include_bytes!("../../../tests/fixtures/table-r2010.dwg").to_vec(),
+        include_bytes!("../../../tests/fixtures/table-r2013.dwg").to_vec(),
+        dwg_sample("zumen-layout-r2018.dwg"),
+    ];
+    for bytes in &inputs {
+        for threads in [1, 4] {
+            check_add_symbol_member_id_and_edits(DwgPair::open(bytes, threads));
+        }
+    }
+}
+
+#[test]
+fn add_symbol_dwg_keeps_multiple_members_nonzero_base_and_unicode_name() {
+    let input = dwg_sample("zumen-layout-r2018.dwg");
+    for threads in [1, 4] {
+        let mut pair = DwgPair::open(&input, threads);
+        let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
+        let before_ids = all_element_ids_and_hashes(&model);
+        let mut def = line_symbol(&model, "LIVE_記号");
+        let base = def.base.as_mut().unwrap();
+        base.x = 1.5;
+        base.y = -2.0;
+        let mut second = def.space.elements[0].clone();
+        let Shape::Line { start, end } = &mut second.shape else {
+            panic!("定義内に線が必要");
+        };
+        start.x = 2.0;
+        start.y = 3.0;
+        end.x = -4.0;
+        end.y = 7.5;
+        def.space.elements.push(second);
+        def.space.order = vec![1, 0];
+        pair.apply_with_budgets(Edit::AddSymbol {
+            symbol: Box::new(def),
+        });
+        assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+        let after = fresh_cx(|cx| pair.live.drawing(cx)).0.unwrap();
+        let after_ids = all_element_ids_and_hashes(&after);
+        assert!(before_ids.iter().all(|seen| after_ids.contains(seen)));
+        let definition = after
+            .symbols
+            .iter()
+            .find(|symbol| symbol.key.name == "LIVE_記号")
+            .unwrap();
+        assert_eq!(definition.space.elements.len(), 2);
+        let base = definition.base.unwrap();
+        assert_eq!((base.x, base.y), (1.5, -2.0));
+    }
+}
+
+#[test]
+fn add_symbol_dwg_budgets_repeated_lookups_of_long_table_names() {
+    let input = dwg_sample("zumen-layout-r2018.dwg");
+    let target_name = format!("{}_8", "L".repeat(200));
+    let mut costs = Vec::new();
+    for prefix_len in [4, 200] {
+        let mut file = fresh_cx(|cx| Dwg::read(&input, cx)).0.unwrap();
+        let model = fresh_cx(|cx| file.lift(cx)).0.unwrap();
+        let edits = (0..9)
+            .map(|index| {
+                let mut layer = model.layers[0].clone();
+                layer.name = if index == 8 {
+                    target_name.clone()
+                } else {
+                    format!("{}_{index}", "L".repeat(prefix_len))
+                };
+                Edit::AddLayer {
+                    layer: Box::new(layer),
+                }
+            })
+            .collect();
+        fresh_cx(|cx| {
+            file.apply(
+                &Changes {
+                    document: None,
+                    edits,
+                },
+                cx,
+            )
+        })
+        .0
+        .unwrap();
+        let bytes = fresh_cx(|cx| {
+            let mut bytes = Vec::new();
+            Dwg::write(&file, &mut bytes, cx).map(|()| bytes)
+        })
+        .0
+        .unwrap();
+        let mut member_costs = Vec::new();
+        for members in [1, 4] {
+            let mut thread_costs = Vec::new();
+            for threads in [1, 4] {
+                let mut pair = DwgPair::open(&bytes, threads);
+                let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
+                let mut definition = line_symbol(&model, "LIVE_LOOKUPS");
+                let mut line = definition.space.elements[0].clone();
+                line.layer = model
+                    .layers
+                    .iter()
+                    .find(|layer| layer.name == target_name)
+                    .unwrap()
+                    .id;
+                definition.space.elements = vec![line; members];
+                definition.space.order = (0..members).collect();
+                let edit = Edit::AddSymbol {
+                    symbol: Box::new(definition),
+                };
+                let mut probe = pair.live.clone();
+                let mut measured = Budget::default();
+                probe
+                    .apply(
+                        &Changes {
+                            document: None,
+                            edits: vec![edit.clone()],
+                        },
+                        &mut Cx::new(&mut measured, &mut Diagnostics::new(), &CancelToken::new()),
+                    )
+                    .unwrap();
+                thread_costs.push((measured.used(Kind::Work), measured.used(Kind::DecodedBytes)));
+                if prefix_len == 200 && members == 4 {
+                    pair.apply_with_budgets(edit);
+                } else {
+                    pair.apply(edit);
+                }
+                assert_eq!(pair.live.journal.last_is_fast(), Some(true));
+            }
+            assert_eq!(thread_costs[0], thread_costs[1]);
+            member_costs.push(thread_costs[0]);
+        }
+        costs.push(member_costs);
+    }
+    // 選んだ画層名と新しいレコードの値は同じにし、途中で比べる 8 個の名前だけを長くする。
+    // 表の初回コピーだけでなく、線ごとに繰り返す綴りの比較も作業量に含める。
+    let one_line_growth = costs[1][0].0 - costs[0][0].0;
+    let four_line_growth = costs[1][1].0 - costs[0][1].0;
+    assert!(one_line_growth > 0);
+    assert!(four_line_growth > one_line_growth);
+    assert!(costs[1][1].1 > costs[0][1].1);
+}
+
+#[test]
+fn add_symbol_dwg_keeps_unsupported_fast_cases_on_the_reference_path() {
+    let input = dwg_sample("zumen-layout-r2018.dwg");
+    for threads in [1, 4] {
+        let base = DwgPair::open(&input, threads);
+        let model = fresh_cx(|cx| base.reference.lift(cx)).0.unwrap();
+        let mut empty = line_symbol(&model, "LIVE_EMPTY");
+        empty.space.elements.clear();
+        empty.space.order.clear();
+        let mut circle = line_symbol(&model, "LIVE_CIRCLE");
+        circle.space.elements[0].shape = Shape::Circle {
+            center: circle.base.unwrap(),
+            radius: zumen_drawing::Length::Model(zumen_drawing::ModelLength {
+                space: circle.space.id,
+                value: 2.0,
+            }),
+        };
+        for definition in [empty, circle] {
+            let mut pair = DwgPair::open(&input, threads);
+            pair.apply(Edit::AddSymbol {
+                symbol: Box::new(definition),
+            });
+            assert_eq!(pair.live.journal.last_is_fast(), Some(false));
+        }
+        let mut pair = base;
+        pair.apply_edits(vec![
+            Edit::AddSymbol {
+                symbol: Box::new(line_symbol(&model, "LIVE_FIRST")),
+            },
+            Edit::AddSymbol {
+                symbol: Box::new(line_symbol(&model, "LIVE_SECOND")),
+            },
+        ]);
+        assert_eq!(pair.live.journal.last_is_fast(), Some(false));
+        pair.reject_with_budgets(Edit::AddSymbol {
+            symbol: Box::new(line_symbol(&model, "live_first")),
+        });
+        let mut invalid = line_symbol(&model, "LIVE_INVALID");
+        invalid.base.as_mut().unwrap().x = f64::NAN;
+        pair.reject_with_budgets(Edit::AddSymbol {
+            symbol: Box::new(invalid),
+        });
+    }
+}
+
+#[test]
+fn add_symbol_dwg_with_a_dangling_block_handle_uses_the_reference_path() {
+    use crate::db::Data;
+    use zumen_sdk::{Transact, Transaction};
+
+    let input = dwg_sample("zumen-minsert-r2018.dwg");
+    let mut file = fresh_cx(|cx| Dwg::read(&input, cx)).0.unwrap();
+    let original_model = fresh_cx(|cx| file.lift(cx)).0.unwrap();
+    let db = fresh_cx(|cx| file.objects(cx)).0.unwrap();
+    let insert = db
+        .objects()
+        .iter()
+        .find(|object| object.kind == b"INSERT")
+        .unwrap();
+    let Some(Data::Text(name)) = insert.first(2) else {
+        panic!("挿入した記号の名前が必要");
+    };
+    let block = db
+        .objects()
+        .iter()
+        .find(|object| {
+            object.kind == b"BLOCK_RECORD"
+                && matches!(object.first(2), Some(Data::Text(found)) if found.eq_ignore_ascii_case(name))
+        })
+        .and_then(crate::db::Object::handle)
+        .unwrap();
+    let record = file
+        .entries
+        .iter()
+        .position(|entry| entry.handle == block)
+        .unwrap();
+    // 既存の INSERT の参照先だけをオブジェクトのマップから外す。
+    // 残った参照は復号時に名前の値（2）を失うので、値の最大ハンドルだけでは検出できない。
+    fresh_cx(|cx| {
+        let mut txn = file.transaction();
+        txn.remove(record)?;
+        txn.commit(cx)
+    })
+    .0
+    .unwrap();
+    let bytes = fresh_cx(|cx| {
+        let mut bytes = Vec::new();
+        Dwg::write(&file, &mut bytes, cx).map(|()| bytes)
+    })
+    .0
+    .unwrap();
+    let (_, diagnostics) = fresh_cx(|cx| Dwg::read(&bytes, cx)?.lift(cx));
+    assert!(diagnostics.iter().any(|diagnostic| {
+        diagnostic.code() == codes::DWG_RECORD_MISSING
+            && matches!(diagnostic.param("code"), Some(zumen_base::Value::Int(2)))
+    }));
+    for threads in [1, 4] {
+        let mut pair = DwgPair::open(&bytes, threads);
+        let mut definition = line_symbol(&original_model, "LIVE_AFTER_DANGLING");
+        definition.space.elements[0].style = default_style();
+        pair.apply(Edit::AddSymbol {
+            symbol: Box::new(definition),
+        });
+        assert_eq!(pair.live.journal.last_is_fast(), Some(false));
     }
 }
 
@@ -5287,10 +5573,10 @@ fn add_symbol_dxf_budgets_binary_header_values_and_variable_names() {
     assert!(long_name >= short_name + (long.len() - 1) as u64);
 }
 
-#[test]
-fn add_symbol_dxf_restores_names_and_handles_when_replacing_redo() {
-    let input = dwg_sample("zumen-layout-r2018_ascii.dxf");
-    let mut pair = DxfPair::open(&input, 1);
+fn check_add_symbol_replaces_redo<C: Codec>(mut pair: AcadPair<C>)
+where
+    C::File: Lift<Drawing2D> + Apply<Changes, Output = Vec<Applied>>,
+{
     let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
     pair.apply(Edit::AddSymbol {
         symbol: Box::new(line_symbol(&model, "LIVE_FIRST")),
@@ -5310,6 +5596,69 @@ fn add_symbol_dxf_restores_names_and_handles_when_replacing_redo() {
     assert_eq!(pair.live.journal.last_is_fast(), Some(true));
     let saved = fresh_cx(|cx| pair.live.save(cx)).0.unwrap();
     assert!(fresh_cx(|cx| pair.live.undo(cx)).0.unwrap());
+    pair.live.display_mut().clear_dirty();
+    pair.live.clear_dirty_symbols();
+    let before = fresh_cx(|cx| pair.live.drawing(cx));
+    let before_bytes = fresh_cx(|cx| pair.live.save(cx)).0.unwrap();
+    let history = (
+        pair.live.state_id(),
+        pair.live.revision(),
+        pair.live.undo_len(),
+        pair.live.redo_len(),
+        pair.live.history_bytes(),
+    );
+    // やり直しを残したまま、同名の拒否・共有予算の不足・中断を通す。
+    // どの失敗も名前とハンドルを消費せず、成功した再追加だけがやり直しを捨てる。
+    let duplicate = Changes {
+        document: None,
+        edits: vec![Edit::AddSymbol {
+            symbol: Box::new(line_symbol(&model, "live_first")),
+        }],
+    };
+    assert_eq!(
+        fresh_cx(|cx| pair.live.apply(&duplicate, cx)),
+        fresh_cx(|cx| pair.reference.apply(&duplicate, cx))
+    );
+    let changes = Changes {
+        document: None,
+        edits: vec![edit.clone()],
+    };
+    for (limits, cancelled) in [
+        (Limits::default().with(Kind::Work, Limit::Finite(7)), false),
+        (
+            Limits::default().with(Kind::DecodedBytes, Limit::Finite(7)),
+            false,
+        ),
+        (Limits::default(), true),
+    ] {
+        let mut budget = Budget::new(limits);
+        budget.spend(Kind::Work, 7).unwrap();
+        budget.spend(Kind::DecodedBytes, 7).unwrap();
+        let cancel = CancelToken::new();
+        if cancelled {
+            cancel.cancel();
+        }
+        let mut diagnostics = Diagnostics::new();
+        let result = pair.live.apply(
+            &changes,
+            &mut Cx::new(&mut budget, &mut diagnostics, &cancel),
+        );
+        assert_stop_reported(&result, &diagnostics);
+        assert_eq!(fresh_cx(|cx| pair.live.drawing(cx)), before);
+        assert_eq!(fresh_cx(|cx| pair.live.save(cx)).0.unwrap(), before_bytes);
+        assert_eq!(
+            (
+                pair.live.state_id(),
+                pair.live.revision(),
+                pair.live.undo_len(),
+                pair.live.redo_len(),
+                pair.live.history_bytes(),
+            ),
+            history
+        );
+        assert!(!pair.live.display().has_dirty());
+        assert!(pair.live.dirty_symbols().is_empty());
+    }
     assert_eq!(
         fresh_cx(|cx| pair.live.apply(
             &Changes {
@@ -5328,9 +5677,23 @@ fn add_symbol_dxf_restores_names_and_handles_when_replacing_redo() {
 }
 
 #[test]
-fn add_symbol_dxf_checks_replay_budgets_before_moving_history() {
+fn add_symbol_dxf_restores_names_and_handles_when_replacing_redo() {
     let input = dwg_sample("zumen-layout-r2018_ascii.dxf");
-    let mut pair = DxfPair::open(&input, 1);
+    check_add_symbol_replaces_redo(DxfPair::open(&input, 1));
+}
+
+#[test]
+fn add_symbol_dwg_restores_names_and_handles_when_replacing_redo() {
+    let input = dwg_sample("zumen-layout-r2018.dwg");
+    for threads in [1, 4] {
+        check_add_symbol_replaces_redo(DwgPair::open(&input, threads));
+    }
+}
+
+fn check_add_symbol_replay_budgets<C: Codec>(mut pair: AcadPair<C>)
+where
+    C::File: Lift<Drawing2D> + Apply<Changes, Output = Vec<Applied>>,
+{
     let model = fresh_cx(|cx| pair.reference.lift(cx)).0.unwrap();
     pair.apply(Edit::AddSymbol {
         symbol: Box::new(line_symbol(&model, "LIVE_LINE")),
@@ -5339,12 +5702,17 @@ fn add_symbol_dxf_checks_replay_budgets_before_moving_history() {
     let snapshot = |live: &AcadLive| {
         (
             live.state_id(),
+            live.revision(),
             live.undo_len(),
             live.redo_len(),
+            live.history_bytes(),
+            fresh_cx(|cx| live.drawing(cx)),
             fresh_cx(|cx| live.save(cx)).0.unwrap(),
         )
     };
     for replay in [AcadLive::undo, AcadLive::redo] {
+        pair.live.display_mut().clear_dirty();
+        pair.live.clear_dirty_symbols();
         let original = pair.live.clone();
         let before = snapshot(&original);
         let mut measured = Budget::default();
@@ -5357,13 +5725,18 @@ fn add_symbol_dxf_checks_replay_budgets_before_moving_history() {
             .unwrap()
         );
         let after = snapshot(&pair.live);
-        for kind in [Kind::Work, Kind::DecodedBytes] {
+        assert!(measured.used(Kind::Work) > 0);
+        assert!(measured.used(Kind::DecodedBytes) > 0);
+        for &kind in Kind::ALL {
             let needed = measured.used(kind);
-            assert!(needed > 0);
-            for available in [0, needed - 1, needed] {
+            if needed == 0 {
+                continue;
+            }
+            for available in [0, needed / 2, needed - 1, needed] {
                 let mut live = original.clone();
                 let mut budget =
-                    Budget::new(Limits::default().with(kind, Limit::Finite(available)));
+                    Budget::new(Limits::default().with(kind, Limit::Finite(available + 11)));
+                budget.spend(kind, 11).unwrap();
                 let mut diagnostics = Diagnostics::new();
                 let result = replay(
                     &mut live,
@@ -5372,14 +5745,42 @@ fn add_symbol_dxf_checks_replay_budgets_before_moving_history() {
                 if available < needed {
                     assert_stop_reported(&result, &diagnostics);
                     assert_eq!(snapshot(&live), before);
+                    assert!(!live.display().has_dirty());
+                    assert!(live.dirty_symbols().is_empty());
                 } else {
                     assert_eq!(result, Ok(true));
                     assert_eq!(snapshot(&live), after);
+                    assert_eq!(budget.used(kind), needed + 11);
                 }
             }
         }
+        let mut live = original;
+        cancel.cancel();
+        let mut diagnostics = Diagnostics::new();
+        let result = replay(
+            &mut live,
+            &mut Cx::new(&mut Budget::default(), &mut diagnostics, &cancel),
+        );
+        assert_stop_reported(&result, &diagnostics);
+        assert_eq!(snapshot(&live), before);
+        assert!(!live.display().has_dirty());
+        assert!(live.dirty_symbols().is_empty());
     }
     pair.assert_model();
+}
+
+#[test]
+fn add_symbol_dxf_checks_replay_budgets_before_moving_history() {
+    let input = dwg_sample("zumen-layout-r2018_ascii.dxf");
+    check_add_symbol_replay_budgets(DxfPair::open(&input, 1));
+}
+
+#[test]
+fn add_symbol_dwg_checks_replay_budgets_before_moving_history() {
+    let input = dwg_sample("zumen-layout-r2018.dwg");
+    for threads in [1, 4] {
+        check_add_symbol_replay_budgets(DwgPair::open(&input, threads));
+    }
 }
 
 #[test]
