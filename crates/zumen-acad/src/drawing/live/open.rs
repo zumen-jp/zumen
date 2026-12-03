@@ -175,8 +175,15 @@ pub struct LiveState {
 impl LiveState {
     /// 定義を末尾に足しても既存要素の ID、依存先、診断が変わらないか
     pub(super) fn can_add_named_symbol(&self, name: &str, first_handle: u64) -> bool {
-        matches!(&self.backing, LiveBacking::Dxf(dxf) if !dxf.multiple_blocks_sections && !dxf.misplaced_symbol_records
-            && dxf.max_handle_reference < first_handle)
+        (match &self.backing {
+            LiveBacking::Dxf(dxf) => {
+                !dxf.multiple_blocks_sections
+                    && !dxf.misplaced_symbol_records
+                    && dxf.max_handle_reference < first_handle
+            }
+            LiveBacking::Dwg(dwg) => dwg.max_handle_reference < first_handle,
+            LiveBacking::FallbackDxf(_) => false,
+        })
             // R13 以降は図形の有無によらずサブクラスマーカーを付ける。
             && matches!(self.single_tables.version.as_slice(),
                 b"AC1012" | b"AC1014" | b"AC1015" | b"AC1018" |
@@ -1878,6 +1885,7 @@ pub fn open_from_dwg_file(
             work_amount: u64,
             handle: Option<u64>,
             has_100: bool,
+            max_reference: u64,
             plain: PlainLifted,
         },
         EntityObj {
@@ -1942,6 +1950,7 @@ pub fn open_from_dwg_file(
                         work_amount,
                         handle,
                         has_100,
+                        max_reference: super::backing::max_handle_reference(&obj.values),
                         plain,
                     };
                 }
@@ -2006,14 +2015,17 @@ pub fn open_from_dwg_file(
     let mut ref_entity_handles: BTreeSet<u64> = BTreeSet::new();
 
     let model_owner = single.model_owner();
+    let mut max_handle_reference = 0;
     let mut consume_payload = |item: DwgEntryPayload| match item {
         DwgEntryPayload::PlainModel {
             record,
             work_amount,
             handle,
             has_100,
+            max_reference,
             plain,
         } => {
+            max_handle_reference = max_handle_reference.max(max_reference);
             if let Some(h) = handle {
                 dup_checker.record(h, true);
             }
@@ -2044,6 +2056,8 @@ pub fn open_from_dwg_file(
             });
         }
         DwgEntryPayload::EntityObj { record, obj } => {
+            max_handle_reference =
+                max_handle_reference.max(super::backing::max_handle_reference(&obj.values));
             collect_entity_ref_handles(&obj.kind, &obj.values, &mut ref_entity_handles);
             let h = obj.handle();
             if let Some(hv) = h {
@@ -2073,6 +2087,8 @@ pub fn open_from_dwg_file(
             });
         }
         DwgEntryPayload::ShellObj { record, obj } => {
+            max_handle_reference =
+                max_handle_reference.max(super::backing::max_handle_reference(&obj.values));
             collect_entity_ref_handles(&obj.kind, &obj.values, &mut ref_entity_handles);
             if let Some(hv) = obj.handle() {
                 dup_checker.record(hv, true);
@@ -2515,6 +2531,7 @@ pub fn open_from_dwg_file(
         point_mode_override: None,
         point_size_override: None,
         current_max_handle: None,
+        max_handle_reference,
         next_born_record: source_records,
         steps: Vec::new(),
         step_cursor: 0,
@@ -2564,8 +2581,17 @@ pub fn open_from_dwg_file(
         cx,
     )?;
     let max_h = state.current_max_handle();
+    // 復号時に解決できなかったブロック参照は値の列に残らない。新しい定義で診断と
+    // 既存図形が変わる可能性があるので、参照先が不明な上限として全体を読み直す経路へ回す。
+    let missing_block_handle = state.dwg_object_diagnostics.iter().any(|diagnostic| {
+        diagnostic.code() == codes::DWG_RECORD_MISSING
+            && matches!(diagnostic.param("code"), Some(zumen_base::Value::Int(2)))
+    });
     if let LiveBacking::Dwg(dwg) = &mut state.backing {
         dwg.current_max_handle = max_h;
+        if missing_block_handle {
+            dwg.max_handle_reference = u64::MAX;
+        }
     }
     Ok(state)
 }

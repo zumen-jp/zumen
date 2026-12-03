@@ -1,4 +1,4 @@
-//! 寸法・表の追加・変換・置き換え・削除と、DXF の名前付きブロック定義の追加を純差分で組み立てる。
+//! 寸法・表の追加・変換・置き換え・削除と、名前付きブロック定義の追加を純差分で組み立てる。
 //!
 //! 幾何・部品生成と DXF の表資源準備は `drawing::apply::{parts, table_resources}` を直接再利用し、
 //! 常駐の殻 DB（`shell_db`）と参照索引（`ModelRefIndex`）だけを使って 100 万要素規模でも
@@ -1181,6 +1181,20 @@ pub(super) fn stage_named_symbol_dxf(
                 .saturating_add(tags.saturating_mul(512)),
         )?;
     }
+    stage_named_symbol_model(state, parts, sym, replay_bytes);
+    Ok(Ok(Applied {
+        id: None,
+        hash: None,
+    }))
+}
+
+/// 新しい名前と、定義内の要素の公開 ID を履歴に積む。
+fn stage_named_symbol_model(
+    state: &LiveState,
+    parts: &mut PartsWork,
+    sym: SymbolDefinition,
+    replay_bytes: u64,
+) {
     let place = id::definition(&sym);
     let mut namer = id::Namer::new(&place);
     let added_ids: Vec<_> = sym
@@ -1212,6 +1226,221 @@ pub(super) fn stage_named_symbol_dxf(
         lower,
         added_ids,
     });
+}
+
+/// DWG の名前付きの線の定義を、追加オブジェクトだけの符号化・復号で組み立てる。
+#[allow(clippy::too_many_arguments)]
+pub(super) fn stage_named_symbol_dwg(
+    state: &LiveState,
+    dwg: &DwgLiveBacking,
+    parts: &mut PartsWork,
+    symbol: &SymbolDefinition,
+    cur_seed: &mut Option<u64>,
+    step_new_seed: &mut Option<u64>,
+    cur_max_h: &mut Option<u64>,
+    next_born_rec: &mut u32,
+    next_shell_pos: &mut usize,
+    step_added: &mut Vec<(u64, Vec<u8>, Option<u64>)>,
+    step_control_ops: &mut Vec<DwgControlOp>,
+    step_table_name_ops: &mut Vec<DwgTableNameOp>,
+    born_diffs: &mut Vec<(u32, Option<DwgBornRecord>, DwgBornRecord)>,
+    staged_shell_ops: &mut Vec<ShellOp>,
+    cx: &mut Cx<'_>,
+) -> Result<Result<Applied, FastAttempt>, Error> {
+    let count = symbol.space.elements.len() as u64;
+    check_edit_budget(
+        cx,
+        Kind::Work,
+        count.saturating_add(symbol.key.name.len() as u64),
+    )?;
+    if count == 0
+        || !symbol
+            .space
+            .elements
+            .iter()
+            .all(|el| matches!(el.shape, Shape::Line { .. }))
+    {
+        return Ok(Err(FastAttempt::Fallback));
+    }
+    check_edit_budget(
+        cx,
+        Kind::DecodedBytes,
+        (symbol.key.name.len() as u64).saturating_mul(16),
+    )?;
+    let (Some(seed), Some(first_h)) = (*cur_seed, next_handle_from(*cur_max_h, *cur_seed)) else {
+        return Ok(Err(FastAttempt::Fallback));
+    };
+    if !state.can_add_named_symbol(&symbol.key.name, first_h) {
+        return Ok(Err(FastAttempt::Fallback));
+    }
+    check_named_symbol_work(state, symbol, cx)?;
+    // DWG の符号化は、新しいレコードごとに殻と追加分の名前・所有者を照合する。
+    let new_records = count.saturating_add(3);
+    check_edit_budget(
+        cx,
+        Kind::Work,
+        (state.shell_db.objects().len() as u64)
+            .saturating_add(new_records)
+            .saturating_mul(new_records)
+            .saturating_mul(8),
+    )?;
+    // 復号用の名前索引には、図面モデルの表に出ない APPID・VIEW・MLINESTYLE などもある。
+    // スナップショットを作る前に、それらの名前のコピーも共有予算へ数える。
+    let mut comparison_bytes = (symbol.key.name.len() as u64).saturating_mul(2);
+    for object in state.shell_db.objects() {
+        if object.section == Section::Tables || object.kind == b"MLINESTYLE" {
+            check_lift_values(&object.values, cx)?;
+            comparison_bytes = comparison_bytes.saturating_add(object.values.len() as u64);
+            for value in &object.values {
+                if let (2, Data::Text(name)) = (value.code, &value.data) {
+                    comparison_bytes = comparison_bytes.saturating_add(name.len() as u64);
+                }
+            }
+        }
+    }
+    // 名前の照合は追加レコードごとに繰り返す。長い共通接頭辞も比較する分を先に数える。
+    check_edit_budget(
+        cx,
+        Kind::Work,
+        comparison_bytes
+            .saturating_mul(new_records)
+            .saturating_mul(8),
+    )?;
+    let born = born_with_tables(
+        state,
+        Arc::clone(&state.single_tables.names),
+        Arc::clone(&state.single_tables.blocks),
+        Target::Dwg(Some(seed)),
+        Some(first_h),
+    );
+    let Ok(records) = born.definition(&state.shell_db, symbol, 0) else {
+        return Ok(Err(FastAttempt::Fallback));
+    };
+    let Some((objects, _)) = materialize_born_records(records, first_h) else {
+        return Ok(Err(FastAttempt::Fallback));
+    };
+    let mut replay_bytes = 0_u64;
+    for object in &objects {
+        replay_bytes = replay_bytes.saturating_add(check_lift_values(&object.values, cx)?);
+    }
+    let Some(batch) = dwg.single.encode_born_objects(
+        &dwg.base_file,
+        &state.shell_db,
+        &BTreeMap::new(),
+        &BTreeSet::new(),
+        &objects,
+        seed,
+        |_| false,
+        |handle| dwg.live_type_code(handle),
+        |handle| dwg.is_alive_handle(handle),
+    ) else {
+        return Ok(Err(FastAttempt::Fallback));
+    };
+    if batch.records.len() != objects.len() {
+        return Ok(Err(FastAttempt::Fallback));
+    }
+    let (Some(type_code), Some(Data::Text(name))) = (
+        DwgSingle::table_type_code(b"BLOCK_RECORD"),
+        objects.first().and_then(|object| object.first(2)),
+    ) else {
+        return Ok(Err(FastAttempt::Fallback));
+    };
+    let name_op = DwgTableNameOp {
+        type_code,
+        handle: first_h,
+        before: None,
+        after: Some(name.clone()),
+    };
+    parts.ensure_dwg_tables(dwg).apply_op(&name_op);
+    step_table_name_ops.push(name_op);
+    step_control_ops.extend(batch.control_ops.iter().copied());
+    *cur_seed = Some(batch.next_seed);
+    *step_new_seed = Some(batch.next_seed);
+
+    let mut added = AcadDb::default();
+    let mut block = None;
+    let mut members = Vec::with_capacity(symbol.space.elements.len());
+    let mut moved_block_fields = Vec::new();
+    for (original, (handle, encoded, adopt_block)) in objects.into_iter().zip(batch.records) {
+        let encoded_bytes = (encoded.len() as u64).saturating_mul(4);
+        check_edit_budget(cx, Kind::DecodedBytes, encoded_bytes)?;
+        check_edit_budget(cx, Kind::Work, encoded_bytes / 32 + 1)?;
+        replay_bytes = replay_bytes.saturating_add(encoded_bytes);
+        let Some((kind, _, values)) = dwg.single.decode_encoded_with_tables(
+            parts.dwg_tables.as_ref(),
+            handle,
+            &encoded,
+            cx,
+        )?
+        else {
+            return Ok(Err(FastAttempt::Fallback));
+        };
+        if kind != original.kind {
+            return Ok(Err(FastAttempt::Fallback));
+        }
+        replay_bytes = replay_bytes.saturating_add(check_lift_values(&values, cx)?);
+        let control_op = batch
+            .control_ops
+            .iter()
+            .find(|op| op.entry_handle == handle)
+            .map(|op| (op.control_handle, op.type_code));
+        let record = *next_born_rec;
+        let Some(next_record) = record.checked_add(1) else {
+            return Ok(Err(FastAttempt::Fallback));
+        };
+        *next_born_rec = next_record;
+        *cur_max_h = Some(cur_max_h.map_or(handle, |max| max.max(handle)));
+        step_added.push((handle, encoded.clone(), adopt_block));
+        born_diffs.push((
+            record,
+            None,
+            DwgBornRecord {
+                handle,
+                kind: kind.clone(),
+                section: original.section.clone(),
+                values: values.clone(),
+                encoded,
+                adopt_block,
+                control_op,
+            },
+        ));
+        let mut object = Object {
+            kind,
+            section: original.section,
+            values,
+            origin: Origin::New,
+        };
+        // 全体の復号と同じく、基点・フラグは BLOCK_RECORD から BLOCK へ移す。
+        if object.kind == b"BLOCK_RECORD" {
+            moved_block_fields = dwg_split_block_fields(&mut object.values);
+        } else if object.kind == b"BLOCK" {
+            object.values.append(&mut moved_block_fields);
+        }
+        let pos = added.push_returning_pos(object.clone());
+        match object.kind.as_slice() {
+            b"BLOCK" => block = Some(pos),
+            b"LINE" => members.push(pos),
+            b"BLOCK_RECORD" | b"ENDBLK" => {}
+            _ => return Ok(Err(FastAttempt::Fallback)),
+        }
+        staged_shell_ops.push(ShellOp::Push {
+            pos: *next_shell_pos,
+            record: Some(record),
+            object,
+        });
+        *next_shell_pos += 1;
+    }
+    let Some(block) = block else {
+        return Ok(Err(FastAttempt::Fallback));
+    };
+    let space = next_block_space_id(&state.shell_db);
+    let Some(sym) = lift_single_symbol(state, &added, block, &members, space, cx)? else {
+        return Ok(Err(FastAttempt::Fallback));
+    };
+    if sym.key != symbol.key {
+        return Ok(Err(FastAttempt::Fallback));
+    }
+    stage_named_symbol_model(state, parts, sym, replay_bytes);
     Ok(Ok(Applied {
         id: None,
         hash: None,

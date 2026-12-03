@@ -47,7 +47,8 @@ use super::parts::{
     DeferredPartsRebuild, PartsWork, SymbolStep, apply_symbol_step, changes_add_table,
     check_model_parts_edit, check_paper_parts_edit, is_parts_placed, prepare_dxf_table_resources,
     stage_deferred_rebuilds_dwg, stage_deferred_rebuilds_dxf, stage_dxf_table_class_counts,
-    stage_named_symbol_dxf, stage_parts_add_dwg, stage_parts_add_dxf, try_stage_dwg_moved_table,
+    stage_named_symbol_dwg, stage_named_symbol_dxf, stage_parts_add_dwg, stage_parts_add_dxf,
+    try_stage_dwg_moved_table,
 };
 use super::refs::{ModelRefDelta, ShellOp, space_paper_owner};
 use super::shape::{
@@ -1455,9 +1456,7 @@ fn try_apply_fast(
                     || (matches!(element.as_ref(), Placed::Paper(_))
                         && state.sheet_places.iter().any(|p| p == place))
             }
-            Edit::AddSymbol { .. } => {
-                changes.edits.len() == 1 && matches!(state.backing, LiveBacking::Dxf(_))
-            }
+            Edit::AddSymbol { .. } => changes.edits.len() == 1,
             Edit::SetPointStyle { .. } => true,
             edit if is_table_edit(edit) => true,
             _ => false,
@@ -2704,6 +2703,32 @@ fn try_apply_fast(
 
             let mut table_edits: Vec<(usize, &Edit)> = Vec::new();
             for (edit_idx, edit) in changes.edits.iter().enumerate() {
+                if let Edit::AddSymbol { symbol } = edit {
+                    match stage_named_symbol_dwg(
+                        state,
+                        dwg,
+                        &mut parts_work,
+                        symbol,
+                        &mut cur_seed,
+                        &mut step_new_seed,
+                        &mut cur_max_h,
+                        &mut next_born_rec,
+                        &mut next_shell_pos,
+                        &mut step_added,
+                        &mut step_control_ops,
+                        &mut step_table_name_ops,
+                        &mut born_diffs,
+                        &mut staged_shell_ops,
+                        cx,
+                    ) {
+                        Ok(Ok(applied)) => {
+                            applied_out.push(applied);
+                            continue;
+                        }
+                        Ok(Err(fb)) => return fb,
+                        Err(error) => return FastAttempt::Err(error),
+                    }
+                }
                 if is_table_edit(edit) {
                     table_edits.push((edit_idx, edit));
                     applied_out.push(Applied {
@@ -4059,6 +4084,7 @@ fn try_apply_fast(
                 patched_diffs,
                 born_diffs,
                 removed_records,
+                before_max_handle_reference: dwg.max_handle_reference,
                 before_meta,
                 after_meta,
             })

@@ -1042,6 +1042,8 @@ pub struct DwgStepPatch {
     pub born_diffs: Vec<(u32, Option<DwgBornRecord>, DwgBornRecord)>,
     /// 削除されたレコード番号
     pub removed_records: Vec<u32>,
+    /// 変更前の、未解決の参照を守るハンドル上限
+    pub before_max_handle_reference: u64,
     /// 変更前の `(handseed, point_mode, point_size, max_handle)`
     pub before_meta: (Option<u64>, Option<i16>, Option<f64>, Option<u64>),
     /// 変更後の `(handseed, point_mode, point_size, max_handle)`
@@ -1133,6 +1135,8 @@ pub struct DwgLiveBacking {
     pub point_size_override: Option<f64>,
     /// 現在の最大ハンドル
     pub current_max_handle: Option<u64>,
+    /// 新しいハンドルで既存の未解決参照を解決しないための、参照先ハンドルの上限
+    pub max_handle_reference: u64,
     /// 次に割り当てる仮想レコード番号
     pub next_born_record: u32,
     /// 有効な高速 `apply` 段階の履歴（`0..step_cursor` が現在有効）
@@ -1280,9 +1284,15 @@ impl DwgLiveBacking {
             self.single.apply_table_name_op(op);
         }
         for (rec, _, after) in &patch.patched_diffs {
+            self.max_handle_reference = self
+                .max_handle_reference
+                .max(max_handle_reference(&after.values));
             self.patched.insert(*rec, after.clone());
         }
         for (rec, _, after) in &patch.born_diffs {
+            self.max_handle_reference = self
+                .max_handle_reference
+                .max(max_handle_reference(&after.values));
             self.born_by_handle.insert(after.handle, *rec);
             self.born.insert(*rec, after.clone());
             self.gone.remove(rec);
@@ -1424,6 +1434,7 @@ impl DwgLiveBacking {
         for op in patch.step_table_name_ops.iter().rev() {
             self.single.revert_table_name_op(op);
         }
+        self.max_handle_reference = patch.before_max_handle_reference;
         let (seed, pmode, psize, max_h) = patch.before_meta;
         self.handseed = seed;
         self.point_mode_override = pmode;
