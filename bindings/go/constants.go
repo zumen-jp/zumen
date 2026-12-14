@@ -17,7 +17,7 @@ const ABIVersion uint32 = 1
 const SchemaMajor int64 = 1
 
 // SchemaMinor は、メッセージのスキーマのマイナーバージョン。
-const SchemaMinor int64 = 132
+const SchemaMinor int64 = 133
 
 // StatusOk: 成功した
 const StatusOk int32 = 0

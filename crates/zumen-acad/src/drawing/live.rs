@@ -123,11 +123,21 @@ impl AcadLive {
 
     /// 復号済みの [`DwgFile`] から文書エンジンを組み立てる
     pub fn open_from_dwg_file(file: DwgFile, cx: &mut Cx<'_>) -> Result<Self, Error> {
-        let state = open_from_dwg_file(file, 1, cx)?;
+        Self::open_from_dwg_file_with_threads(file, 1, cx)
+    }
+
+    /// [`Self::open_from_dwg_file`] を、`threads` 本までのスレッドで開く。結果はスレッドの数に依らず同じ
+    pub fn open_from_dwg_file_with_threads(
+        file: DwgFile,
+        threads: usize,
+        cx: &mut Cx<'_>,
+    ) -> Result<Self, Error> {
+        let threads = threads.max(1);
+        let state = open_from_dwg_file(file, threads, cx)?;
         Ok(Self {
             state,
             journal: LiveJournal::new(DEFAULT_HISTORY_MAX_BYTES),
-            threads: 1,
+            threads,
             sources: SourceLayout::Full,
         })
     }

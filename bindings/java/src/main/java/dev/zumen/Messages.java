@@ -28717,6 +28717,17 @@ public final class Messages {
             put("process_path", value);
             return this;
         }
+
+        /** DXF・DWG・JWW の文書エンジンを作るときと変更を当てるときに使うスレッドの数の上限。省略時は 1。結果はスレッドの数に依らず同じ。スレッドを作れない環境（共有メモリのない wasm など）では 1 スレッドで動く。engine が `process` のときは子プロセスに渡さない（子は 1 スレッド）。マイナーバージョン 133 から（docs/live.md） */
+        public Long getThreads() {
+            return Json.read(json.get("threads"), Json::integer);
+        }
+
+        /** {@link #getThreads()} を書く。null ならフィールドを除く */
+        public SessionOptions withThreads(Long value) {
+            put("threads", value);
+            return this;
+        }
     }
 
     /**

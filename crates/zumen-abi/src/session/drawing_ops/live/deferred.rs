@@ -13,6 +13,7 @@ impl Session {
         if !name::is_safe(doc) {
             return Err(fail(cx, invalid_value("/doc")));
         }
+        let threads = self.threads;
         let document = self.docs.get_mut(doc).ok_or_else(|| {
             fail(
                 cx,
@@ -48,7 +49,7 @@ impl Session {
             file.format() == "dxf" && !changes.edits.is_empty() && keyless(&drawing, cx)?;
         drop(drawing);
         let mut live = match file.take_live() {
-            Live::Absent => open(file.file(cx).map_err(|_| Failed)?, cx)?,
+            Live::Absent => open(file.file(cx).map_err(|_| Failed)?, threads, cx)?,
             live => live,
         };
         // 失敗する処理は確定の前に終える。拒否・予算停止なら直前の未保存の状態を戻す。

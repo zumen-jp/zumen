@@ -115,6 +115,8 @@ const BUILT: Engine = if cfg!(target_family = "wasm") {
 #[derive(Debug)]
 pub struct Session {
     engine: Engine,
+    /// 文書エンジンを作るときと当てるときのスレッドの数の上限（`session_options` の threads。docs/live.md）
+    threads: usize,
     inputs: BTreeMap<String, Vec<u8>>,
     /// 一つの名前で元の文書と、そこから作った領域モデルを一緒に管理する（決定 0219・0235）。
     docs: BTreeMap<String, Document>,
@@ -256,15 +258,21 @@ impl Session {
     }
 
     pub(crate) fn for_engine(built: Engine, options: &[u8]) -> Result<Self, Status> {
-        let (engine, process_path) = if options.is_empty() {
-            (built, None)
+        let (engine, process_path, threads) = if options.is_empty() {
+            (built, None, 1)
         } else {
             let value = zumen_json::parse(options).map_err(|_| Status::Invalid)?;
             let options = SessionOptions::from_json(&value).map_err(|_| Status::Invalid)?;
             if options.v != SCHEMA_MAJOR {
                 return Err(Status::Invalid);
             }
-            (options.engine.unwrap_or(built), options.process_path)
+            // スキーマが 1 から 256 に限るので、usize に収まる
+            let threads = options.threads.map_or(1, |n| n as usize);
+            (
+                options.engine.unwrap_or(built),
+                options.process_path,
+                threads,
+            )
         };
         // process（子プロセスの CLI）は、ネイティブのライブラリだけが起こせる。起こせなければ failed
         #[cfg(not(target_family = "wasm"))]
@@ -285,6 +293,7 @@ impl Session {
         }
         Ok(Self {
             engine,
+            threads,
             inputs: BTreeMap::new(),
             docs: BTreeMap::new(),
             op: "",

@@ -83,8 +83,8 @@ fn checked(file: &Resident, document: Option<Hash>, current: Hash) -> bool {
 }
 
 /// ファイルモデルから文書エンジンを作る。作る途中の診断は返さない。予算か中断で止まったら失敗にし、
-/// ほかの理由で作れなければ `Live::Refused` を返す
-fn open(file: &DrawingFile, cx: &mut Cx<'_>) -> Result<Live, Failed> {
+/// ほかの理由で作れなければ `Live::Refused` を返す。`threads` はセッションのスレッドの数の上限
+fn open(file: &DrawingFile, threads: usize, cx: &mut Cx<'_>) -> Result<Live, Failed> {
     let acad = |live: AcadLive| Live::Acad(Box::new(live));
     let mut quiet = Diagnostics::new();
     let mut inner = Cx::new(cx.budget, &mut quiet, cx.cancel);
@@ -93,16 +93,15 @@ fn open(file: &DrawingFile, cx: &mut Cx<'_>) -> Result<Live, Failed> {
             // DXF は、ASCII もバイナリも、バイト列から開くと差分の経路を使える
             let mut bytes = Vec::new();
             Dxf::write(file, &mut bytes, &mut inner)
-                .and_then(|()| AcadLive::open_dxf(&bytes, &mut inner))
+                .and_then(|()| AcadLive::open_dxf_with_threads(&bytes, threads, &mut inner))
                 .map(acad)
         }
         DrawingFile::Dwg(file) => file
             .snapshot(&mut inner)
-            .and_then(|file| AcadLive::open_from_dwg_file(file, &mut inner))
+            .and_then(|file| AcadLive::open_from_dwg_file_with_threads(file, threads, &mut inner))
             .map(acad),
-        DrawingFile::Jww(file) => {
-            JwwLive::from_file(file, &mut inner).map(|live| Live::Jww(Box::new(live)))
-        }
+        DrawingFile::Jww(file) => JwwLive::from_file_with_threads(file, threads, &mut inner)
+            .map(|live| Live::Jww(Box::new(live))),
         // 今までの経路と同じく、属性ファイル（SAF）を結ばない図面モデルで要素のハッシュを比べる
         DrawingFile::Sxf(file, ..) => {
             SxfLive::from_file(file, &mut inner).map(|live| Live::Sxf(Box::new(live)))
@@ -213,6 +212,7 @@ impl Session {
         cx: &mut Cx<'_>,
     ) -> Result<Result<ApplyResult, Changes>, Failed> {
         let document = changes.document;
+        let threads = self.threads;
         let Some(Document::Drawing {
             file,
             hash: current,
@@ -228,7 +228,7 @@ impl Session {
             return Ok(Err(changes));
         }
         let mut live = match file.take_live() {
-            Live::Absent => open(file.file(cx).map_err(|_| Failed)?, cx)?,
+            Live::Absent => open(file.file(cx).map_err(|_| Failed)?, threads, cx)?,
             live => live,
         };
         changes.document = None;

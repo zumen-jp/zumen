@@ -662,8 +662,18 @@ impl JwwLive {
 
     /// 既存の [`JwwFile`] から常駐文書エンジンを構築する
     pub fn from_file(file: &JwwFile, cx: &mut Cx<'_>) -> Result<Self, Error> {
-        let prepared = Self::prepare_from_file(file, 1, cx)?;
-        Self::finish_build(prepared, 1, cx)
+        Self::from_file_with_threads(file, 1, cx)
+    }
+
+    /// [`Self::from_file`] を、`threads` 本までのスレッドで構築する。結果はスレッドの数に依らず同じ
+    pub fn from_file_with_threads(
+        file: &JwwFile,
+        threads: usize,
+        cx: &mut Cx<'_>,
+    ) -> Result<Self, Error> {
+        let threads = threads.max(1);
+        let prepared = Self::prepare_from_file(file, threads, cx)?;
+        Self::finish_build(prepared, threads, cx)
     }
 
     fn prepare_from_file(

@@ -8909,6 +8909,8 @@ _SessionOptionsOptional = TypedDict(
         "engine": "Engine",
         # engine が `process` のときの、子プロセスにする CLI（zumen）の実行ファイルのパス。書かなければ、ライブラリと同じフォルダーの zumen を使う（決定 0013・0200）
         "process_path": str,
+        # DXF・DWG・JWW の文書エンジンを作るときと変更を当てるときに使うスレッドの数の上限。省略時は 1。結果はスレッドの数に依らず同じ。スレッドを作れない環境（共有メモリのない wasm など）では 1 スレッドで動く。engine が `process` のときは子プロセスに渡さない（子は 1 スレッド）。マイナーバージョン 133 から（docs/live.md）
+        "threads": int,
     },
     total=False,
 )

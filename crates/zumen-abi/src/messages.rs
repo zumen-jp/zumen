@@ -28495,6 +28495,8 @@ pub struct SessionOptions {
     pub engine: Option<Engine>,
     /// engine が `process` のときの、子プロセスにする CLI（zumen）の実行ファイルのパス。書かなければ、ライブラリと同じフォルダーの zumen を使う（決定 0013・0200）
     pub process_path: Option<String>,
+    /// DXF・DWG・JWW の文書エンジンを作るときと変更を当てるときに使うスレッドの数の上限。省略時は 1。結果はスレッドの数に依らず同じ。スレッドを作れない環境（共有メモリのない wasm など）では 1 スレッドで動く。engine が `process` のときは子プロセスに渡さない（子は 1 スレッド）。マイナーバージョン 133 から（docs/live.md）
+    pub threads: Option<u64>,
 }
 
 impl SessionOptions {
@@ -28504,6 +28506,7 @@ impl SessionOptions {
             v,
             engine: None,
             process_path: None,
+            threads: None,
         }
     }
 
@@ -28511,10 +28514,12 @@ impl SessionOptions {
         let v = object.required("v", |value| json::uint(value, 1, 9007199254740991))?;
         let engine = object.optional("engine", Engine::from_json)?;
         let process_path = object.optional("process_path", json::string)?;
+        let threads = object.optional("threads", |value| json::uint(value, 1, 256))?;
         Ok(Self {
             v,
             engine,
             process_path,
+            threads,
         })
     }
 
@@ -28528,6 +28533,10 @@ impl SessionOptions {
         if let Some(value) = &self.process_path {
             out.key("process_path");
             out.string(value);
+        }
+        if let Some(value) = &self.threads {
+            out.key("threads");
+            out.uint(*value);
         }
     }
 }

@@ -1257,3 +1257,81 @@ fn deferred_edit_is_visible_before_saving_and_kept_after_refusal() {
     assert_eq!(result_hash(&reply), result_hash(&eager_reply));
     assert_eq!(blob, eager_blob);
 }
+
+/// `threads` を書いたセッション。書けない値は断る
+fn opened_with_threads(name: &str, bytes: &[u8], threads: u64) -> Session {
+    let options = format!(r#"{{"v":1,"threads":{threads}}}"#);
+    let mut session = Session::new(options.as_bytes()).unwrap();
+    assert_eq!(session.threads, threads as usize);
+    session.push(name.as_bytes(), bytes).unwrap();
+    let (status, response) = call(
+        &mut session,
+        &format!(r#"{{"v":1,"op":"open","input":"{name}"}}"#),
+    );
+    assert_eq!(status, Status::Ok, "{}", String::from_utf8_lossy(&response));
+    session
+}
+
+/// 並列の経路に入る数の要素（LINE）を持つ DXF
+fn many_lines(count: usize) -> Vec<u8> {
+    let mut dxf = String::from("0\nSECTION\n2\nENTITIES\n");
+    for i in 0..count {
+        dxf.push_str(&format!(
+            "0\nLINE\n8\nL{}\n10\n{i}\n20\n0\n11\n{i}\n21\n10\n",
+            i % 7
+        ));
+    }
+    dxf.push_str("0\nENDSEC\n0\nEOF\n");
+    dxf.into_bytes()
+}
+
+#[test]
+fn session_threads_are_bounded_and_default_to_one() {
+    assert_eq!(Session::new(b"").unwrap().threads, 1);
+    assert_eq!(Session::new(br#"{"v":1}"#).unwrap().threads, 1);
+    assert_eq!(
+        Session::new(br#"{"v":1,"threads":256}"#).unwrap().threads,
+        256
+    );
+    for refused in [
+        &br#"{"v":1,"threads":0}"#[..],
+        br#"{"v":1,"threads":257}"#,
+        br#"{"v":1,"threads":1.5}"#,
+    ] {
+        assert_eq!(Session::new(refused).unwrap_err(), Status::Invalid);
+    }
+}
+
+#[test]
+fn apply_on_the_engine_answers_the_same_with_any_number_of_threads() {
+    let mut samples = engine_samples();
+    samples.push(("many.dxf", many_lines(5000)));
+    for (name, bytes) in samples {
+        let mut one = opened(name, &bytes);
+        let mut four = opened_with_threads(name, &bytes, 4);
+        let empty = format!(r#"{{"v":1,"op":"apply","doc":"{name}","edits":[]}}"#);
+        let mut document = result_hash(&same(&mut four, &mut one, &empty).1);
+        for round in 0..2 {
+            for step in 0..5 {
+                let found = elements(&mut four, name);
+                assert_eq!(found, elements(&mut one, name), "{name}");
+                let (id, hash) = match found.get(round) {
+                    Some(element) => element.clone(),
+                    None if step == 1 => Default::default(),
+                    None => continue,
+                };
+                let request = edits(name, &id, &hash, document.as_deref().unwrap_or_default())
+                    .swap_remove(step);
+                let (status, response) = same(&mut four, &mut one, &request);
+                if status == Status::Ok {
+                    document = result_hash(&response);
+                }
+                for read in reads(name, "") {
+                    same(&mut four, &mut one, &read);
+                }
+            }
+        }
+        assert_eq!(four.engine_applies, one.engine_applies, "{name}");
+        assert!(four.engine_applies > 0, "{name}");
+    }
+}

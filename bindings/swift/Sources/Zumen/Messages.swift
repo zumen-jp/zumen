@@ -17683,6 +17683,12 @@ public struct SessionOptions: Message {
         get { readField("process_path") }
         set { writeField("process_path", newValue) }
     }
+
+    /// DXF・DWG・JWW の文書エンジンを作るときと変更を当てるときに使うスレッドの数の上限。省略時は 1。結果はスレッドの数に依らず同じ。スレッドを作れない環境（共有メモリのない wasm など）では 1 スレッドで動く。engine が `process` のときは子プロセスに渡さない（子は 1 スレッド）。マイナーバージョン 133 から（docs/live.md）
+    public var threads: Int64? {
+        get { readField("threads") }
+        set { writeField("threads", newValue) }
+    }
 }
 
 /// 実行の形態（決定 0013）。`native` はプロセスの中でコアを動かす、`process` は子プロセスの CLI に送る、`wasm` は wasm のモジュールで動かす
