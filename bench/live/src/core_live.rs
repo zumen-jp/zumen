@@ -1043,7 +1043,7 @@ fn run() -> Result<(), String> {
             drop(bytes);
             println!(
                 "ready\tpid={}\trows={}",
-                // WASI には pid がなく、std::process::id は panic する
+                // WASI には pid がなく、std::process::id はパニックする
                 if cfg!(target_os = "wasi") { 0 } else { std::process::id() },
                 live.live_count()
             );
