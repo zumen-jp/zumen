@@ -1,5 +1,5 @@
 // npm pack したパッケージを Vite で組み、配るファイルだけで wasm を読み込む（決定 0268）。
-// 使い方: node bindings/js/test/browser/bundle.mjs <all.wasm> <drawing.wasm> <bim.wasm> <civil.wasm> <pointcloud.wasm>
+// 使い方: node bindings/js/test/browser/bundle.mjs <all.wasm> <drawing.wasm> <bim.wasm> <civil.wasm> <pointcloud.wasm> <drawing_threads.wasm>
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -16,16 +16,18 @@ import { build } from "vite";
 import { MODULES } from "../../src/constants.js";
 
 const names = ["all", "drawing", "bim", "civil", "pointcloud"];
+// threads 版（#965）は Vite で組む試しでは読み込まず、同梱と exports だけを確かめる。
+const packaged = [...names, "drawingThreads"];
 const wasmPaths = process.argv.slice(2);
-if (wasmPaths.length !== names.length) {
-  console.error("使い方: node bindings/js/test/browser/bundle.mjs <all.wasm> <drawing.wasm> <bim.wasm> <civil.wasm> <pointcloud.wasm>");
+if (wasmPaths.length !== packaged.length) {
+  console.error("使い方: node bindings/js/test/browser/bundle.mjs <all.wasm> <drawing.wasm> <bim.wasm> <civil.wasm> <pointcloud.wasm> <drawing_threads.wasm>");
   process.exit(2);
 }
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../../../..");
-const filename = (name) => name === "all" ? "zumen_abi1.wasm" : `zumen_abi1_${name}.wasm`;
+const filename = (name) => ({ all: "zumen_abi1.wasm", drawingThreads: "zumen_abi1_drawing_threads.wasm" })[name] ?? `zumen_abi1_${name}.wasm`;
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const expectedHashes = Object.fromEntries(names.map((name, index) => [name, hash(readFileSync(wasmPaths[index]))]));
+const expectedHashes = Object.fromEntries(packaged.map((name, index) => [name, hash(readFileSync(wasmPaths[index]))]));
 const origin = `http://localhost:${process.env.ZUMEN_TEST_PORT ?? 24128}`;
 // ルート以外に置いたアプリでも、Vite が書き換えた URL から読む。
 const base = "/viewer/";
@@ -48,12 +50,12 @@ function pack(work) {
   for (const name of ["LICENSE-MIT", "LICENSE-APACHE"]) {
     copyFileSync(join(root, name), join(staged, name));
   }
-  for (let index = 0; index < names.length; index++) {
-    copyFileSync(wasmPaths[index], join(staged, filename(names[index])));
+  for (let index = 0; index < packaged.length; index++) {
+    copyFileSync(wasmPaths[index], join(staged, filename(packaged[index])));
   }
   // npm 10・11 は配列、npm 12 はパッケージ名をキーにした表を返す。
   const [packed] = Object.values(JSON.parse(npm(["pack", "--json", "--ignore-scripts"], staged)));
-  assert.deepEqual(packed.files.filter(({ path }) => path.endsWith(".wasm")).map(({ path }) => path).sort(), names.map(filename).sort());
+  assert.deepEqual(packed.files.filter(({ path }) => path.endsWith(".wasm")).map(({ path }) => path).sort(), packaged.map(filename).sort());
   return { path: join(staged, packed.filename), size: packed.size, unpackedSize: packed.unpackedSize };
 }
 
@@ -182,8 +184,8 @@ try {
   // 配ったパッケージの exports で探せ、同じバイト列が取り出せる。
   const require = createRequire(join(app, "package.json"));
   const { wasmUrls } = await import(pathToFileURL(require.resolve("@zumen-jp/zumen/wasm")).href);
-  assert.deepEqual(Object.keys(wasmUrls).sort(), [...names].sort());
-  for (const name of names) {
+  assert.deepEqual(Object.keys(wasmUrls).sort(), [...packaged].sort());
+  for (const name of packaged) {
     const exported = require.resolve(`@zumen-jp/zumen/${filename(name)}`);
     assert.equal(hash(readFileSync(exported)), expectedHashes[name], `${name}: exports の中身`);
     assert.equal(hash(readFileSync(new URL(wasmUrls[name]))), expectedHashes[name], `${name}: URL の中身`);

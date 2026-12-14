@@ -15,8 +15,8 @@ from pathlib import Path
 from urllib.parse import quote, unquote
 
 from licenses import (
-    ANDROID_LIBRARY, ANDROID_SLICES, MANIFESTS, MODULES, ROOT, SCOPES, SWIFT_LIBRARY, SWIFT_SLICES,
-    TARGETS, WASM, feature_args, read_info, wasm_name,
+    ANDROID_LIBRARY, ANDROID_SLICES, MANIFESTS, ROOT, SCOPES, SWIFT_LIBRARY, SWIFT_SLICES,
+    TARGETS, WASM, WASM_BUILDS, feature_args, read_info,
 )
 
 DRAFT = "cargo.cdx.json"
@@ -235,9 +235,8 @@ def planned_configs(output, *, only="all", include_android=False):
         for kind in MANIFESTS:
             configs.append((kind, t["target"], "default", t["library" if kind == "abi" else "exe"],
                             output / "licenses" / "native" / t["rid"] / kind))
-    for module in MODULES:
-        configs.append(("abi", WASM, module, wasm_name(module),
-                        output / "licenses" / "wasm" / ("abi" if module == "default" else module)))
+    for module, target, name, directory in WASM_BUILDS:
+        configs.append(("abi", target, module, name, output / "licenses" / "wasm" / directory))
     for identifier, triple in SWIFT_SLICES.items():
         configs.append(("abi", triple, "default", SWIFT_LIBRARY, output / "licenses" / "swift" / identifier))
     if include_android:

@@ -36,6 +36,13 @@ def wasm_name(module):
     return "zumen_abi1" + ("" if module == "default" else "_" + module) + ".wasm"
 
 
+# 共有メモリでスレッドを使う図面版（#965）。既定の wasm とは target が違うので、ライセンスと SBOM を別に持つ
+WASM_THREADS = "wasm32-wasip1-threads"
+# 配る wasm の (module, target, 配るファイル名, licenses/wasm の下のディレクトリ)
+WASM_BUILDS = (*((module, WASM, wasm_name(module), "abi" if module == "default" else module) for module in MODULES),
+               ("drawing", WASM_THREADS, "zumen_abi1_drawing_threads.wasm", "drawing_threads"))
+
+
 def license_expression(ids):
     """このリポジトリの選択式を保ち、同梱する第三者のライセンスを AND で併記する。"""
     project = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["license"]
@@ -167,10 +174,8 @@ def planned_targets(output, *, only="all", include_android=False):
         raise ValueError(f"未対応の生成対象: {only}")
 
     plan = []
-    wasm = output / "licenses" / "wasm" / "abi"
-    for module in MODULES:
-        directory = wasm if module == "default" else wasm.parent / module
-        plan.append(("abi", WASM, module, directory))
+    for module, target, _, directory in WASM_BUILDS:
+        plan.append(("abi", target, module, output / "licenses" / "wasm" / directory))
     for target in TARGETS:
         for kind in MANIFESTS:
             plan.append((kind, target["target"], "default", output / "licenses" / "native" / target["rid"] / kind))

@@ -153,14 +153,14 @@ jobs:
           if-no-files-found: error
 
   wasm:
-    name: wasm の 5 対象
+    name: wasm の 6 対象
     needs: licenses
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: |
           rustup toolchain install
-          rustup target add wasm32-unknown-unknown
+          rustup target add wasm32-unknown-unknown wasm32-wasip1-threads
           cargo install --locked cargo-auditable@0.7.7 rust-audit-info@0.5.4
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:

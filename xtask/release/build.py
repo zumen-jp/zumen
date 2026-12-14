@@ -9,7 +9,7 @@ import subprocess
 import tomllib
 from pathlib import Path
 
-from licenses import MANIFESTS, MODULES, ROOT, TARGETS, WASM, feature_args, wasm_name
+from licenses import MANIFESTS, MODULES, ROOT, TARGETS, WASM_BUILDS, feature_args
 from linux_abi import verify_environment, verify_linux
 from sbom import DRAFT, audit_proc_macro, bom_ref, check, digest, document_graph, encode, metadata_for, properties, raw_command, source_of, source_revision
 
@@ -141,8 +141,8 @@ if __name__ == "__main__":
     if args.rid == "wasm":
         if args.only == "cli":
             parser.error("wasm に --only cli は指定できない")
-        for module in MODULES:
-            build("abi", WASM, module, "zumen_abi1.wasm", wasm_name(module), args.out)
+        for module, target, name, _ in WASM_BUILDS:
+            build("abi", target, module, "zumen_abi1.wasm", name, args.out)
     else:
         target = next(t for t in TARGETS if t["rid"] == args.rid)
         verify_environment(target)

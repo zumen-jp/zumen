@@ -129,7 +129,7 @@ jobs:
       - name: rust-toolchain.toml のバージョンの Rust と、wasm32 の target を入れる
         run: |
           rustup toolchain install
-          rustup target add wasm32-unknown-unknown
+          rustup target add wasm32-unknown-unknown wasm32-wasip1-threads
       - run: cargo install --locked cargo-auditable@0.7.7 rust-audit-info@0.5.4
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -396,7 +396,7 @@ jobs:
         run: |
           mkdir -p files
           cp artifacts/maven/central-bundle.zip "files/zumen-maven-${GITHUB_REF_NAME#v}.zip"
-          cp artifacts/*.tar.gz artifacts/*.zip artifacts/*.aar artifacts/*.pom artifacts/zumen_abi1.wasm artifacts/zumen_abi1_drawing.wasm artifacts/zumen_abi1_bim.wasm artifacts/zumen_abi1_civil.wasm artifacts/zumen_abi1_pointcloud.wasm artifacts/THIRD_PARTY_LICENSES artifacts/wheels/*.whl artifacts/pyodide/*.whl artifacts/*.tgz artifacts/*.nupkg files/
+          cp artifacts/*.tar.gz artifacts/*.zip artifacts/*.aar artifacts/*.pom artifacts/zumen_abi1.wasm artifacts/zumen_abi1_drawing.wasm artifacts/zumen_abi1_bim.wasm artifacts/zumen_abi1_civil.wasm artifacts/zumen_abi1_pointcloud.wasm artifacts/zumen_abi1_drawing_threads.wasm artifacts/THIRD_PARTY_LICENSES artifacts/wheels/*.whl artifacts/pyodide/*.whl artifacts/*.tgz artifacts/*.nupkg files/
           for rid in $(ls artifacts/native); do
             for f in artifacts/native/$rid/*; do cp "$f" "files/$rid-$(basename "$f")"; done
           done

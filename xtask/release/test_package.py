@@ -225,24 +225,23 @@ class PackageTests(unittest.TestCase):
             (artifacts / "THIRD_PARTY_LICENSES").write_bytes(content)
             documents = {}
             ref = sbom.bom_ref("local", "zumen-abi", package.VERSION)
-            for module in licenses.MODULES:
-                directory = artifacts / "licenses" / "wasm" / ("abi" if module == "default" else module)
+            for module, target, filename, name in licenses.WASM_BUILDS:
+                directory = artifacts / "licenses" / "wasm" / name
                 directory.mkdir(parents=True)
                 features = "default" if module == "default" else module
-                info = {"package": "zumen-abi", "target": licenses.WASM, "features": features,
+                info = {"package": "zumen-abi", "target": target, "features": features,
                         "sha256": hashlib.sha256(content).hexdigest(),
                         "license_expression": licenses.license_expression(["MIT"]),
                         "dependencies": [{"name": "fixture", "version": "0.0.0", "licenses": ["MIT"]}]}
                 (directory / "THIRD_PARTY_LICENSES").write_bytes(content)
                 (directory / "license-info.json").write_text(json.dumps(info), encoding="utf-8")
-                filename = licenses.wasm_name(module)
                 meta = {"component": {"bom-ref": ref, "scope": "required"}, "properties": [
                     {"name": k, "value": v} for k, v in {"zumen:crate": "zumen-abi", "zumen:artifact": filename,
                     "zumen:features": features, "zumen:commit": "fixture", "zumen:lock-sha256": "fixture",
-                    "cdx:rustc:sbom:target:triple": licenses.WASM}.items()]}
+                    "cdx:rustc:sbom:target:triple": target}.items()]}
                 (directory / sbom.DRAFT).write_bytes(sbom.encode({"metadata": meta, "components": [],
                                                                   "dependencies": [{"ref": ref, "dependsOn": []}]}))
-                binary = f"synthetic wasm {module}".encode()
+                binary = f"synthetic wasm {filename}".encode()
                 (artifacts / filename).write_bytes(binary)
                 with patch("sbom.extracted_graph", return_value=(ref, {ref: ("runtime", set())})):
                     documents["sboms/" + filename + ".cdx.json"] = sbom.bind(directory, info, filename, binary)

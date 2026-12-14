@@ -20,7 +20,7 @@ from pathlib import Path
 
 import sbom
 from build import read_receipt
-from licenses import MODULES, ROOT, TARGETS, WASM, license_expression, read_info, wasm_name
+from licenses import ROOT, TARGETS, WASM, WASM_BUILDS, license_expression, read_info
 from linux_abi import verify_linux
 
 OWN_LICENSES = ("LICENSE-MIT", "LICENSE-APACHE")
@@ -243,10 +243,11 @@ NPM_PACKAGES = (
 )
 
 
-def wasm_bom(licenses, module, binary):
-    directory = licenses / "licenses" / "wasm" / ("abi" if module == "default" else module)
-    info, _ = read_info(directory, "zumen-abi", WASM, module)
-    return info, sbom.bind(directory, info, wasm_name(module), binary)
+def wasm_bom(licenses, build, binary):
+    module, target, name, directory = build
+    directory = licenses / "licenses" / "wasm" / directory
+    info, _ = read_info(directory, "zumen-abi", target, module)
+    return info, sbom.bind(directory, info, name, binary)
 
 
 def package_wasm(built, licenses, output):
@@ -255,21 +256,19 @@ def package_wasm(built, licenses, output):
     require((licenses / "THIRD_PARTY_LICENSES").read_bytes() == notice, "wasm 用のライセンスが違う")
     covered = {(d["name"], d["version"], tuple(d["licenses"])) for d in default_info["dependencies"]}
     documents = {}
-    for module in MODULES:
-        name = wasm_name(module)
+    for build in WASM_BUILDS:
+        name = build[2]
         binary = (built / name).read_bytes()
-        info, bom = wasm_bom(licenses, module, binary)
+        info, bom = wasm_bom(licenses, build, binary)
         require(all((d["name"], d["version"], tuple(d["licenses"])) in covered for d in info["dependencies"]),
                 "配るライセンス本文に分割 wasm の依存がない")
-        directory = licenses / "licenses" / "wasm" / ("abi" if module == "default" else module)
-        read_receipt(built, directory, info, name, binary)
+        read_receipt(built, licenses / "licenses" / "wasm" / build[3], info, name, binary)
         (output / name).write_bytes(binary)
         documents["sboms/" + name + ".cdx.json"] = bom
     write_archive(output / WASM_BOMS, documents, None)
     packed = read_archive(output / WASM_BOMS)
     require(packed == documents, "wasm 用の SBOM の書庫が違う")
-    for module in MODULES:
-        name = wasm_name(module)
+    for _, _, name, _ in WASM_BUILDS:
         key = "sboms/" + name + ".cdx.json"
         sbom.verify((output / name).read_bytes(), packed[key], documents[key])
 
@@ -343,16 +342,16 @@ def pack_single_npm(source_root, directory, expected_name, extra_contents, outpu
 def package_npm(artifacts, output, *, source_root=ROOT):
     output.mkdir(parents=True, exist_ok=True)
     documents = read_archive(artifacts / WASM_BOMS)
-    require(set(documents) == {"sboms/" + wasm_name(m) + ".cdx.json" for m in MODULES}, "wasm の SBOM の組が違う")
+    require(set(documents) == {"sboms/" + build[2] + ".cdx.json" for build in WASM_BUILDS}, "wasm の SBOM の組が違う")
     own_licenses = {name: (source_root / name).read_bytes() for name in OWN_LICENSES}
     core_extras = {**documents, **own_licenses,
                    "THIRD_PARTY_LICENSES": (artifacts / "THIRD_PARTY_LICENSES").read_bytes()}
     _, notice = read_info(artifacts / "licenses" / "wasm" / "abi", "zumen-abi", WASM)
     require(core_extras["THIRD_PARTY_LICENSES"] == notice, "npm に入れる wasm のライセンス本文が違う")
-    for module in MODULES:
-        name = wasm_name(module)
+    for build in WASM_BUILDS:
+        name = build[2]
         core_extras[name] = (artifacts / name).read_bytes()
-        _, expected = wasm_bom(artifacts, module, core_extras[name])
+        _, expected = wasm_bom(artifacts, build, core_extras[name])
         require(documents["sboms/" + name + ".cdx.json"] == expected, "wasm の SBOM とビルドが違う")
 
     for directory, package_name in NPM_PACKAGES:
@@ -361,8 +360,7 @@ def package_npm(artifacts, output, *, source_root=ROOT):
         if directory == "bindings/js":
             require({n.removeprefix("package/") for n in packed if n.startswith("package/sboms/")} == set(documents),
                     "npm の SBOM の組が違う")
-            for module in MODULES:
-                name = wasm_name(module)
+            for _, _, name, _ in WASM_BUILDS:
                 key = "sboms/" + name + ".cdx.json"
                 sbom.verify(packed["package/" + name], packed["package/" + key], documents[key])
 

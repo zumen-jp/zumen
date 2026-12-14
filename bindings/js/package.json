@@ -33,7 +33,8 @@
     "./zumen_abi1_drawing.wasm": "./zumen_abi1_drawing.wasm",
     "./zumen_abi1_bim.wasm": "./zumen_abi1_bim.wasm",
     "./zumen_abi1_civil.wasm": "./zumen_abi1_civil.wasm",
-    "./zumen_abi1_pointcloud.wasm": "./zumen_abi1_pointcloud.wasm"
+    "./zumen_abi1_pointcloud.wasm": "./zumen_abi1_pointcloud.wasm",
+    "./zumen_abi1_drawing_threads.wasm": "./zumen_abi1_drawing_threads.wasm"
   },
   "files": [
     "src",
@@ -43,6 +44,7 @@
     "zumen_abi1_bim.wasm",
     "zumen_abi1_civil.wasm",
     "zumen_abi1_pointcloud.wasm",
+    "zumen_abi1_drawing_threads.wasm",
     "LICENSE-MIT",
     "LICENSE-APACHE",
     "THIRD_PARTY_LICENSES"

@@ -5,4 +5,6 @@ export declare const wasmUrls: Readonly<{
   bim: string;
   civil: string;
   pointcloud: string;
+  /** 共有メモリの threads 版（#965）。loadThreads に渡す */
+  drawingThreads: string;
 }>;

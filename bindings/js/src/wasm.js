@@ -6,4 +6,6 @@ export const wasmUrls = Object.freeze({
   bim: new URL("../zumen_abi1_bim.wasm", import.meta.url).href,
   civil: new URL("../zumen_abi1_civil.wasm", import.meta.url).href,
   pointcloud: new URL("../zumen_abi1_pointcloud.wasm", import.meta.url).href,
+  // 共有メモリの threads 版（#965）。loadThreads に渡す
+  drawingThreads: new URL("../zumen_abi1_drawing_threads.wasm", import.meta.url).href,
 });

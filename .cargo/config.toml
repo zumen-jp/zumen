@@ -8,3 +8,7 @@ rustflags = ["-C", "strip=symbols", "-C", "target-feature=+simd128"]
 
 [target.wasm32-wasip1]
 rustflags = ["-C", "target-feature=+simd128"]
+
+# 共有メモリでスレッドを使う図面版（#965）。共有メモリは最大の大きさを宣言する必要があるので、4 GiB まで伸ばせるようにする
+[target.wasm32-wasip1-threads]
+rustflags = ["-C", "strip=symbols", "-C", "target-feature=+simd128", "-C", "link-arg=--max-memory=4294967296"]
