@@ -21,6 +21,7 @@ pub mod cx;
 pub mod diag;
 pub mod error;
 pub mod name;
+pub mod threads;
 
 pub use budget::{Budget, Exceeded, Kind, Limit, Limits};
 pub use cancel::CancelToken;

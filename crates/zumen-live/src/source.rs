@@ -606,7 +606,7 @@ impl SourceBytes {
         }
         let total_pages = src.len().div_ceil(Self::PAGE_SIZE);
         let workers = threads.max(1).min(total_pages.div_ceil(4).max(1));
-        if cfg!(target_arch = "wasm32") || workers <= 1 {
+        if !zumen_base::threads::can_spawn() || workers <= 1 {
             return Self::assemble_parts(src.len(), vec![compress_pages_slice(src)]);
         }
         let pages_per = total_pages.div_ceil(workers);

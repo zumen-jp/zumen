@@ -125,7 +125,7 @@ pub fn split_points(src: &[u8], parts: usize) -> Vec<usize> {
     let raw: Vec<usize> = (0..=parts)
         .map(|k| if k == parts { n } else { (n / parts) * k })
         .collect();
-    let counts: Vec<usize> = if cfg!(target_arch = "wasm32") {
+    let counts: Vec<usize> = if !zumen_base::threads::can_spawn() {
         raw.windows(2)
             .map(|pair| {
                 let (Some(&a), Some(&b)) = (pair.first(), pair.get(1)) else {

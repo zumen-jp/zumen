@@ -1181,7 +1181,7 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
             Error::Stopped(stop)
         })?;
 
-    let parts = if cfg!(target_arch = "wasm32") {
+    let parts = if !zumen_base::threads::can_spawn() {
         1
     } else {
         threads.max(1)
@@ -1202,7 +1202,7 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
     } else {
         let cuts = split_points(src, parts);
         let chunk_count = cuts.len().saturating_sub(1);
-        let scans: Vec<ChunkScan<'_>> = if !cfg!(target_arch = "wasm32") && chunk_count > 1 {
+        let scans: Vec<ChunkScan<'_>> = if zumen_base::threads::can_spawn() && chunk_count > 1 {
             std::thread::scope(|scope| {
                 let mut handles = Vec::with_capacity(chunk_count);
                 for i in 0..chunk_count {
@@ -1635,7 +1635,7 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
                 page.get_or_insert_with(|| (0..len).map(|_| None).collect());
             }
         }
-        if !cfg!(target_arch = "wasm32") && workers > 1 && last - first >= 256 {
+        if zumen_base::threads::can_spawn() && workers > 1 && last - first >= 256 {
             let chunk_size = pages.len().div_ceil(workers).max(1);
             let failed = std::thread::scope(|scope| {
                 let mut handles = Vec::new();
@@ -1668,7 +1668,7 @@ pub fn open_dxf(src: &[u8], threads: usize, cx: &mut Cx<'_>) -> Result<LiveState
     // 3 スレッド以上では、1 本のスレッドが残りのスレッドで先の塊を復号し、入力順の処理と重ねる。
     // 2 スレッドでは、復号を 1 スレッドに減らすより、2 スレッドで復号してから処理するほうが速い。
     // 受け渡しを待つ塊は 1 つまでに限る。塊の値は復号の時期によらないので、結果は変わらない。
-    let pipelined = !cfg!(target_arch = "wasm32") && parts > 2 && plain_tasks.len() >= 256;
+    let pipelined = zumen_base::threads::can_spawn() && parts > 2 && plain_tasks.len() >= 256;
     let lift_workers = if pipelined { parts - 1 } else { parts };
 
     let source_bytes = SourceBytes::compress_slice_with_cx(src, parts, cx).map_err(|stop| {
@@ -1863,7 +1863,7 @@ pub fn open_from_dwg_file(
     let version_bytes = single.version().to_vec();
     let cs = charset(Some(version_bytes.as_slice()), single.code_page_name());
     let total_entries = file.entry_count();
-    let parts = if cfg!(target_arch = "wasm32") {
+    let parts = if !zumen_base::threads::can_spawn() {
         1
     } else {
         threads.max(1)
@@ -2127,7 +2127,7 @@ pub fn open_from_dwg_file(
         Ok(classify_scratch(idx, has_obj, &mut main_scratch))
     };
 
-    let can_pipeline_dwg = !cfg!(target_arch = "wasm32")
+    let can_pipeline_dwg = zumen_base::threads::can_spawn()
         && parts >= 3
         && total_entries >= 1024
         && cx.cancel.stop().is_none()
@@ -2288,7 +2288,7 @@ pub fn open_from_dwg_file(
             }
             Ok(())
         })?;
-    } else if !cfg!(target_arch = "wasm32") && parts > 1 && total_entries >= 64 {
+    } else if zumen_base::threads::can_spawn() && parts > 1 && total_entries >= 64 {
         let cancel = cx.cancel;
         let single_ref = &single;
         let file_ref = &file;
@@ -3740,7 +3740,7 @@ fn lift_live_state(
     let _ = total_elements;
     let n_rows = rows.len();
     let n_u64 = n_rows as u64;
-    let can_parallel_tail = !cfg!(target_arch = "wasm32")
+    let can_parallel_tail = zumen_base::threads::can_spawn()
         && inputs.threads > 1
         && n_rows >= 1024
         && cx.cancel.stop().is_none()

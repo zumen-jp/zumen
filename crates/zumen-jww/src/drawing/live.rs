@@ -942,7 +942,7 @@ impl JwwLive {
             Ok(())
         };
 
-        if !cfg!(target_arch = "wasm32") && threads >= 2 && record_len >= 1024 {
+        if zumen_base::threads::can_spawn() && threads >= 2 && record_len >= 1024 {
             let worker_count = threads;
             let header_ref = &header;
             let defs_ref = &definitions;
@@ -1184,7 +1184,7 @@ impl JwwLive {
         } = prepared;
 
         let n_u64 = rows_vec.len() as u64;
-        let can_parallel_tail = !cfg!(target_arch = "wasm32")
+        let can_parallel_tail = zumen_base::threads::can_spawn()
             && threads > 1
             && rows_vec.len() >= 1024
             && cx.cancel.stop().is_none()

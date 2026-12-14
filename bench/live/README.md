@@ -38,6 +38,15 @@ node bench/live/core-wasi.mjs target/bench-live-core/wasm32-wasip1/release/core-
 node bench/live/compare-evidence.mjs target/bench-live-native-1 target/bench-live-native-4 target/bench-live-wasm
 ```
 
+共有メモリの並列（`wasm32-wasip1-threads`、[#965](https://github.com/zumen-jp/zumen/issues/965)）は、安定版の Rust で組み、`core-wasi-threads.mjs` で動かします。このホストは、Node.js の `worker_threads` で `wasi` の `thread-spawn` を用意します。共有メモリは最大 4 GiB で用意するので、モジュールの上限も同じにして組みます。`--pool` は先に起こしておく Worker の数で、既定は論理プロセッサの数です。`--refuse-spawn` はスレッドの作成を常に断り、1 スレッドに戻ったときの出力を確かめます。終えたときに、共有メモリの大きさ（縮まないので最大の使用量）を `memory` の行に出します。
+
+```sh
+RUSTFLAGS='-C link-arg=--max-memory=4294967296' cargo build --release --locked --manifest-path bench/live/Cargo.toml --bin core-live --target wasm32-wasip1-threads --target-dir target/bench-live-core
+node bench/live/core-wasi-threads.mjs compare target/bench-live-core/wasm32-wasip1-threads/release/core-live.wasm target/bench-live-inputs target/bench-live-wt-4 lines-1000000.dxf --threads 4
+node bench/live/core-wasi-threads.mjs compare target/bench-live-core/wasm32-wasip1-threads/release/core-live.wasm target/bench-live-inputs target/bench-live-wt-refuse lines-1000000.dxf --threads 4 --refuse-spawn
+node bench/live/compare-evidence.mjs target/bench-live-native-1 target/bench-live-wt-4 target/bench-live-wt-refuse
+```
+
 `compare-evidence.mjs` は全ファイルを区切って読み、バイト列を直接比べます。WASI の比較はコアの文書エンジンが対象で、`Session` の `wasm32-unknown-unknown` 適合テストを代替しません。`synthetic.mjs` の格子状の LINE は `$INSUNITS` を持たず、単位未指定の診断も比較します。
 
 Windows のメモリは、PowerShell 7 で次のように測ります。入力の写しを解放して文書だけを持つ時点のワーキングセット、専用メモリと、構築中も含むワーキングセットの最大値を分けて出します。時間には、プロセス起動・ファイル読み取り・40 ms 間隔の確認が含まれます。性能の時間比較には `measure` の値を使います。
