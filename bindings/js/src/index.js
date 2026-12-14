@@ -7,6 +7,7 @@
 
 import { Session, Zumen, load, loadSync } from "./core.js";
 import { Modules } from "./modules.js";
+import { browserPlatform, loadThreadsWith } from "./threads.js";
 
 export * from "./constants.js";
 export { ZumenError } from "./error.js";
@@ -18,6 +19,7 @@ export { detect, modulesWith } from "./modules.js";
 export { openRanged } from "./ranged.js";
 export { DEFAULT_CACHE_SCHEMA_VERSION, OpfsCache, computeCacheKey, createOpfsCache } from "./opfs-cache.js";
 export { WorkerPool, createWorkerPool } from "./worker-pool.js";
+export { ThreadedZumen, threadsSupported } from "./threads.js";
 
 /**
  * 分けた wasm のモジュール（決定 0013・0221）を、要るときに読み込む。`loaders` は、モジュールの名前（MODULES）から、
@@ -26,4 +28,13 @@ export { WorkerPool, createWorkerPool } from "./worker-pool.js";
  */
 export function loadModules(loaders, plugins = []) {
   return new Modules(loaders, load, plugins);
+}
+
+/**
+ * 共有メモリの threads 版の wasm（zumen_abi1_drawing_threads.wasm）を読み込む（#965）。DXF・DWG・JWW の文書エンジンを
+ * 作るときと変更を当てるときに、Worker のスレッドで並列に動く。Worker の中で使い、ブラウザーでは cross-origin isolation が要る。
+ * 動かせない場所では例外になるので、先に threadsSupported で確かめ、だめなら load で既定のモジュールを読む
+ */
+export function loadThreads(source, options) {
+  return loadThreadsWith(browserPlatform, source, options);
 }

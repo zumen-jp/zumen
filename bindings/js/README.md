@@ -230,7 +230,7 @@ await openRanged(session, { v: 1, input: "c.las" }, (start, end) => read(start, 
 
 図面・BIM・土木地理・点群を分けたモジュール（`zumen_abi1_drawing.wasm`・`zumen_abi1_bim.wasm`・`zumen_abi1_civil.wasm`・`zumen_abi1_pointcloud.wasm`）もあります（[API のスキーマ](../../schema/README.md)）。`loadModules` は、要るモジュールだけを、初めて要るときに読み込みます。入っていない op は `call.op.unsupported` の診断で返ります。
 
-5 つの wasm は、同じ npm パッケージと GitHub の Release に入っています（[配布の手順](../../xtask/release/README.md)）。ブラウザー向けに Vite などで組むときは、`@zumen-jp/zumen/wasm` の `wasmUrls` を使います。パッケージの中で静的な相対パスを `new URL(..., import.meta.url)` に渡しているため、bundler が wasm を見つけて出力へ写し、URL を書き換えられます。
+5 つの wasm は、[threads 版](#共有メモリで並列に開く)とともに、同じ npm パッケージと GitHub の Release に入っています（[配布の手順](../../xtask/release/README.md)）。ブラウザー向けに Vite などで組むときは、`@zumen-jp/zumen/wasm` の `wasmUrls` を使います。パッケージの中で静的な相対パスを `new URL(..., import.meta.url)` に渡しているため、bundler が wasm を見つけて出力へ写し、URL を書き換えられます。
 
 ```js
 import { loadModules } from "@zumen-jp/zumen";
@@ -274,6 +274,34 @@ Node.js で分割版を使うときは、たとえば `readFile(new URL(import.m
 外部のプラグインを束ねたモジュール（[プラグインの作り方](../../templates/plugin/README.md)）は、`loadModules` の 2 つ目の引数に、名前・形式ごとの判定の規則（`formats`）・持つ op（`ops`）・読み込む関数（`load`）を渡します。コアのどの形式でもない入力を、その規則で試します。図面の形式のプラグインのモジュールは、プラグインの形式だけを持ちます（[API のスキーマ](../../schema/README.md)）。開いた文書を `lift` の op で図面モデルのバイナリ（blob の種類は `drawing`）にし、図面のモジュールのセッションに `push` して `open` すると、図面を読む op を使えます。`Modules.open` は、この受け渡しをして、図面のモジュールのセッションを返します。`detect` は、図面モデルのバイナリを形式 `drawing` と判定します（`open` は元の文書の形式を返します）。作り方は [templates/plugin](../../templates/plugin/README.md) にあります。
 
 `xml_root` の規則の `name` と `namespace` は Unicode の文字列です。UTF-8・Shift_JIS・UTF-16 の原本を同じ期待名で比べます。Rust の `Signature::XmlRoot` の期待名も UTF-8 に統一します。受理条件と移行方法は [XML の規則](../../docs/formats/xml.md)にあります。
+
+### 共有メモリで並列に開く
+
+`zumen_abi1_drawing_threads.wasm` は、分けたモジュールの図面版を `wasm32-wasip1-threads` で組んだものです（#965）。DXF・DWG・JWW の文書エンジンを作るときと変更を当てるときに、共有メモリと Worker のスレッドで並列に動きます。100 万要素の DXF・DWG を開く速さは、1 スレッドの 2.0〜3.3 倍でした（[測定](../../bench/live/results/wasm-threads-2026-12-14.md)）。応答は、スレッドの数に依らず同じです。既定のモジュールは変わらず、1 スレッドで動きます。
+
+`loadThreads` で読み込みます。使える場所は次のとおりです。
+
+- 共有メモリ（`SharedArrayBuffer`）が要ります。ブラウザーでは、ページを cross-origin isolation（`Cross-Origin-Opener-Policy: same-origin` と `Cross-Origin-Embedder-Policy: require-corp`）で配ります。
+- スレッドを待つのに `Atomics.wait` を使うため、ブラウザーの主スレッドでは動きません。Worker の中で読み込みます。Node.js では主スレッドでも動きます。
+- 使えない場所では、`loadThreads` は例外を投げます。先に `threadsSupported()` で確かめ、`false` なら既定のモジュールを `load` で読みます。
+
+```js
+import { load, loadThreads, threadsSupported } from "@zumen-jp/zumen";
+import { wasmUrls } from "@zumen-jp/zumen/wasm";
+
+// Worker の中で
+const zumen = threadsSupported()
+  ? await loadThreads(fetch(wasmUrls.drawingThreads))
+  : await load(fetch(wasmUrls.drawing));
+const session = zumen.open();
+```
+
+Node.js では、`@zumen-jp/zumen/node` の `loadBundledThreads()` か、同じ入口の `loadThreads` を使います。こちらは `worker_threads` で Worker を作ります。
+
+- **スレッドの数**: `loadThreads(source, { threads })` の `threads` が、セッションに既定で渡す数の上限です。省略時は論理コアの数で、8 を上限にします。測定では、8 を超えても速くならず、図面によっては 12・16 スレッドで 8 スレッドより遅くなりました。セッションの設定の `threads`（1〜256）で、セッションごとに変えられます。
+- **Worker の枠**: 読み込むときに、`threads + 2` 個の Worker を先に起こし、モジュールを結んでおきます（`pool` で変えられます）。スレッドは空いた枠で動きます。枠が足りないときは Worker を新しく起こし、その数を `extraWorkers` で読めます。ブラウザーは、Worker を起こした側が待っている間、新しい Worker を始めないことがあるので、`extraWorkers` が 0 より大きくなる使い方では `pool` を増やします。
+- **後始末**: 使い終わったら `terminate()` で枠の Worker を止めます。止めたあとは、スレッドを作ろうとした呼び出しが失敗します。
+- **trap**: 呼んだスレッドの trap は、既定のモジュールと同じく `panicked` の `ZumenError` になります。枠の Worker の中で trap が起きると、そのスレッドを待つ呼び出しは戻りません。`onError` で知らせを受け、呼んだ Worker ごと止めてください。
 
 ### ブラウザーの OPFS キャッシュ
 
@@ -397,6 +425,13 @@ node bindings/js/test/input.mjs target/wasm32-unknown-unknown/release/zumen_abi1
 
 ```bash
 node bindings/js/test/worker.mjs target/wasm32-unknown-unknown/release/zumen_abi1.wasm
+```
+
+`test/threads.mjs` は、threads 版を `worker_threads` で読み込み、`threads` を 4 にしたセッションと 1 にしたセッションで、DXF・DWG・JWW の文書エンジンの応答が同じことを確かめます。枠のないときに Worker を新しく起こして動くことも確かめます。
+
+```bash
+cargo build -p zumen-abi --release --no-default-features --features drawing --target wasm32-wasip1-threads
+node bindings/js/test/threads.mjs target/wasm32-wasip1-threads/release/zumen_abi1.wasm
 ```
 
 `test/opfs-cache.mjs` と `test/worker-pool.mjs` は、OPFS キャッシュと複数 Worker プールの契約を Node.js（モック OPFS・モック Worker と実 wasm）で確かめます。`test/browser/opfs-workers.mjs` は、Playwright の Chromium で実 OPFS のヒット・バージョンと設定変更での失効・破損検出・容量上限の LRU 破棄・非対応フォールバックと、実複数 Worker の単一実行との SHA-256 一致・`AbortSignal` 中断・異常終了後の再構築・リーク不在を確かめます。

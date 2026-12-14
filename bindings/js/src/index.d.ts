@@ -60,7 +60,7 @@ export declare class Session {
 
 /** 読み込んだ wasm のモジュール */
 export declare class Zumen {
-  private constructor();
+  protected constructor();
   /**
    * wasm の中で trap などが起き、もう使えないか。使えなければ、それからの呼び出しは panicked の ZumenError になる。
    * モジュールを読み込み直す
@@ -161,3 +161,35 @@ export declare function openRanged(
   source: Blob | URL | string | RangeReader,
   options?: OpenRangedOptions,
 ): Promise<Response<OpenResult>>;
+
+/** threads 版の読み込みの設定（#965） */
+export interface ThreadsOptions {
+  /** セッションに既定で渡すスレッドの数の上限。省略時は論理コアの数（8 まで） */
+  threads?: number;
+  /** 先に起こしておく Worker の枠の数。省略時は threads が 2 以上なら threads + 2、1 なら 0 */
+  pool?: number;
+  /** 枠の Worker で起きた例外を受け取る。省略時は console.error */
+  onError?: (error: unknown) => void;
+}
+
+/** threads 版を読み込んだモジュール。セッションの設定に threads がなければ、読み込んだときの数を入れる */
+export declare class ThreadedZumen extends Zumen {
+  /** セッションに既定で渡すスレッドの数の上限 */
+  readonly threads: number;
+  /** 枠が足りずに新しく起こした Worker の数。0 より大きければ、pool を増やすと速くなる */
+  readonly extraWorkers: number;
+  /** 枠の Worker を止める。それからはスレッドを作れず、モジュールはもう使わない */
+  terminate(): void;
+}
+
+/** この場所で threads 版を動かせるか（共有メモリと Atomics.wait があるか）。Worker を作れるかは見ない */
+export declare function threadsSupported(): boolean;
+
+/**
+ * 共有メモリの threads 版の wasm（zumen_abi1_drawing_threads.wasm）を読み込む（#965）。Worker の中で使い、ブラウザーでは
+ * cross-origin isolation が要る。動かせない場所では例外になる
+ */
+export declare function loadThreads(
+  source: WebAssembly.Module | Bytes | globalThis.Response | PromiseLike<WebAssembly.Module | Bytes | globalThis.Response>,
+  options?: ThreadsOptions,
+): Promise<ThreadedZumen>;
