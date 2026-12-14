@@ -2009,6 +2009,70 @@ mod tests {
         assert_eq!(b.used(Kind::Work), 0);
         assert_eq!(b.used(Kind::DecodedBytes), 0);
     }
+
+    /// #966 の回帰。セクションのマップで同じ位置を指すページを並べると、ページの数だけ展開と写しが
+    /// 繰り返されるが、セクションの大きさしか数えていなかった。ページごとに作る分を、展開する前に数える
+    #[test]
+    fn repeated_pages_are_counted_before_unpacking() {
+        use zumen_base::{Limit, Limits, Stop};
+
+        const PAGE: usize = 0x7400;
+        const REPEAT: usize = 64;
+        let mut header = [0; 0x6C];
+        header[..HEADER_MAGIC.len()].copy_from_slice(HEADER_MAGIC);
+        let mut map_head = [0; SECTION_MAP_HEAD];
+        for (i, value) in [2, 2, PAGE as u32, 0, 2].into_iter().enumerate() {
+            map_head[i * 4..i * 4 + 4].copy_from_slice(&u32::to_le_bytes(value));
+        }
+        let container = Container {
+            header,
+            map_head,
+            sections: vec![
+                section(b"", PAGE as u32, 2, 0, Vec::new()),
+                section(b"AcDb:AcDbObjects", PAGE as u32, 2, 1, vec![0; PAGE]),
+            ],
+        };
+        let mut src = vec![0; PAGES_START as usize];
+        src[..6].copy_from_slice(b"AC1018");
+        let plain = write(&src, &container).unwrap();
+        let (mut repeated, diag) = read_all(&plain);
+        assert!(diag.is_empty(), "{diag:?}");
+        // 同じ位置（0）を指す 1 ページを `REPEAT` 回並べる。大きさは 1 ページのまま
+        let page = repeated.sections[1].pages[0];
+        repeated.sections[1].pages = vec![page; REPEAT];
+        let crafted = write(&plain, &repeated).unwrap();
+        // 展開した 0 は小さく縮むので、入力は展開した量よりずっと小さい
+        assert!(crafted.len() < REPEAT * PAGE / 4, "{}", crafted.len());
+
+        // 予算を使い切らなければ読める。数えた量は、展開するページの数に比例する
+        let mut budget = Budget::default();
+        let back = read(
+            &crafted,
+            &mut Cx::new(&mut budget, &mut Diagnostics::new(), &CancelToken::new()),
+        )
+        .unwrap();
+        assert_eq!(back.section(b"AcDb:AcDbObjects"), Some(&[0; PAGE][..]));
+        let used = budget.used(Kind::DecodedBytes);
+        assert!(used >= (REPEAT * PAGE) as u64, "{used}");
+
+        // セクションの大きさの数倍の予算では、すべてを展開する前に止まる
+        let limit = (4 * PAGE) as u64;
+        let mut tight =
+            Budget::new(Limits::default().with(Kind::DecodedBytes, Limit::Finite(limit)));
+        let mut diag = Diagnostics::new();
+        let result = read(
+            &crafted,
+            &mut Cx::new(&mut tight, &mut diag, &CancelToken::new()),
+        );
+        assert!(
+            matches!(result, Err(Error::Stopped(Stop::Exceeded(_)))),
+            "{:?}",
+            result.err()
+        );
+        assert!(tight.used(Kind::DecodedBytes) <= limit);
+        let exceeded = Kind::DecodedBytes.exceeded_code();
+        assert!(diag.iter().any(|item| item.code() == exceeded));
+    }
 }
 
 #[cfg(kani)]
