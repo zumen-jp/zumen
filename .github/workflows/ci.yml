@@ -416,6 +416,8 @@ jobs:
         run: node bindings/js/test/modules.mjs target/wasm32-unknown-unknown/release/zumen_abi1.wasm modules/zumen_abi1_drawing.wasm modules/zumen_abi1_bim.wasm modules/zumen_abi1_civil.wasm modules/zumen_abi1_pointcloud.wasm modules/zumen_abi1_plugin.wasm
       - name: 共有メモリの threads 版を作り、スレッドの数に依らず文書エンジンの応答が同じことを確かめる（#965）
         if: env.TEST_CORE == 'true'
+        # スレッドが止まると join が戻らないので、6 時間待たずに打ち切る
+        timeout-minutes: 30
         run: |
           rustup target add wasm32-wasip1-threads
           cargo build --package zumen-abi --target wasm32-wasip1-threads --release --locked --no-default-features --features drawing
