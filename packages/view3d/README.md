@@ -6,7 +6,7 @@ zumen の 3D のシーン（ZMS3）を、利用側の Canvas に WebGPU で描�
 
 ## 依存
 
-[three.js](https://github.com/mrdoob/three.js) は必須の peer dependency で、許容する範囲は `>=0.187.0 <0.188.0` です。表示部品は three.js を同梱せず、利用側と同じ ESM の実体を使います。読み込んだ three.js の `REVISION` が `187` でなければ、互換を推測せずに `three-version` の例外を返します。検査には `bindings/js/test/browser` の lockfile で固定した 0.187.0 を使います。
+[three.js](https://github.com/mrdoob/three.js) は必須の peer dependency で、許容する範囲は `>=0.187.0 <0.189.0` です。表示部品は three.js を同梱せず、利用側と同じ ESM の実体を使います。読み込んだ three.js の `REVISION` が `187` か `188`（`THREE_REVISIONS`）でなければ、互換を推測せずに `three-version` の例外を返します。検査には `bindings/js/test/browser` の lockfile で固定した 0.187.0 と 0.188.0 の両方を使います。
 
 ## 使い方
 

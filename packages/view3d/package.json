@@ -35,6 +35,6 @@
   "sideEffects": false,
   "peerDependencies": {
     "@zumen-jp/zumen": "^0.5.0",
-    "three": ">=0.187.0 <0.188.0"
+    "three": ">=0.187.0 <0.189.0"
   }
 }

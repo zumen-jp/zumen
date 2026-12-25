@@ -270,7 +270,7 @@ class PackageTests(unittest.TestCase):
             "type": "module",
             "repository": {"type": "git", "url": package.NPM_REPOSITORY_URL, "directory": "packages/view3d"},
             "exports": {".": {"types": "./src/index.d.ts", "default": "./src/index.js"}},
-            "peerDependencies": {"@zumen-jp/zumen": f"^{package.VERSION}", "three": ">=0.187.0 <0.188.0"},
+            "peerDependencies": {"@zumen-jp/zumen": f"^{package.VERSION}", "three": ">=0.187.0 <0.189.0"},
         }
         packed = {"package/src/index.d.ts": b"", "package/src/index.js": b""}
         package.verify_npm_metadata(base, "@zumen-jp/view3d", "packages/view3d", packed)

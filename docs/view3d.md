@@ -16,7 +16,7 @@
 
 ## 描画基盤と依存
 
-描画は three.js（`three/webgpu`）の `WebGPURenderer`、**WebGPU 専用**とします。WebGL2 へのフォールバックは持ちません。公開リリース [r187](https://github.com/mrdoob/three.js/releases/tag/r187) の [0.187.0](https://github.com/mrdoob/three.js/blob/r187/package.json) と [MIT License](https://github.com/mrdoob/three.js/blob/r187/LICENSE) を基準にします。
+描画は three.js（`three/webgpu`）の `WebGPURenderer`、**WebGPU 専用**とします。WebGL2 へのフォールバックは持ちません。公開リリース [r188](https://github.com/mrdoob/three.js/releases/tag/r188) の [0.188.0](https://github.com/mrdoob/three.js/blob/r188/package.json) と [MIT License](https://github.com/mrdoob/three.js/blob/r188/LICENSE) を基準にし、r187 も使えるようにします。
 
 | 候補 | 公式の根拠と判断 |
 | --- | --- |
@@ -27,7 +27,7 @@
 | That Open Components | [本体は MIT](https://github.com/ThatOpen/engine_components/blob/main/LICENSE.md)ですが、[パッケージ](https://github.com/ThatOpen/engine_components/blob/main/packages/core/package.json)が要求する web-ifc は [MPL-2.0](https://github.com/ThatOpen/engine_web-ifc/blob/main/LICENSE.md)。別の IFC 読み取りとそのモデルを持ち込む経路になるので採りません |
 | React Three Fiber | [MIT](https://github.com/pmndrs/react-three-fiber/blob/master/LICENSE)ですが、表示部品を React の描画の寿命に結び付けるため必須にしません。既存の React のフックと同様に、命令型の表示部品を任意の UI から使います |
 
-`packages/view3d`、パッケージ名 `@zumen-jp/view3d` は #1 の置き場所に従います。`three` は必須の peer dependency とし、初期の許容範囲は `>=0.187.0 <0.188.0`、開発と検査は `0.187.0` を lockfile で固定します。ライブラリへ three.js を同梱せず、利用側と同じ ESM の実体（`three/webgpu`・`three/tsl`）を使います。複数の実体や範囲外の版では、互換性を推測して続けません。許容する r 版を増やすときは、Object3D・材質・選択・破棄の検査を通して範囲を更新します。
+`packages/view3d`、パッケージ名 `@zumen-jp/view3d` は #1 の置き場所に従います。`three` は必須の peer dependency とし、許容範囲は `>=0.187.0 <0.189.0`、検査には範囲に入れた r 版ごとに `0.187.0` と `0.188.0` を lockfile で固定します。ライブラリへ three.js を同梱せず、利用側と同じ ESM の実体（`three/webgpu`・`three/tsl`）を使います。複数の実体や範囲外の版では、互換性を推測して続けません。許容する r 版を増やすときは、Object3D・材質・選択・破棄の検査を通して範囲を更新します。`bindings/js/test/browser/view3d.mjs` は、範囲に入れた r 版をどれも同じ検査に通し、`THREE_REVISIONS` と peer dependency の範囲が合うことも確かめます。
 
 React は表示部品の依存にしません。React の任意のフックは `@zumen-jp/react` に置き、three.js の別の実体を読みません。three.js の内部パスや非公開 API に依存せず、公開エントリ（`three`・`three/webgpu`・`three/tsl`）のみを使います。
 
