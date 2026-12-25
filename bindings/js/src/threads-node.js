@@ -1,11 +1,10 @@
 // Node.js の worker_threads で、threads 版の thread-spawn を受ける（#965）。
-import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
+import { Worker } from "node:worker_threads";
 
-import { serveThread } from "./threads.js";
-
+/** Node.js の Worker。bundler が見つけられるように、new Worker の中に、Worker の本体のファイルを指す URL を書く */
 export const nodePlatform = {
   start(data, onError) {
-    const worker = new Worker(new URL(import.meta.url), { workerData: data });
+    const worker = new Worker(new URL("./threads-node-worker.js", import.meta.url), { workerData: data });
     // 枠の Worker は待ち続けるので、それだけでプロセスを止めないようにする
     worker.unref();
     const ready = new Promise((resolve, reject) => {
@@ -16,12 +15,3 @@ export const nodePlatform = {
     return { ready, terminate: () => void worker.terminate() };
   },
 };
-
-if (!isMainThread && workerData?.memory instanceof WebAssembly.Memory && "slots" in workerData) {
-  serveThread(
-    workerData,
-    nodePlatform,
-    () => parentPort.postMessage("ready"),
-    () => {},
-  );
-}

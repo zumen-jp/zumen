@@ -832,7 +832,7 @@ fn extrema(p0: f64, p1: f64, p2: f64, p3: f64) -> [Option<f64>; 2] {
     let b = 2.0 * (p0 - 2.0 * p1 + p2);
     let c = p1 - p0;
     let roots = if a == 0.0 {
-        [(b != 0.0).then(|| -c / b), None]
+        [(b != 0.0).then_some(-c / b), None]
     } else {
         let discriminant = b * b - 4.0 * a * c;
         if discriminant < 0.0 {

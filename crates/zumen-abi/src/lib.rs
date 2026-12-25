@@ -24,6 +24,19 @@
     allow(dead_code, unused_imports, unused_variables)
 )]
 
+// モジュールの feature は依存を変えない（Cargo.toml の [features] に理由がある）。選んだモジュールで使わない crate も
+// 依存に残るので、Cargo の unused_dependencies に掛からないように名前だけ結ぶ
+#[cfg(not(all(
+    feature = "drawing",
+    feature = "bim",
+    feature = "civil",
+    feature = "pointcloud"
+)))]
+use {
+    zumen_asbuilt as _, zumen_civil_drawing as _, zumen_delivery as _, zumen_geology as _,
+    zumen_render as _,
+};
+
 pub mod abi;
 #[cfg(feature = "pointcloud")]
 mod asbuilt;

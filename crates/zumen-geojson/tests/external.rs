@@ -38,12 +38,18 @@ fn oracle() -> Option<(PathBuf, PathBuf)> {
         Ok(output) => output.status.code() == Some(77),
         Err(error) => error.kind() == std::io::ErrorKind::NotFound,
     };
-    assert!(missing, "Shapely の起動に失敗: {result:?}");
+    let reason = match &result {
+        Ok(output) => String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+        Err(error) => error.to_string(),
+    };
+    assert!(missing, "Shapely の起動に失敗: {reason}");
     assert!(
         explicit.is_none() && std::env::var_os("ZUMEN_SHAPELY_REQUIRED").is_none(),
-        "Shapely が必要だが、入っていない"
+        "決まった版の Shapely が必要だが、入っていない: {reason}"
     );
-    eprintln!("Shapely がないため外部の照合を飛ばす（xtask/verify/shapely/README.md）");
+    eprintln!(
+        "決まった版の Shapely がないため外部の照合を飛ばす（xtask/verify/shapely/README.md）: {reason}"
+    );
     None
 }
 

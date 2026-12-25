@@ -1,7 +1,7 @@
 # zumen CLI（zumen serve --http）の最小・非 root コンテナーイメージ（#958・決定 0013・0014）。
 # GNU Linux の manylinux_2_34（glibc 2.34）でビルド・SBOM 照合済みの実行ファイルを、
 # xtask/release/container.py stage で用意したビルドコンテキストから収める。
-ARG BASE_IMAGE=gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
+ARG BASE_IMAGE=gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 FROM ${BASE_IMAGE}
 
 ARG TARGETARCH

@@ -1,7 +1,7 @@
 import type { Scene3dResult } from "@zumen-jp/zumen";
 import { attachGround2D, type View2DLike } from "../src/ground2d.js";
 import { attachPointCloud, type PointCloudOutcome } from "../src/pointcloud.js";
-import { THREE_REVISION, View3D, View3DError, type Hit3D, type ReviewApplyResult, type ReviewExport, type Scene3DReport, type Snapshot3D, type View3DState, type View3DView } from "../src/index.js";
+import { THREE_REVISION, THREE_REVISIONS, View3D, View3DError, type Hit3D, type ReviewApplyResult, type ReviewExport, type Scene3DReport, type Snapshot3D, type View3DState, type View3DView } from "../src/index.js";
 
 declare const blob: Uint8Array;
 declare const result: Scene3dResult;
@@ -69,6 +69,7 @@ const drawn: boolean = viewer.render();
 viewer.invalidate();
 off(); offRender();
 viewer.destroy();
-const revision: "187" = THREE_REVISION;
+const revision: "188" = THREE_REVISION;
+const revisions: readonly string[] = THREE_REVISIONS;
 try { viewer.render(); } catch (error) { if (error instanceof View3DError) error.reason satisfies string; }
-void [report, none, hits, ray, state, drawn, revision, applied, exportedAspect, exportedUnit, shot, clipCount, parts, handled, state.objects.length, groundElements, groundScale, storey, mapName, outcome, pointRow, cloudDrawn];
+void [report, none, hits, ray, state, drawn, revision, revisions, applied, exportedAspect, exportedUnit, shot, clipCount, parts, handled, state.objects.length, groundElements, groundScale, storey, mapName, outcome, pointRow, cloudDrawn];

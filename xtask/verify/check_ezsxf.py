@@ -131,7 +131,7 @@ CURVES = {
     "clothoid_feature",
 }
 # ezsxf が複合曲線を読めなかったか、ハッチングの指す複合曲線がなかったときの警告。ezsxf の用紙の中のフィーチャの
-# 一覧が欠ける。SKIPPED（フィーチャを飛ばした警告）は、文に複合曲線のフィーチャの名前があるときだけ（ezsxf 0.3.7 の
+# 一覧が欠ける。SKIPPED（フィーチャを飛ばした警告）は、文に複合曲線のフィーチャの名前があるときだけ（ezsxf 0.3.10 の
 # 警告は、フィーチャの番号と名前を文にだけ書く）
 BROKEN_SHEET = {"sfc-composite-curve-component", "sfc-hatch-reference"}
 SKIPPED = {"sfc-incomplete-feature-skipped", "sfc-invalid-feature-skipped"}
@@ -472,7 +472,7 @@ def sfc_placed(raw):
 
 def sheet_members(model, typed):
     """ezsxf の用紙の中のフィーチャ。用紙に置いた作図グループ（区分 3）の中と、表示する複合曲線の曲線を含む。
-    ezsxf は複合曲線を用紙にも作図グループにも置かず、ハッチングの境界の定義として持つ（0.3.7）。そのため、ezsxf の
+    ezsxf は複合曲線を用紙にも作図グループにも置かず、ハッチングの境界の定義として持つ（0.3.10）。そのため、ezsxf の
     読みで表示する（visibility_flag が 1）複合曲線の曲線は、置いた所を問わずに用紙の中に数える"""
     # ezsxf の用紙と作図グループの所属は、レコードの位置を持たず番号だけが分かる。
     groups, placed = defaultdict(set), defaultdict(set)

@@ -35,7 +35,7 @@ Linux（x86_64）または Windows 11 上の WSL2（Ubuntu）で実行します�
 nightly の Rust（バージョンは `.github/workflows/verify.yml` に固定）に `miri`・`rust-src` と 32 bit ターゲット `i686-unknown-linux-gnu` を入れます。
 
 ```sh
-NIGHTLY=nightly-2026-10-30
+NIGHTLY=nightly-2026-12-24
 rustup toolchain install "$NIGHTLY" --profile minimal --component rust-src,miri
 rustup target add i686-unknown-linux-gnu --toolchain "$NIGHTLY"
 
@@ -59,7 +59,7 @@ MIRIFLAGS="-Zmiri-tree-borrows -Zmiri-strict-provenance -Zmiri-symbolic-alignmen
 バージョンを固定した `kani-verifier` を入れます。
 
 ```sh
-cargo install --locked kani-verifier --version 0.68.0
+cargo install --locked kani-verifier --version 0.69.0
 cargo kani setup
 
 cargo kani -p zumen-base --output-format terse
@@ -79,7 +79,7 @@ cargo kani -p zumen-crs --output-format terse
 Node.js 24 以降と Quint CLI を入れます。`quint verify`（Apalache による記号モデル検査）を動かす場合は Java 17 以降も必要です。
 
 ```sh
-npm install -g @informalsystems/quint@0.34.0
+npm install -g @informalsystems/quint@0.35.1
 
 # 型検査・単体テスト・ランダムシミュレーション
 for spec in \

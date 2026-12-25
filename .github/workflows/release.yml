@@ -80,7 +80,7 @@ jobs:
           git --version
           test "$(git rev-parse --show-toplevel)" = "$GITHUB_WORKSPACE"
           git --no-optional-locks status --porcelain --untracked-files=no
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         if: matrix.container
         with:
           toolchain: ${{ steps.linux-tools.outputs.toolchain }}
@@ -90,7 +90,7 @@ jobs:
         run: |
           rustup toolchain install
           rustup target add ${{ matrix.target }}
-      - run: cargo install --locked cargo-auditable@0.7.7 rust-audit-info@0.5.4
+      - run: cargo install --locked cargo-auditable@0.7.8 rust-audit-info@0.5.4
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         if: ${{ !matrix.container }}
         with:
@@ -107,7 +107,7 @@ jobs:
       - name: manylinux の .NET の実行に使うライブラリを入れる
         if: matrix.container
         run: dnf -y install libicu krb5-libs
-      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         if: matrix.container
         with:
           dotnet-version: '10.0.x'
@@ -130,7 +130,7 @@ jobs:
         run: |
           rustup toolchain install
           rustup target add wasm32-unknown-unknown wasm32-wasip1-threads
-      - run: cargo install --locked cargo-auditable@0.7.7 rust-audit-info@0.5.4
+      - run: cargo install --locked cargo-auditable@0.7.8 rust-audit-info@0.5.4
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.x'
@@ -166,8 +166,8 @@ jobs:
         run: echo "targets=$(python xtask/release/package.py targets)" >> "$GITHUB_OUTPUT"
       - name: crate・target ごとのライセンス本文を作り、警告・定型の文・抜けを検査する
         run: |
-          cargo install --locked cargo-about@0.9.2 --features cli
-          cargo install --locked cargo-cyclonedx@0.5.9
+          cargo install --locked cargo-about@0.9.3 --features cli
+          cargo install --locked cargo-cyclonedx@0.5.10
           python xtask/release/licenses.py --output out --android
           python xtask/release/sbom.py --output out --android
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -189,7 +189,7 @@ jobs:
           rustup toolchain install
           rustup target add aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim
           rustup component add llvm-tools-preview
-          cargo install --locked cargo-auditable@0.7.7 rust-audit-info@0.5.4
+          cargo install --locked cargo-auditable@0.7.8 rust-audit-info@0.5.4
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.x'
@@ -217,11 +217,11 @@ jobs:
       - run: |
           rustup toolchain install
           rustup target add aarch64-linux-android x86_64-linux-android
-          cargo install --locked cargo-auditable@0.7.7 rust-audit-info@0.5.4
+          cargo install --locked cargo-auditable@0.7.8 rust-audit-info@0.5.4
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.x'
-      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: zulu
           java-version: '21'
@@ -271,7 +271,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.x'
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - run: cargo install --locked rust-audit-info@0.5.4
@@ -324,10 +324,10 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -338,13 +338,13 @@ jobs:
         run: python xtask/release/package.py npm --artifacts artifacts --out out
       - name: NuGet のパッケージに、対象ごとのネイティブのライブラリを入れて包む
         run: python xtask/release/package.py nuget --artifacts artifacts --out out
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: bindings/go/go.mod
           cache-dependency-path: bindings/go/go.sum
       - name: Go の鏡に配る wasm とソースを包み、配布物の適合を確かめる
         run: python xtask/release/go_module.py --artifacts artifacts --out out
-      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: zulu
           java-version: '21'
@@ -354,7 +354,7 @@ jobs:
           python xtask/release/verify_java.py bindings/java/target/central-publishing/central-bundle.zip
           mkdir -p out/maven
           cp bindings/java/target/central-publishing/central-bundle.zip out/maven/
-      - uses: dart-lang/setup-dart@6afc89df92d6eb3834022f73cd65adc8cdfcb92d # v1.8.1
+      - uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
         with:
           sdk: stable
       - name: pub.dev に配るファイルを展開して公開前検査を行う

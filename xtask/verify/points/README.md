@@ -1,15 +1,15 @@
 # 点の書き戻しの検証キット
 
-[#342](https://github.com/zumen-jp/zumen/issues/342) の JWW・SFC・P21 を、固定版 ezjww 0.7.6・ezsxf 0.3.7 で照らし、実機に渡す入力・出力・期待値表を作ります。自作の合成入力だけを使い、Jw_cad や SXF ビューアーは起動しません。実機の操作は、記録済みの対象と範囲の許可に従います。
+[#342](https://github.com/zumen-jp/zumen/issues/342) の JWW・SFC・P21 を、固定版 ezjww 0.8.1・ezsxf 0.3.10 で照らし、実機に渡す入力・出力・期待値表を作ります。自作の合成入力だけを使い、Jw_cad や SXF ビューアーは起動しません。実機の操作は、記録済みの対象と範囲の許可に従います。
 
 ```sh
 cargo build --locked -p zumen-cli
-python -m pip install --only-binary :all: ezjww==0.7.6 ezsxf==0.3.7
+python -m pip install --only-binary :all: ezjww==0.8.1 ezsxf==0.3.10
 python -X utf8 -I xtask/verify/points/make.py target/debug/zumen <リポジトリ外の新規フォルダー>
 python -X utf8 -I xtask/verify/points/test_make.py <点のキット>
 ```
 
-Windows では実行ファイルを `zumen.exe` にします。既存の入力は上書きしません。Python 3.12 以降を使い、ソースから依存をビルドしません。手元で uv を使う場合も `--no-python-downloads --no-build --python 3.13 --with ezjww==0.7.6 --with ezsxf==0.3.7` でバージョンを固定できます。
+Windows では実行ファイルを `zumen.exe` にします。既存の入力は上書きしません。Python 3.12 以降を使い、ソースから依存をビルドしません。手元で uv を使う場合も `--no-python-downloads --no-build --python 3.13 --with ezjww==0.8.1 --with ezsxf==0.3.10` でバージョンを固定できます。
 
 ## 確かめる範囲
 

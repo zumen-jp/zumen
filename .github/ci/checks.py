@@ -10,7 +10,7 @@ import tomllib
 
 WASM = {"wasm", "view2d", "view3d", "react", "go"}
 CORE = WASM | {"rust", "native", "abi", "acc", "codegen"}
-ALL = CORE | {"site", "deny", "workflows", "selector", "text"}
+ALL = CORE | {"site", "deny", "release", "workflows", "selector", "text"}
 NATIVE = {"zumen-abi", "zumen-c", "zumen-cli", "zumen-conformance"}
 CODECS = {"zumen-acad", "zumen-ifc", "zumen-jww", "zumen-sxf"}
 TEXT_CONFIG = {

@@ -21,7 +21,9 @@ from licenses import (
 
 DRAFT = "cargo.cdx.json"
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
-CDX_VERSION = "0.5.9"
+CDX_VERSION = "0.5.10"
+# cargo-auditable 0.7.8 が書く埋込情報の形式。上げるときは audit_proc_macro の区分も照らす
+AUDIT_FORMAT = 2
 SOURCE_URL = "git+https://github.com/zumen-jp/zumen@"
 TOOL = {"vendor": "CycloneDX", "name": "cargo-cyclonedx", "version": CDX_VERSION}
 
@@ -52,13 +54,11 @@ def source_of(package, members):
 
 
 def audit_proc_macro(package):
-    """cargo-auditable 0.7.7 と同じく、proc-macro の target だけを持つ package を proc-macro とみなす。
+    """cargo-auditable 0.7.8（埋込情報の形式 2）と同じく、proc-macro の target を持つ package を proc-macro とみなす。
 
-    build.rs を持つ proc-macro（rustversion など）は target が 2 つになり、cargo-auditable は通常の依存として
-    実行時に区分する。SBOM の区分は埋込情報と同じにする。
+    build.rs・テスト・例の target を併せ持つ proc-macro（rustversion など）も build に区分する。
     """
-    targets = package["targets"]
-    return len(targets) == 1 and targets[0]["kind"] == ["proc-macro"]
+    return any(target["kind"] == ["proc-macro"] for target in package["targets"])
 
 
 def dependency_graph(metadata, root):
@@ -321,7 +321,7 @@ def extracted_graph(binary):
             path = Path(temporary) / "artifact"
             path.write_bytes(binary)
             data = json.loads(raw_command(["rust-audit-info", str(path), str(len(binary)), str(AUDIT_LIMIT)], temporary))
-    check(data.get("format") == 1, "埋込情報の形式が違う")
+    check(data.get("format") == AUDIT_FORMAT, "埋込情報の形式が違う")
     packages = data["packages"]
     refs = [bom_ref(p["source"], p["name"], p["version"]) for p in packages]
     roots = [refs[i] for i, p in enumerate(packages) if p.get("root", False)]

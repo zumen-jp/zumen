@@ -146,5 +146,5 @@ crates.io の依存解決のため `zumen` と `zumen-cli` が依存する内部
 ## 7. v1.0.0 リリースノート案
 
 - **安定契約の凍結**: C ABI `1`・メッセージスキーマ `1.x`（52 op、追加のみの後方互換を `cargo xtask compat-check` で継続検証）・2D シーン `1.2`・3D シーン `1.1`・図面バイナリ `1.3`・Wasm Component Model（`wit/zumen.wit`）・文書エンジン表示ワイヤ（`ZLDP`/`ZLGS`）・公開 Rust API 8 crate（`zumen`・`zumen-sdk`・`zumen-base`・`zumen-json`・`zumen-abi`・`zumen-drawing`・`zumen-building`・`zumen-cli`）および形式ごとの `id_rules` を長期互換の対象として固定する。
-- **対応環境下限**: [対応する環境](support.md) に記載の 64 bit OS（Windows 10/11 x64・ARM64、macOS 14 arm64、glibc 2.34 以降の Linux x64・arm64、Android 12 API 31、iOS 17、WebAssembly）、Rust 1.99、Node.js 24、Python 3.12、.NET 8/10、Go 1.26、Java 21、Dart 3.5、Swift 6。
+- **対応環境下限**: [対応する環境](support.md) に記載の 64 bit OS（Windows 10/11 x64・ARM64、macOS 14 arm64、glibc 2.34 以降の Linux x64・arm64、Android 12 API 31、iOS 17、WebAssembly）、Rust 1.101、Node.js 24、Python 3.12、.NET 8/10、Go 1.26、Java 21、Dart 3.5、Swift 6。
 - **主な配布先**: crates.io、npm（`@zumen-jp/zumen`・`@zumen-jp/view2d`・`@zumen-jp/view3d`・`@zumen-jp/react`）、PyPI（`zumen`）、NuGet（`Zumen`）、Maven Central、pub.dev、Go・SwiftPM ミラー、GitHub Releases（CLI・C/C++ CMake・VBA7 ZIP・Android AAR）、および配布レシピ（[配布レシピの手順](release-recipes.md)）。

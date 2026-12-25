@@ -1,7 +1,9 @@
 import type { Bytes, Scene3dCounts, Scene3dMap, Scene3dResult } from "@zumen-jp/zumen";
 
-/** 検査を通した three.js の r 版。 */
-export declare const THREE_REVISION: "187";
+/** 検査を通した three.js の r 版。ほかの版では `three-version` の例外にする。 */
+export declare const THREE_REVISIONS: readonly ["187", "188"];
+/** THREE_REVISIONS のうち、いちばん新しい r 版。 */
+export declare const THREE_REVISION: "188";
 
 export type View3DErrorReason = "invalid-input" | "invalid-scene" | "limit" | "three-version" | "webgpu-unavailable"
   | "destroyed" | "no-scene" | "unknown-element" | "other-document" | "unknown-view" | "outside-view" | "aspect-ratio" | "unit-unknown" | "context-lost" | "reentrant";

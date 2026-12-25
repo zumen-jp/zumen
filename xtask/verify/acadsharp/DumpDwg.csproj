@@ -19,7 +19,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="ACadSharp" Version="[3.8.0]" />
+    <PackageReference Include="ACadSharp" Version="[3.8.67]" />
   </ItemGroup>
 
 </Project>

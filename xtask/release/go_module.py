@@ -8,15 +8,16 @@ import tempfile
 from pathlib import Path
 
 import sbom
-from licenses import ROOT, WASM, read_info
+from licenses import ROOT, WASM, WASM_BUILDS, read_info
 from package import OWN_LICENSES, VERSION, WASM_BOMS, read_archive, require, wasm_bom, write_archive
 
 
 def package_go(artifacts, output):
     source = ROOT / "bindings/go"
-    name = "zumen_abi1.wasm"
+    build = next(build for build in WASM_BUILDS if build[0] == "default")
+    name = build[2]
     binary = (artifacts / name).read_bytes()
-    _, expected_bom = wasm_bom(artifacts, "default", binary)
+    _, expected_bom = wasm_bom(artifacts, build, binary)
     bom = read_archive(artifacts / WASM_BOMS)["sboms/" + name + ".cdx.json"]
     _, notice = read_info(artifacts / "licenses/wasm/abi", "zumen-abi", WASM)
     paths = subprocess.check_output(["git", "ls-files", "-z", "--", "*.go", ":(exclude)*_test.go"], cwd=source)

@@ -88,7 +88,7 @@
 段の意味は[形式台帳の書き方](../../formats/README.md#確かめた度合い)に、根拠は[形式と権利の一覧](README.md#format-tiff)にあります。
 
 - 単体テスト（`crates/zumen-tiff/tests/tiff.rs`）で、両エンディアン・複数 IFD・循環 IFD・ストリップとタイル・Chunky と Planar・全対応圧縮方式と `Predictor=2`・全対応色空間とビット深さ・GeoTIFF の座標変換（`PixelIsArea`・`PixelIsPoint`）・`Drawing2D`・`GeoModel`・`PointCloud` への持ち上げ・`raster` の PNG 出力と縮小・展開爆弾に対する `DecodedBytes` 予算停止・決定性を確かめた。
-- 外部実装との照合テスト（`crates/zumen-tiff/tests/external.rs`・`xtask/verify/tiff/verify.py`）で、Pillow 13.0.0 と tifffile 2026.11.12 が生成した各圧縮方式（無圧縮・PackBits・LZW・Deflate・CCITT Group 4）・タイル配置・16 ビット RGB・複数ページ・GeoTIFF オルソ・Float32 DEM（`GDAL_NODATA` 付き）を読み、`raster` が出力した PNG の全画素、外枠座標、DEM 点群の座標と標高を照合した。
+- 外部実装との照合テスト（`crates/zumen-tiff/tests/external.rs`・`xtask/verify/tiff/verify.py`）で、Pillow 13.0.0 と tifffile 2026.12.12 が生成した各圧縮方式（無圧縮・PackBits・LZW・Deflate・CCITT Group 4）・タイル配置・16 ビット RGB・複数ページ・GeoTIFF オルソ・Float32 DEM（`GDAL_NODATA` 付き）を読み、`raster` が出力した PNG の全画素、外枠座標、DEM 点群の座標と標高を照合した。
 
 - 書き出しは公開サンプル 5 件の第 1 ページの切り出しと、回転・せん断のある合成格子の 4 組を GDAL 3.12.2 と照合し、全画素とアフィンを確認しました。Float32 GeoTIFF は欠損マスク・水平 EPSG・セル基準も一致しました。QGIS 4.4.0 の地図レンダラーで、4 出力の画素中心の色と欠損の透過が一致しました。[照合手順](../../xtask/verify/tiff/README.md#書き出した-tiff-の照合)
 

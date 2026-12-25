@@ -6,8 +6,10 @@ import { View3DError, color, cross, dot, fail, finite, invalid, isObject, length
 import { Extras, compareHits, sameUnit } from "./extras.js";
 import { InputState, bindInput, normalizeInput, readInputOptions } from "./input.js";
 
-/** 検査を通した three.js の r 版。範囲外では互換を推測して続けない。 */
-export const THREE_REVISION = "187";
+/** 検査を通した three.js の r 版。ほかの版では互換を推測して続けない。 */
+export const THREE_REVISIONS = Object.freeze(["187", "188"]);
+/** THREE_REVISIONS のうち、いちばん新しい r 版。 */
+export const THREE_REVISION = "188";
 
 const DEFAULT_LIMITS = Object.freeze({
   instances: 1000000,
@@ -246,7 +248,7 @@ export class View3D {
   #destroyed = false;
 
   static async create(canvas, options = {}) {
-    if (THREE.REVISION !== THREE_REVISION) fail("three-version", `three.js r${THREE.REVISION} は検査した r${THREE_REVISION} と異なる`);
+    if (!THREE_REVISIONS.includes(THREE.REVISION)) fail("three-version", `three.js r${THREE.REVISION} は検査した r${THREE_REVISIONS.join("・r")} と異なる`);
     if (!canvas || typeof canvas.getContext !== "function") invalid("Canvas を渡す");
     if (!isObject(options)) invalid("options はオブジェクト");
     for (const key of Object.keys(options)) if (!OPTION_KEYS.has(key)) invalid(`未知の設定: ${key}`);

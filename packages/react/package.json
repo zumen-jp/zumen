@@ -34,7 +34,7 @@
     "@zumen-jp/view2d": "^0.5.0",
     "@zumen-jp/view3d": "^0.5.0",
     "react": "^19.3.1",
-    "three": ">=0.187.0 <0.188.0"
+    "three": ">=0.187.0 <0.189.0"
   },
   "peerDependenciesMeta": {
     "@zumen-jp/view2d": {

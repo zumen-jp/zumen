@@ -77,7 +77,7 @@ useEffect(() => {
 
 ## 3D の表示
 
-3D のフックは `@zumen-jp/react/view3d` から読み込みます（[#818](https://github.com/zumen-jp/zumen/issues/818)）。表示部品は `@zumen-jp/view3d` と three.js 0.187 で、どちらも 3D を使うときだけ要る peer dependency です。2D だけを使う利用側は、この入口を読まない限り three.js を読みません。
+3D のフックは `@zumen-jp/react/view3d` から読み込みます（[#818](https://github.com/zumen-jp/zumen/issues/818)）。表示部品は `@zumen-jp/view3d` と three.js 0.187・0.188 で、どちらも 3D を使うときだけ要る peer dependency です。2D だけを使う利用側は、この入口を読まない限り three.js を読みません。
 
 `useView3D(canvas, options?, onError?)` は Canvas の接続後に `View3D.create` で初期化した `View3D` を返し、Canvas・設定の差し替え、初期化途中の切り離し、アンマウントで破棄します。GPU の資源と RAF も一緒に放します。WebGPU を使えない環境（`reason: "webgpu-unavailable"`）などの初期化失敗は `onError` で受け取れます。`useView3DInput(viewer, element, options?)` は `attachInput` を要素につなぎ、差し替えとアンマウントで外します。`useView3DState` と `useView3DEvent` は 2D の `useViewerState`・`useViewerEvent` と同じ購読です。
 

@@ -22,7 +22,7 @@ plugin = ["zumen-abi/plugin"]
 
 [dependencies]
 # WIT 定義（wit/zumen.wit）から Rust のゲストバインディングを生成する（Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT）
-wit-bindgen = { version = "0.63.0", default-features = false, features = ["macros", "realloc", "std"] }
+wit-bindgen = { version = "0.64.1", default-features = false, features = ["macros", "realloc", "std"] }
 zumen-abi = { path = "../zumen-abi", default-features = false }
 zumen-base = { path = "../zumen-base" }
 

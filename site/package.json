@@ -16,21 +16,27 @@
   },
   "dependencies": {
     "@digital-go-jp/design-tokens": "2.1.0",
-    "@fontsource-variable/noto-sans-jp": "5.3.1",
-    "@fontsource/noto-sans-mono": "5.3.0",
-    "astro": "7.4.2",
-    "@zumen-jp/zumen": "0.5.0",
+    "@fontsource-variable/noto-sans-jp": "5.3.2",
+    "@fontsource/noto-sans-mono": "5.3.1",
     "@zumen-jp/react": "file:../packages/react",
     "@zumen-jp/view2d": "file:../packages/view2d",
+    "@zumen-jp/zumen": "0.5.0",
+    "astro": "7.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "subset-font": "2.9.0"
+    "subset-font": "2.10.0"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
+    "playwright": "1.66.1",
+    "smol-toml": "1.9.1",
     "typescript": "6.0.3",
-    "vite": "8.3.5",
-    "playwright": "1.65.0",
-    "smol-toml": "1.9.1"
+    "vite": "8.4.6"
+  },
+  "overrides": {
+    "svgo": {
+      "css-select": "7.0.0",
+      "css-what": "8.1.0"
+    }
   }
 }

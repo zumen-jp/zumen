@@ -6,7 +6,7 @@ Windows x64、Python 3.14.8 で、PyPI の `zumen==0.3.0` を空の仮想環境�
 uv venv --no-python-downloads --python 3.14 ../jww-note-env
 uv pip install --python ../jww-note-env/Scripts/python.exe --index-url https://pypi.org/simple zumen==0.3.0
 ../jww-note-env/Scripts/python.exe -I xtask/verify/jww_note.py make ../jww-note-kit
-uv run --no-python-downloads --python 3.14 --with ezjww==0.7.6 python -I xtask/verify/jww_note.py check ../jww-note-kit/input.jww ../jww-note-kit/edited.jww
+uv run --no-python-downloads --python 3.14 --with ezjww==0.8.1 python -I xtask/verify/jww_note.py check ../jww-note-kit/input.jww ../jww-note-kit/edited.jww
 ```
 
 `input.jww` は自作の線分と注記を持つ図面です。スクリプトはこの入力を新しいセッションに渡し、`open` と `entities` で注記の ID とハッシュを取得します。`apply` の `replace` で文字列を書き換え、ハッシュを取り直して `restyle` で同じグループの別レイヤへ移します。最後の `apply` の直後に `take` でファイルを取り出し、`edited.jww` に保存します。

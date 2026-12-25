@@ -46,7 +46,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   # cargo-fuzz は nightly の Rust を使う。日付で固定し、上げるときは cargo-fuzz のバージョンと一緒に確かめる
-  NIGHTLY: nightly-2026-10-30
+  NIGHTLY: nightly-2026-12-24
   CARGO_FUZZ_VERSION: 0.13.2
 
 jobs:

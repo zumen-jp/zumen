@@ -74,14 +74,14 @@ def check_p21(path, expected_text):
 
 
 def run(folder, cli, wasm):
-    assert version("ezdxf") == "1.4.5" and version("ezsxf") == "0.3.7"
+    assert version("ezdxf") == "1.4.5" and version("ezsxf") == "0.3.10"
     for name, label in (("measured", "<>"), ("override", "995")):
         make(folder / f"{name}.dxf", label)
     subprocess.run(["node", str(HERE / "convert.mjs"), str(folder), str(cli.resolve()), str(wasm.resolve())],
                    check=True, timeout=180)
     for name, text in (("measured", "1000"), ("override", "995")):
         check_p21(folder / f"{name}.p21", text)
-    print("ezsxf 0.3.7: 2 P21 dimensions, 1000 mm, 1:10, labels 1000 / 995")
+    print("ezsxf 0.3.10: 2 P21 dimensions, 1000 mm, 1:10, labels 1000 / 995")
 
 
 if __name__ == "__main__":

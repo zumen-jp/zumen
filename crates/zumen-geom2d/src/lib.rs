@@ -244,7 +244,7 @@ fn de_boor(degree: usize, knots: &[f64], control: &[[f64; 3]], t: f64) -> Option
         }
     }
     let [x, y, w] = *d.get(degree)?;
-    (w != 0.0 && w.is_finite()).then(|| [x / w, y / w])
+    (w != 0.0 && w.is_finite()).then_some([x / w, y / w])
 }
 
 /// 点 `p` と、`a` から `b` への線分の距離

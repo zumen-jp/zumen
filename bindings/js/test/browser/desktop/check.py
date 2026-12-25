@@ -1,7 +1,7 @@
 """既定の WebGPU 設定の製品ブラウザーで、合成シーンの画素と選択を照らす。"""
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["selenium==4.53.0"]
+# dependencies = ["selenium==4.55.0"]
 # ///
 
 from functools import partial

@@ -1394,9 +1394,11 @@ mod kani_proofs {
     }
 
     /// 任意の極端な幅・行数・サンプル数（全 u32 / u16）に対して `apply_predictor_2` が
-    /// 乗算あふれ・ゼロ除算を起こさないことを証明する。
+    /// 乗算あふれ・ゼロ除算を起こさないことを証明する。空のバッファーなので、行のループは 1 度も回らない。
+    /// 上限を書かないと、Kani 0.69 は回数を定数に畳めず、ループを展開し続けて時間切れになる。
     #[kani::proof]
     #[kani::solver(kissat)]
+    #[kani::unwind(1)]
     fn verify_apply_predictor_2_extreme_dims_no_overflow() {
         let mut empty: [u8; 0] = [];
         let width: u32 = kani::any();

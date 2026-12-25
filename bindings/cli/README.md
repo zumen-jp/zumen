@@ -72,7 +72,7 @@ cargo test -p zumen-cli --no-default-features
 
 ## コンテナーイメージ
 
-`zumen serve --http` を非 root の最小イメージで動かすための定義を `bindings/cli/Containerfile` に置いています。ベースイメージは `gcr.io/distroless/cc-debian12:nonroot` を digest で固定し、数値の UID・GID（`65532:65532`）で実行します。`serve --http` はファイルシステムへ書き込まないため、`--read-only` と `--cap-drop=ALL` を付けて動かせます。
+`zumen serve --http` を非 root の最小イメージで動かすための定義を `bindings/cli/Containerfile` に置いています。ベースイメージは `gcr.io/distroless/cc-debian13:nonroot` を digest で固定し、数値の UID・GID（`65532:65532`）で実行します。`serve --http` はファイルシステムへ書き込まないため、`--read-only` と `--cap-drop=ALL` を付けて動かせます。
 
 コンテナーのビルドコンテキストには、`manylinux_2_34`（glibc 2.34）でビルドして SBOM と照合した Linux 版 CLI・ライセンス本文・CycloneDX SBOM を `xtask/release/container.py stage` で配置します。外部からつなぐときは、認証のある HTTPS の前段の後ろに置いてください。
 

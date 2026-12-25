@@ -99,7 +99,7 @@ function packPeerReact(work) {
   return join(staged, packed.filename);
 }
 
-/** npm pack した three 0.187.0 を通信なしで入れるための tarball を作る */
+/** lockfile で固定した three を通信なしで入れるための tarball を作る */
 function packPeerThree(work) {
   const [packed] = Object.values(JSON.parse(npm(["pack", "--json", "--ignore-scripts", "--pack-destination", work], join(here, "node_modules/three"))));
   return join(work, packed.filename);

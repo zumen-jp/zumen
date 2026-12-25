@@ -33,7 +33,7 @@ CASES = [
     ("conformance-open_sxf-c.p21", "open_sxf.json", "c.p21"),
     ("made-features.sfc", None, None),
 ]
-PINS = {"ezjww": "0.7.6", "ezsxf": "0.3.7"}
+PINS = {"ezjww": "0.8.1", "ezsxf": "0.3.10"}
 
 
 def need(condition, message):

@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 REPOSITORY = "https://github.com/zumen-jp/zumen"
-ABOUT_VERSION = "cargo-about 0.9.2"
+ABOUT_VERSION = "cargo-about 0.9.3"
 PLACEHOLDER = re.compile(r"<year>|<copyright holders>|<owner>", re.IGNORECASE)
 MANIFESTS = {"abi": "crates/zumen-abi/Cargo.toml", "cli": "bindings/cli/Cargo.toml"}
 TARGETS = json.loads((Path(__file__).parent / "targets.json").read_text(encoding="utf-8"))
@@ -195,7 +195,7 @@ def main():
     parser.add_argument("--only", choices=SCOPES, default="all", help="一部の検証対象だけを生成する")
     args = parser.parse_args()
     if not args.cargo_about or run_about([args.cargo_about, "--version"]).stdout.strip() != ABOUT_VERSION:
-        parser.error("cargo-about 0.9.2 を入れ、PATH か --cargo-about で指定する")
+        parser.error("cargo-about 0.9.3 を入れ、PATH か --cargo-about で指定する")
     output = args.output.resolve()
     for kind, target, module, directory in planned_targets(output, only=args.only, include_android=args.android):
         generate(args.cargo_about, kind, target, directory, module)

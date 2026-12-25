@@ -4,9 +4,9 @@
     "net10.0": {
       "ACadSharp": {
         "type": "Direct",
-        "requested": "[3.8.0, 3.8.0]",
-        "resolved": "3.8.0",
-        "contentHash": "XXyrcCaLvWZbswq8Y5lOobtDPgL1SugD17SzpYqEgwSaePo3yTgovFYkEgz7+cX8LWFqcGfCKpUQL+3n8WPdQA=="
+        "requested": "[3.8.67, 3.8.67]",
+        "resolved": "3.8.67",
+        "contentHash": "hL3lsR42QTV37+pVobmg0QZM5c4g9iGPK6r2qgSh86KADyyXnZku/CPsPi53lxVp4kxWfuoVt8k+w1AY8CsHMQ=="
       }
     }
   }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pillow 13.0.0（libtiff・libpng）と tifffile 2026.11.12 による zumen-tiff の外部照合スクリプト（#877）。"""
+"""Pillow 13.0.0（libtiff・libpng）と tifffile 2026.12.12 による zumen-tiff の外部照合スクリプト（#877）。"""
 
 from __future__ import annotations
 
@@ -17,14 +17,14 @@ def check_versions() -> None:
         sys.exit(77)
 
     if PIL.__version__ != "13.0.0":
-        sys.stderr.write(f"unexpected Pillow version: {PIL.__version__}\n")
-        sys.exit(1)
-    if tifffile.__version__ != "2026.11.12":
-        sys.stderr.write(f"unexpected tifffile version: {tifffile.__version__}\n")
-        sys.exit(1)
-    if np.__version__ != "2.5.4":
-        sys.stderr.write(f"unexpected numpy version: {np.__version__}\n")
-        sys.exit(1)
+        sys.stderr.write(f"Pillow {PIL.__version__} (expected 13.0.0)\n")
+        sys.exit(77)
+    if tifffile.__version__ != "2026.12.12":
+        sys.stderr.write(f"tifffile {tifffile.__version__} (expected 2026.12.12)\n")
+        sys.exit(77)
+    if np.__version__ != "2.5.5":
+        sys.stderr.write(f"numpy {np.__version__} (expected 2.5.5)\n")
+        sys.exit(77)
 
     print(f"pillow\t{PIL.__version__}\ttifffile\t{tifffile.__version__}")
 

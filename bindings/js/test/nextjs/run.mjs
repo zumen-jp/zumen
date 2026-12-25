@@ -1,10 +1,11 @@
 // TypeScript・JavaScript のラッパーを、Next.js のサーバー側で組んで使えることを確かめる（決定 0259）。
 //
-// 使い方: node bindings/js/test/nextjs/run.mjs <zumen_abi1.wasm>
+// 使い方: node bindings/js/test/nextjs/run.mjs <zumen_abi1.wasm> <threads 版の wasm（wasm32-wasip1-threads で組んだもの）>
 //
-// 先に、このフォルダーで `npm ci --ignore-scripts` を流しておく。パッケージに wasm を入れて npm pack し、このフォルダーに
-// 入れる。Turbopack（設定なし）と webpack（serverExternalPackages）のそれぞれで standalone に組み、組んだサーバーを
-// 起こして、API ルート（app/api/open/route.js）に公開サンプルの DXF を送り、開けることを確かめる。
+// 先に、このフォルダーで `npm ci --ignore-scripts` を流しておく。`@zumen-jp/zumen/node` が指す 2 つの wasm をパッケージに
+// 入れて npm pack し、このフォルダーに入れる。Turbopack（設定なし）と webpack（serverExternalPackages）のそれぞれで
+// standalone に組み、組んだサーバーを起こして、2 つの API ルート（app/api/open と app/api/threads の route.js）に公開サンプルの
+// DXF を送り、どちらでも同じ数の要素を開けることを確かめる。
 
 import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -12,9 +13,9 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const [wasmPath] = process.argv.slice(2);
-if (!wasmPath) {
-  console.error("使い方: node bindings/js/test/nextjs/run.mjs <zumen_abi1.wasm>");
+const [wasmPath, threadsPath] = process.argv.slice(2);
+if (!wasmPath || !threadsPath) {
+  console.error("使い方: node bindings/js/test/nextjs/run.mjs <zumen_abi1.wasm> <threads 版の wasm>");
   process.exit(2);
 }
 
@@ -50,7 +51,9 @@ function pack(work) {
   for (const name of ["LICENSE-MIT", "LICENSE-APACHE"]) {
     copyFileSync(join(root, name), join(staged, name));
   }
+  // node.js が new URL(…, import.meta.url) で指す 2 つ。欠けると Turbopack が組めない
   copyFileSync(wasmPath, join(staged, "zumen_abi1.wasm"));
+  copyFileSync(threadsPath, join(staged, "zumen_abi1_drawing_threads.wasm"));
   run("npm", ["pack", "--pack-destination", work], staged);
   return join(work, readdirSync(work).find((name) => name.endsWith(".tgz")));
 }
@@ -80,6 +83,18 @@ async function waitFor(url, server) {
   throw new Error("サーバーが応えない");
 }
 
+/** API ルートに図面を送り、開けた要素の数を返す */
+async function open(variant, route) {
+  const response = await fetch(`http://127.0.0.1:${port}/api/${route}`, { method: "POST", body: sample });
+  const text = await response.text();
+  const body = response.status === 200 ? JSON.parse(text) : undefined;
+  if (body?.format !== "dxf" || !(body.total > 0)) {
+    throw new Error(`${variant.name}: /api/${route} が期待と違う応答（${response.status}）: ${text.slice(0, 2000)}`);
+  }
+  console.log(`${variant.name}: /api/${route} ${JSON.stringify(body)}`);
+  return body.total;
+}
+
 /** 組んだサーバーを起こし、API ルートで図面を開く */
 async function serve(variant) {
   const standalone = join(here, ".next", "standalone");
@@ -90,14 +105,12 @@ async function serve(variant) {
   });
   const exited = new Promise((done) => server.once("exit", done));
   try {
-    const url = `http://127.0.0.1:${port}/api/open`;
-    await waitFor(url, server);
-    const response = await fetch(url, { method: "POST", body: sample });
-    const body = await response.json();
-    if (response.status !== 200 || body.format !== "dxf" || !(body.total > 0)) {
-      throw new Error(`${variant.name}: 期待と違う応答（${response.status}）: ${JSON.stringify(body)}`);
+    await waitFor(`http://127.0.0.1:${port}/api/open`, server);
+    const total = await open(variant, "open");
+    const threads = await open(variant, "threads");
+    if (threads !== total) {
+      throw new Error(`${variant.name}: threads 版の要素の数が違う（${threads} と ${total}）`);
     }
-    console.log(`${variant.name}: ${JSON.stringify(body)}`);
   } finally {
     server.kill();
     await exited;

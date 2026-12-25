@@ -37,7 +37,7 @@ XYZ（台帳の `xyz`、座標と属性を区切って並べた点群のテキ�
 | `xyz` | 読み | `external` |
 | `xyz` | 書き | `external` |
 
-段の意味は[形式台帳の書き方](../../formats/README.md#確かめた度合い)に、根拠は[形式と権利の一覧](README.md#format-xyz)にあります。PDAL の公開サンプルの見出しに続く 9 点を NumPy 2.5.4 で読み、同じ入力の LAS を laspy 2.7.0 で読んだ全座標と順序を照らしました。公開 API の点集合・件数・範囲は両者と一致し、見出し 1 行と座標系の欠落を診断しました。色・強度を含む列の解釈は合成入力による推定です。[入力と照合手順](../../xtask/verify/laspy/README.md#公開-xyz-との照合)
+段の意味は[形式台帳の書き方](../../formats/README.md#確かめた度合い)に、根拠は[形式と権利の一覧](README.md#format-xyz)にあります。PDAL の公開サンプルの見出しに続く 9 点を NumPy 2.5.5 で読み、同じ入力の LAS を laspy 2.7.0 で読んだ全座標と順序を照らしました。公開 API の点集合・件数・範囲は両者と一致し、見出し 1 行と座標系の欠落を診断しました。色・強度を含む列の解釈は合成入力による推定です。[入力と照合手順](../../xtask/verify/laspy/README.md#公開-xyz-との照合)
 
 書き出した XYZIRGB の座標・強度・色・点数と行順は、PDAL と NumPy で読み直して照合します。[書き出しの外部照合](../../xtask/verify/laspy/check_export.py)
 

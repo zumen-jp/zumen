@@ -25,6 +25,9 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(select(["specs/live_ipc.qnt"], "push")["checks"], [])
         self.assertEqual(select(["specs/mbt/Cargo.toml", "specs/mbt/tests/live_ipc.rs"], "push")["checks"], ["text"])
         self.assertEqual(select([".github/workflows/verify.yml"], "push")["checks"], ["text", "workflows"])
+        # 配布物の検査のワークフローは PR だけで動くので、梱包の単体テストは直接 push でも流す。
+        self.assertIn("release", select(["xtask/release/package.py"], "push")["checks"])
+        self.assertNotIn("release", select(["crates/zumen-ifc/src/lib.rs"], "push")["checks"])
         self.assertIn("site", select([*docs, "packages/view2d/src/index.js"], "push")["checks"])
         pr = select(["CONTRIBUTING.md"], "pull_request")
         self.assertTrue({"native", "codegen", "deny", *WASM} <= set(pr["checks"]))

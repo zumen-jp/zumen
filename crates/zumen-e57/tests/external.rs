@@ -127,19 +127,25 @@ mod external {
                     String::from_utf8_lossy(&output.stdout)
                         .lines()
                         .collect::<Vec<_>>(),
-                    ["pye57\t0.4.19", "numpy\t2.5.4", "pyquaternion\t0.9.9"]
+                    ["pye57\t0.5.0", "numpy\t2.5.5", "pyquaternion\t0.9.9"]
                 );
                 return Some((python, script));
             }
             Ok(output) => output.status.code() == Some(77),
             Err(error) => error.kind() == std::io::ErrorKind::NotFound,
         };
-        assert!(missing, "pye57の起動に失敗");
+        let reason = match &result {
+            Ok(output) => String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+            Err(error) => error.to_string(),
+        };
+        assert!(missing, "pye57の起動に失敗: {reason}");
         assert!(
             explicit.is_none() && std::env::var_os("ZUMEN_PYE57_REQUIRED").is_none(),
-            "pye57が必要"
+            "決まった版のpye57が必要: {reason}"
         );
-        eprintln!("pye57がないため外部照合を飛ばす（xtask/verify/e57/README.md）");
+        eprintln!(
+            "決まった版のpye57がないため外部照合を飛ばす（xtask/verify/e57/README.md）: {reason}"
+        );
         None
     }
 

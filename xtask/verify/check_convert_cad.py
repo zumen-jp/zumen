@@ -1,4 +1,4 @@
-"""自作 DXF から新規に書いた P21/JWW を ezsxf 0.3.7・ezjww 0.7.6 と照らす。
+"""自作 DXF から新規に書いた P21/JWW を ezsxf 0.3.10・ezjww 0.8.1 と照らす。
 
 convert_cad_case --output <フォルダー> の出力だけを使う。
 P21 の参照と数値は ezsxf の解析値を使う。文字の STEP エスケープは検証キットの補助関数で戻す。
@@ -118,8 +118,8 @@ def check_p21(path):
 
 
 def main():
-    equal(version("ezjww"), "0.7.6")
-    equal(version("ezsxf"), "0.3.7")
+    equal(version("ezjww"), "0.8.1")
+    equal(version("ezsxf"), "0.3.10")
     folder = Path(sys.argv[1])
     check_jww(folder / "converted.jww")
     check_p21(folder / "converted.p21")
