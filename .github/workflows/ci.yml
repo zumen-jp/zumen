@@ -125,8 +125,8 @@ jobs:
         run: |
           git fetch --no-recurse-submodules --depth=1 --force origin 'refs/tags/v*:refs/tags/v*'
           cargo xtask compat-check
-      - name: BCF のオフライン検証キットに使う Python を入れる
-        if: contains(fromJSON(needs.checks.outputs.plan).checks, 'acc')
+      - name: BCF のオフライン検証キットと梱包の試験に使う Python を入れる
+        if: contains(fromJSON(needs.checks.outputs.plan).checks, 'acc') || contains(fromJSON(needs.checks.outputs.plan).checks, 'release')
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.14'
@@ -137,6 +137,9 @@ jobs:
           cargo build --package zumen-cli --locked
           python -I xtask/verify/acc/make.py make target/debug/zumen "$RUNNER_TEMP/acc-check"
           python -I xtask/verify/acc/check_status.py target/debug/zumen "$RUNNER_TEMP/acc-check"
+      - name: 梱包の検査で、抜けや違う対象の文を拒むことを確かめる
+        if: contains(fromJSON(needs.checks.outputs.plan).checks, 'release')
+        run: python -m unittest discover -s xtask/release -p 'test_*.py'
 
   site:
     name: サイト
