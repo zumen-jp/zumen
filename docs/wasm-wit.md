@@ -22,7 +22,7 @@ zumen の wasm 向け API は、[決定 0011](https://github.com/zumen-jp/zumen/
 ### ライセンスの確認
 
 - 調査した 7 ホストおよび `wit-bindgen`・`wasm-tools` はすべて `Apache-2.0` または `Apache-2.0 WITH LLVM-exception`（`MIT` との選択を含む）であり、[`deny.toml`](../deny.toml) の許可リストに適合します。GPL・AGPL・LGPL・MPL の実装は含みません。
-- 試作 crate（`crates/zumen-wasm-component`）で追加した `wit-bindgen 0.63.0`（`default-features = false, features = ["macros", "realloc", "std"]`）の推移的依存 16 crate についても、`cargo metadata` で全ライセンスが `MIT`・`Apache-2.0`・`Apache-2.0 WITH LLVM-exception`・`Zlib` の範囲に収まることを確認しました。
+- 試作 crate（`crates/zumen-wasm-component`）で追加した `wit-bindgen 0.64.1`（`default-features = false, features = ["macros", "realloc", "std"]`）と、ワークスペースのほかの crate が使わない推移的依存 18 crate についても、`cargo tree` で全ライセンスが `MIT`・`Apache-2.0`・`Apache-2.0 WITH LLVM-exception`・`Zlib` の範囲に収まることを確認しました（2026-12-25）。
 
 ### 各言語バインディングへの影響
 
@@ -59,32 +59,32 @@ zumen の wasm 向け API は、[決定 0011](https://github.com/zumen-jp/zumen/
 
 ## 試作コンポーネントと適合テストの検証
 
-[`crates/zumen-wasm-component/`](../crates/zumen-wasm-component/README.md) に、`wit/zumen.wit` を `wit-bindgen 0.63.0` で実装した試作 crate（`publish = false`）を置いています。既存の `zumen_abi1::Session` をそのまま包み、`wasm32-unknown-unknown`（`.cargo/config.toml` の `simd128` および `strip=symbols` 有効）でビルドしたコアバイナリを `jco new`（`wasm-tools component new`）で Component バイナリへ組み立てて検証しました。
+[`crates/zumen-wasm-component/`](../crates/zumen-wasm-component/README.md) に、`wit/zumen.wit` を `wit-bindgen 0.64.1` で実装した試作 crate（`publish = false`）を置いています。既存の `zumen_abi1::Session` をそのまま包み、`wasm32-unknown-unknown`（`.cargo/config.toml` の `simd128` および `strip=symbols` 有効）でビルドしたコアバイナリを `jco new`（`wasm-tools component new`）で Component バイナリへ組み立てて検証しました。
 
-### WIT 構文とコンポーネント構造の検証（2026-11-28 実測）
+### WIT 構文とコンポーネント構造の検証（2026-12-25 実測）
 
 - `cargo test -p xtask`: `xtask/src/wit.rs` の内蔵 WIT 字句・構文・構造契約検査（`validate_wit`）で、正本 `schema/boundary.toml` からの生成・将来関数追加への自動追従・予約語エスケープ・不正定義の拒否を検証しました。
-- `jco types wit/zumen.wit`（`@bytecodealliance/jco` `1.42.0`、`wasm-tools` 同梱）: 構文エラーなしで `zumen.d.ts` と `interfaces/zumen-abi-boundary.d.ts`（`Session implements Disposable` を含む）が生成されました。
+- `jco types wit/zumen.wit`（`@bytecodealliance/jco` `1.44.0`、`wasm-tools` 同梱）: 構文エラーなしで `zumen.d.ts` と `interfaces/zumen-abi-boundary.d.ts`（`Session implements Disposable` を含む）が生成されました。
 - `jco wit zumen_wasm_component.component.wasm`: `export zumen:abi/boundary@1.0.0;` のみを公開し、外部 import が 0 件であることを確認しました。`.cargo/config.toml` の `-C strip=symbols` を有効にしたままでも `component-type` カスタムセクションは保たれます。
 
-### 2 ホストでの全適合テストとサイズ比較（2026-11-28 実測）
+### 2 ホストでの全適合テストとサイズ比較（2026-12-25 実測）
 
-`bindings/conformance/cases/*.json` の全 130 組・2,038 ハッシュを、既存コアモジュールと 2 つの Component ホストで実行し、ネイティブおよび `bindings/conformance/hashes.txt` と全件一致しました。
+`bindings/conformance/cases/*.json` の全 156 組・2,541 ハッシュを、既存コアモジュールと 2 つの Component ホストで実行し、ネイティブおよび `bindings/conformance/hashes.txt` と全件一致しました。
 
 | 実行経路 | ホスト・ツール | import 数 | 適合テスト結果 |
 | --- | --- | --- | --- |
-| 既存コアモジュール（比較基準） | Node.js 24（`bindings/conformance/wasm.mjs`） | 0 | 130 組・2,038 ハッシュ全一致 |
-| Component ホスト 1（JavaScript） | `jco` `1.42.0`（`jco transpile`）+ Node.js 24（`conformance-jco.mjs`） | 0（WASI シム不要） | 130 組・2,038 ハッシュ全一致 |
-| Component ホスト 2（Wasmtime） | `wasmtime` `51.0.0`（`wasmtime-py 51.0.0`、`conformance-wasmtime.py`） | 0（空の `Linker` で起動） | 130 組・2,038 ハッシュ全一致 |
+| 既存コアモジュール（比較基準） | Node.js 24（`bindings/conformance/wasm.mjs`） | 0 | 156 組・2,541 ハッシュ全一致 |
+| Component ホスト 1（JavaScript） | `jco` `1.44.0`（`jco transpile`）+ Node.js 24（`conformance-jco.mjs`） | 0（WASI シム不要） | 156 組・2,541 ハッシュ全一致 |
+| Component ホスト 2（Wasmtime） | `wasmtime` `51.0.0`（`wasmtime-py 51.0.0`、`conformance-wasmtime.py`） | 0（空の `Linker` で起動） | 156 組・2,541 ハッシュ全一致 |
 
 | 成果物 | 非圧縮サイズ | gzip（レベル 9） | 備考 |
 | --- | --- | --- | --- |
-| `zumen_abi1.wasm`（既存コアモジュール） | 16,945,254 バイト | 5,261,866 バイト | 現行の配布バイナリ |
-| `zumen_wasm_component.wasm`（Component 用コアバイナリ） | 17,060,028 バイト | 5,283,493 バイト | 既存比 +114,774 バイト（gzip +21,627 バイト） |
-| `zumen_wasm_component.component.wasm`（Component バイナリ） | 17,062,975 バイト | 5,284,342 バイト | 既存比 +117,721 バイト（+0.69%）、コアから Component 化は +2,947 バイト |
-| `jco transpile` 出力（コア wasm + JS グルー） | 17,059,477 + 131,428 バイト | 5,283,166 + 24,350 バイト | JS グルーは現行 `bindings/js/src/core.js`（約 10 KiB）より大きい |
+| `zumen_abi1.wasm`（既存コアモジュール） | 20,808,154 バイト | 6,305,137 バイト | 現行の配布バイナリ |
+| `zumen_wasm_component.wasm`（Component 用コアバイナリ） | 20,972,495 バイト | 6,334,524 バイト | 既存比 +164,341 バイト（gzip +29,387 バイト） |
+| `zumen_wasm_component.component.wasm`（Component バイナリ） | 20,975,442 バイト | 6,335,357 バイト | 既存比 +167,288 バイト（+0.80%）、コアから Component 化は +2,947 バイト |
+| `jco transpile` 出力（コア wasm + JS グルー） | 20,971,944 + 67,796 バイト | 6,334,196 + 14,580 バイト | JS グルーは現行 `bindings/js/src/core.js`（約 11 KiB）より大きい |
 
-バイナリサイズ増分は gzip 圧縮後で約 22 KiB（+0.43%）と小さい一方、`jco transpile` が生成する JS グルーは約 128 KiB（gzip 約 24 KiB）あり、現行の `bindings/js/` における `zm_push_owned` による入力コピー削減や複数 Worker 間の `WebAssembly.Module` 共有との整合は今後の検討課題として残ります。
+バイナリサイズ増分は gzip 圧縮後で約 30 KiB（+0.48%）と小さい一方、`jco transpile` が生成する JS グルーは約 66 KiB（gzip 約 14 KiB）あり、現行の `bindings/js/` における `zm_push_owned` による入力コピー削減や複数 Worker 間の `WebAssembly.Module` 共有との整合は今後の検討課題として残ります。
 
 ## コアモジュールとの併存方針と移行条件
 
