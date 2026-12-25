@@ -143,7 +143,7 @@ wasm の中のパニックとメモリ不足は trap になり、そのインス
 ### Next.js などのサーバー
 
 - Node.js のランタイムで使います。Next.js の文書は、Edge のランタイムを Proxy で使うものとしています。Vercel では、Next.js 16.3 から route と page の `runtime = 'edge'` が使えず、Node.js で動きます。
-- Turbopack（Next.js 16 の既定）で組むときは、設定は要りません。webpack（`next build --webpack`）で組むときは、`next.config` の `serverExternalPackages` に `"@zumen-jp/zumen"` を入れます。webpack はパッケージの wasm を、ブラウザー向けの URL に書き換えるためです。どちらも、`output: "standalone"` で組んだ出力に wasm が入ります。
+- Turbopack（Next.js 16 の既定）で組むときは、設定は要りません。webpack（`next build --webpack`）で組むときは、`next.config` の `serverExternalPackages` に `"@zumen-jp/zumen"` を入れます。webpack はパッケージの wasm を、ブラウザー向けの URL に書き換えるためです。どちらも、`output: "standalone"` で組んだ出力に wasm が入ります。[threads 版](#共有メモリで並列に開く)の `loadBundledThreads` も、同じ設定で Worker ごと組み込まれて動きます。
 - 要求ごとに `loadBundled` で新しいインスタンスを使います。壊れたファイルで起きた trap がほかの要求に及ばず、wasm のメモリも要求が終われば回収されます。wasm のメモリは縮まないので、1 つのインスタンスを使い回すと、いちばん大きな入力を読んだときの大きさのままになります。
 - 受け取ったファイルを読むときは、要求の `budget` で量に上限を付けます（[予算と中断](../../docs/architecture.md#予算と中断)）。
 - 呼び出しは同期で、動いている間は Node.js のイベントループが止まります。大きな図面を受けるサーバーでは、`worker_threads` で動かします。
@@ -442,19 +442,19 @@ node bindings/js/test/worker-pool.mjs target/wasm32-unknown-unknown/release/zume
 node bindings/js/test/browser/opfs-workers.mjs target/wasm32-unknown-unknown/release/zumen_abi1.wasm
 ```
 
-`test/nextjs` は、`npm pack` したパッケージを Next.js の Turbopack（設定なし）と webpack（`serverExternalPackages`）で standalone に組み、組んだサーバーの API ルートで図面を開きます。Next.js と React は、`test/nextjs/package.json` でバージョンを固定しています。CI は毎晩流します。
+`test/nextjs` は、既定の wasm と threads 版を入れて `npm pack` したパッケージを、Next.js の Turbopack（設定なし）と webpack（`serverExternalPackages`）で standalone に組み、組んだサーバーの API ルートで図面を開きます。`loadBundled` と `loadBundledThreads` の 2 つのルートで、開けた要素の数が同じことを確かめます。Next.js と React は、`test/nextjs/package.json` でバージョンを固定しています。CI は毎晩流します。
 
 ```bash
 npm ci --prefix bindings/js/test/nextjs --ignore-scripts
-node bindings/js/test/nextjs/run.mjs target/wasm32-unknown-unknown/release/zumen_abi1.wasm
+node bindings/js/test/nextjs/run.mjs target/wasm32-unknown-unknown/release/zumen_abi1.wasm target/wasm32-wasip1-threads/release/zumen_abi1.wasm
 ```
 
-`test/browser/bundle.mjs` は、5 つの wasm を入れて `npm pack` し、Vite の production build を Chromium で開きます。npm の exports と URL から取り出す内容、ルート以外の配信先、図面を開くときの遅延取得、各モジュールの op、2 回目に取得し直さないことを確かめます。Vite と Playwright は `test/browser/package.json` で固定し、CI は PR ごとに流します。
+`test/browser/bundle.mjs` は、threads 版を含む 6 つの wasm を入れて `npm pack` し、Vite の production build を Chromium で開きます。npm の exports と URL から取り出す内容、ルート以外の配信先、図面を開くときの遅延取得、各モジュールの op、2 回目に取得し直さないことを確かめます。Vite と Playwright は `test/browser/package.json` で固定し、CI は PR ごとに流します。
 
 ```bash
 npm ci --prefix bindings/js/test/browser --ignore-scripts
 npm exec --prefix bindings/js/test/browser -- playwright install --only-shell chromium
-node bindings/js/test/browser/bundle.mjs target/wasm32-unknown-unknown/release/zumen_abi1.wasm modules/zumen_abi1_drawing.wasm modules/zumen_abi1_bim.wasm modules/zumen_abi1_civil.wasm modules/zumen_abi1_pointcloud.wasm
+node bindings/js/test/browser/bundle.mjs target/wasm32-unknown-unknown/release/zumen_abi1.wasm modules/zumen_abi1_drawing.wasm modules/zumen_abi1_bim.wasm modules/zumen_abi1_civil.wasm modules/zumen_abi1_pointcloud.wasm target/wasm32-wasip1-threads/release/zumen_abi1.wasm
 ```
 
 この検査の前に、各 feature を `cargo build -p zumen-abi --target wasm32-unknown-unknown --release --no-default-features --features drawing` などで作り、出力を上の名前で保存します。最後に全体版を既定の feature で作ります。

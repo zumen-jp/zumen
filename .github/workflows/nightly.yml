@@ -167,23 +167,27 @@ jobs:
   nextjs:
     name: Next.js のサーバー側でパッケージを使う
     # npm pack したパッケージを、Turbopack（設定なし）と webpack（serverExternalPackages）で standalone に組み、API ルートで
-    # 図面を開く（決定 0259）
+    # 既定の wasm と threads 版（#965）のそれぞれで図面を開く（決定 0259）
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: rust-toolchain.toml のバージョンの Rust を入れる
-        run: rustup toolchain install
+      - name: rust-toolchain.toml のバージョンの Rust と、threads 版の target を入れる
+        run: |
+          rustup toolchain install
+          rustup target add wasm32-wasip1-threads
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           # docs/support.md の Node.js の下限
           node-version: 24
       - name: npm で配るのと同じ形で作る（決定 0205）
-        run: cargo build --package zumen-abi --target wasm32-unknown-unknown --release --locked
+        run: |
+          cargo build --package zumen-abi --target wasm32-unknown-unknown --release --locked
+          cargo build --package zumen-abi --target wasm32-wasip1-threads --release --locked --no-default-features --features drawing
       - name: Next.js と React を、インストールのスクリプトを走らせずに入れる
         working-directory: bindings/js/test/nextjs
         run: npm ci --ignore-scripts
       - name: Turbopack と webpack で組み、組んだサーバーの API ルートで公開サンプルの DXF を開く
-        run: node bindings/js/test/nextjs/run.mjs target/wasm32-unknown-unknown/release/zumen_abi1.wasm
+        run: node bindings/js/test/nextjs/run.mjs target/wasm32-unknown-unknown/release/zumen_abi1.wasm target/wasm32-wasip1-threads/release/zumen_abi1.wasm
 
   tier3:
     name: CLI・HTTP・WASI の適合テストと Tier 3 のサンプル
