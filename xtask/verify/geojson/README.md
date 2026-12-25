@@ -8,7 +8,7 @@
 
 ```powershell
 uv venv --no-python-downloads target/geojson-venv
-uv pip install --python target/geojson-venv/Scripts/python.exe --only-binary :all: shapely==2.2.0 pyogrio==0.13.0 numpy==2.5.4
+uv pip install --python target/geojson-venv/Scripts/python.exe --only-binary :all: shapely==2.2.0 pyogrio==0.13.0 numpy==2.5.5
 cargo build --locked -p zumen-cli --bin zumen
 target/geojson-venv/Scripts/python.exe -I -m unittest discover -s xtask/verify/geojson -p "test_*.py"
 target/geojson-venv/Scripts/python.exe -I xtask/verify/geojson/check.py --cli target/debug/zumen.exe

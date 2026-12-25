@@ -1,4 +1,4 @@
-"""記号配置の合成出力を ezjww 0.7.6 と ezsxf 0.3.7 で照らす。
+"""記号配置の合成出力を ezjww 0.8.1 と ezsxf 0.3.10 で照らす。
 
 使い方: python check_symbol_apply.py <drawing_metadata_formats.json> <出力フォルダー>
 適合入力の編集前・再読用のバイト列を使う。自前のリーダーの値には依存しない。
@@ -90,7 +90,7 @@ def check_p21(before, after):
 
 
 def main():
-    assert version("ezjww") == "0.7.6" and version("ezsxf") == "0.3.7"
+    assert version("ezjww") == "0.8.1" and version("ezsxf") == "0.3.10"
     case = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     inputs = [bytes.fromhex(step["push"]["hex"]) for step in case["steps"] if "push" in step]
     assert len(inputs) == 10
@@ -100,7 +100,7 @@ def main():
     check_sfc(inputs[6], inputs[7])
     check_p21(inputs[8], inputs[9])
     print("JWW・SFC・P21: 定義の参照・位置・倍率・回転・所属と未変更要素を照合")
-    print("ezjww 0.7.6 / ezsxf 0.3.7")
+    print("ezjww 0.8.1 / ezsxf 0.3.10")
 
 
 if __name__ == "__main__":

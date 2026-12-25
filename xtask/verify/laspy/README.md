@@ -10,7 +10,7 @@ Windows では Python Install Manager の Python 3.14 と uv で、リポジト�
 
 ```powershell
 uv venv --python 3.14 --no-python-downloads target/laspy-venv
-uv pip install --python target/laspy-venv/Scripts/python.exe --only-binary :all: laspy==2.7.0 lazrs==0.9.0 numpy==2.5.4
+uv pip install --python target/laspy-venv/Scripts/python.exe --only-binary :all: laspy==2.7.0 lazrs==0.9.0 numpy==2.5.5
 $env:ZUMEN_LASPY_PYTHON = (Resolve-Path target/laspy-venv/Scripts/python.exe).Path
 cargo test --locked -p zumen-las --test external -- --nocapture
 ```
@@ -19,7 +19,7 @@ cargo test --locked -p zumen-las --test external -- --nocapture
 
 ```bash
 python3 -m venv target/laspy-venv
-target/laspy-venv/bin/python -m pip install --only-binary :all: laspy==2.7.0 lazrs==0.9.0 numpy==2.5.4
+target/laspy-venv/bin/python -m pip install --only-binary :all: laspy==2.7.0 lazrs==0.9.0 numpy==2.5.5
 ZUMEN_LASPY_PYTHON="$PWD/target/laspy-venv/bin/python" cargo test --locked -p zumen-las --test external -- --nocapture
 ```
 
@@ -45,7 +45,7 @@ ZUMEN_LASPY_PYTHON="$PWD/target/laspy-venv/bin/python" cargo test --locked -p zu
 
 ## ツールと公開サンプルの権利
 
-2026-11-11 に、[laspy 2.7.0 のメタデータ](https://github.com/laspy/laspy/blob/2.7.0/pyproject.toml)と[ライセンス](https://github.com/laspy/laspy/blob/2.7.0/LICENSE.txt)を確認しました。BSD-2-Clause で、必須の外部依存は NumPy だけです。[NumPy 2.5.4](https://pypi.org/project/numpy/2.5.4/) は BSD-3-Clause・0BSD・MIT・Zlib・CC0-1.0 のライセンスを表記しています。2026-11-18 に、lazrs 0.9.0 の配布物のメタデータで、ライセンスが MIT であることを確認しました。どれも別に導入するテストのツールです。
+2026-11-11 に、[laspy 2.7.0 のメタデータ](https://github.com/laspy/laspy/blob/2.7.0/pyproject.toml)と[ライセンス](https://github.com/laspy/laspy/blob/2.7.0/LICENSE.txt)を確認しました。BSD-2-Clause で、必須の外部依存は NumPy だけです。[NumPy 2.5.5](https://pypi.org/project/numpy/2.5.5/) は BSD-3-Clause・0BSD・MIT・Zlib・CC0-1.0 のライセンスを表記しています。2026-11-18 に、lazrs 0.9.0 の配布物のメタデータで、ライセンスが MIT であることを確認しました。どれも別に導入するテストのツールです。
 
 公開サンプルは [PDAL #2925](https://github.com/PDAL/PDAL/pull/2925) で追加された `test/data/las/synthetic_test.las` を、変更せずに取得しました。追加したコミットは `afbe6f7794bfe40394f27f46b2a6da0da3f1afb2` です。[PDAL #2876](https://github.com/PDAL/PDAL/issues/2876) は分類の synthetic フラグの読み書きのテスト用と説明し、同時に追加した書き取りテストも定数の座標（1・2・3）から 1 点を作っています。取得したファイルのヘッダーにも、PDAL 2.0.0 が作ったことが書かれています。
 

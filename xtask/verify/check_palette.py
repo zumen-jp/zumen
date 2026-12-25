@@ -14,7 +14,7 @@ def rgb(value: int) -> str:
 
 
 def main() -> None:
-    for package, expected in [("ezdxf", "1.4.5"), ("ezjww", "0.7.6"), ("ezsxf", "0.3.7")]:
+    for package, expected in [("ezdxf", "1.4.5"), ("ezjww", "0.8.1"), ("ezsxf", "0.3.10")]:
         if version(package) != expected:
             raise SystemExit(f"{package} {expected} が必要")
     expected = {

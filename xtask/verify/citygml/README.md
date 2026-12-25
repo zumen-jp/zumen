@@ -8,7 +8,7 @@
 cargo build --locked -p zumen-citygml --example plateau_probe
 cargo build --locked -p zumen-citygml --example plateau_probe --target wasm32-wasip1
 python -I xtask/verify/citygml/compare_plateau.py --wasm target/wasm32-wasip1/debug/examples/plateau_probe.wasm target/debug/examples/plateau_probe /path/to/*.gml
-python -m pip install --only-binary :all: pyogrio==0.13.0 shapely==2.2.0 numpy==2.5.4
+python -m pip install --only-binary :all: pyogrio==0.13.0 shapely==2.2.0 numpy==2.5.5
 python -I xtask/verify/citygml/compare_plateau.py --gdal target/debug/examples/plateau_probe /path/to/523836_luse_6668_op.gml /path/to/52385721_fld_6697_l1_op.gml
 ```
 

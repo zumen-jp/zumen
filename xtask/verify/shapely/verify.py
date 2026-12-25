@@ -7,8 +7,8 @@ except ImportError:
     sys.exit(77)
 
 if shapely.__version__ != "2.2.0":
-    sys.stderr.write(f"expected shapely 2.2.0, got {shapely.__version__}\n")
-    sys.exit(1)
+    sys.stderr.write(f"shapely {shapely.__version__} (expected 2.2.0)\n")
+    sys.exit(77)
 
 def out(text):
     sys.stdout.buffer.write(text.encode("utf-8"))

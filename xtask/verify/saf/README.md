@@ -5,8 +5,8 @@
 ```powershell
 cargo build --locked -p zumen-cli
 cargo build --locked -p zumen-sxf --example verify_saf
-uv run --no-python-downloads --python 3.14 --with ezsxf==0.3.7 python -I -m unittest discover -s xtask/verify/saf -p test_make.py
-uv run --no-python-downloads --python 3.14 --with ezsxf==0.3.7 python -I xtask/verify/saf/make.py --cli target/debug/zumen.exe --probe target/debug/examples/verify_saf.exe --out ../zumen-verify-saf
+uv run --no-python-downloads --python 3.14 --with ezsxf==0.3.10 python -I -m unittest discover -s xtask/verify/saf -p test_make.py
+uv run --no-python-downloads --python 3.14 --with ezsxf==0.3.10 python -I xtask/verify/saf/make.py --cli target/debug/zumen.exe --probe target/debug/examples/verify_saf.exe --out ../zumen-verify-saf
 cargo build --locked -p zumen-abi --release --target wasm32-unknown-unknown --no-default-features --features drawing
 node xtask/verify/saf/compare_wasm.mjs ../zumen-verify-saf target/debug/zumen.exe target/wasm32-unknown-unknown/release/zumen_abi1.wasm
 ```
@@ -17,7 +17,7 @@ node xtask/verify/saf/compare_wasm.mjs ../zumen-verify-saf target/debug/zumen.ex
 
 `fixtures.py` の自作 SFC・P21・SAF を使います。SFZ と P2Z、SAF 名の同名幹と拡張子付き、無圧縮と deflate の直積が 8 組です。入力は小さく固定し、製品に付属する資源や受け取った図面を混ぜません。ZIP の名前・順序・CRC・非対象メンバーは Python の `zipfile`、XML の構造・名前・型・単位・文字列は `ElementTree` で照合します。
 
-図形と画層は ezsxf 0.3.7 で照合します。既存の `check_ezsxf.py` は P21 の円を種類だけ比べるため、このキットは ezsxf の円・配置・中心の参照をたどり、中心と半径を補って照らします。変更の期待値は定数 (55, 22)、半径 10 で、zumen の再読から作りません。入力と変更を繰り返し、出力バイト列が一致することも検査します。
+図形と画層は ezsxf 0.3.10 で照合します。既存の `check_ezsxf.py` は P21 の円を種類だけ比べるため、このキットは ezsxf の円・配置・中心の参照をたどり、中心と半径を補って照らします。変更の期待値は定数 (55, 22)、半径 10 で、zumen の再読から作りません。入力と変更を繰り返し、出力バイト列が一致することも検査します。
 
 公開 API の `lift` が返す図面モデルを `verify_saf` で読み、2 属性の名前・フィールド・対象 ID・有効性を取り出します。外部 XML の値と自作入力の期待値に結び、円の変更後も線分に結ばれていることを確かめます。`verify_saf` は図面モデルを読むための検証用の例で、別の SAF 実装ではありません。XML の解析が比較先です。
 

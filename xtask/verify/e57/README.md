@@ -3,7 +3,7 @@
 [#504](https://github.com/zumen-jp/zumen/issues/504)の点群の読みを、公開の libE57Format サンプルと別実装で確かめます。`e57` crate が読むこと自体は、外部照合に数えません。
 
 ```powershell
-uv pip install --python <検証用venvのPython> --only-binary :all: pye57==0.4.19 numpy==2.5.4 pyquaternion==0.9.9
+uv pip install --python <検証用venvのPython> --only-binary :all: pye57==0.5.0 numpy==2.5.5 pyquaternion==0.9.9
 $env:ZUMEN_PYE57_PYTHON = '<検証用venvのPython>'
 $env:ZUMEN_PYE57_REQUIRED = '1'
 cargo test --locked -p zumen-e57 --test external
@@ -28,7 +28,7 @@ cargo test --locked -p zumen-e57 --test external
 
 2026-11-16 に、[libE57Format-test-dataの固定版のREADME](https://github.com/asmaloney/libE57Format-test-data/blob/24201531715945ba7d49af6dfcb8e07b6b9b6b7f/README.md)を確認しました。`self/` は libE57Format 自身が生成したサンプルで、`reference/` 以外には CC0 1.0 が適用されます。この 2 件は `self/` から取得したままのバイト列で保存し、出所・指紋・大きさ・利用条件を `samples/ledger.toml` に記録しています。メタデータは合成立方体の名前・説明とライブラリ版で、個人の氏名・住所・連絡先・端末パスを含みません。
 
-[pye57 0.4.19](https://github.com/davidcaron/pye57/tree/v0.4.19)は libE57Format の Python ラッパーで、[MIT](https://github.com/davidcaron/pye57/blob/v0.4.19/LICENSE)です。[pyquaternion 0.9.9](https://pypi.org/project/pyquaternion/0.9.9/)は MIT、NumPy 2.5.4 の条件は[LASの照合](../laspy/README.md#ツールと公開サンプルの権利)と同じです。固定 wheel を別のテスト環境へ導入し、製品へリンク・同梱しません。ASTM の規格本文・製品付属資源・GPL の実装ソースは読みません。
+[pye57 0.5.0](https://github.com/davidcaron/pye57/tree/v0.5.0)は libE57Format の Python ラッパーで、[MIT](https://github.com/davidcaron/pye57/blob/v0.5.0/LICENSE)です。[pyquaternion 0.9.9](https://pypi.org/project/pyquaternion/0.9.9/)は MIT、NumPy 2.5.5 の条件は[LASの照合](../laspy/README.md#ツールと公開サンプルの権利)と同じです。固定 wheel を別のテスト環境へ導入し、製品へリンク・同梱しません。ASTM の規格本文・製品付属資源・GPL の実装ソースは読みません。
 
 この公開サンプルは他者が作った合成の立方体です。実測点群、球座標、姿勢の回転・移動、複数スキャン、座標系、強度・反射・時刻・無効点・画像、CloudCompare での表示は確認していません。毎晩 CI は外部照合を必須にしますが、GUI アプリは起動しません。
 

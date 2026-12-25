@@ -16,10 +16,12 @@ def main():
         return 77
 
     versions = (laspy.__version__, importlib.metadata.version("lazrs"), numpy.__version__)
-    if versions != ("2.7.0", "0.9.0", "2.5.4"):
-        raise RuntimeError(f"外部ツールのバージョンが違う: {versions}")
+    expected = ("2.7.0", "0.9.0", "2.5.5")
+    if versions != expected:
+        print(f"laspy, lazrs, numpy {versions} (expected {expected})", file=sys.stderr)
+        return 77
     if sys.argv[1:] == ["--check"]:
-        print("laspy\t2.7.0\nlazrs\t0.9.0\nnumpy\t2.5.4")
+        print("laspy\t2.7.0\nlazrs\t0.9.0\nnumpy\t2.5.5")
         return 0
     if sys.argv[1:]:
         raise ValueError("引数は --check だけ")

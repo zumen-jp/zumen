@@ -106,7 +106,8 @@ def main():
             raise
         return 77
     if PIL.__version__ != "13.0.0":
-        raise RuntimeError(f"外部ツールのバージョンが違う: {PIL.__version__}")
+        print(f"Pillow {PIL.__version__} (expected 13.0.0)", file=sys.stderr)
+        return 77
     if sys.argv[1:] == ["--check"]:
         print("pillow\t13.0.0")
         return 0

@@ -8,7 +8,7 @@ Python は、すでに入っているものを使います。
 
 ```powershell
 uv venv --python 3.14 --no-python-downloads target/shapely-venv
-uv pip install --python target/shapely-venv/Scripts/python.exe --only-binary :all: shapely==2.2.0 numpy==2.5.4
+uv pip install --python target/shapely-venv/Scripts/python.exe --only-binary :all: shapely==2.2.0 numpy==2.5.5
 $env:ZUMEN_SHAPELY_PYTHON = (Resolve-Path target/shapely-venv/Scripts/python.exe).Path
 cargo test --locked -p zumen-geojson --test external -- --nocapture
 ```
@@ -17,7 +17,7 @@ cargo test --locked -p zumen-geojson --test external -- --nocapture
 
 ```bash
 python3 -m venv target/shapely-venv
-target/shapely-venv/bin/python -m pip install --only-binary :all: shapely==2.2.0 numpy==2.5.4
+target/shapely-venv/bin/python -m pip install --only-binary :all: shapely==2.2.0 numpy==2.5.5
 ZUMEN_SHAPELY_PYTHON="$PWD/target/shapely-venv/bin/python" cargo test --locked -p zumen-geojson --test external -- --nocapture
 ```
 

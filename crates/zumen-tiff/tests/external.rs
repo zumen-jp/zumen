@@ -1,4 +1,4 @@
-//! TIFF・GeoTIFF の読み取り・PNG 復号・領域モデル変換を Pillow 13.0.0（libtiff・libpng）と tifffile 2026.11.12 と照らす（`#877`）。
+//! TIFF・GeoTIFF の読み取り・PNG 復号・領域モデル変換を Pillow 13.0.0（libtiff・libpng）と tifffile 2026.12.12 と照らす（`#877`）。
 
 #![cfg(test)]
 
@@ -32,19 +32,25 @@ fn oracle() -> Option<(PathBuf, PathBuf)> {
         Ok(output) if output.status.success() => {
             assert_eq!(
                 String::from_utf8_lossy(&output.stdout).trim(),
-                "pillow\t13.0.0\ttifffile\t2026.11.12"
+                "pillow\t13.0.0\ttifffile\t2026.12.12"
             );
             return Some((python, script));
         }
         Ok(output) => output.status.code() == Some(77),
         Err(error) => error.kind() == std::io::ErrorKind::NotFound,
     };
-    assert!(missing, "Pillow・tifffile の起動に失敗: {result:?}");
+    let reason = match &result {
+        Ok(output) => String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+        Err(error) => error.to_string(),
+    };
+    assert!(missing, "Pillow・tifffile の起動に失敗: {reason}");
     assert!(
         explicit.is_none() && std::env::var_os("ZUMEN_TIFF_REQUIRED").is_none(),
-        "Pillow・tifffile が必要だが、入っていない"
+        "決まった版の Pillow・tifffile が必要だが、入っていない: {reason}"
     );
-    eprintln!("Pillow・tifffile がないため外部の照合を飛ばす（xtask/verify/tiff/README.md）");
+    eprintln!(
+        "決まった版の Pillow・tifffile がないため外部の照合を飛ばす（xtask/verify/tiff/README.md）: {reason}"
+    );
     None
 }
 

@@ -305,7 +305,7 @@ def main():
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
     output = output_folder(args.out)
-    need(version("ezsxf") == "0.3.7", "ezsxf は 0.3.7 に固定してください")
+    need(version("ezsxf") == "0.3.10", "ezsxf は 0.3.10 に固定してください")
     cli, probe = args.cli.resolve(strict=True), args.probe.resolve(strict=True)
     source_paths = ["Cargo.lock", "crates/zumen-sxf/Cargo.toml", "crates/zumen-sxf/examples/verify_saf.rs",
                     "xtask/verify/saf/make.py", "xtask/verify/saf/fixtures.py", "xtask/verify/saf/test_make.py",

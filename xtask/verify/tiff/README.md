@@ -1,6 +1,6 @@
 # TIFF・GeoTIFF の外部照合
 
-`zumen-tiff` の読み取り・PNG 復号・領域モデル変換を [rasterio](https://github.com/rasterio/rasterio)（GDAL）・[Pillow](https://github.com/python-pillow/Pillow) 13.0.0（libtiff・libpng）・[tifffile](https://github.com/cgohlke/tifffile) 2026.11.12 と照らします（`#877`・`#955`）。外部ツールのソースとバイナリはリポジトリに置かず、Cargo の依存にも加えません。
+`zumen-tiff` の読み取り・PNG 復号・領域モデル変換を [rasterio](https://github.com/rasterio/rasterio)（GDAL）・[Pillow](https://github.com/python-pillow/Pillow) 13.0.0（libtiff・libpng）・[tifffile](https://github.com/cgohlke/tifffile) 2026.12.12 と照らします（`#877`・`#955`）。外部ツールのソースとバイナリはリポジトリに置かず、Cargo の依存にも加えません。
 
 ## 公開サンプルの照合（`check_samples.py`）
 
@@ -8,7 +8,7 @@
 
 ```powershell
 uv venv --no-python-downloads target/tiff-venv
-uv pip install --python target/tiff-venv/Scripts/python.exe --only-binary :all: rasterio==1.5.2 pillow==13.0.0 tifffile==2026.11.12 shapely==2.2.0 numpy==2.5.4
+uv pip install --python target/tiff-venv/Scripts/python.exe --only-binary :all: rasterio==1.5.2 pillow==13.0.0 tifffile==2026.12.12 shapely==2.2.0 numpy==2.5.5
 cargo build --locked -p zumen-cli --bin zumen
 target/tiff-venv/Scripts/python.exe -I -m unittest discover -s xtask/verify/tiff -p "test_*.py"
 target/tiff-venv/Scripts/python.exe -I xtask/verify/tiff/check_samples.py --cli target/debug/zumen.exe
@@ -20,7 +20,7 @@ target/tiff-venv/Scripts/python.exe -I xtask/verify/tiff/check_samples.py --cli 
 
 ```powershell
 uv venv --no-python-downloads target/tiff-venv
-uv pip install --python target/tiff-venv/Scripts/python.exe --only-binary :all: pillow==13.0.0 tifffile==2026.11.12 numpy==2.5.4
+uv pip install --python target/tiff-venv/Scripts/python.exe --only-binary :all: pillow==13.0.0 tifffile==2026.12.12 numpy==2.5.5
 $env:ZUMEN_TIFF_PYTHON = (Resolve-Path target/tiff-venv/Scripts/python.exe).Path
 cargo test --locked -p zumen-tiff --test external -- --nocapture
 ```
@@ -29,7 +29,7 @@ cargo test --locked -p zumen-tiff --test external -- --nocapture
 
 ```bash
 python3 -m venv target/tiff-venv
-target/tiff-venv/bin/python -m pip install --only-binary :all: pillow==13.0.0 tifffile==2026.11.12 numpy==2.5.4
+target/tiff-venv/bin/python -m pip install --only-binary :all: pillow==13.0.0 tifffile==2026.12.12 numpy==2.5.5
 ZUMEN_TIFF_PYTHON="$PWD/target/tiff-venv/bin/python" cargo test --locked -p zumen-tiff --test external -- --nocapture
 ```
 
@@ -105,7 +105,7 @@ SHA-256 は `9bc9107eb2ae331b30c4acfef0d88fe65b1fa0282ddc54ad49fd4a97bc21dbcc` �
 ## ツールの権利
 
 - [Pillow 13.0.0 のライセンス](https://github.com/python-pillow/Pillow/blob/13.0.0/LICENSE)（MIT-CMU、2026-11-13 確認）
-- [tifffile 2026.11.12 のライセンス](https://github.com/cgohlke/tifffile/blob/v2026.11.12/LICENSE)（BSD-3-Clause、2026-11-13 確認）
+- [tifffile 2026.12.12 のライセンス](https://github.com/cgohlke/tifffile/blob/v2026.12.12/LICENSE)（BSD-3-Clause、2026-12-25 確認）
 - [rasterio 1.5.2 のライセンス](https://github.com/rasterio/rasterio/blob/1.5.2/LICENSE.txt)（BSD-3-Clause、2026-11-28 確認）
 - [GDAL のライセンス](https://gdal.org/en/stable/license.html)（MIT/X11、2026-11-28 確認）
 

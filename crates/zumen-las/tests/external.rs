@@ -212,19 +212,25 @@ fn oracle() -> Option<(PathBuf, PathBuf)> {
                 String::from_utf8_lossy(&output.stdout)
                     .lines()
                     .collect::<Vec<_>>(),
-                ["laspy\t2.7.0", "lazrs\t0.9.0", "numpy\t2.5.4"]
+                ["laspy\t2.7.0", "lazrs\t0.9.0", "numpy\t2.5.5"]
             );
             return Some((python, script));
         }
         Ok(output) => output.status.code() == Some(77),
         Err(error) => error.kind() == std::io::ErrorKind::NotFound,
     };
-    assert!(missing, "laspy の起動に失敗: {result:?}");
+    let reason = match &result {
+        Ok(output) => String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+        Err(error) => error.to_string(),
+    };
+    assert!(missing, "laspy の起動に失敗: {reason}");
     assert!(
         explicit.is_none() && std::env::var_os("ZUMEN_LASPY_REQUIRED").is_none(),
-        "laspy が必要だが、入っていない"
+        "決まった版の laspy が必要だが、入っていない: {reason}"
     );
-    eprintln!("laspy がないため外部の照合を飛ばす（xtask/verify/laspy/README.md）");
+    eprintln!(
+        "決まった版の laspy がないため外部の照合を飛ばす（xtask/verify/laspy/README.md）: {reason}"
+    );
     None
 }
 

@@ -53,7 +53,7 @@ python xtask/verify/check_delivery_apply.py target/verify-delivery
 
 ```bash
 cargo build --release -p zumen-cli
-python -m pip install --only-binary :all: ezdxf==1.4.5 ezjww==0.7.6 ezsxf==0.3.7
+python -m pip install --only-binary :all: ezdxf==1.4.5 ezjww==0.8.1 ezsxf==0.3.10
 python -I xtask/verify/make.py target/release/zumen ../zumen-verify
 python -I -m unittest discover -s xtask/autocad/check316 -p 'test_*.py'
 python -I xtask/autocad/check316/make.py ../zumen-verify/316/controls
@@ -87,7 +87,7 @@ ACadSharp のツールは、.NET 10 の SDK で動かします。ACadSharp の�
 
 ## 文字とレイヤの変更を照らす
 
-合成の適合テスト `apply_text_jww`・`apply_text_sfc`・`apply_text_p21`・`apply_text_sfz`・`apply_text_p2z` を使います。レイヤの追加・改名、文字の追加・置き換え・レイヤ変更・移動を順に当てます。段ごとに開き直した要素の ID・ハッシュ・形を比べ、文字の値・書体・色・所属レイヤを ezjww 0.7.6・ezsxf 0.3.7 で照らします。P21 は ezsxf が解析した実体の参照をたどります。圧縮形式は図面を取り出して照合し、添付を保つことも確認します。表示ソフトによる照合とは分けます。
+合成の適合テスト `apply_text_jww`・`apply_text_sfc`・`apply_text_p21`・`apply_text_sfz`・`apply_text_p2z` を使います。レイヤの追加・改名、文字の追加・置き換え・レイヤ変更・移動を順に当てます。段ごとに開き直した要素の ID・ハッシュ・形を比べ、文字の値・書体・色・所属レイヤを ezjww 0.8.1・ezsxf 0.3.10 で照らします。P21 は ezsxf が解析した実体の参照をたどります。圧縮形式は図面を取り出して照合し、添付を保つことも確認します。表示ソフトによる照合とは分けます。
 
 ```bash
 cargo build -p zumen-abi
@@ -98,7 +98,7 @@ Windows はライブラリを `target/debug/zumen_abi1.dll`、macOS は `target/
 
 ## 記号定義の配置を照らす
 
-合成の適合テスト `drawing_metadata_formats` で、`tables` の名前を使って既存定義を配置します。書き戻した JWW・SFC・P21 のバイト列を ezjww 0.7.6・ezsxf 0.3.7 で読み、定義の参照・位置・倍率・回転・所属と、未変更の要素を照らします。P21 は実体の参照をたどります。SFC の入力は未配置の部品の警告だけを許し、配置後は警告がないことを確かめます。表示ソフトによる照合とは分けます。
+合成の適合テスト `drawing_metadata_formats` で、`tables` の名前を使って既存定義を配置します。書き戻した JWW・SFC・P21 のバイト列を ezjww 0.8.1・ezsxf 0.3.10 で読み、定義の参照・位置・倍率・回転・所属と、未変更の要素を照らします。P21 は実体の参照をたどります。SFC の入力は未配置の部品の警告だけを許し、配置後は警告がないことを確かめます。表示ソフトによる照合とは分けます。
 
 ```bash
 python -I xtask/verify/check_symbol_apply.py bindings/conformance/cases/drawing_metadata_formats.json ../zumen-symbol-verify
@@ -168,7 +168,7 @@ python -I -m unittest discover -s xtask/verify -p 'test_check_autocad.py'
   - P21 は、複合のインスタンスも読み、レイヤ（PRESENTATION_LAYER_ASSIGNMENT。2 つのレイヤに入れた要素は先のもの。複合曲線の曲線の要素は、複合曲線を指す曲線の表記の実体のもの）と、用紙（番号がもっとも小さい DRAWING_SHEET_REVISION の並びと、そこに置いた作図グループと表示する複合曲線）の中にあることと、参照をたどって、点の位置・回転・倍率と、線分の端点（点か媒介変数のトリム）を比べる（点マーカーの種類と色、寸法と引出線のレイヤは比べない）。同じ番号の 2 つ目のインスタンスは使わない（zumen と同じ）。画像の範囲の要素は、画像の作図グループ（属性の `$$ATRU$$番号$$名称$$画像$$` か、名前の `$$RASTER$$` の後に、ファイルの名前があるもの）の中で、最初の 4 点以上の折れ線（[SXF の読み書き](../../docs/formats/sxf.md)）から作ったことを比べる。座標を読めない点を持つ折れ線を飛ばすのは zumen の `raster` と同じ選び方で、[SXF の読み書き](../../docs/formats/sxf.md) にはない。照合側も同じ選び方をするので、この所は仕様の解釈を独立に確かめるものではない。逆の向きも比べる。画像の作図グループを用紙に置いたら、その折れ線が配置の数だけ画像の範囲の要素になる。同じ実体を別の配置では通常の折れ線にできるので、配置の数と、退化した枠を落とす `sxf.lift.invalid` の数で比べる。その折れ線がない作図グループは、定義と名前を指す `sxf.raster-frame.missing` があることを確かめる（#558）。
   - ezsxf は P21 の文字列のエスケープを戻さず、8 ビットのバイトを UTF-8 として読むので、レイヤと作図グループの名前は、ファイルのバイトから zumen と同じく戻す（エスケープを戻し、8 ビットのバイトは Shift_JIS として読む。`docs/formats/sxf.md`）。
   - Shift_JIS のレイヤ名を持つ合成 P21（`apply_p21_raw.json`）にも点を 2 つ足す。書き戻したファイルで、各点の形と、変更で決めたレイヤ「図枠」に属すことを照らす。一時コピーでレイヤの所属一覧だけから 2 点を外すと、用紙の並びと形を保っていても、各点の所属を食い違いにする（#552）。
-  - ezsxf 0.3.7 は、引数の中にコメントを持つ P21 の文を読み飛ばす（警告 `salvage-record`）。zumen はその文も読むので、この警告があれば、コメントを空白にしたメモリ上のコピーを ezsxf で読み直す。元の読みの実体が値も順序も変わらずに残るときだけ、増えた文を照合に使い、その番号を結果の注記に書く。これで、その文を指す要素と、その文から置いた図形も、食い違いにせずに照らす（#558）。
+  - ezsxf 0.3.10 は、引数の中にコメントを持つ P21 の文を読み飛ばす（警告 `salvage-record`）。zumen はその文も読むので、この警告があれば、コメントを空白にしたメモリ上のコピーを ezsxf で読み直す。元の読みの実体が値も順序も変わらずに残るときだけ、増えた文を照合に使い、その番号を結果の注記に書く。これで、その文を指す要素と、その文から置いた図形も、食い違いにせずに照らす（#558）。
   - ezsxf の警告は、code の種類で比べる。
 
 `make.py` は、照らすための入力を作ります。どれも、役目を果たさなくなったら失敗にします（ezsxf が SFC を型で読まない、移さなかったことを言う診断の場所の数が変わる）。
@@ -199,16 +199,16 @@ python -I -m unittest discover -s xtask/verify -p 'test_check_autocad.py'
 | 形式 | 実装 | ライセンス | 扱い |
 | --- | --- | --- | --- |
 | DXF | [ezdxf](https://github.com/mozman/ezdxf) 1.4.5 | MIT | 照らす（`check_ezdxf.py`） |
-| DWG | [ACadSharp](https://github.com/DomCR/ACadSharp) 3.8.0 | MIT | 照らす（`acadsharp/`・`check_acadsharp.py`）。.NET のツールで読み、値を JSON に書き出す |
-| JWW | [ezjww](https://github.com/monozukuri-ai/ezjww) 0.7.6 | MIT | 照らす（`check_ezjww.py`） |
-| SFC・P21 | [ezsxf](https://github.com/monozukuri-ai/ezsxf) 0.3.7 | MIT | 照らす（`check_ezsxf.py`） |
+| DWG | [ACadSharp](https://github.com/DomCR/ACadSharp) 3.8.67 | MIT | 照らす（`acadsharp/`・`check_acadsharp.py`）。.NET のツールで読み、値を JSON に書き出す |
+| JWW | [ezjww](https://github.com/monozukuri-ai/ezjww) 0.8.1 | MIT | 照らす（`check_ezjww.py`） |
+| SFC・P21 | [ezsxf](https://github.com/monozukuri-ai/ezsxf) 0.3.10 | MIT | 照らす（`check_ezsxf.py`） |
 | BCF | [Smino.Bcf.Toolkit](https://www.nuget.org/packages/Smino.Bcf.Toolkit/3.2.0) 3.2.0 | Apache-2.0 | 自作の 2.1・3.0 の値と参照を照らす（[`bcf/`](bcf/README.md)）。外部 DLL と生成された型は同梱しない |
 | PDF アンダーレイ | [pdf.js](https://github.com/mozilla/pdf.js) 6.5.438 | Apache-2.0 | `@zumen-jp/view2d` のブラウザーテストで使う（`pdfjs/`） |
-| LAS | [laspy](https://github.com/laspy/laspy) 2.7.0 | BSD-2-Clause | 非圧縮 LAS のヘッダーと全点を照らす（[`laspy/`](laspy/README.md)）。NumPy 2.5.4 を別に導入 |
+| LAS | [laspy](https://github.com/laspy/laspy) 2.7.0 | BSD-2-Clause | 非圧縮 LAS のヘッダーと全点を照らす（[`laspy/`](laspy/README.md)）。NumPy 2.5.5 を別に導入 |
 | JPEG（Exif・XMP） | [Pillow](https://github.com/python-pillow/Pillow) 13.0.0 | MIT-CMU | 公開サンプルと合成の写真の画素数・Exif・GPS と、Pillow が取り出した XMP を Expat で読んだ値を照らす（[`photo/`](photo/README.md)） |
 | 電子納品の管理ファイル・ボーリング交換用データ | [lxml](https://lxml.de/) 6.1.3 | BSD-3-Clause | 国土交通省の作成例を要領の DTD で検証させ、要素の木・ボーリングの値と、値を置き換えた書き戻しの妥当性を照らす（[`dtd/`](dtd/README.md)）。作成例と DTD は転載が禁じられているので取得も同梱もせず、手元で流す |
-| GeoJSON | [Shapely](https://github.com/shapely/shapely) 2.2.0 | BSD-3-Clause | GeoJSON の書き出しの妥当性（GEOS）・回転方向・座標・属性と、7 種の図形の読みを照らす（[`shapely/`](shapely/README.md)）。NumPy 2.5.4 を別に導入 |
-| TIFF・GeoTIFF | [Pillow](https://github.com/python-pillow/Pillow) 13.0.0・[tifffile](https://github.com/cgohlke/tifffile) 2026.11.12 | MIT-CMU・BSD-3-Clause | 各種圧縮・タイル・面分離・マルチページの PNG 画素と、GeoTIFF の外周座標・DEM 点群を照らす（[`tiff/`](tiff/README.md)）。NumPy 2.5.4 を別に導入 |
+| GeoJSON | [Shapely](https://github.com/shapely/shapely) 2.2.0 | BSD-3-Clause | GeoJSON の書き出しの妥当性（GEOS）・回転方向・座標・属性と、7 種の図形の読みを照らす（[`shapely/`](shapely/README.md)）。NumPy 2.5.5 を別に導入 |
+| TIFF・GeoTIFF | [Pillow](https://github.com/python-pillow/Pillow) 13.0.0・[tifffile](https://github.com/cgohlke/tifffile) 2026.12.12 | MIT-CMU・BSD-3-Clause | 各種圧縮・タイル・面分離・マルチページの PNG 画素と、GeoTIFF の外周座標・DEM 点群を照らす（[`tiff/`](tiff/README.md)）。NumPy 2.5.5 を別に導入 |
 
 次のものは使いません。
 
@@ -217,12 +217,12 @@ python -I -m unittest discover -s xtask/verify -p 'test_check_autocad.py'
 
 ## 既定の色表を照らす
 
-`builtin:cad-v1` の ACI 255 色・SXF 16 色・JWW 26 色を、MIT の ezdxf 1.4.5・ezsxf 0.3.7・ezjww 0.7.6 と照らします。バージョンと全符号の一致を確認し、符号の不足や余分な解決も失敗にします。JWW は新しい文書の画面色だけを取り出し、テンプレートのファイルを保存しません。Autodesk の付属ファイルは使いません。出所と同梱する許諾は [`zumen-drawing/NOTICE`](../../crates/zumen-drawing/NOTICE) にあります。
+`builtin:cad-v1` の ACI 255 色・SXF 16 色・JWW 26 色を、MIT の ezdxf 1.4.5・ezsxf 0.3.10・ezjww 0.8.1 と照らします。バージョンと全符号の一致を確認し、符号の不足や余分な解決も失敗にします。JWW は新しい文書の画面色だけを取り出し、テンプレートのファイルを保存しません。Autodesk の付属ファイルは使いません。出所と同梱する許諾は [`zumen-drawing/NOTICE`](../../crates/zumen-drawing/NOTICE) にあります。
 
 ```powershell
 cargo run -p zumen-drawing --example palette > "$env:TEMP/zumen-palette.txt"
 $env:UV_PYTHON_DOWNLOADS = 'never'
-uv run --no-project --python 3.14 --with ezdxf==1.4.5 --with ezjww==0.7.6 --with ezsxf==0.3.7 python -X utf8 xtask/verify/check_palette.py "$env:TEMP/zumen-palette.txt"
+uv run --no-project --python 3.14 --with ezdxf==1.4.5 --with ezjww==0.8.1 --with ezsxf==0.3.10 python -X utf8 xtask/verify/check_palette.py "$env:TEMP/zumen-palette.txt"
 ```
 
 ネイティブと wasm の応答の一致は、別に適合テストの `palette.json` で確かめます。ここでの比較は、固定した色表の数値の一致であり、利用者が変えた画面色やアプリの描画結果の一致を意味しません。
@@ -246,12 +246,12 @@ uv run --no-project --python 3.13 --with ezdxf==1.4.5 python -I xtask/verify/che
 
 ## 新しい P21・JWW を照らす
 
-`cargo run -p zumen-abi --example convert_cad_case -- --output <リポジトリ外の出力先>` で、合成 DXF からの変換と再読を検査し、出力を保存します。`check_convert_cad.py <出力先>` は ezjww 0.7.6・ezsxf 0.3.7（どちらも MIT）で、図形の値と文字・表の参照を照らします。入力はすべて自作で、外部のひな形や付属ファイルは使いません。
+`cargo run -p zumen-abi --example convert_cad_case -- --output <リポジトリ外の出力先>` で、合成 DXF からの変換と再読を検査し、出力を保存します。`check_convert_cad.py <出力先>` は ezjww 0.8.1・ezsxf 0.3.10（どちらも MIT）で、図形の値と文字・表の参照を照らします。入力はすべて自作で、外部のひな形や付属ファイルは使いません。
 
 P21 の文字列のエスケープは既存の検証用の関数で戻します。JWW の線種の列は外部 API が返さず、外部照合は番号まで、自前の再読は長さの列までです。実機表示と規格全体の適合はこの検査に含めません。
 
 ```powershell
-uv run --no-project --python 3.13 --with ezjww==0.7.6 --with ezsxf==0.3.7 python -X utf8 xtask/verify/check_convert_cad.py <出力先>
+uv run --no-project --python 3.13 --with ezjww==0.8.1 --with ezsxf==0.3.10 python -X utf8 xtask/verify/check_convert_cad.py <出力先>
 ```
 
 ### DXF の水平な直線寸法を P21 で確かめる
@@ -261,9 +261,9 @@ ezdxf 1.4.5 で、ミリメートルの DXF R2018 に 1,000 mm の直線寸法�
 ```sh
 cargo build --locked -p zumen-cli --bin zumen
 cargo build --locked --release -p zumen-abi --target wasm32-unknown-unknown --no-default-features --features drawing
-uv run --no-project --python 3.13 --with ezdxf==1.4.5 --with ezsxf==0.3.7 python xtask/verify/dimensions/check.py --cli target/debug/zumen --wasm target/wasm32-unknown-unknown/release/zumen_abi1.wasm --out ../dimension-check
+uv run --no-project --python 3.13 --with ezdxf==1.4.5 --with ezsxf==0.3.10 python xtask/verify/dimensions/check.py --cli target/debug/zumen --wasm target/wasm32-unknown-unknown/release/zumen_abi1.wasm --out ../dimension-check
 ```
 
 検査は `convert_estimate` と `convert` の出力数・ハッシュ・診断、寸法の出所と変更理由を比べます。モデルのメモリ予算が 0 のときは失敗し、同じ宛先で再試行できます。ネイティブと wasm では応答と P21 のバイト列を照合します。`--out` に新しいフォルダーを渡すと、実機で開く DXF・P21 と変換記録が残ります。省略すると一時ファイルで検査します。
 
-独立した再読では ezsxf 0.3.7 の厳格な読み取りを使い、用紙から部分図をたどって `LINEAR_DIMENSION` が 1 件あることを確認します。モデル上の定義点は (0, 0)・(1,000, 0) mm、寸法線は Y = 100 mm です。用紙上の定義点は (70, 90)・(170, 90) mm です。表示「1000」または「995」を指す寸法文字の関係も比べます。両端の矢印については、元の寸法を出所とする見積もりの明細に始端と終端の省略が 1 件ずつあり、P21 に端末記号が 0 件であることを確認します。
+独立した再読では ezsxf 0.3.10 の厳格な読み取りを使い、用紙から部分図をたどって `LINEAR_DIMENSION` が 1 件あることを確認します。モデル上の定義点は (0, 0)・(1,000, 0) mm、寸法線は Y = 100 mm です。用紙上の定義点は (70, 90)・(170, 90) mm です。表示「1000」または「995」を指す寸法文字の関係も比べます。両端の矢印については、元の寸法を出所とする見積もりの明細に始端と終端の省略が 1 件ずつあり、P21 に端末記号が 0 件であることを確認します。

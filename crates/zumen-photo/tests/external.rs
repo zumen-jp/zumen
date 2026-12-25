@@ -41,12 +41,18 @@ fn oracle() -> Option<(PathBuf, PathBuf)> {
         Ok(output) => output.status.code() == Some(77),
         Err(error) => error.kind() == std::io::ErrorKind::NotFound,
     };
-    assert!(missing, "Pillow の起動に失敗: {result:?}");
+    let reason = match &result {
+        Ok(output) => String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+        Err(error) => error.to_string(),
+    };
+    assert!(missing, "Pillow の起動に失敗: {reason}");
     assert!(
         explicit.is_none() && std::env::var_os("ZUMEN_PHOTO_REQUIRED").is_none(),
-        "Pillow が必要だが、入っていない"
+        "決まった版の Pillow が必要だが、入っていない: {reason}"
     );
-    eprintln!("Pillow がないため外部の照合を飛ばす（xtask/verify/photo/README.md）");
+    eprintln!(
+        "決まった版の Pillow がないため外部の照合を飛ばす（xtask/verify/photo/README.md）: {reason}"
+    );
     None
 }
 

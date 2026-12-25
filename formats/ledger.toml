@@ -562,19 +562,19 @@ issues = ["zumen-jp/zumen#385"]
 
 [formats.sxf.read]
 level = "application"
-scope = "公開サンプルの SFC（samples/sxf/ezsxf-writer-all-features.sfc）とテストの中で作った SFC・P21 を毎晩の CI で ezsxf 0.3.7 でも読み、レイヤ・要素の種類・用紙と属性付加機構の作図グループへの所属・線と円と点マーカーの形・黙って捨てない診断の場所が zumen の読みと合うことを確かめる（xtask/verify、#528・#874）。受け取った図面（SFC 1 件・P21 1 件）と公開サンプルを読み、要素の ID がインスタンスの番号で重ならないことと、書き戻して読み直せることもテスト（crates/zumen-sxf/tests/samples.rs）で確かめた（#288・#290）。同じ番号の SFC フィーチャも出所のレコードで区別し、用紙への所属は元の番号で比べる（#553）。型付き SFC の 2 点を DynaCAD で選択し、Jw_cad の書き出しで位置・印・回転・倍率・赤が一致した（#342）"
+scope = "公開サンプルの SFC（samples/sxf/ezsxf-writer-all-features.sfc）とテストの中で作った SFC・P21 を毎晩の CI で ezsxf 0.3.10 でも読み、レイヤ・要素の種類・用紙と属性付加機構の作図グループへの所属・線と円と点マーカーの形・黙って捨てない診断の場所が zumen の読みと合うことを確かめる（xtask/verify、#528・#874）。受け取った図面（SFC 1 件・P21 1 件）と公開サンプルを読み、要素の ID がインスタンスの番号で重ならないことと、書き戻して読み直せることもテスト（crates/zumen-sxf/tests/samples.rs）で確かめた（#288・#290）。同じ番号の SFC フィーチャも出所のレコードで区別し、用紙への所属は元の番号で比べる（#553）。型付き SFC の 2 点を DynaCAD で選択し、Jw_cad の書き出しで位置・印・回転・倍率・赤が一致した（#342）。ezsxf との照合は 2026-12-25 にやり直した。Jw_cad と DynaCAD ビューアーでの確認は 2026-11-21 までのもの"
 public-samples = ["samples/sxf/"]
-implementations = [{ name = "ezsxf", version = "0.3.7" }]
+implementations = [{ name = "ezsxf", version = "0.3.10" }]
 received = [{ kind = "SFC", count = 1 }, { kind = "P21", count = 1 }]
 software = [{ name = "Jw_cad", version = "10.3.6.0" }, { name = "DynaCAD ビューアー", version = "9.00.00" }]
-checked = "2026-11-21"
+checked = "2026-12-25"
 
 [formats.sxf.write]
 level = "application"
-scope = "テストの中で作った SFC・P21 と受け取った図面に書き戻し、自前の読み取りで読み直して、変えた要素が求めた値になることを確かめた。毎晩の CI で、テストの中で作った SFC・P21 に点を足して書き戻したファイルを ezsxf 0.3.7 で読み、変更で決めた形・レイヤと、SFC の色（既定義色の番号）が、ezsxf の読んだ値と合うことを確かめる（xtask/verify、#528）。P21 では、点マーカーの種類を比べない。ezsxf は P21 の文字列のエスケープを戻さないので、P21 のレイヤの名前は、照合がファイルのバイトから戻す。Shift_JIS のレイヤ「図枠」へ追加した 2 点の所属を照らし、書き戻したファイルに元の名前のバイトが残ることを確かめた（#552）。従来の編集の照合は点の書き戻しを対象とする。Jw_cad が保存した SFC・P21 に点を移動・追加し、Jw_cad で両方を開いた。SFC に再出力して、移動・追加・非対象の 3 点の位置・印・回転・倍率・赤と、元の線分と円を照合した（#342）。SFZ・P2Z の 8 組は ZIP の非対象の項目・SAF・図形を Python と ezsxf で照合した（#494）。新しい P21 への変換（#360）は、合成 DXF の線・円・円弧・折れ線・文字・点、色・線種・線幅・レイヤの参照を ezsxf 0.3.7 の解析値と照らす（xtask/verify/check_convert_cad.py）。P21 の文字エスケープは検証キットで戻す。ブラウザーでの表示は未確認。"
-implementations = [{ name = "ezsxf", version = "0.3.7" }]
+scope = "テストの中で作った SFC・P21 と受け取った図面に書き戻し、自前の読み取りで読み直して、変えた要素が求めた値になることを確かめた。毎晩の CI で、テストの中で作った SFC・P21 に点を足して書き戻したファイルを ezsxf 0.3.10 で読み、変更で決めた形・レイヤと、SFC の色（既定義色の番号）が、ezsxf の読んだ値と合うことを確かめる（xtask/verify、#528）。P21 では、点マーカーの種類を比べない。ezsxf は P21 の文字列のエスケープを戻さないので、P21 のレイヤの名前は、照合がファイルのバイトから戻す。Shift_JIS のレイヤ「図枠」へ追加した 2 点の所属を照らし、書き戻したファイルに元の名前のバイトが残ることを確かめた（#552）。従来の編集の照合は点の書き戻しを対象とする。Jw_cad が保存した SFC・P21 に点を移動・追加し、Jw_cad で両方を開いた。SFC に再出力して、移動・追加・非対象の 3 点の位置・印・回転・倍率・赤と、元の線分と円を照合した（#342）。SFZ・P2Z の 8 組は ZIP の非対象の項目・SAF・図形を Python と ezsxf で照合した（#494）。新しい P21 への変換（#360）は、合成 DXF の線・円・円弧・折れ線・文字・点、色・線種・線幅・レイヤの参照を ezsxf 0.3.10 の解析値と照らす（xtask/verify/check_convert_cad.py）。P21 の文字エスケープは検証キットで戻す。ブラウザーでの表示は未確認。ezsxf との照合は 2026-12-25 にやり直した。Jw_cad と DynaCAD ビューアーでの確認は 2026-11-21 までのもの"
+implementations = [{ name = "ezsxf", version = "0.3.10" }]
 software = [{ name = "Jw_cad", version = "10.3.6.0" }, { name = "DynaCAD ビューアー", version = "9.00.00" }]
-checked = "2026-11-21"
+checked = "2026-12-25"
 
 [[formats.sxf.evidence]]
 title = "国土交通省 電子納品に関する要領・基準の「リンク・著作権」"
@@ -598,19 +598,19 @@ docs = ["docs/formats/jww.md"]
 
 [formats.jww.read]
 level = "application"
-scope = "公開サンプルの JWW（samples/jww/ezjww-geometry.jww）とテストの中で作った JWW を毎晩の CI で ezjww 0.7.6 でも読み、レイヤ・要素の種類（円ソリッドを含む）・線と点と円と円弧の形・黙って捨てない診断の場所が zumen の読みと合うことを確かめる（xtask/verify、#528・#874）。受け取った図面（JWW 10 件）と公開サンプルを読んで図面モデルに移し、書き戻して読み直せることもテスト（crates/zumen-jww/tests/samples.rs）で確かめた（#289）。Jw_cad 10.3.6.0 が書いた JWW の 2 点について、線分の始点からの位置・印番号・回転・倍率を公開 API で読んで照合した（#342）"
+scope = "公開サンプルの JWW（samples/jww/ezjww-geometry.jww）とテストの中で作った JWW を毎晩の CI で ezjww 0.8.1 でも読み、レイヤ・要素の種類（円ソリッドを含む）・線と点と円と円弧の形・黙って捨てない診断の場所が zumen の読みと合うことを確かめる（xtask/verify、#528・#874）。受け取った図面（JWW 10 件）と公開サンプルを読んで図面モデルに移し、書き戻して読み直せることもテスト（crates/zumen-jww/tests/samples.rs）で確かめた（#289）。Jw_cad 10.3.6.0 が書いた JWW の 2 点について、線分の始点からの位置・印番号・回転・倍率を公開 API で読んで照合した（#342）。ezjww との照合は 2026-12-25 にやり直した。Jw_cad での確認は 2026-11-21 までのもの"
 public-samples = ["samples/jww/"]
-implementations = [{ name = "ezjww", version = "0.7.6" }]
+implementations = [{ name = "ezjww", version = "0.8.1" }]
 received = [{ kind = "JWW", count = 10 }]
 software = [{ name = "Jw_cad", version = "10.3.6.0" }]
-checked = "2026-11-21"
+checked = "2026-12-25"
 
 [formats.jww.write]
 level = "application"
-scope = "テストの中で作った JWW と受け取った図面に書き戻し、自前の読み取りで読み直して、変えた要素が求めた値になることを確かめた。毎晩の CI で、テストの中で作った JWW に点・線分・円・円弧を足して書き戻したファイルを ezjww 0.7.6 で読み、変更で決めた形・レイヤ・ペンの番号が、ezjww の読んだ値と合うことを確かめる（xtask/verify、#528・#702）。従来の編集の外部照合は追加の書き戻しを対象とする。普通点と記号点を書き戻した JWW を Jw_cad 10.3.6.0 で開き、座標の出力で位置・記号の番号・角度・倍率を照合した（#342）。新しい JWW 700 への変換（#360）は、合成 DXF の線・円・円弧・折れ線を分けた線分・文字・点、RGB・線幅・レイヤと線種の番号を ezjww 0.7.6 と照らす（xtask/verify/check_convert_cad.py）。破線の列は ezjww の API が返さず、自前の再読で確かめる。実機の表示は未確認。"
-implementations = [{ name = "ezjww", version = "0.7.6" }]
+scope = "テストの中で作った JWW と受け取った図面に書き戻し、自前の読み取りで読み直して、変えた要素が求めた値になることを確かめた。毎晩の CI で、テストの中で作った JWW に点・線分・円・円弧を足して書き戻したファイルを ezjww 0.8.1 で読み、変更で決めた形・レイヤ・ペンの番号が、ezjww の読んだ値と合うことを確かめる（xtask/verify、#528・#702）。従来の編集の外部照合は追加の書き戻しを対象とする。普通点と記号点を書き戻した JWW を Jw_cad 10.3.6.0 で開き、座標の出力で位置・記号の番号・角度・倍率を照合した（#342）。新しい JWW 700 への変換（#360）は、合成 DXF の線・円・円弧・折れ線を分けた線分・文字・点、RGB・線幅・レイヤと線種の番号を ezjww 0.8.1 と照らす（xtask/verify/check_convert_cad.py）。破線の列は ezjww の API が返さず、自前の再読で確かめる。実機の表示は未確認。ezjww との照合は 2026-12-25 にやり直した。Jw_cad での確認は 2026-11-21 までのもの"
+implementations = [{ name = "ezjww", version = "0.8.1" }]
 software = [{ name = "Jw_cad", version = "10.3.6.0" }]
-checked = "2026-11-21"
+checked = "2026-12-25"
 
 [formats.jwc]
 name = "JWC（Jw_cad for DOS の図面）"
@@ -680,18 +680,18 @@ docs = ["docs/formats/dwg.md"]
 
 [formats.dwg.read]
 level = "application"
-scope = "AutoCAD 2027 で作った R2000・R2004・R2013・R2018 の DWG（samples/dwg）を、AutoCAD が同じ図面から書いた DXF と比べ、オブジェクトの種類・所有者・値が合うことをテストで確かめる。R2007（AC1021）は、RS 復号・LZ77 展開・UTF-16LE 文字列ストリームの読みを合成テストと手元の AutoCAD R2007 DWG（対の DXF との表・図面モデルの比較と ACadSharp 3.8.0 での照合）で確かめた（#874）。毎晩の CI で、公開サンプルの DWG（samples/dwg）を ACadSharp 3.8.0 でも読み、画層・図形の種類と画層・モデル空間の形の値が zumen の読みと同じことと、要素にならない図形の数が移さなかったことを言う診断の件数を超えないことを確かめる（xtask/verify、#528）"
+scope = "AutoCAD 2027 で作った R2000・R2004・R2013・R2018 の DWG（samples/dwg）を、AutoCAD が同じ図面から書いた DXF と比べ、オブジェクトの種類・所有者・値が合うことをテストで確かめる。R2007（AC1021）は、RS 復号・LZ77 展開・UTF-16LE 文字列ストリームの読みを合成テストと手元の AutoCAD R2007 DWG（対の DXF との表・図面モデルの比較と ACadSharp 3.8.0 での照合）で確かめた（#874）。毎晩の CI で、公開サンプルの DWG（samples/dwg）を ACadSharp 3.8.67 でも読み、画層・図形の種類と画層・モデル空間の形の値が zumen の読みと同じことと、要素にならない図形の数が移さなかったことを言う診断の件数を超えないことを確かめる（xtask/verify、#528）。公開サンプルと ACadSharp の照合は 2026-12-25 にやり直した。R2007 と AutoCAD の照合は 2026-11-13 までのもの"
 public-samples = ["samples/dwg/"]
-implementations = [{ name = "ACadSharp", version = "3.8.0" }]
+implementations = [{ name = "ACadSharp", version = "3.8.67" }]
 software = [{ name = "AutoCAD", version = "2027" }]
-checked = "2026-11-13"
+checked = "2026-12-25"
 
 [formats.dwg.write]
 level = "application"
-scope = "AutoCAD 2027（accoreconsole）で、AutoCAD で作った R2000・R2004・R2010・R2018 の DWG に、引出線の置き換え・変換・追加を当てて書き戻したものを開き、監査の誤りが 0 で、形・矢印・注記が当てた値と合うことを確かめた。R2004・R2010・R2013・R2018 は組み直したコンテナーも開けた（#345）。R2007（AC1021）は読み取り専用とし、変更と apply は dwg.edit.unsupported で断る（#874）。点の置き換え・変換・追加も 2026-11-02 に開いて確かめた（#342、5654dff）。2026-11-13 には、点・図形・画層・線種・文字スタイルなどを書き戻した R2000・R2004・R2013・R2018 の DWG 20 ファイルを同じソフトで開き、監査の誤りが 0 で、照らした値が当てた値と合うことを確かめた（#342・#156・#316・#723・#701・#683、18eb79ee）。種類・操作・版ごとの範囲と照らしていない値は docs/formats/dwg.md の「確かめた度合い」にある。寸法・表の書き戻し、属性の文字の位置と画面での見え方は確かめていない（#314）。R2018 で足した MTEXT の位置と幅を次の apply で変えても AutoCAD が変更前の値を読む食い違いは未解決（#880）。書き戻した DWG は、毎晩の CI で ACadSharp 3.8.0 で読み、通知が入力より増えないことと、変更で決めた形・画層・色が ACadSharp の読んだ値と合うことを確かめる（xtask/verify、#528）"
-implementations = [{ name = "ACadSharp", version = "3.8.0" }]
+scope = "AutoCAD 2027（accoreconsole）で、AutoCAD で作った R2000・R2004・R2010・R2018 の DWG に、引出線の置き換え・変換・追加を当てて書き戻したものを開き、監査の誤りが 0 で、形・矢印・注記が当てた値と合うことを確かめた。R2004・R2010・R2013・R2018 は組み直したコンテナーも開けた（#345）。R2007（AC1021）は読み取り専用とし、変更と apply は dwg.edit.unsupported で断る（#874）。点の置き換え・変換・追加も 2026-11-02 に開いて確かめた（#342、5654dff）。2026-11-13 には、点・図形・画層・線種・文字スタイルなどを書き戻した R2000・R2004・R2013・R2018 の DWG 20 ファイルを同じソフトで開き、監査の誤りが 0 で、照らした値が当てた値と合うことを確かめた（#342・#156・#316・#723・#701・#683、18eb79ee）。種類・操作・版ごとの範囲と照らしていない値は docs/formats/dwg.md の「確かめた度合い」にある。寸法・表の書き戻し、属性の文字の位置と画面での見え方は確かめていない（#314）。R2018 で足した MTEXT の位置と幅を次の apply で変えても AutoCAD が変更前の値を読む食い違いは未解決（#880）。書き戻した DWG は、毎晩の CI で ACadSharp 3.8.67 で読み、通知が入力より増えないことと、変更で決めた形・画層・色が ACadSharp の読んだ値と合うことを確かめる（xtask/verify、#528）。ACadSharp との照合は 2026-12-25 にやり直した。AutoCAD での確認は 2026-11-13 までのもの"
+implementations = [{ name = "ACadSharp", version = "3.8.67" }]
 software = [{ name = "AutoCAD", version = "2027" }]
-checked = "2026-11-13"
+checked = "2026-12-25"
 
 [formats.pdf]
 name = "PDF"
@@ -1248,17 +1248,17 @@ references = [
   { name = "e57（Rust）", license = "MIT", url = "https://github.com/cry-inc/e57" },
 ]
 known-crates = ["e57"]
-verify = ["pye57 0.4.19（libE57Format）", "CloudCompare"]
+verify = ["pye57 0.5.0（libE57Format）", "CloudCompare"]
 samples = ["samples/e57/libe57-coloured-cube-double.e57", "samples/e57/libe57-coloured-cube-float.e57（libE57Format の合成立方体、CC0 1.0）"]
 docs = ["docs/formats/e57.md"]
 issues = ["zumen-jp/zumen#373"]
 
 [formats.e57.read]
 level = "external"
-scope = "libE57Format が作った公開の合成立方体 2 件（E57 1.0、座標 float64/float32、各 7680 点）を pye57 0.4.19 と照合した。点数・順序・全座標・RGB の 16 ビット換算・範囲が一致し、CRS 欠落の診断と属性の不在を確認した。公開 API の全点の応答・診断は適合テストでネイティブと wasm のハッシュを比べる。実測点群・球座標・姿勢・複数スキャン・座標系・そのほかの属性・無効点・画像・CloudCompare の表示は未確認（#504）。依存する e57 crate の読みだけを外部照合には数えない"
-checked = "2026-11-16"
+scope = "libE57Format が作った公開の合成立方体 2 件（E57 1.0、座標 float64/float32、各 7680 点）を pye57 0.5.0 と照合した。点数・順序・全座標・RGB の 16 ビット換算・範囲が一致し、CRS 欠落の診断と属性の不在を確認した。公開 API の全点の応答・診断は適合テストでネイティブと wasm のハッシュを比べる。実測点群・球座標・姿勢・複数スキャン・座標系・そのほかの属性・無効点・画像・CloudCompare の表示は未確認（#504）。依存する e57 crate の読みだけを外部照合には数えない"
+checked = "2026-12-25"
 public-samples = ["samples/e57/"]
-implementations = [{ name = "pye57", version = "0.4.19" }]
+implementations = [{ name = "pye57", version = "0.5.0" }]
 
 [[formats.e57.evidence]]
 title = "libE57Format-test-data の README（ライセンス）"
@@ -1315,10 +1315,10 @@ implementations = [{ name = "PDAL", version = "2.10.2" }, { name = "NumPy", vers
 [formats.xyz.read]
 level = "external"
 scope = "PDAL の公開 XYZ の見出しに続く 9 点を NumPy で読み、同時に配られた LAS の laspy による全座標と順序を照らした。公開 API の全 9 点・範囲・見出しと座標系の診断が一致した。色・強度を持つ列の読み方は合成の入力による推定で、CloudCompare の出力とはまだ照らしていない（#504）"
-checked = "2026-11-21"
+checked = "2026-12-25"
 public-samples = ["samples/xyz/pdal-tile-1.xyz"]
 attached-values = ["PDAL が同じコミットで配るタイル分割の入力 LAS の全座標（samples/las/pdal-tile-1.las）"]
-implementations = [{ name = "NumPy", version = "2.5.4" }, { name = "laspy", version = "2.7.0" }]
+implementations = [{ name = "NumPy", version = "2.5.5" }, { name = "laspy", version = "2.7.0" }]
 
 [formats.delivery]
 name = "電子納品の管理ファイル（INDEX_C.XML・PHOTO.XML など）"
