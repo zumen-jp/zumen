@@ -22,7 +22,7 @@ python xtask/release/sbom.py --output target/release-licenses
 
 - `THIRD_PARTY_LICENSES`: 既存の npm と wasm 向けの本文
 - `licenses/wasm/abi/`: wasm の ABI 用の本文と、照合用の `license-info.json`
-- `licenses/wasm/{drawing,bim,civil,pointcloud}/`: 分割版の feature ごとの本文と照合用の一覧
+- `licenses/wasm/{drawing,bim,civil,pointcloud,drawing_threads}/`: 分割版の feature ごとの本文と照合用の一覧。`drawing_threads` は、共有メモリとスレッドを使う図面版
 - `licenses/native/{rid}/{abi,cli}/`: 5 target の ABI・CLI 用の本文と、照合用の `license-info.json`
 - 各組の `cargo.cdx.json`: 梱包する前の SBOM。梱包時に起点へバイナリの SHA-256 を入れます。
 

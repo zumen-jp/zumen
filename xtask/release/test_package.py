@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import dart_package
+import go_module
 import licenses
 import package
 import sbom
@@ -35,6 +36,44 @@ def notice(directory, kind, target):
         "cdx:rustc:sbom:target:triple": target}.items()]}
     (directory / sbom.DRAFT).write_bytes(sbom.encode({"metadata": meta, "components": [], "dependencies": deps}))
     return info, content
+
+
+WASM_REF = sbom.bom_ref("local", "zumen-abi", package.VERSION)
+
+
+def wasm_graph():
+    """合成の wasm は依存の表を持たないので、取り出した結果を決めておく。"""
+    return patch("sbom.extracted_graph", return_value=(WASM_REF, {WASM_REF: ("runtime", set())}))
+
+
+def wasm_artifacts(artifacts):
+    """配る wasm の全部を合成し、ライセンス本文・SBOM と一緒に置く。"""
+    artifacts.mkdir()
+    content = b"wasm third party\n" + (licenses.ROOT / "LICENSE-MIT").read_bytes()
+    (artifacts / "THIRD_PARTY_LICENSES").write_bytes(content)
+    documents = {}
+    for module, target, filename, name in licenses.WASM_BUILDS:
+        directory = artifacts / "licenses" / "wasm" / name
+        directory.mkdir(parents=True)
+        features = "default" if module == "default" else module
+        info = {"package": "zumen-abi", "target": target, "features": features,
+                "sha256": hashlib.sha256(content).hexdigest(),
+                "license_expression": licenses.license_expression(["MIT"]),
+                "dependencies": [{"name": "fixture", "version": "0.0.0", "licenses": ["MIT"]}]}
+        (directory / "THIRD_PARTY_LICENSES").write_bytes(content)
+        (directory / "license-info.json").write_text(json.dumps(info), encoding="utf-8")
+        meta = {"component": {"bom-ref": WASM_REF, "scope": "required"}, "properties": [
+            {"name": k, "value": v} for k, v in {"zumen:crate": "zumen-abi", "zumen:artifact": filename,
+            "zumen:features": features, "zumen:commit": "fixture", "zumen:lock-sha256": "fixture",
+            "cdx:rustc:sbom:target:triple": target}.items()]}
+        (directory / sbom.DRAFT).write_bytes(sbom.encode({"metadata": meta, "components": [],
+                                                          "dependencies": [{"ref": WASM_REF, "dependsOn": []}]}))
+        binary = f"synthetic wasm {filename}".encode()
+        (artifacts / filename).write_bytes(binary)
+        with wasm_graph():
+            documents["sboms/" + filename + ".cdx.json"] = sbom.bind(directory, info, filename, binary)
+    package.write_archive(artifacts / package.WASM_BOMS, documents, None)
+    return content, documents
 
 
 class PackageTests(unittest.TestCase):
@@ -219,35 +258,9 @@ class PackageTests(unittest.TestCase):
     def test_npm_packages_pack_all_four_with_licenses_and_metadata(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            artifacts = root / "artifacts"
-            artifacts.mkdir()
-            content = b"wasm third party\n" + (licenses.ROOT / "LICENSE-MIT").read_bytes()
-            (artifacts / "THIRD_PARTY_LICENSES").write_bytes(content)
-            documents = {}
-            ref = sbom.bom_ref("local", "zumen-abi", package.VERSION)
-            for module, target, filename, name in licenses.WASM_BUILDS:
-                directory = artifacts / "licenses" / "wasm" / name
-                directory.mkdir(parents=True)
-                features = "default" if module == "default" else module
-                info = {"package": "zumen-abi", "target": target, "features": features,
-                        "sha256": hashlib.sha256(content).hexdigest(),
-                        "license_expression": licenses.license_expression(["MIT"]),
-                        "dependencies": [{"name": "fixture", "version": "0.0.0", "licenses": ["MIT"]}]}
-                (directory / "THIRD_PARTY_LICENSES").write_bytes(content)
-                (directory / "license-info.json").write_text(json.dumps(info), encoding="utf-8")
-                meta = {"component": {"bom-ref": ref, "scope": "required"}, "properties": [
-                    {"name": k, "value": v} for k, v in {"zumen:crate": "zumen-abi", "zumen:artifact": filename,
-                    "zumen:features": features, "zumen:commit": "fixture", "zumen:lock-sha256": "fixture",
-                    "cdx:rustc:sbom:target:triple": target}.items()]}
-                (directory / sbom.DRAFT).write_bytes(sbom.encode({"metadata": meta, "components": [],
-                                                                  "dependencies": [{"ref": ref, "dependsOn": []}]}))
-                binary = f"synthetic wasm {filename}".encode()
-                (artifacts / filename).write_bytes(binary)
-                with patch("sbom.extracted_graph", return_value=(ref, {ref: ("runtime", set())})):
-                    documents["sboms/" + filename + ".cdx.json"] = sbom.bind(directory, info, filename, binary)
-            package.write_archive(artifacts / package.WASM_BOMS, documents, None)
-            out = root / "out"
-            with patch("sbom.extracted_graph", return_value=(ref, {ref: ("runtime", set())})):
+            artifacts, out = root / "artifacts", root / "out"
+            wasm_artifacts(artifacts)
+            with wasm_graph():
                 package.package_npm(artifacts, out)
             expected_names = {
                 f"zumen-jp-zumen-{package.VERSION}.tgz",
@@ -261,6 +274,39 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual(entries["package/LICENSE-MIT"], (licenses.ROOT / "LICENSE-MIT").read_bytes())
                 self.assertEqual(entries["package/LICENSE-APACHE"], (licenses.ROOT / "LICENSE-APACHE").read_bytes())
                 self.assertFalse(any(name.startswith(("package/test/", "package/example/")) for name in entries))
+
+    def test_go_module_packs_the_default_wasm_and_rejects_another_sbom(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            artifacts, out = root / "artifacts", root / "out"
+            content, documents = wasm_artifacts(artifacts)
+            name = "zumen_abi1.wasm"
+            run, tested = subprocess.run, []
+
+            def without_go(command, **options):
+                # 合成の wasm は動かないので、Go の試験だけを置き換える。git ls-files はそのまま呼ぶ。
+                if command[0] != "go":
+                    return run(command, **options)
+                tested.append({path.name for path in options["cwd"].iterdir()})
+                return subprocess.CompletedProcess(command, 0)
+
+            with wasm_graph(), patch("go_module.subprocess.run", side_effect=without_go):
+                go_module.package_go(artifacts, out)
+            archive = out / f"zumen-go-{package.VERSION}.tar.gz"
+            packed = package.read_archive(archive)
+            self.assertEqual(packed[name], (artifacts / name).read_bytes())
+            self.assertEqual(packed[name + ".cdx.json"], documents["sboms/" + name + ".cdx.json"])
+            self.assertEqual(packed["THIRD_PARTY_LICENSES"], content)
+            self.assertFalse(any(path.endswith("_test.go") for path in packed))
+            self.assertEqual(len(tested), 1)
+            self.assertLess(set(packed), tested[0])
+
+            archive.unlink()
+            other = documents["sboms/zumen_abi1_drawing.wasm.cdx.json"]
+            package.write_archive(artifacts / package.WASM_BOMS, {**documents, "sboms/" + name + ".cdx.json": other}, None)
+            with wasm_graph(), patch("go_module.subprocess.run", side_effect=without_go), self.assertRaises(ValueError):
+                go_module.package_go(artifacts, out)
+            self.assertFalse(archive.exists())
 
     def test_npm_metadata_rejects_private_wrong_version_repo_and_runtime_deps(self):
         base = {
