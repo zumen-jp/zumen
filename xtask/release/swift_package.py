@@ -60,7 +60,7 @@ def build_slices(stage, metadata):
         library = receipt_dir / SWIFT_LIBRARY
         read_receipt(receipt_dir, directory, info, SWIFT_LIBRARY, library.read_bytes())
 
-        # cargo-auditable 0.7.7 は、同じ rustc が作る cdylib のリンカーにこのオブジェクトを渡す。
+        # cargo-auditable 0.7.8 は、同じ rustc が作る cdylib のリンカーにこのオブジェクトを渡す。
         # staticlib ではこの引数を使わないので、同じ対象のオブジェクトを配布用の書庫にも収める。
         audit_object = original.parent / "deps" / AUDIT_OBJECT
         destination = libraries / triple / SWIFT_LIBRARY

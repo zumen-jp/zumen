@@ -80,17 +80,17 @@ class SbomTests(unittest.TestCase):
                     change(args[0], args[2])
                     sbom.normalize(*args)
 
-    def test_proc_macro_with_build_script_is_runtime_like_cargo_auditable(self):
+    def test_proc_macro_with_other_targets_is_build_like_cargo_auditable(self):
         with tempfile.TemporaryDirectory() as tmp:
             raw, meta, *rest = fixture(Path(tmp))
             macro = next(p for p in meta["packages"] if p["name"] == "macro")
-            macro["targets"].append({"kind": ["custom-build"]})
-            raw["components"] = [dict(c, scope="required") if c["name"] in ("macro", "generated") else c
-                                 for c in raw["components"]]
+            plain = sbom.normalize(copy.deepcopy(raw), copy.deepcopy(meta), *rest)
+            macro["targets"] += [{"kind": ["custom-build"]}, {"kind": ["test"]}, {"kind": ["example"]}]
             document = sbom.normalize(raw, meta, *rest)
+            self.assertEqual(document, plain)
             self.assertEqual({c["name"]: c["scope"] for c in document["components"]},
-                             {"both": "required", "normal": "required", "macro": "required",
-                              "generated": "required", "tool": "excluded"})
+                             {"both": "required", "normal": "required", "macro": "excluded",
+                              "generated": "excluded", "tool": "excluded"})
 
     def test_path_qualifiers_and_escaped_paths(self):
         for value in (r"C:\work\lib", "/runner/work/lib", r"\\server\share", "download_url=file%253A%252F%252Ftmp"):
@@ -114,7 +114,7 @@ class SbomTests(unittest.TestCase):
                          "name": "zumen-abi" if c["bom-ref"] == root else c["name"], "version": c["version"],
                          "kind": "build" if c["scope"] == "excluded" else "runtime", "root": c["bom-ref"] == root,
                          "dependencies": [ids[k] for k in edges[c["bom-ref"]]]} for c in nodes]
-            with patch("sbom.raw_command", return_value=sbom.encode({"format": 1, "packages": packages})):
+            with patch("sbom.raw_command", return_value=sbom.encode({"format": sbom.AUDIT_FORMAT, "packages": packages})):
                 sbom.verify(binary, shipped, shipped)
                 with self.assertRaisesRegex(ValueError, "ハッシュ"):
                     sbom.verify(b"different binary", shipped, shipped)
@@ -122,7 +122,7 @@ class SbomTests(unittest.TestCase):
                            lambda p: p[0]["dependencies"].append(-1), lambda p: p[0].update(root=False)):
                 mutated = copy.deepcopy(packages)
                 change(mutated)
-                with patch("sbom.raw_command", return_value=sbom.encode({"format": 1, "packages": mutated})):
+                with patch("sbom.raw_command", return_value=sbom.encode({"format": sbom.AUDIT_FORMAT, "packages": mutated})):
                     with self.assertRaises(ValueError):
                         sbom.verify(binary, shipped, shipped)
 

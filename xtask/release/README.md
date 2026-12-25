@@ -12,8 +12,8 @@
 ## ライセンス本文と SBOM を作る
 
 ```bash
-cargo install --locked cargo-about@0.9.2 --features cli
-cargo install --locked cargo-cyclonedx@0.5.9
+cargo install --locked cargo-about@0.9.3 --features cli
+cargo install --locked cargo-cyclonedx@0.5.10
 python xtask/release/licenses.py --output target/release-licenses
 python xtask/release/sbom.py --output target/release-licenses
 ```
@@ -33,7 +33,7 @@ cargo-about の警告、SPDX の定型の文への置換、本文に第三者の
 次は Windows x64 の例です。ほかの組は [targets.json](targets.json) の `rid` と `target` を使います。
 
 ```bash
-cargo install --locked cargo-auditable@0.7.7 rust-audit-info@0.5.4
+cargo install --locked cargo-auditable@0.7.8 rust-audit-info@0.5.4
 python xtask/release/build.py --rid win-x64 --out target/release-built/win-x64
 python xtask/release/package.py native --rid win-x64 --built target/release-built/win-x64 --licenses target/release-licenses --out target/release-packages
 ```
@@ -52,7 +52,7 @@ python xtask/release/c_package.py verify-cmake target/release-packages/zumen-c-<
 
 Linux の x64 と arm64 は、[対応するプラットフォーム](../../docs/support.md#プラットフォーム)に従い glibc 2.34 で作ります。`targets.json` は、[PyPA の manylinux_2_34](https://github.com/pypa/manylinux#manylinux_2_34-almalinux-9-based) の公式イメージを digest で固定します。Linux のビルドだけをコンテナーに置き、x64 と arm64 はそれぞれのアーキテクチャの runner で動かします。`build.py` は実環境の glibc とアーキテクチャも確認するので、通常の Ubuntu 上でそのまま配布用の GNU Linux バイナリを作ることはできません。
 
-manylinux と、Rust を入れる [dtolnay/rust-toolchain](https://github.com/dtolnay/rust-toolchain/tree/683b588c487a69d01f6c6ddf40f036ff682cc2c8) は MIT のビルドツールとして使います。Rust のバージョンは `rust-toolchain.toml` から読みます。コンテナーとその GCC などのソース・イメージは成果物に同梱せず、実行時の依存は追加しません。ELF の検査は Python の標準ライブラリだけで行います。
+manylinux と、Rust を入れる [dtolnay/rust-toolchain](https://github.com/dtolnay/rust-toolchain/tree/d915a31d3cb64096b97269d1c7dd6373c82e7d31) は MIT のビルドツールとして使います。Rust のバージョンは `rust-toolchain.toml` から読みます。コンテナーとその GCC などのソース・イメージは成果物に同梱せず、実行時の依存は追加しません。ELF の検査は Python の標準ライブラリだけで行います。
 
 コンテナーでは、checkout の一時 HOME にある Git の許可に依存せず、CI の workspace の正確なパスだけを `safe.directory` に指定します。設定は `GIT_CONFIG_COUNT` の command scope でこの job に渡し、既存の項目も保ちます。個人のグローバル設定は変更せず、`*` や親フォルダー全体は指定しません。ビルドの前に、同じ Git でリポジトリの場所と状態を読めることを確かめます。
 
@@ -143,7 +143,7 @@ python xtask/release/package.py nuget --artifacts artifacts --out target/release
 
 ## CLI コンテナーを作る
 
-`bindings/cli/Containerfile` は、非 root（`USER 65532:65532`）の最小イメージ（`gcr.io/distroless/cc-debian12:nonroot` を digest で固定）の上で `zumen serve --http --listen 0.0.0.0:24180` を動かします。`manylinux_2_34` でビルド・SBOM 照合した Linux 版 CLI（`linux-x64`・`linux-arm64`）とライセンス本文・CycloneDX SBOM を、そのままコンテナーへ収めます。
+`bindings/cli/Containerfile` は、非 root（`USER 65532:65532`）の最小イメージ（`gcr.io/distroless/cc-debian13:nonroot` を digest で固定）の上で `zumen serve --http --listen 0.0.0.0:24180` を動かします。`manylinux_2_34` でビルド・SBOM 照合した Linux 版 CLI（`linux-x64`・`linux-arm64`）とライセンス本文・CycloneDX SBOM を、そのままコンテナーへ収めます。
 
 ```bash
 python xtask/release/container.py lint
