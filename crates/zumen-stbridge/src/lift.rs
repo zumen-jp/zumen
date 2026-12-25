@@ -279,7 +279,7 @@ fn plate(
 fn normalize(v: [f64; 3]) -> Option<[f64; 3]> {
     let [x, y, z] = v;
     let length = libm::sqrt(x * x + y * y + z * z);
-    (length > 1e-9).then(|| [x / length, y / length, z / length])
+    (length > 1e-9).then_some([x / length, y / length, z / length])
 }
 
 /// 軸 `x`・`y`・`z` と原点 `origin` の変換。軸は列に置く

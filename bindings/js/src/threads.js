@@ -245,6 +245,9 @@ export async function loadThreadsWith(platform, source, options = {}) {
   new Int32Array(shared.slots).fill(-1);
   // 主のインスタンスを先に結ぶ。記憶域と主スレッドの TLS を初めに整えるのは主でないといけない
   const instance = new WebAssembly.Instance(module, importsFor(memory, spawnerFor(shared, platform)));
+  // Rust 1.100 からの cdylib は、コンストラクターを `_initialize` で動かす。共有メモリに 1 度だけなので、枠の
+  // インスタンスでは呼ばない（2 度めは trap する）。それより前に組んだモジュールには `_initialize` がない
+  instance.exports._initialize?.();
   const onError = options.onError ?? ((error) => console.error(error));
   const workers = [];
   try {

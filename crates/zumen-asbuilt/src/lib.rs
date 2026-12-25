@@ -282,8 +282,8 @@ pub fn deviation_with_height_offset(
         });
     }
     for ((rule, tally), area) in rules.iter().zip(&tallies).zip(surface.areas()) {
-        let mean = (tally.points > 0).then(|| tally.sum / tally.points as f64);
-        let density = (area > 0.0).then(|| tally.points as f64 / area);
+        let mean = (tally.points > 0).then_some(tally.sum / tally.points as f64);
+        let density = (area > 0.0).then_some(tally.points as f64 / area);
         let mut findings = Vec::new();
         let required = rule.density.unwrap_or(0.0);
         let unsupported = tally.points == 0

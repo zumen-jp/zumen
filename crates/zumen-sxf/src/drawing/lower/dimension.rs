@@ -222,7 +222,7 @@ impl Lower<'_> {
                 let value = dimension
                     .measurement
                     .as_ref()
-                    .map_or_else(|| distance / projection.mm * factor, |m| m.value);
+                    .map_or(distance / projection.mm * factor, |m| m.value);
                 if !value.is_finite() {
                     return lost(self, cx);
                 }

@@ -39,7 +39,7 @@ nalgebra = { version = "0.33", optional = true }
 libm = "0.2.16"
 i_overlay = { version = "9", optional = true }
 csgrs = { version = "0.20.1", default-features = false, features = ["f64", "earcut"], optional = true }
-manifold-rust = { version = "0.19.1", default-features = false, optional = true }
+manifold-rust = { version = "0.19.10", default-features = false, optional = true }
 
 [profile.release]
 lto = true

@@ -302,6 +302,7 @@ Node.js では、`@zumen-jp/zumen/node` の `loadBundledThreads()` か、同じ�
 - **Worker の枠**: 読み込むときに、`threads + 2` 個の Worker を先に起こし、モジュールを結んでおきます（`pool` で変えられます）。スレッドは空いた枠で動きます。枠が足りないときは Worker を新しく起こし、その数を `extraWorkers` で読めます。ブラウザーは、Worker を起こした側が待っている間、新しい Worker を始めないことがあるので、`extraWorkers` が 0 より大きくなる使い方では `pool` を増やします。
 - **後始末**: 使い終わったら `terminate()` で枠の Worker を止めます。止めたあとは、スレッドを作ろうとした呼び出しが失敗します。
 - **trap**: 呼んだスレッドの trap は、既定のモジュールと同じく `panicked` の `ZumenError` になります。枠の Worker の中で trap が起きると、そのスレッドを待つ呼び出しは戻りません。`onError` で知らせを受け、呼んだ Worker ごと止めてください。
+- **自前のホスト**: `loadThreads` を使わずに結ぶときは、ほかのどの関数よりも先に、主のインスタンスで `_initialize` を 1 度だけ呼びます。スレッドのインスタンスでは呼びません。
 
 ### ブラウザーの OPFS キャッシュ
 

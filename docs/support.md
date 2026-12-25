@@ -27,13 +27,13 @@ Tier 3 では、公式のラッパーを使わずに図面を開く方法を、�
 
 - ネイティブの対象はすべて 64 bit です。32 bit の Windows（`i686-pc-windows-msvc`）・32 bit の Android（`armv7-linux-androideabi`）・Intel の macOS（`x86_64-apple-darwin`）・musl の配布物は作りません。
 - GNU Linux のライブラリ・CLI・Python wheel は glibc 2.34（`manylinux_2_34`、AlmaLinux 9 相当）で作り、要求するシンボルのバージョンと wheel のタグを検査します。
-- ツールチェーンは Rust 1.99.1 です。1.99.0 は使いません（`bool` を返す `extern "C"` の関数を、x64 で誤ってコンパイルする）。
+- ツールチェーンは Rust 1.101.0 です。
 
 ## 言語と実行環境
 
 | Tier | 言語 | 下限 | 理由 | 確かめ方 |
 | --- | --- | --- | --- | --- |
-| 1 | Rust | 1.99（crate の `rust-version`） | 固定したツールチェーン | PR ごと |
+| 1 | Rust | 1.101（crate の `rust-version`） | 固定したツールチェーン | PR ごと |
 | 1 | TS・JS（ブラウザー） | Chrome・Edge 113、Firefox 141、Safari 26 | WebGPU、wasm の `simd128`、現行の標準 API（下の根拠） | PR ごと（Chromium）、毎晩（Firefox・WebKit） |
 | 1 | Node.js | 24 | 現行の LTS | PR ごと。Next.js（Turbopack・webpack）で組んで使うテストは毎晩（[JavaScript の使い方](../bindings/js/README.md)） |
 | 1 | Python | 3.12 | 現行のホスト環境と標準ライブラリ | PR ごと（3.12 と最新） |

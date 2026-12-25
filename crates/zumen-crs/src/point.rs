@@ -101,7 +101,7 @@ impl MapConversion {
     fn direction(&self) -> Option<[f64; 2]> {
         let [a, o] = [self.x_axis_abscissa, self.x_axis_ordinate];
         let length = libm::sqrt(a * a + o * o);
-        (length.is_finite() && length > 0.0).then(|| [a / length, o / length])
+        (length.is_finite() && length > 0.0).then_some([a / length, o / length])
     }
 
     /// 尺度が正の有限の値で、向きが決まり、動かす量が有限なら真
