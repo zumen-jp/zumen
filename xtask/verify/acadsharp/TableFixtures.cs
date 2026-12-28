@@ -1,5 +1,5 @@
 // 自作の 2 行 2 列の表を ACadSharp（MIT）で DWG にする。製品の付属ファイルは使わない。
-// dotnet run --project xtask/verify/acadsharp -c Release -- --make-table-fixtures crates/zumen-acad/tests/fixtures
+// 引数は --make-table-fixtures。ACadSharp 3.8.0 を指定する手順は crates/zumen-acad/tests/fixtures/README.md にある。
 using ACadSharp;
 using ACadSharp.Entities;
 using ACadSharp.IO;

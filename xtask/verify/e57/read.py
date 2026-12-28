@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 
-PINS = {"pye57": "0.5.0", "numpy": "2.5.5", "pyquaternion": "0.9.9"}
+PINS = {"pye57": "0.6.0", "numpy": "2.5.5", "pyquaternion": "0.9.9"}
 SAMPLES = {
     "58e7cfbb3e9cef777c4cd8f52aff2ff704fcf6dd3aea4b420430adaa1cdb978d": "E57_DOUBLE",
     "6dbf7972b358bd7dd0864c7893a4aa7b61a339fd6ee27c71b3031f763c977d33": "E57_SINGLE",

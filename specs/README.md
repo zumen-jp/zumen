@@ -35,7 +35,7 @@ Linux（x86_64）または Windows 11 上の WSL2（Ubuntu）で実行します�
 nightly の Rust（バージョンは `.github/workflows/verify.yml` に固定）に `miri`・`rust-src` と 32 bit ターゲット `i686-unknown-linux-gnu` を入れます。
 
 ```sh
-NIGHTLY=nightly-2026-12-24
+NIGHTLY=nightly-2026-12-28
 rustup toolchain install "$NIGHTLY" --profile minimal --component rust-src,miri
 rustup target add i686-unknown-linux-gnu --toolchain "$NIGHTLY"
 

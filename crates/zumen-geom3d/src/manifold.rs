@@ -1,4 +1,4 @@
-//! manifold-rust 0.19.1 の Exact 経路。平面での切断も有限の箱との積・差で求める。
+//! manifold-rust の Exact 経路。平面での切断も有限の箱との積・差で求める。
 
 use manifold_rust::{
     manifold::Manifold,
@@ -330,7 +330,7 @@ impl ManifoldKernel {
 
 impl Kernel for ManifoldKernel {
     fn name(&self) -> &'static str {
-        "manifold-rust-0.19.1-exact"
+        "manifold-rust-0.19.10-exact"
     }
 
     fn evaluate(&self, shape: &Shape, tolerance: Tolerance, cx: &mut Cx) -> Result<Mesh, Failure> {

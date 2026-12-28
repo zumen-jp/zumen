@@ -153,7 +153,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          # Astro 7.4 は Node.js 22.23.4 以降を求める。サイトだけのツールなので、ライブラリの下限には合わせない
+          # Astro は Node.js 22.23.4 以降を求める。下限の 24 で足りる
           node-version: 24
       - name: バージョンを固定したツールを、インストールのスクリプトを走らせずに入れる
         run: npm ci --ignore-scripts
@@ -191,7 +191,7 @@ jobs:
           # python は、Python のラッパーの適合テストに使うバージョン。docs/support.md の下限（3.12）と最新を、行で分けて試す（決定 0195）
           # dotnet は、.NET のラッパーの適合テストに使う TFM。.NET 8 と .NET 10 を試す（決定 0196）
           - name: Linux x64
-            os: ubuntu-24.04
+            os: ubuntu-latest
             python: '3.12'
             dotnet: net8.0
             library: libzumen_abi1.so

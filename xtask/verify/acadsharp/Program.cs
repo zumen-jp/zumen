@@ -14,6 +14,13 @@ using ACadSharp;
 using ACadSharp.Entities;
 using ACadSharp.IO;
 
+var version = typeof(CadDocument).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+// 保存した試験入力は 3.8.0 で作った。3.8.67 は旧版の表と DXF の ACAD_TABLE も書くので、同じ手順では作り直せない
+if (args.Length == 2 && args[0].StartsWith("--make-", StringComparison.Ordinal) && version?.Split('+')[0] != "3.8.0")
+{
+    Console.Error.WriteLine($"試験入力は ACadSharp 3.8.0 で作る（今は {version}）。手順は crates/zumen-acad/tests/fixtures/README.md");
+    return 2;
+}
 if (args.Length == 2 && args[0] == "--make-table-fixtures")
 {
     TableFixtures.Write(args[1]);
@@ -53,7 +60,6 @@ foreach (var entry in manifest["files"]!.AsArray())
     var path = (string)entry["path"]!;
     files[path] = Dwg.Dump(Path.Combine(folder, path));
 }
-var version = typeof(CadDocument).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
 var output = new JsonObject { ["acadsharp"] = version, ["files"] = files };
 // 受け取った図面の NaN・無限大は、文字列（"NaN" など）で書く。数でないので、照らすと食い違いになる
 var options = new JsonSerializerOptions { WriteIndented = true, NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals };

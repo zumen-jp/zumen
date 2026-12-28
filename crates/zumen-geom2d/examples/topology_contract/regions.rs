@@ -189,4 +189,28 @@ pub(super) fn record(out: &mut Vec<u8>) {
         MAX_REGION_EDGES + 1
     ];
     run(out, None, |check| detect_regions(&too_many, check));
+    // 穴の所属。外周に触れる穴の中の島の上に別の穴がある形と、面が 32 以上あって走査が木に切り替わる入力。
+    let touching = [
+        rect(0, 0, 8, 8),
+        [[2, 1], [2, 5], [8, 3]].map(p).to_vec(),
+        [[3, 2], [5, 3], [3, 4]].map(p).to_vec(),
+        [[3, 6], [4, 7], [5, 6]].map(p).to_vec(),
+    ];
+    let many: Vec<_> = (0..20)
+        .flat_map(|i| {
+            let [x, y] = [i / 4 * 12, i % 4 * 12];
+            let diamond = [[1, 5], [5, 1], [9, 5], [5, 9]].map(|[u, v]| p([x + u, y + v]));
+            let core = rect(x + 4, y + 4, 2, 2);
+            [rect(x, y, 10, 10), diamond.to_vec(), core]
+        })
+        .collect();
+    for paths in [&touching[..], &many] {
+        let subject: Vec<_> = paths.iter().map(Vec::as_slice).collect();
+        let (union, fill) = (RegionOperation::Union, RegionFill::EvenOdd);
+        run(out, None, |check| {
+            boolean_regions(&subject, &[], union, fill, check)
+        });
+        let input = lines(paths);
+        run(out, None, |check| detect_regions(&input, check));
+    }
 }

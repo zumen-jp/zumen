@@ -100,4 +100,4 @@ addpath('examples/tier3/matlab')
 zumen_http('http://127.0.0.1:24180/', 'samples/dwg/zumen-layout-r2000_ascii.dxf')
 ```
 
-Linux x64 の MATLAB R2025b Update 7 で、出力が `expected.txt` と一致しました。[MATLAB の検証](../.github/workflows/verify-matlab.yml)は、サンプル・入力図面・期待値・検証手順を変える PR と手動実行で、出力を照合します。
+Linux x64 の MATLAB R2026b Update 4 で、出力が `expected.txt` と一致しました。[MATLAB の検証](../.github/workflows/verify-matlab.yml)は、サンプル・入力図面・期待値・検証手順を変える PR と手動実行で、出力を照合します。

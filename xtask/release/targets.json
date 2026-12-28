@@ -1,6 +1,6 @@
 [
-  { "os": "ubuntu-24.04", "target": "x86_64-unknown-linux-gnu", "rid": "linux-x64", "wheel": "manylinux_2_34_x86_64", "library": "libzumen_abi1.so", "exe": "zumen", "container": "quay.io/pypa/manylinux_2_34_x86_64@sha256:bb028a9ce225d0153f67f741be3b22941959f99a6c31ebece649f7508b97c180" },
-  { "os": "ubuntu-24.04-arm", "target": "aarch64-unknown-linux-gnu", "rid": "linux-arm64", "wheel": "manylinux_2_34_aarch64", "library": "libzumen_abi1.so", "exe": "zumen", "container": "quay.io/pypa/manylinux_2_34_aarch64@sha256:8596c9ccdaa3bf9265b1c0baf6765a9d5d46737a28c377e2d901f7c260b0e6b5" },
+  { "os": "ubuntu-26.04", "target": "x86_64-unknown-linux-gnu", "rid": "linux-x64", "wheel": "manylinux_2_34_x86_64", "library": "libzumen_abi1.so", "exe": "zumen", "container": "quay.io/pypa/manylinux_2_34_x86_64@sha256:648de44f9eb166d6289cc411c16a8a23d7d138ddafac71c1e265cd6ac6459156" },
+  { "os": "ubuntu-26.04-arm", "target": "aarch64-unknown-linux-gnu", "rid": "linux-arm64", "wheel": "manylinux_2_34_aarch64", "library": "libzumen_abi1.so", "exe": "zumen", "container": "quay.io/pypa/manylinux_2_34_aarch64@sha256:67d2763d3f48d4a36b4c18f5b29a52a90b3e2825365f7826e2cfbd94bc73d177" },
   { "os": "macos-latest", "target": "aarch64-apple-darwin", "rid": "osx-arm64", "wheel": "macosx_14_0_arm64", "library": "libzumen_abi1.dylib", "exe": "zumen" },
   { "os": "windows-latest", "target": "x86_64-pc-windows-msvc", "rid": "win-x64", "wheel": "win_amd64", "library": "zumen_abi1.dll", "exe": "zumen.exe" },
   { "os": "windows-latest", "target": "aarch64-pc-windows-msvc", "rid": "win-arm64", "wheel": "win_arm64", "library": "zumen_abi1.dll", "exe": "zumen.exe" }

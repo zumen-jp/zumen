@@ -1,7 +1,7 @@
 // ビルドのときに、サイトから配るフォントを src/ に出てくる文字だけに絞る。astro.config.mjs から呼ぶ。
 // fontsource は字を unicode-range で分けたファイルで配る（Noto Sans JP は 120 個ほど）。
 // ファイルごとに使う字だけを残し、使わないファイルは @font-face ごと落とす。
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import subsetFont from "subset-font";
@@ -56,6 +56,16 @@ export function fontFaces(css, family) {
 const sourceCss = (font) => resolve(site, "node_modules", font.css);
 // 絞る前のフォントが持つ字。ビルドの出力の検査でも使う。
 export const sourceFaces = (font) => fontFaces(readFileSync(sourceCss(font), "utf8"), font.family);
+// フォントのライセンスの本文。サイトの出力に置く名前と、fontsource のパッケージの中の場所。
+export const fontLicenses = fonts.map((font) => ({
+  name: `licenses/${font.name}.txt`,
+  source: resolve(sourceCss(font), "../LICENSE"),
+}));
+// ライセンスの本文を、サイトの出力のフォルダー（URL）に置く。
+export function copyFontLicenses(dir) {
+  mkdirSync(new URL("licenses/", dir), { recursive: true });
+  for (const { name, source } of fontLicenses) copyFileSync(source, new URL(name, dir));
+}
 
 function sourceChars(folder, points) {
   for (const entry of readdirSync(folder, { withFileTypes: true })) {
@@ -82,11 +92,19 @@ export async function subsetFonts() {
     let before = 0;
     let after = 0;
     const kept = new Set();
-    for (const face of sourceFaces(font)) {
-      const points = [...used].filter((point) => face.ranges.some(([start, end]) => start <= point && point <= end)).sort((a, b) => a - b);
+    // 英数字と記号は、latin のほかのファイルも受け持つ。重なる字をブラウザーは後ろの @font-face から取る。
+    // fontsource 6 では latin が日本語のファイルより前にあるので、並びのままでは 14 個の日本語のファイルに分かれて入る。
+    // latin から順に、まだどのファイルにも入れていない字だけを入れ、英数字と記号を latin にまとめて重複をなくす。
+    const isLatin = (face) => /-latin-(?!ext-)/.test(face.url);
+    const faces = sourceFaces(font).reverse();
+    for (const face of [...faces.filter(isLatin), ...faces.filter((face) => !isLatin(face))]) {
+      const points = [...used]
+        .filter((point) => !kept.has(point) && face.ranges.some(([start, end]) => start <= point && point <= end))
+        .sort((a, b) => a - b);
       if (points.length === 0) continue;
       const source = readFileSync(resolve(sourceCss(font), "..", face.url));
-      // 名前の表は、既定で残る著作権の表示（0）に加えて、ライセンスの文（13）とその URL（14）を残す。
+      // 名前の表は、既定で残る著作権の表示（0）に加えて、あればライセンスの文（13）とその URL（14）を残す。
+      // fontsource 6 のファイルには 13 と 14 がないので、本文を licenses/ に置く（copyFontLicenses）。
       const subset = await subsetFont(source, String.fromCodePoint(...points), {
         targetFormat: "woff2",
         keepFeatures,

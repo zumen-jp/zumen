@@ -53,7 +53,7 @@ match document.encoding() {
 
 `zumen-sdk::Signature::XmlRoot` の期待する `name` と `namespace` は、すべて UTF-8 に統一します。Shift_JIS の原本の名前を渡していた Rust の利用側は、`"ボーリング情報".as_bytes()` のような UTF-8 の期待名へ移します。JS の規則は従来どおり Unicode の文字列です。署名は最初の開始タグだけを見て、宣言の正否や本文全体はコーデックで検査します。入力長による新しい上限は設けません。
 
-SDK の復号には、XML ですでに使う `encoding_rs` と同じ 0.8 系（lock は 0.8.42）を直接依存に加えます。ライセンスは `(Apache-2.0 OR MIT) AND BSD-3-Clause`、固定した文字の表を使い、OS・ロケールに依存しません。ネイティブと WASI で同じ出力を確認します。JS は期待名の文字数の 2 倍まで原本の比較範囲を制限してから fatal な `TextDecoder` で復号します。Node.js の ICU が拒否する単独 `0x80` も WHATWG の U+0080 にそろえます。
+SDK の復号には、XML ですでに使う `encoding_rs` と同じ 0.8 系を直接依存に加えます。版は `Cargo.lock` で固定します。ライセンスは `(Apache-2.0 OR MIT) AND BSD-3-Clause`、固定した文字の表を使い、OS・ロケールに依存しません。ネイティブと WASI で同じ出力を確認します。JS は期待名の文字数の 2 倍まで原本の比較範囲を制限してから fatal な `TextDecoder` で復号します。Node.js の ICU が拒否する単独 `0x80` も WHATWG の U+0080 にそろえます。
 
 ## 確かめた範囲
 

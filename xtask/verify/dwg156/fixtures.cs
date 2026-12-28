@@ -1,7 +1,7 @@
 // #156 の自作 DWG を ACadSharp で書き、もう一度読んで対象の値を確かめる。
 // .NET 10: dotnet run --file fixtures.cs -- <空の出力フォルダー>
 #:property PublishAot=false
-#:package ACadSharp@3.8.0
+#:package ACadSharp@3.8.67
 using ACadSharp;
 using ACadSharp.Entities;
 using ACadSharp.IO;

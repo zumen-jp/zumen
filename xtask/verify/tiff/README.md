@@ -33,7 +33,7 @@ target/tiff-venv/bin/python -m pip install --only-binary :all: pillow==13.0.0 ti
 ZUMEN_TIFF_PYTHON="$PWD/target/tiff-venv/bin/python" cargo test --locked -p zumen-tiff --test external -- --nocapture
 ```
 
-`ZUMEN_TIFF_PYTHON` がなければ `python` を使います。Python または Pillow・tifffile がないときは外部照合だけを飛ばし、理由をテストの出力に書きます。`ZUMEN_TIFF_PYTHON` または `ZUMEN_TIFF_REQUIRED` を指定したときは、不在も失敗にします。バージョン違い・起動の失敗・画素や座標の食い違いは、指定の有無によらず失敗です。
+`ZUMEN_TIFF_PYTHON` がなければ `python` を使います。Python または Pillow・tifffile がないときと、決まったバージョンでないときは外部照合だけを飛ばし、理由をテストの出力に書きます。`ZUMEN_TIFF_PYTHON` または `ZUMEN_TIFF_REQUIRED` を指定したときは、どちらも失敗にします。起動の失敗・画素や座標の食い違いは、指定の有無によらず失敗です。
 
 ## 入力と比較する値
 

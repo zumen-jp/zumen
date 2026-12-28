@@ -127,7 +127,7 @@ mod external {
                     String::from_utf8_lossy(&output.stdout)
                         .lines()
                         .collect::<Vec<_>>(),
-                    ["pye57\t0.5.0", "numpy\t2.5.5", "pyquaternion\t0.9.9"]
+                    ["pye57\t0.6.0", "numpy\t2.5.5", "pyquaternion\t0.9.9"]
                 );
                 return Some((python, script));
             }

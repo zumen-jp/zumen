@@ -44,7 +44,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   # fuzz.yml と同じ nightly に固定する
-  NIGHTLY: nightly-2026-12-24
+  NIGHTLY: nightly-2026-12-28
   KANI_VERSION: 0.69.0
   QUINT_VERSION: 0.35.1
 

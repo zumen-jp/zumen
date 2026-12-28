@@ -156,6 +156,75 @@ fn holes_winding_touching_and_coincident_boundaries_are_explicit() {
 }
 
 #[test]
+fn a_hole_above_an_island_belongs_to_the_face_that_contains_it() {
+    // 外周に 1 点で触れる穴の中に島があり、その上に別の穴がある。iOverlay 9.2.0 は、上の穴を島の穴として返した。
+    let outer = rect(0, 0, 8, 8);
+    let [hole, island, upper] = [
+        [[2, 1], [2, 5], [8, 3]],
+        [[3, 2], [5, 3], [3, 4]],
+        [[3, 6], [4, 7], [5, 6]],
+    ]
+    .map(|path| path.map(p).to_vec());
+    let around = rect(-1, -1, 10, 10);
+    let all: [&[Point]; 4] = [&outer, &hole, &island, &upper];
+    let check = |subject: &[&[Point]], clip: &[&[Point]], op, fill| {
+        let result = boolean_regions(subject, clip, op, fill, free).unwrap();
+        let [face, inner] = &result.regions[..] else {
+            panic!("{op:?} {fill:?}: {result:?}")
+        };
+        let corners = [[0, 0], [8, 0], [8, 3], [8, 8], [0, 8]].map(p);
+        assert_eq!(face.outer, corners, "{op:?} {fill:?}");
+        assert_eq!(face.holes, [hole.clone(), upper.clone()], "{op:?} {fill:?}");
+        assert_eq!(inner.outer, island, "{op:?} {fill:?}");
+        assert!(inner.holes.is_empty(), "{op:?} {fill:?}");
+    };
+    let even_odd = RegionFill::EvenOdd;
+    check(&all, &[], RegionOperation::Union, even_odd);
+    check(&all, &[], RegionOperation::Union, RegionFill::NonZero);
+    check(&all, &[&around], RegionOperation::Intersection, even_odd);
+    check(&all[..1], &all[1..], RegionOperation::Difference, even_odd);
+    check(&all[..1], &all[1..], RegionOperation::Xor, even_odd);
+}
+
+#[test]
+fn every_hole_stays_in_its_own_face_among_many_shapes() {
+    // 面が 32 以上あると、iOverlay は穴の所属を決める走査を配列から木へ切り替える。
+    let hole = |path: &[Point]| {
+        let mut path = path.to_vec();
+        path[1..].reverse();
+        path
+    };
+    let mut paths = Vec::new();
+    let [mut faces, mut filled] = [vec![], vec![]];
+    for i in 0..20 {
+        let [x, y] = [i / 4 * 12, i % 4 * 12];
+        let square = rect(x, y, 10, 10);
+        let diamond = [[1, 5], [5, 1], [9, 5], [5, 9]]
+            .map(|[u, v]| p([x + u, y + v]))
+            .to_vec();
+        let core = rect(x + 4, y + 4, 2, 2);
+        filled.push((square.clone(), vec![hole(&diamond)]));
+        filled.push((core.clone(), vec![]));
+        faces.push((diamond.clone(), vec![hole(&core)]));
+        paths.extend([square, diamond, core]);
+    }
+    faces.extend(filled.clone());
+    faces.sort();
+    filled.sort();
+    let found = |result: RegionResult| -> Vec<_> {
+        assert!(result.adjustments.is_empty() && result.discarded.is_empty());
+        let regions = result.regions.into_iter();
+        regions.map(|region| (region.outer, region.holes)).collect()
+    };
+    let input: Vec<_> = paths.iter().flat_map(|path| lines(path)).collect();
+    assert_eq!(found(detect_regions(&input, free).unwrap()), faces);
+    let subject: Vec<_> = paths.iter().map(Vec::as_slice).collect();
+    let union = RegionOperation::Union;
+    let result = boolean_regions(&subject, &[], union, RegionFill::EvenOdd, free);
+    assert_eq!(found(result.unwrap()), filled);
+}
+
+#[test]
 fn detect_nested_faces_and_report_bridges_and_open_parts() {
     let outer = rect(-10, -10, 20, 20);
     let inner = rect(-5, -5, 10, 10);

@@ -16,8 +16,8 @@
   },
   "dependencies": {
     "@digital-go-jp/design-tokens": "2.1.0",
-    "@fontsource-variable/noto-sans-jp": "5.3.2",
-    "@fontsource/noto-sans-mono": "5.3.1",
+    "@fontsource-variable/noto-sans-jp": "6.0.0",
+    "@fontsource/noto-sans-mono": "6.0.1",
     "@zumen-jp/react": "file:../packages/react",
     "@zumen-jp/view2d": "file:../packages/view2d",
     "@zumen-jp/zumen": "0.5.0",

@@ -4,7 +4,7 @@ zumen が対象にするプラットフォーム・言語の実行環境・ホ�
 
 - 現行の 64 bit 環境・最新の言語ランタイム・WebGPU・wasm の固定幅 SIMD（`simd128`）を基準にし、32 bit 環境や古い実行環境に設計を合わせません。
 - 下限を上げる変更は、マイナーバージョンのリリースノートに書きます。
-- 以下は v0.4.0 の対応環境です。glibc 2.28、Windows x86、Intel Mac 向けの配布物は [v0.3.0](https://github.com/zumen-jp/zumen/releases/tag/v0.3.0) から入手できます。[移行手順](releases/0.4.0.md#実行環境の移行)
+- 以下は `main`（次のマイナーバージョン）の対応環境です。公開済みの v0.5.0 との違いは Rust の下限だけで、v0.5.0 の crate は Rust 1.99 から使えます。glibc 2.28、Windows x86、Intel Mac 向けの配布物は [v0.3.0](https://github.com/zumen-jp/zumen/releases/tag/v0.3.0) から入手できます。[移行手順](releases/0.4.0.md#実行環境の移行)
 
 ## 言語ごとの約束
 
@@ -35,11 +35,11 @@ Tier 3 では、公式のラッパーを使わずに図面を開く方法を、�
 | --- | --- | --- | --- | --- |
 | 1 | Rust | 1.101（crate の `rust-version`） | 固定したツールチェーン | PR ごと |
 | 1 | TS・JS（ブラウザー） | Chrome・Edge 113、Firefox 141、Safari 26 | WebGPU、wasm の `simd128`、現行の標準 API（下の根拠） | PR ごと（Chromium）、毎晩（Firefox・WebKit） |
-| 1 | Node.js | 24 | 現行の LTS | PR ごと。Next.js（Turbopack・webpack）で組んで使うテストは毎晩（[JavaScript の使い方](../bindings/js/README.md)） |
+| 1 | Node.js | 24 | 1 つ前の LTS（サポート中） | PR ごと。Next.js（Turbopack・webpack）で組んで使うテストは毎晩（[JavaScript の使い方](../bindings/js/README.md)） |
 | 1 | Python | 3.12 | 現行のホスト環境と標準ライブラリ | PR ごと（3.12 と最新） |
 | 1 | .NET | .NET 8、.NET 10 | Revit・AutoCAD 2025 以降。`net8.0` と `net10.0` を出す | PR ごと（.NET 8 と .NET 10） |
 | 1 | C・C++ | C11、C++17 | 64 bit の標準の呼び出し規約 | PR ごと |
-| 2 | Java | 21 | 現行の LTS | 毎晩 |
+| 2 | Java | 21 | 1 つ前の LTS（サポート中） | 毎晩 |
 | 2 | Kotlin（Android） | Android 12（API 31） | 64 bit の Android | 毎晩（エミュレーター） |
 | 2 | Swift | iOS・iPadOS 17、macOS 14 | Apple Silicon と 64 bit シミュレーター | 毎晩（シミュレーター） |
 | 2 | Go | Go がサポートする 2 つのメジャーバージョン（今は 1.26・1.27） | Go と wazero のサポート方針 | 毎晩 |

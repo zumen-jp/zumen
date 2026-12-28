@@ -324,7 +324,7 @@ jobs:
         # 規則は IfcOpenShell 0.8 の API で書かれている。MIT の照合ツールで、依存にも同梱にもしない
         run: |
           git init --quiet "$RUNNER_TEMP/gherkin"
-          git -C "$RUNNER_TEMP/gherkin" fetch --quiet --depth 1 https://github.com/buildingSMART/ifc-gherkin-rules 893f8275049b8960c3ce0c7379b4b57aefeaa8f9
+          git -C "$RUNNER_TEMP/gherkin" fetch --quiet --depth 1 https://github.com/buildingSMART/ifc-gherkin-rules 60ae91f02a9aea6fa96f9bcf123c186de89a94f8
           git -C "$RUNNER_TEMP/gherkin" checkout --quiet FETCH_HEAD
           git -C "$RUNNER_TEMP/gherkin" submodule update --init --depth 1 --quiet
           python -m venv "$RUNNER_TEMP/gherkin-venv"
@@ -431,7 +431,7 @@ jobs:
           python-version: '3.13'
       - name: pye57と依存をテスト用のwheelで入れる
         run: |
-          python -m pip install --only-binary :all: pye57==0.5.0 numpy==2.5.5 pyquaternion==0.9.9
+          python -m pip install --only-binary :all: pye57==0.6.0 numpy==2.5.5 pyquaternion==0.9.9
       - name: 公開の倍精度・単精度の全点・色・範囲と診断を照らす
         env:
           ZUMEN_PYE57_REQUIRED: '1'
@@ -791,8 +791,8 @@ jobs:
   container-cli:
     name: CLI コンテナー用の Linux x64 バイナリを作る
     # manylinux_2_34（glibc 2.34）で cargo-auditable の CLI を作り、distroless 実行と SBOM 照合へ渡す（#958・決定 0014・0269）
-    runs-on: ubuntu-24.04
-    container: quay.io/pypa/manylinux_2_34_x86_64@sha256:bb028a9ce225d0153f67f741be3b22941959f99a6c31ebece649f7508b97c180
+    runs-on: ubuntu-latest
+    container: quay.io/pypa/manylinux_2_34_x86_64@sha256:648de44f9eb166d6289cc411c16a8a23d7d138ddafac71c1e265cd6ac6459156
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: linux-tools

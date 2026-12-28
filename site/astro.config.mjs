@@ -1,8 +1,8 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
-import { subsetFonts } from './scripts/subset-fonts.mjs';
+import { copyFontLicenses, subsetFonts } from './scripts/subset-fonts.mjs';
 
-// ビルドでは、fontsource のフォントを、サイトで使う文字だけに絞ったものへ差し替える。
+// ビルドでは、fontsource のフォントを、サイトで使う文字だけに絞ったものへ差し替え、ライセンスの本文を一緒に置く。
 // 開発サーバーでは絞らず、書き足した字もそのまま出す。
 /** @type {import('astro').AstroIntegration} */
 const siteFonts = {
@@ -18,6 +18,7 @@ const siteFonts = {
         },
       });
     },
+    'astro:build:done': ({ dir }) => copyFontLicenses(dir),
   },
 };
 

@@ -1,5 +1,5 @@
 // 自作の個別 DSTYLE 上書き・拡張辞書 XRECORD・匿名ブロックを持つ平行寸法を ACadSharp（MIT）で DWG にする（#905）。
-// dotnet run --project xtask/verify/acadsharp -c Release -- --make-dim-dstyle-fixtures crates/zumen-acad/tests/fixtures
+// 引数は --make-dim-dstyle-fixtures。ACadSharp 3.8.0 を指定する手順は crates/zumen-acad/tests/fixtures/README.md にある。
 using ACadSharp;
 using ACadSharp.Entities;
 using ACadSharp.IO;

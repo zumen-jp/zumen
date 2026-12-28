@@ -48,6 +48,16 @@ def verify_static(archive, metadata, shipped):
             "Swift の書庫の依存・区分・辺が SBOM と違う")
 
 
+def find_audit_object(library):
+    # 中間ファイルの配置は Cargo の内部の都合で変わる（1.100 で deps/ から build/<crate>/<ハッシュ>/out/ へ）ので、決め打ちしない。
+    # rustc は静的ライブラリと cargo-auditable のオブジェクトを同じ場所に書く。前のビルドの残りは、隣のライブラリの中身で除く。
+    content = library.read_bytes()
+    beside = [(path, path.with_name(library.name)) for path in library.parent.rglob(AUDIT_OBJECT)]
+    found = [path for path, sibling in beside if sibling.is_file() and sibling.read_bytes() == content]
+    require(len(found) == 1, f"静的ライブラリと同じビルドの依存情報のオブジェクトが 1 つに決まらない: {len(found)} 個")
+    return found[0]
+
+
 def build_slices(stage, metadata):
     built = stage / "built"
     libraries = stage / "libraries"
@@ -62,7 +72,7 @@ def build_slices(stage, metadata):
 
         # cargo-auditable 0.7.8 は、同じ rustc が作る cdylib のリンカーにこのオブジェクトを渡す。
         # staticlib ではこの引数を使わないので、同じ対象のオブジェクトを配布用の書庫にも収める。
-        audit_object = original.parent / "deps" / AUDIT_OBJECT
+        audit_object = find_audit_object(original)
         destination = libraries / triple / SWIFT_LIBRARY
         destination.parent.mkdir(parents=True)
         shutil.copyfile(library, destination)
