@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fontFaces, fonts, sourceFaces } from "./subset-fonts.mjs";
+import { fontFaces, fontLicenses, fonts, sourceFaces } from "./subset-fonts.mjs";
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 function files(folder) {
@@ -74,6 +74,19 @@ for (const path of output.filter((entry) => entry.endsWith(".html"))) {
 }
 const fontBytes = output.filter((entry) => entry.endsWith(".woff2")).reduce((sum, path) => sum + statSync(path).size, 0);
 assert.ok(fontBytes < 600 * 1024, `フォントの合計が 600 KB を超えた: ${Math.round(fontBytes / 1024)} KB`);
+// 英数字と記号は 1 つのファイルにまとめる。ファイルをまたぐ字の間では kern が効かないので、fontsource の分け方が変わっても字詰めが崩れないようにする。
+for (const [index, { subset }] of families.entries()) {
+  const latin = subset.filter((face) => inRanges([face], 0x41));
+  assert.equal(latin.length, 1, `${fonts[index].family} の英字が複数のファイルに重なっている`);
+  for (let point = 0x20; point < 0x7f; point++) {
+    assert.ok(inRanges(latin, point), `${fonts[index].family} の「${String.fromCodePoint(point)}」が英字と別のファイルにある`);
+  }
+}
+// SIL Open Font License は、著作権の表示とライセンスの本文を、配る写しに添えることを求める。
+for (const { name } of fontLicenses) {
+  const text = existsSync(resolve(dist, name)) ? readFileSync(resolve(dist, name), "utf8") : "";
+  assert.match(text, /^Copyright [\s\S]*SIL OPEN FONT LICENSE Version 1\.1/, `フォントのライセンスの本文がない: ${name}`);
+}
 
 const indexHtml = readFileSync(resolve(dist, "index.html"), "utf8");
 assert.match(indexHtml, /href="https:\/\/editor\.zumen\.dev\/"/, "トップページに editor.zumen.dev へのリンクがない");
@@ -93,4 +106,4 @@ const redirects = readFileSync(resolve(dist, "_redirects"), "utf8");
 assert.match(redirects, /^\/viewer https:\/\/editor\.zumen\.dev\/ 301$/m);
 assert.match(redirects, /^\/viewer\/\* https:\/\/editor\.zumen\.dev\/ 301$/m);
 
-console.log("サイトの出力: 全ページの script なし・先頭の CSP・editor.zumen.dev リンク・sitemap と共有用の画像・絞ったフォントの字・/viewer/ 転送・ヘッダーを確認");
+console.log("サイトの出力: 全ページの script なし・先頭の CSP・editor.zumen.dev リンク・sitemap と共有用の画像・絞ったフォントの字とライセンスの本文・/viewer/ 転送・ヘッダーを確認");

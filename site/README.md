@@ -47,12 +47,12 @@ npm run dev
 
 ## フォントを絞る
 
-- `npm run build` は、Noto Sans JP と Noto Sans Mono を、`src/` に出てくる字と英数字・記号だけに絞って配ります（`scripts/subset-fonts.mjs`）。fontsource は字の範囲ごとにファイルを分けています。そのファイルごとに使う字だけを残し、使わないファイルは落とします。2026-11-29 の計測では、1 ページで読むフォントが 590〜790 KB から 220〜250 KB になりました。
+- `npm run build` は、Noto Sans JP と Noto Sans Mono を、`src/` に出てくる字と英数字・記号だけに絞って配ります（`scripts/subset-fonts.mjs`）。fontsource は字の範囲ごとにファイルを分けています。そのファイルごとに使う字だけを残し、使わないファイルは落とします。英数字と記号は、latin のファイルにも日本語の字のファイルにも入っています。fontsource 6 では latin の `@font-face` が前に移り、並びのままでは後ろにある日本語の字のファイルから取られるので、重なる字は 1 つのファイルだけに残し、英数字と記号は latin のファイルにまとめます。2026-11-29 の計測では、1 ページで読むフォントが 590〜790 KB から 220〜250 KB になりました。
 - 開発サーバー（`npm run dev`）では絞りません。書き足した字は、そのまま出ます。
 - 出力の HTML に、絞ったフォントから落ちた字があれば、ビルドの検査が落ちます。`src/` の外から文を取り込むようにしたときは、`subset-fonts.mjs` の読む場所を足します。
 - 残す OpenType の機能は、`global.css` が使う字詰め（`palt`）と等幅の数字（`tnum`）、既定で効くものに限ります。`font-feature-settings` に別の機能を足すときは、`subset-fonts.mjs` の `keepFeatures` にも足します。太さは 100〜900 のまま残します。
 - 小さいフォントが CSS に埋め込まれると、その字を使わないページも読むことになります。`astro.config.mjs` で埋め込みを止め、ビルドで検査します。
-- 絞るには `subset-font`（BSD-3-Clause）を使います。中で HarfBuzz の wasm（`harfbuzzjs`、MIT License）と、WOFF2 の変換（`fontverter`、BSD-3-Clause。`wawoff2`、MIT License）が動きます。フォントの全体を 1 つのファイルで配る npm パッケージがなく、ビルドのたびに fontsource のファイルから作れるものを選びました。動くのはビルドのときだけで、サイトの出力にコードは残りません。絞ったフォントには、元の著作権の表示と SIL Open Font License の URL を残します。
+- 絞るには `subset-font`（BSD-3-Clause）を使います。中で HarfBuzz の wasm（`harfbuzzjs`、MIT License）と、WOFF2 の変換（`fontverter`、BSD-3-Clause。`wawoff2`、MIT License）が動きます。フォントの全体を 1 つのファイルで配る npm パッケージがなく、ビルドのたびに fontsource のファイルから作れるものを選びました。動くのはビルドのときだけで、サイトの出力にコードは残りません。絞ったフォントには、元の著作権の表示を残します。SIL Open Font License の本文は、fontsource のパッケージの `LICENSE` を `dist/licenses/` に写して一緒に配ります。
 
 ## 検索と共有
 
