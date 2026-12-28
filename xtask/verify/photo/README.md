@@ -23,7 +23,7 @@ target/photo-venv/bin/python -m pip install --only-binary :all: pillow==13.0.0
 ZUMEN_PHOTO_PYTHON="$PWD/target/photo-venv/bin/python" cargo test --locked -p zumen-photo --test external -- --nocapture
 ```
 
-`ZUMEN_PHOTO_PYTHON` がなければ `python` を使います。Python か Pillow がないときは外部照合だけを飛ばし、理由をテストの出力に書きます。コアの読みと診断は、そのときも確かめます。`ZUMEN_PHOTO_PYTHON` または `ZUMEN_PHOTO_REQUIRED` を指定したときは、不在も失敗にします。バージョン違い・起動の失敗・入力を読めない場合・値の食い違いは、指定の有無によらず失敗です。毎晩の CI は `ZUMEN_PHOTO_REQUIRED=1` で流します。
+`ZUMEN_PHOTO_PYTHON` がなければ `python` を使います。Python か Pillow がないときと、決まったバージョンでないときは外部照合だけを飛ばし、理由をテストの出力に書きます。コアの読みと診断は、そのときも確かめます。`ZUMEN_PHOTO_PYTHON` または `ZUMEN_PHOTO_REQUIRED` を指定したときは、どちらも失敗にします。起動の失敗・入力を読めない場合・値の食い違いは、指定の有無によらず失敗です。毎晩の CI は `ZUMEN_PHOTO_REQUIRED=1` で流します。
 
 ## 入力と比較する値
 

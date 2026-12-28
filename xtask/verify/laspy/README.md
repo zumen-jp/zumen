@@ -23,7 +23,7 @@ target/laspy-venv/bin/python -m pip install --only-binary :all: laspy==2.7.0 laz
 ZUMEN_LASPY_PYTHON="$PWD/target/laspy-venv/bin/python" cargo test --locked -p zumen-las --test external -- --nocapture
 ```
 
-`ZUMEN_LASPY_PYTHON` がなければ `python` を使います。Python か laspy・lazrs・NumPy がないときは外部照合だけを飛ばし、理由をテストの出力に書きます。`ZUMEN_LASPY_PYTHON` または `ZUMEN_LASPY_REQUIRED` を指定したときは、不在も失敗にします。バージョン違い・起動の失敗・入力を読めない場合・値の食い違いは、指定の有無によらず失敗です。毎晩の CI は `ZUMEN_LASPY_REQUIRED=1` で流します。
+`ZUMEN_LASPY_PYTHON` がなければ `python` を使います。Python か laspy・lazrs・NumPy がないときと、決まったバージョンでないときは外部照合だけを飛ばし、理由をテストの出力に書きます。`ZUMEN_LASPY_PYTHON` または `ZUMEN_LASPY_REQUIRED` を指定したときは、どちらも失敗にします。起動の失敗・入力を読めない場合・値の食い違いは、指定の有無によらず失敗です。毎晩の CI は `ZUMEN_LASPY_REQUIRED=1` で流します。
 
 ## 入力と比較する値
 

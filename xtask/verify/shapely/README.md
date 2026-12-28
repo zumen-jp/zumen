@@ -21,7 +21,7 @@ target/shapely-venv/bin/python -m pip install --only-binary :all: shapely==2.2.0
 ZUMEN_SHAPELY_PYTHON="$PWD/target/shapely-venv/bin/python" cargo test --locked -p zumen-geojson --test external -- --nocapture
 ```
 
-`ZUMEN_SHAPELY_PYTHON` がなければ `python` を使います。Python か Shapely がないときは外部照合だけを飛ばし、理由をテストの出力に書きます。`ZUMEN_SHAPELY_PYTHON` または `ZUMEN_SHAPELY_REQUIRED` を指定したときは、不在も失敗にします。バージョン違い・起動の失敗・図形の不正や値の食い違いは、指定の有無によらず失敗です。
+`ZUMEN_SHAPELY_PYTHON` がなければ `python` を使います。Python か Shapely がないときと、決まったバージョンでないときは外部照合だけを飛ばし、理由をテストの出力に書きます。`ZUMEN_SHAPELY_PYTHON` または `ZUMEN_SHAPELY_REQUIRED` を指定したときは、どちらも失敗にします。起動の失敗・図形の不正や値の食い違いは、指定の有無によらず失敗です。
 
 ## 入力と比較する値
 
