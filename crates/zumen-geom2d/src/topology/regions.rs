@@ -120,7 +120,7 @@ fn int(point: Point) -> IntPoint<i64> {
     IntPoint::new(x, y)
 }
 
-// iOverlay 9.2.0 の整数 API に限る。交点を先に分割し、内部で反復する丸めを発生させない。
+// iOverlay の整数 API に限る。交点を先に分割し、内部で反復する丸めを発生させない。
 // 走査・抽出・穴の所属判定の二乗の上限と、辺ごとの確保の余裕を先に数える。
 // 依存の更新時はこの上限、prepare、入出力の契約記録を合わせて再監査する。
 fn library_budget<E>(

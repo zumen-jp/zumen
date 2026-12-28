@@ -121,6 +121,44 @@ fn half_space_box_covers_a_mesh_far_from_the_plane_origin() {
 }
 
 #[test]
+fn solids_that_only_touch_the_cut_leave_no_flat_pieces() {
+    // manifold-rust 0.19.1 は、面で触れるだけの部品の積に、体積のない小片を残した。
+    let lower = cases::cuboid([0.0; 3], [1.0; 3]);
+    let beside = cases::cuboid([1.0, 0.0, 0.0], [2.0, 1.0, 1.0]);
+    let shape = boolean(BooleanOp::Intersection, lower.clone(), beside);
+    let mesh = run(|cx| ManifoldKernel.evaluate(&shape, TOL, cx)).unwrap();
+    assert!(mesh.positions.is_empty() && mesh.triangles.is_empty());
+
+    let upper = cases::cuboid([2.0, 0.0, 1.0], [3.0, 1.0, 2.0]);
+    let plane = Plane {
+        origin: [0.0, 0.0, 1.0],
+        normal: [0.0, 0.0, 1.0],
+    };
+    let shape = boolean(
+        BooleanOp::Intersection,
+        Shape::Group(vec![lower, upper]),
+        Shape::HalfSpace { plane },
+    );
+    let mesh = run(|cx| ManifoldKernel.evaluate(&shape, TOL, cx)).unwrap();
+    assert_eq!((mesh.positions.len(), mesh.triangles.len()), (8, 12));
+    assert_eq!(mesh.bounds(), Some([[0.0; 3], [1.0; 3]]));
+    assert!((mesh.volume() - 1.0).abs() < 1e-12, "{}", mesh.volume());
+}
+
+#[test]
+fn the_kernel_name_carries_the_pinned_version() {
+    let name = ManifoldKernel.name();
+    let version = name
+        .strip_prefix("manifold-rust-")
+        .and_then(|rest| rest.strip_suffix("-exact"))
+        .unwrap();
+    assert!(
+        include_str!("../Cargo.toml").contains(&format!("\"={version}\"")),
+        "{name}"
+    );
+}
+
+#[test]
 fn repeated_openings_are_snapped_to_the_same_local_grid() {
     let mut wall = cases::cuboid([0.0; 3], [8.0, 0.2, 3.0]);
     for x in [1.0, 3.0, 5.0] {
