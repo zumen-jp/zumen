@@ -34,6 +34,28 @@ class SwiftPackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "プラットフォーム"):
             swift.validate_slices({"AvailableLibraries": rows})
 
+    def test_audit_object_comes_from_the_build_of_the_library_in_any_cargo_layout(self):
+        def build(folder, content):
+            folder.mkdir(parents=True)
+            (folder / swift.AUDIT_OBJECT).write_bytes(b"object of " + content)
+            (folder / swift.SWIFT_LIBRARY).write_bytes(content)
+            return folder / swift.AUDIT_OBJECT
+
+        # Cargo 1.99 までと、1.100 からの置き場所
+        for layout in ("deps", "build/zumen-abi/0123456789abcdef/out"):
+            with self.subTest(layout), tempfile.TemporaryDirectory() as temporary:
+                release = Path(temporary)
+                library = release / swift.SWIFT_LIBRARY
+                library.write_bytes(b"this build")
+                build(release / "build/zumen-abi/1111111111111111/out", b"another build")
+                with self.assertRaisesRegex(ValueError, "0 個"):
+                    swift.find_audit_object(library)
+                expected = build(release / layout, b"this build")
+                self.assertEqual(swift.find_audit_object(library), expected)
+                build(release / "build/zumen-abi/2222222222222222/out", b"this build")
+                with self.assertRaisesRegex(ValueError, "2 個"):
+                    swift.find_audit_object(library)
+
     def test_static_sbom_covers_archive_and_reads_its_audit_member(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
