@@ -1,8 +1,6 @@
 // @ts-check
-import { copyFileSync, mkdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'astro/config';
-import { fontLicenses, subsetFonts } from './scripts/subset-fonts.mjs';
+import { copyFontLicenses, subsetFonts } from './scripts/subset-fonts.mjs';
 
 // ビルドでは、fontsource のフォントを、サイトで使う文字だけに絞ったものへ差し替え、ライセンスの本文を一緒に置く。
 // 開発サーバーでは絞らず、書き足した字もそのまま出す。
@@ -20,10 +18,7 @@ const siteFonts = {
         },
       });
     },
-    'astro:build:done': ({ dir }) => {
-      mkdirSync(new URL('licenses/', dir), { recursive: true });
-      for (const { name, source } of fontLicenses) copyFileSync(source, fileURLToPath(new URL(name, dir)));
-    },
+    'astro:build:done': ({ dir }) => copyFontLicenses(dir),
   },
 };
 

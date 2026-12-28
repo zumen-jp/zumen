@@ -1,7 +1,7 @@
 // ビルドのときに、サイトから配るフォントを src/ に出てくる文字だけに絞る。astro.config.mjs から呼ぶ。
 // fontsource は字を unicode-range で分けたファイルで配る（Noto Sans JP は 120 個ほど）。
 // ファイルごとに使う字だけを残し、使わないファイルは @font-face ごと落とす。
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import subsetFont from "subset-font";
@@ -61,6 +61,11 @@ export const fontLicenses = fonts.map((font) => ({
   name: `licenses/${font.name}.txt`,
   source: resolve(sourceCss(font), "../LICENSE"),
 }));
+// ライセンスの本文を、サイトの出力のフォルダー（URL）に置く。
+export function copyFontLicenses(dir) {
+  mkdirSync(new URL("licenses/", dir), { recursive: true });
+  for (const { name, source } of fontLicenses) copyFileSync(source, new URL(name, dir));
+}
 
 function sourceChars(folder, points) {
   for (const entry of readdirSync(folder, { withFileTypes: true })) {
@@ -99,7 +104,7 @@ export async function subsetFonts() {
       if (points.length === 0) continue;
       const source = readFileSync(resolve(sourceCss(font), "..", face.url));
       // 名前の表は、既定で残る著作権の表示（0）に加えて、あればライセンスの文（13）とその URL（14）を残す。
-      // fontsource 6 のファイルには 13 と 14 がないので、本文を licenses/ に置く（astro.config.mjs）。
+      // fontsource 6 のファイルには 13 と 14 がないので、本文を licenses/ に置く（copyFontLicenses）。
       const subset = await subsetFont(source, String.fromCodePoint(...points), {
         targetFormat: "woff2",
         keepFeatures,
