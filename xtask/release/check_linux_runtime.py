@@ -21,7 +21,7 @@ def check(target, built, packages):
     for path in (library, cli):
         verify_linux(path.read_bytes(), target)
     wheel = packages / "wheels" / f"zumen-{VERSION}-py3-none-{target['wheel']}.whl"
-    for tag in ("cp312-cp312", "cp314-cp314"):
+    for tag in ("cp312-cp312", "cp315-cp315"):
         python = Path("/opt/python") / tag / "bin/python"
         run([python, ROOT / "bindings/python/tests/conformance.py", library])
         with tempfile.TemporaryDirectory(prefix="zumen-wheel-") as temporary:

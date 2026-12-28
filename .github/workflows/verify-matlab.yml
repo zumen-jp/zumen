@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   matlab:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -24,7 +24,7 @@ jobs:
         run: cargo build --locked -p zumen-cli
       - uses: matlab-actions/setup-matlab@31e8a613854930ab264642ff7484d4461689f95c # v3.2.1
         with:
-          release: R2025b
+          release: R2026b
       - name: ループバックでサーバーを起動する
         run: |
           target/debug/zumen serve --http --listen 127.0.0.1:0 > "$RUNNER_TEMP/zumen405-url" &

@@ -791,8 +791,8 @@ jobs:
   container-cli:
     name: CLI コンテナー用の Linux x64 バイナリを作る
     # manylinux_2_34（glibc 2.34）で cargo-auditable の CLI を作り、distroless 実行と SBOM 照合へ渡す（#958・決定 0014・0269）
-    runs-on: ubuntu-24.04
-    container: quay.io/pypa/manylinux_2_34_x86_64@sha256:bb028a9ce225d0153f67f741be3b22941959f99a6c31ebece649f7508b97c180
+    runs-on: ubuntu-latest
+    container: quay.io/pypa/manylinux_2_34_x86_64@sha256:648de44f9eb166d6289cc411c16a8a23d7d138ddafac71c1e265cd6ac6459156
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: linux-tools

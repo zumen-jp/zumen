@@ -68,7 +68,7 @@ python xtask/release/linux_abi.py --rid linux-x64 built/libzumen_abi1.so built/z
 python xtask/release/check_linux_runtime.py --rid linux-x64 --built built --packages out
 ```
 
-- 梱包対象の共有ライブラリを、Python 3.12・3.14 のソースのラッパーから開き、既存の適合テストのハッシュと比べる。
+- 梱包対象の共有ライブラリを、Python 3.12・3.15 のソースのラッパーから開き、既存の適合テストのハッシュと比べる。
 - wheel を通信なしで一時フォルダーへインストールし、wheel 自体の import と同梱ライブラリの読み込みを確かめる。
 - `ZUMEN_CONFORMANCE_CLI` に梱包対象の CLI を指定し、既存の stdio・HTTP・process・MCP の適合テストを流す。テストで作る別の CLI に置き換えて確かめたことにはしない。
 - .NET 10 のソースのラッパーから、梱包対象の共有ライブラリの適合テストを流す。.NET の実行だけに使う ICU・Kerberos のライブラリはコンテナーに入れ、配布物には加えない。
