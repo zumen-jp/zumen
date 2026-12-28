@@ -744,10 +744,10 @@ checked = "2026-11-11"
 
 [formats.ifc.write]
 level = "application"
-scope = "building_apply でプロパティ・名前・説明を変えて書いた IFC4 と IFC2X3 を IfcOpenShell で開き、変更が見え、スキーマと EXPRESS の規則の検査の誤りが増えないことを、毎晩の CI で確かめる（#482、決定 0244）。空間・通り芯・型・要素・関係を足し・除き・置き直した IFC（#897）、変更だけで作った 2 階建てとそれを直した IFC（#898）、create のひな形と合成および公開サンプルから convert した IFC（#395）の 3 版は、IfcOpenShell 0.9.0.post1 の検査（スキーマと EXPRESS の規則、buildingSMART の validate が呼ぶスキーマ検査と同じ）と GlobalId・空間の親子・配置・所属・単位・型・関係・層・開口を引いた体積の照合（crates/zumen-ifc/tests/ifcopenshell/author.py）、buildingSMART の validate が使う ifc-gherkin-rules の規則（gherkin.py）にかけ、毎晩の CI で誤りがないことを確かめる。ifc-gherkin-rules の警告は、試験の入力に座標参照系がないことの GRF003 だけを許す。公開サンプル 12 件から 3 版へ convert した 36 件も手元の IfcOpenShell 0.9.0.post1 で調べ、元の nakano 5 件が持つ IfcPositiveRatioMeasure(0.) の規則違反のほかにスキーマ・規則の誤りが 0 件なことを確かめた。公開モデル各 1 件の名前・説明・プロパティの編集は、FreeCAD 1.1.4 で IFC4 と IFC2X3 の値・形・配置・対象外の壁を照らした。同じ視点の表示は一致し、読み込み時の誤りと警告は増えず、再保存をキットで読み直した差は両版とも 0 件。IFC4 は FZKViewer でも確認した（#526）。さらに新規作成（create + building_apply）の 2 階建て 3 版（IFC2X3・IFC4・IFC4X3_ADD2、計 9 件）と convert 出力 10 件（新規作成 IFC4・GNI model_9・Text2BIM・ST-Bridge hoaryfox-sample-building からの 3 版変換）を IfcOpenShell 0.9.0.post1（express_rules=True、全 19 件で誤り 0・警告 0、形状・配置・材料・プロパティ・数量・決定性一致）と FreeCAD 1.1.4（Native IFC・同梱 IfcOpenShell 0.8.4、新規作成 6 件＋変換 10 件の階層・OCCT 立体数・体積・外形寸法・版間一致と、新規作成 6 件の FreeCAD 再保存→author.py observe 往復差 0 件）で照合した（xtask/verify/ifc/external/author_convert_check.py、#956）。FZKViewer・Revit・Archicad の GUI での新規作成・変換・IFC4X3 表示は未導入のため残件"
-implementations = [{ name = "IfcOpenShell", version = "0.9.0.post1" }, { name = "ifc-gherkin-rules", version = "893f8275049b8960c3ce0c7379b4b57aefeaa8f9（IfcOpenShell 0.8.5 で動かす。buildingSMART/validate 5ceadbca687667601d687c2a5ff686ed263f2917 と同じスキーマ・規則検査）" }]
+scope = "building_apply でプロパティ・名前・説明を変えて書いた IFC4 と IFC2X3 を IfcOpenShell で開き、変更が見え、スキーマと EXPRESS の規則の検査の誤りが増えないことを、毎晩の CI で確かめる（#482、決定 0244）。空間・通り芯・型・要素・関係を足し・除き・置き直した IFC（#897）、変更だけで作った 2 階建てとそれを直した IFC（#898）、create のひな形と合成および公開サンプルから convert した IFC（#395）の 3 版は、IfcOpenShell 0.9.0.post1 の検査（スキーマと EXPRESS の規則、buildingSMART の validate が呼ぶスキーマ検査と同じ）と GlobalId・空間の親子・配置・所属・単位・型・関係・層・開口を引いた体積の照合（crates/zumen-ifc/tests/ifcopenshell/author.py）、buildingSMART の validate が使う ifc-gherkin-rules の規則（gherkin.py）にかけ、毎晩の CI で誤りがないことを確かめる。ifc-gherkin-rules の警告は、試験の入力に座標参照系がないことの GRF003 だけを許す。公開サンプル 12 件から 3 版へ convert した 36 件も手元の IfcOpenShell 0.9.0.post1 で調べ、元の nakano 5 件が持つ IfcPositiveRatioMeasure(0.) の規則違反のほかにスキーマ・規則の誤りが 0 件なことを確かめた。公開モデル各 1 件の名前・説明・プロパティの編集は、FreeCAD 1.1.4 で IFC4 と IFC2X3 の値・形・配置・対象外の壁を照らした。同じ視点の表示は一致し、読み込み時の誤りと警告は増えず、再保存をキットで読み直した差は両版とも 0 件。IFC4 は FZKViewer でも確認した（#526）。さらに新規作成（create + building_apply）の 2 階建て 3 版（IFC2X3・IFC4・IFC4X3_ADD2、計 9 件）と convert 出力 10 件（新規作成 IFC4・GNI model_9・Text2BIM・ST-Bridge hoaryfox-sample-building からの 3 版変換）を IfcOpenShell 0.9.0.post1（express_rules=True、全 19 件で誤り 0・警告 0、形状・配置・材料・プロパティ・数量・決定性一致）と FreeCAD 1.1.4（Native IFC・同梱 IfcOpenShell 0.8.4、新規作成 6 件＋変換 10 件の階層・OCCT 立体数・体積・外形寸法・版間一致と、新規作成 6 件の FreeCAD 再保存→author.py observe 往復差 0 件）で照合した（xtask/verify/ifc/external/author_convert_check.py、#956）。FZKViewer・Revit・Archicad の GUI での新規作成・変換・IFC4X3 表示は未導入のため残件。ifc-gherkin-rules との照合は 2026-12-28 にやり直した。FreeCAD での確認は 2026-11-28、FZKViewer での確認は 2026-11-16 までのもの"
+implementations = [{ name = "IfcOpenShell", version = "0.9.0.post1" }, { name = "ifc-gherkin-rules", version = "60ae91f02a9aea6fa96f9bcf123c186de89a94f8（IfcOpenShell 0.8.5 で動かす。buildingSMART/validate e440689006ffc55d8b3b81097bed7f339ff10fef と同じスキーマ・規則検査）" }]
 software = [{ name = "FreeCAD", version = "1.1.4" }, { name = "FZKViewer", version = "6.5.1 Build 2587" }]
-checked = "2026-11-28"
+checked = "2026-12-28"
 
 [[formats.ifc.evidence]]
 title = "IFC 4.3.x の文書の表紙（ライセンスと連絡の注意）"
@@ -1248,17 +1248,17 @@ references = [
   { name = "e57（Rust）", license = "MIT", url = "https://github.com/cry-inc/e57" },
 ]
 known-crates = ["e57"]
-verify = ["pye57 0.5.0（libE57Format）", "CloudCompare"]
+verify = ["pye57 0.6.0（libE57Format）", "CloudCompare"]
 samples = ["samples/e57/libe57-coloured-cube-double.e57", "samples/e57/libe57-coloured-cube-float.e57（libE57Format の合成立方体、CC0 1.0）"]
 docs = ["docs/formats/e57.md"]
 issues = ["zumen-jp/zumen#373"]
 
 [formats.e57.read]
 level = "external"
-scope = "libE57Format が作った公開の合成立方体 2 件（E57 1.0、座標 float64/float32、各 7680 点）を pye57 0.5.0 と照合した。点数・順序・全座標・RGB の 16 ビット換算・範囲が一致し、CRS 欠落の診断と属性の不在を確認した。公開 API の全点の応答・診断は適合テストでネイティブと wasm のハッシュを比べる。実測点群・球座標・姿勢・複数スキャン・座標系・そのほかの属性・無効点・画像・CloudCompare の表示は未確認（#504）。依存する e57 crate の読みだけを外部照合には数えない"
-checked = "2026-12-25"
+scope = "libE57Format が作った公開の合成立方体 2 件（E57 1.0、座標 float64/float32、各 7680 点）を pye57 0.6.0 と照合した。点数・順序・全座標・RGB の 16 ビット換算・範囲が一致し、CRS 欠落の診断と属性の不在を確認した。公開 API の全点の応答・診断は適合テストでネイティブと wasm のハッシュを比べる。実測点群・球座標・姿勢・複数スキャン・座標系・そのほかの属性・無効点・画像・CloudCompare の表示は未確認（#504）。依存する e57 crate の読みだけを外部照合には数えない"
+checked = "2026-12-28"
 public-samples = ["samples/e57/"]
-implementations = [{ name = "pye57", version = "0.5.0" }]
+implementations = [{ name = "pye57", version = "0.6.0" }]
 
 [[formats.e57.evidence]]
 title = "libE57Format-test-data の README（ライセンス）"
