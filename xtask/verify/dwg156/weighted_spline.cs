@@ -1,6 +1,7 @@
 // 自作の 2 次有理スプラインを DWG から直接読む。weighted_spline.py が用意した原本と出力を使う。
 #:property PublishAot=false
-#:package ACadSharp@3.8.0
+#:package ACadSharp@3.8.67
+using System.Reflection;
 using ACadSharp.Entities;
 using ACadSharp.IO;
 using CSMath;
@@ -31,4 +32,5 @@ foreach (var version in new[] { "2013", "2018" })
         }
     }
 }
-Console.WriteLine("ACadSharp 3.8.0: 6 DWG の 8 曲線が一致");
+var library = typeof(DwgReader).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+Console.WriteLine($"ACadSharp {library}: 6 DWG の 8 曲線が一致");

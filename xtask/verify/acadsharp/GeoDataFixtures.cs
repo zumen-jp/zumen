@@ -1,5 +1,5 @@
 // 自作の GEODATA（EPSG:6677・mm・北を反時計回りに 30 度回転）を持つ DWG を ACadSharp（MIT）で作る（#685）。
-// dotnet run --project xtask/verify/acadsharp -c Release -- --make-geodata-fixtures crates/zumen-acad/tests/fixtures
+// 引数は --make-geodata-fixtures。ACadSharp 3.8.0 を指定する手順は crates/zumen-acad/tests/fixtures/README.md にある。
 using System.Text;
 using ACadSharp;
 using ACadSharp.IO;

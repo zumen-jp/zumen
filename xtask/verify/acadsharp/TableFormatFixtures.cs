@@ -1,5 +1,5 @@
 // 自作の R2010・R2013・R2018 の表スタイル・セル書式・色見本帳の検証用 DWG/DXF を ACadSharp（MIT）で作る（#906）。
-// dotnet run --project xtask/verify/acadsharp -c Release -- --make-table-format-fixtures crates/zumen-acad/tests/fixtures
+// 引数は --make-table-format-fixtures。ACadSharp 3.8.0 を指定する手順は crates/zumen-acad/tests/fixtures/README.md にある。
 using System.Globalization;
 using System.Text;
 using ACadSharp;
